@@ -22,10 +22,17 @@ import com.mftb.admin.mapper.AdWaterfallSlotMapper;
 import com.mftb.admin.mapper.BizMerchantGroupMapper;
 import com.mftb.admin.mapper.BizStoreMapper;
 import com.mftb.admin.service.impl.AdAlgorithmServiceImpl;
+import com.mftb.admin.service.support.AdOrganicAlgorithmParams;
+import com.mftb.admin.service.support.AdSimilarAlgorithmParams;
+import com.mftb.admin.service.support.AdStarAlgorithmParams;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -56,41 +63,83 @@ class AdAlgorithmQueryScopeTest {
             mock(BizStoreMapper.class), mock(BizMerchantGroupMapper.class),
             mock(OperatorResolver.class), mock(BizSeqService.class));
 
-    /** 返回本次查询 wrapper 的 SQL 片段；type17 排除体现为第二处 algo_type <>（星星商品排除为第一处）。 */
-    private String segmentOf(AdAlgorithmQuery query) {
+    /** 返回本次查询 wrapper 的 SQL 片段（type17 排除体现为 algo_type <> ?，绑定值 17 在参数表里） */
+    private LambdaQueryWrapper<AdAlgorithm> captureWrapper(AdAlgorithmQuery query) {
         when(algorithmMapper.selectPage(any(), any())).thenReturn(new Page<>(1, 10));
         service.query(query);
         ArgumentCaptor<LambdaQueryWrapper<AdAlgorithm>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
         org.mockito.Mockito.verify(algorithmMapper, org.mockito.Mockito.atLeastOnce()).selectPage(any(), captor.capture());
-        return captor.getValue().getSqlSegment();
+        return captor.getValue();
     }
 
-    private static int countExclusions(String segment) {
-        return segment.split("algo_type <>", -1).length - 1;
+    private String segmentOf(AdAlgorithmQuery query) {
+        return captureWrapper(query).getSqlSegment();
+    }
+
+    /**
+     * type17 是否被排除，只看「有没有把 17 绑定进 algo_type 的排除条件」，
+     * 不再数 algo_type &lt;&gt; 出现次数——星星商品排除同样渲染成 algo_type &lt;&gt;，
+     * 数次数会把两条语义不同的守卫混成一个数字。
+     */
+    private boolean excludesType17(AdAlgorithmQuery query) {
+        LambdaQueryWrapper<AdAlgorithm> wrapper = captureWrapper(query);
+        return wrapper.getSqlSegment().contains("algo_type <>")
+                && wrapper.getParamNameValuePairs().containsValue(AdSimilarAlgorithmParams.ALGORITHM_TYPE);
     }
 
     @Test
     void oldConsumersNeverSeeType17() {
-        assertEquals(2, countExclusions(segmentOf(new AdAlgorithmQuery())));
+        assertTrue(excludesType17(new AdAlgorithmQuery()));
         AdAlgorithmQuery slot = new AdAlgorithmQuery();
         slot.setUsage("slot");
-        assertEquals(2, countExclusions(segmentOf(slot)));
+        assertTrue(excludesType17(slot));
         AdAlgorithmQuery sales = new AdAlgorithmQuery();
         sales.setUsage("sales");
-        assertEquals(2, countExclusions(segmentOf(sales)));
+        assertTrue(excludesType17(sales));
     }
 
     @Test
     void libraryAndScenarioUsageKeepType17AndRejectUnknownUsage() {
         AdAlgorithmQuery library = new AdAlgorithmQuery();
         library.setUsage("library");
-        assertEquals(1, countExclusions(segmentOf(library)));
+        assertFalse(excludesType17(library));
         AdAlgorithmQuery scenario = new AdAlgorithmQuery();
         scenario.setUsage("scenario");
-        assertEquals(1, countExclusions(segmentOf(scenario)));
+        assertFalse(excludesType17(scenario));
         AdAlgorithmQuery bogus = new AdAlgorithmQuery();
         bogus.setUsage("whatever");
         assertEquals(422, assertThrows(BusinessException.class, () -> service.query(bogus)).getCode());
+    }
+
+    /**
+     * 推广对象筛选不得波及 type17：交互式相似推荐协议里没有 targetType，
+     * 若按裸 JSON 路径判定「非门店对象」就把它们一起滤掉，场景引用与旧下拉会静默变空列表。
+     * 因此排除名单只能含星星(1)与自然流量(7)两类真正带 targetType 的类型。
+     */
+    @Test
+    void targetFilterScopesExclusionToTypesThatActuallyCarryTargetType() {
+        AdAlgorithmQuery store = new AdAlgorithmQuery();
+        store.setTargetType(AdStarAlgorithmParams.STORE);
+        LambdaQueryWrapper<AdAlgorithm> wrapper = captureWrapper(store);
+
+        // 排除子句必须是「按类型限定的两元名单」：只含星星(1)与自然流量(7)。
+        // 名单里混进 type17（或干脆没有名单）都会让交互式相似推荐被推广对象筛选静默吞掉。
+        Matcher clause = Pattern.compile("algo_type NOT IN \\(([^)]*)\\)").matcher(wrapper.getSqlSegment());
+        assertTrue(clause.find(), "推广对象排除必须按类型限定，不能对所有类型生效");
+        String[] slots = clause.group(1).split(",");
+        assertEquals(2, slots.length, "排除名单只能含两类真正带 targetType 的类型");
+        Map<String, Object> params = wrapper.getParamNameValuePairs();
+        java.util.Set<Object> excluded = new java.util.HashSet<>();
+        for (String slot : slots) {
+            Matcher token = Pattern.compile("MPGENVAL\\d+").matcher(slot);
+            assertTrue(token.find(), "排除名单必须是绑定参数，不得拼接字面量: " + slot);
+            excluded.add(params.get(token.group()));
+        }
+        assertTrue(excluded.contains(AdStarAlgorithmParams.ALGORITHM_TYPE)
+                && excluded.contains(AdOrganicAlgorithmParams.ALGORITHM_TYPE),
+                "排除名单应为星星(1)与自然流量(7)，实际为 " + excluded);
+        assertFalse(excluded.contains(AdSimilarAlgorithmParams.ALGORITHM_TYPE),
+                "type17 没有 targetType，不得进入推广对象排除名单，实际为 " + excluded);
     }
 
     @Test

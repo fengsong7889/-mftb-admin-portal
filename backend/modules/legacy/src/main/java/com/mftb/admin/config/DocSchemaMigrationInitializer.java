@@ -97,6 +97,17 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
     static final String VERSION_CATALOG_MENU = "doc:catalog-menu-v1.0";
     /** 學習路徑入口菜單（頂級「學習路徑」/doc-learning）；單獨版本鍵理由同 v1.1/v1.2 */
     static final String VERSION_MENU_V13 = "doc:menu:v1.3";
+    /**
+     * v1.4 需求文檔庫 + 目錄整合：
+     * 1) 新增頂級直達葉子「需求文檔庫」（/doc-prd-library，sort=1，緊隨公共首頁入口之後）；
+     * 2) 八個散落葉子收進三個目錄（知識閱讀／方案治理／技術資產），側欄不再一字排開。
+     * 舊版本 task（doMenuMigrate/doNativeMenus/doCatalogMenus）每次啟動重放會把葉子拍平回頂級，
+     * 因此本任務必須在 run() 末尾無條件重放對齊（冪等活邏輯，與 normalizeSystems 同法），
+     * 不能只靠 applyOnce 的一次性執行。
+     */
+    static final String VERSION_MENU_V14 = "doc:menu:v1.4";
+    /** 需求文档库（广告 PRD）：doc_ad_prd + doc_ad_prd_version 两表。 */
+    static final String VERSION_AD_PRD = "doc:ad-prd-v1.0";
 
     private static final String SCHEMA_SCRIPT = "233_doc_center_tables.sql";
     private static final String SCHEMA_SCRIPT_LEARNING = "234_doc_learning_path.sql";
@@ -151,6 +162,8 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
         DocArchiveSchema.verify(jdbcTemplate);
         versionTracker.applyOnce(VERSION_SYSTEM_PLAN, () -> DocSystemPlanSchema.migrate(jdbcTemplate), () -> DocSystemPlanSchema.verify(jdbcTemplate));
         DocSystemPlanSchema.verify(jdbcTemplate);
+        versionTracker.applyOnce(VERSION_AD_PRD, () -> DocAdPrdSchema.migrate(jdbcTemplate), () -> DocAdPrdSchema.verify(jdbcTemplate));
+        DocAdPrdSchema.verify(jdbcTemplate);
         versionTracker.applyOnce(VERSION_API_CATALOG, () -> DocApiCatalogSchema.migrate(jdbcTemplate), () -> DocApiCatalogSchema.verify(jdbcTemplate));
         DocApiCatalogSchema.verify(jdbcTemplate);
         versionTracker.applyOnce(VERSION_API_DOC, () -> DocApiCatalogSchema.addDocumentationColumns(jdbcTemplate),
@@ -186,10 +199,16 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
             doCatalogMenus();
         }
         verifyCatalogMenus();
+        // v1.4 需求文檔庫 + 目錄整合：舊 task 重放會拍平結構，這裡每次啟動末尾重新對齊（冪等）
+        if (!versionTracker.applyOnce(VERSION_MENU_V14, this::doPrdMenuAndRegroup, this::verifyPrdMenuAndRegroup)) {
+            doPrdMenuAndRegroup();
+        }
+        verifyPrdMenuAndRegroup();
     }
 
     private void doNativeMenus() {
-        ensureMenu(null, "doc-plans", "方案管理", "/doc-plans", "DocPlans", "FileTextOutlined", 1,
+        // 圖標與文檔庫（FileTextOutlined）區分：同一系統內菜單圖標不得重複（UI 規範）
+        ensureMenu(null, "doc-plans", "方案管理", "/doc-plans", "DocPlans", "FileDoneOutlined", 1,
                 "[\"view\",\"edit\",\"confirm\",\"export\"]", "Plan Management");
         ensureMenu(null, "doc-governance", "治理與集成", "/doc-governance", "DocGovernance", "SafetyCertificateOutlined", 6,
                 "[\"view\"]", "Governance & Integrations");
@@ -225,6 +244,93 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
     private void verifyCatalogMenus() {
         if (queryMenuId("doc-system-plans") == null || queryMenuId("doc-api-center") == null) {
             throw new IllegalStateException("系统方案库/接口管理菜单未就绪");
+        }
+    }
+
+    /* ==================== v1.4 需求文檔庫 + 目錄整合 ==================== */
+
+    /**
+     * 需求文檔庫頂級直達（sort=1，公共首頁入口由 Sidebar 合成永遠在最前）；
+     * 其餘八個葉子收進三個目錄。目錄 type=1：MenuServiceImpl.filterNavigation 對 type=1
+     * 不要求自身授權，只要存在可見子菜单即保留，且不下發 path（前端按 keyToPath 落到首个子頁）。
+     */
+    private void doPrdMenuAndRegroup() {
+        ensureMenu(null, "doc-prd-library", "需求文檔庫", "/doc-prd-library", "DocPrdLibrary",
+                "ProfileOutlined", 1, "[\"view\",\"edit\"]", "PRD Library");
+        Long knowledge = ensureDocDirectory("doc-knowledge-group", "知識閱讀", "ReadOutlined", 2, "Knowledge & Reading");
+        Long plan = ensureDocDirectory("doc-plan-group", "方案治理", "SolutionOutlined", 3, "Plans & Governance");
+        Long tech = ensureDocDirectory("doc-tech-group", "技術資產", "DatabaseOutlined", 4, "Technical Assets");
+        regroupLeaf(DocConstants.MENU_LIBRARY, knowledge, 1);
+        regroupLeaf(DocConstants.MENU_SPACE, knowledge, 2);
+        regroupLeaf(DocConstants.MENU_LEARNING, knowledge, 3);
+        regroupLeaf(DocConstants.MENU_STATS, knowledge, 4);
+        regroupLeaf("doc-plans", plan, 1);
+        regroupLeaf("doc-governance", plan, 2);
+        regroupLeaf("doc-system-plans", tech, 1);
+        regroupLeaf("doc-api-center", tech, 2);
+        Long admin = queryAdminRoleId();
+        if (admin != null) {
+            upsertGrant(admin, "doc-prd-library", "[\"view\",\"edit\"]");
+        }
+        deriveSystemAccess();
+        permissionService.evictAll();
+        log.info("文檔中心菜單已整合（需求文檔庫直達 + 知識閱讀/方案治理/技術資產三個目錄）");
+    }
+
+    /** 目錄型菜單（type=1，無 path）：存在則對齊圖標/排序/啟用態，不存在則創建 */
+    private Long ensureDocDirectory(String menuKey, String name, String icon, int sortOrder, String nameEn) {
+        Long id = queryMenuId(menuKey);
+        if (id != null) {
+            jdbcTemplate.update(
+                    "UPDATE sys_menu SET parent_id = NULL, icon = ?, type = 1, sort_order = ?, status = 1, "
+                            + "deleted = 0, system_code = ?, updated_by = 'system' WHERE id = ?",
+                    icon, sortOrder, SYSTEM_CODE, id);
+            jdbcTemplate.update("UPDATE sys_menu SET name_en = ? WHERE id = ? AND (name_en IS NULL OR name_en = '')",
+                    nameEn, id);
+            return id;
+        }
+        jdbcTemplate.update("DELETE FROM sys_menu WHERE menu_key = ? AND deleted = 1", menuKey);
+        jdbcTemplate.update(
+                "INSERT INTO sys_menu (parent_id, menu_key, name, name_en, icon, type, sort_order, status, system_code, updated_by, deleted) "
+                        + "VALUES (NULL, ?, ?, ?, ?, 1, ?, 1, ?, 'system', 0)",
+                menuKey, name, nameEn, icon, sortOrder, SYSTEM_CODE);
+        return queryMenuId(menuKey);
+    }
+
+    /** 葉子掛目錄並定組內排序；舊 task 重放拍平後由本方法每次啟動重新對齊 */
+    private void regroupLeaf(String menuKey, Long parentId, int sortOrder) {
+        if (parentId == null) {
+            throw new IllegalStateException("目錄未就緒，無法掛載葉子 menu_key=" + menuKey);
+        }
+        jdbcTemplate.update(
+                "UPDATE sys_menu SET parent_id = ?, sort_order = ?, updated_by = 'system' WHERE menu_key = ? AND deleted = 0",
+                parentId, sortOrder, menuKey);
+    }
+
+    private void verifyPrdMenuAndRegroup() {
+        Integer prd = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu WHERE menu_key = 'doc-prd-library' AND deleted = 0 AND status = 1 "
+                        + "AND system_code = ? AND parent_id IS NULL AND type = 2 AND sort_order = 1",
+                Integer.class, SYSTEM_CODE);
+        if (prd == null || prd == 0) {
+            throw new IllegalStateException("需求文檔庫菜單未就緒（頂級/歸屬/排序不符）");
+        }
+        for (String dir : List.of("doc-knowledge-group", "doc-plan-group", "doc-tech-group")) {
+            Integer ok = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM sys_menu WHERE menu_key = ? AND deleted = 0 AND status = 1 AND type = 1",
+                    Integer.class, dir);
+            if (ok == null || ok == 0) {
+                throw new IllegalStateException("文檔中心目錄未就緒: " + dir);
+            }
+        }
+        // 八個葉子必須掛在目錄下（舊 task 重放拍平後本任務未對齊時会在這裡攔下）
+        Integer flat = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu WHERE menu_key IN ('doc-library','doc-space','doc-learning','doc-stats',"
+                        + "'doc-plans','doc-governance','doc-system-plans','doc-api-center') "
+                        + "AND deleted = 0 AND parent_id IS NULL",
+                Integer.class);
+        if (flat != null && flat > 0) {
+            throw new IllegalStateException("文檔中心葉子菜單未收進目錄（仍有 " + flat + " 個頂級散落葉子）");
         }
     }
 

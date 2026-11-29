@@ -29,7 +29,7 @@ public class AdPricingStarController {
 
     private final AdPricingStarService pricingService;
 
-    /** 计价配置分页查询 */
+    /** 计价配置分页查询（channel/targetType 非空时在分页前过滤，团购到店按推广对象分栏时不会跨对象混排） */
     @GetMapping
     @RequirePermission(menu = "ad-sales")
     public Result<PageResult<AdPricingStarVO>> page(
@@ -37,8 +37,10 @@ public class AdPricingStarController {
             @RequestParam(defaultValue = "10") long size,
             @RequestParam(required = false) Long algoId,
             @RequestParam(required = false) String brand,
-            @RequestParam(required = false) Integer status) {
-        return Result.success(pricingService.page(page, size, algoId, brand, status));
+            @RequestParam(required = false) Integer status,
+            @RequestParam(required = false) Integer channel,
+            @RequestParam(required = false) Integer targetType) {
+        return Result.success(pricingService.page(page, size, algoId, brand, status, channel, targetType));
     }
 
     /** 计价配置详情 */

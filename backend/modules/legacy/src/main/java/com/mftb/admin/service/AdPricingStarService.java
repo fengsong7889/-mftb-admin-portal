@@ -11,8 +11,15 @@ import java.util.List;
  */
 public interface AdPricingStarService {
 
-    /** 计价配置分页查询 */
-    PageResult<AdPricingStarVO> page(long page, long size, Long algoId, String brand, Integer status);
+    /**
+     * 计价配置分页查询。
+     *
+     * @param channel    展示頻道（RecommendChannel：1=大首頁 2=外賣頻道 3=超市百貨 4=團購到店），非空时分页前过滤
+     * @param targetType 推廣對象快照：1=門店 2=商品。传 1 时兼容存量 NULL（改造前的记录一律视为门店），
+     *                   传 2 时精确匹配；不传则返回全部。筛选先于分页，避免跨对象混排。
+     */
+    PageResult<AdPricingStarVO> page(long page, long size, Long algoId, String brand, Integer status,
+                                     Integer channel, Integer targetType);
 
     /** 计价配置详情（含分商圈日单价） */
     AdPricingStarVO detail(Long id);

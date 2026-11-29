@@ -78,7 +78,8 @@ export default function AlgorithmAdd() {
   const { t } = useTranslation()
   const target = searchParams.get('target')
   const isGroupBuyStar = Number(searchParams.get('type')) === AlgorithmType.INVINCIBLE_STAR && searchParams.get('tab') === 'groupBuy'
-  const invalidTarget = (target !== null && target !== 'store' && target !== 'product') || (target === 'product' && !isGroupBuyStar)
+  const isGroupBuyOrganic = Number(searchParams.get('type')) === AlgorithmType.ORGANIC_TRAFFIC && searchParams.get('tab') === 'groupBuy'
+  const invalidTarget = (target !== null && target !== 'store' && target !== 'product') || (target === 'product' && !(isGroupBuyStar || isGroupBuyOrganic))
   const productListPath = `/promotion-algorithm?type=${AlgorithmType.INVINCIBLE_STAR}&tab=groupBuy&target=product`
   // 仅拒绝非法对象组合；商品记录的新增/编辑/详情已接入真实读写。
   if (invalidTarget) {
@@ -90,7 +91,7 @@ export default function AlgorithmAdd() {
   if (Number(searchParams.get('type')) === SIMILAR_PREVIEW_TYPE) {
     return <SimilarRecommendationConfig searchParams={searchParams} />
   }
-  if (target === 'product') {
+  if (target === 'product' && isGroupBuyStar) {
     const editParams = new URLSearchParams(searchParams)
     editParams.delete('mode')
     return <GroupBuyStarConfig key={pageKey} algorithmId={searchParams.get('id') || ''}
@@ -120,6 +121,11 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
   const merchantExposureStrategy = Form.useWatch('merchantExposureStrategy', form) // 监听曝光策略选择
   const selectedBrand = Form.useWatch('brand', form) as AppType | undefined // 监听所属品牌（部分计分项品牌专属）
   const isTrafficAlgorithm = selectedAlgorithmType === AlgorithmType.TRAFFIC_AD
+  /** 团购到店自然流量：按门店/商品计分拆分，参数落 biz_ad_algorithm.params（不复用外卖全局计分） */
+  const isGroupBuyOrganic = selectedAlgorithmType === AlgorithmType.ORGANIC_TRAFFIC && searchParams.get('tab') === 'groupBuy'
+  const organicTarget = searchParams.get('target') === 'product' ? 2 : 1
+  const [organicScoring, setOrganicScoring] = useState<Record<string, unknown>>({})
+  const [organicRevision, setOrganicRevision] = useState(0)
 
   // 商家维度配置（按商家维度曝光策略）
   interface DimensionItem {
@@ -489,6 +495,11 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
         if (detail.params) {
           try {
             const p = typeof detail.params === 'string' ? JSON.parse(detail.params) : detail.params
+            // 团购自然流量：回填本算法独立的 scoring 与并发版本 revision（外卖旧自然无协议不回填，走全局链路）
+            if (isGroupBuyOrganic) {
+              setOrganicScoring(p.scoring && typeof p.scoring === 'object' ? p.scoring : {})
+              setOrganicRevision(typeof p.revision === 'number' ? p.revision : 0)
+            }
             // 人气商家：回填展示布局配置
             if (p.layoutMode) {
               setLayoutMode(p.layoutMode as LayoutMode)
@@ -574,7 +585,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
       })
       .catch(() => { /* 静默请求：错误不阻断页面 */ })
     return () => { active = false }
-  }, [algorithmIdParam, form, isTrafficAlgorithm])
+  }, [algorithmIdParam, form, isTrafficAlgorithm, isGroupBuyOrganic])
 
   // 返回算法列表页
   const handleBack = () => {
@@ -637,6 +648,27 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
     }
     try {
       const values = await form.validateFields()
+      // 团购自然流量：维度与独立计分落 params，走算法新增/更新接口（不写外卖全局计分）
+      if (isGroupBuyOrganic) {
+        const payload: AdAlgorithmRequest = {
+          algoName: values.name,
+          algoType: AlgorithmType.ORGANIC_TRAFFIC,
+          brand: appTypeToBrand(values.brand),
+          params: {
+            schemaVersion: 1,
+            targetType: organicTarget,
+            applicableBusinessTypes: [2],
+            revision: isEditMode ? organicRevision : 0,
+            scoring: organicScoring,
+          },
+        }
+        if (isEditMode) await updateAdAlgorithm(Number(algorithmIdParam), payload)
+        else await createAdAlgorithm(payload)
+        message.success(isEditMode ? t('recommend.algoUpdateSuccess') : t('recommend.algoAddSuccess'))
+        setIsEditing(false)
+        navigate(algorithmListPath)
+        return
+      }
       // 人气商家：校验
       if (Number(algorithmTypeParam) === AlgorithmType.POPULAR_MERCHANT_KA && layoutMode === 'manual' && manualRules.some(r => r.position < 1)) {
         message.error(t('recommend.merchantPosMin'))
@@ -844,8 +876,16 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
       {isTrafficAlgorithm ? (
         <TrafficAlgorithmConfig form={form} readOnly={isDetailMode} errors={trafficForm.errors} />
       ) : selectedAlgorithmType === AlgorithmType.ORGANIC_TRAFFIC ? (
-        /* 自然流量：4 個維度的商家評分規則配置 */
-        <OrganicTrafficScoreConfig readOnly={isDetailMode} brand={selectedBrand} />
+        /* 外卖自然流量沿用全局 4 维度评分；团购自然流量使用本算法独立计分（编辑器分步接入，本步先落维度与业务范围） */
+        isGroupBuyOrganic ? (
+          <AlgorithmSection title={t('algorithm.organicScoringSection')} icon={<AppstoreOutlined />} tone="strategy" readOnly={isDetailMode}>
+            <Alert type="info" showIcon
+              message={t('recommend.organicScoringPendingTitle', { target: t(organicTarget === 2 ? 'algorithm.organicScoringProduct' : 'algorithm.organicScoringStore') })}
+              description={t('recommend.organicScoringPendingDesc')} />
+          </AlgorithmSection>
+        ) : (
+          <OrganicTrafficScoreConfig readOnly={isDetailMode} brand={selectedBrand} />
+        )
       ) : (selectedAlgorithmType === AlgorithmType.INVINCIBLE_STAR || selectedAlgorithmType === AlgorithmType.HOT_REVIVE_AD || selectedAlgorithmType === AlgorithmType.NEW_STORE_AD || selectedAlgorithmType === AlgorithmType.EXCLUSIVE_MERCHANT || selectedAlgorithmType === AlgorithmType.POPULAR_MERCHANT_KA || selectedAlgorithmType === AlgorithmType.BRAND_MERCHANT || selectedAlgorithmType === AlgorithmType.GUESS_YOU_LIKE || selectedAlgorithmType === AlgorithmType.GOLDEN_SIGNBOARD) ? (
         <div className="algorithm-form__parameters">
 

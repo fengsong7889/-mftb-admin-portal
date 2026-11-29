@@ -159,10 +159,13 @@ function LegacyAlgorithm() {
   const businessType = searchParams.get('tab') === 'groupBuy' ? 'groupBuy' : 'delivery'
   const targetParam = searchParams.get('target')
   const isGroupBuyStar = businessType === 'groupBuy' && selectedType === AlgorithmType.INVINCIBLE_STAR
+  const isGroupBuyOrganic = businessType === 'groupBuy' && selectedType === AlgorithmType.ORGANIC_TRAFFIC
+  const hasTargetTabs = isGroupBuyStar || isGroupBuyOrganic
   const isProductPreview = isGroupBuyStar && targetParam === 'product'
-  const invalidTarget = (targetParam !== null && targetParam !== 'store' && targetParam !== 'product') || (targetParam === 'product' && !isGroupBuyStar)
+  const invalidTarget = (targetParam !== null && targetParam !== 'store' && targetParam !== 'product') || (targetParam === 'product' && !hasTargetTabs)
   const [dataList, setDataList] = useState<AlgorithmRecord[]>([])
   const [productDataList, setProductDataList] = useState<AlgorithmRecord[]>([])
+  const [organicDataList, setOrganicDataList] = useState<AlgorithmRecord[]>([])
   const [searchForm] = Form.useForm()
   const [searchFilters, setSearchFilters] = useState<AlgorithmSearchValues>({})
   const [pagination, setPagination] = useState({ current: 1, pageSize: 10 })
@@ -207,6 +210,8 @@ function LegacyAlgorithm() {
     [dataList, selectedType, businessType, searchFilters])
   const productFilteredData = useMemo(() => filterProductRecords(productDataList, searchFilters),
     [productDataList, searchFilters])
+  const organicFilteredData = useMemo(() => filterProductRecords(organicDataList, searchFilters),
+    [organicDataList, searchFilters])
 
   /** 加載算法列表 */
   useEffect(() => {
@@ -232,6 +237,16 @@ function LegacyAlgorithm() {
       .catch(() => {})
     return () => { mounted = false }
   }, [isProductPreview])
+
+  /** 团购自然流量列表：按 algoType=7 + businessType=2 + targetType 分页前筛选，门店/商品各自独立。 */
+  useEffect(() => {
+    if (!isGroupBuyOrganic) return
+    let mounted = true
+    fetchAdAlgorithms({ page: 1, size: 500, algoType: AlgorithmType.ORGANIC_TRAFFIC, businessType: 2, targetType: targetParam === 'product' ? 2 : 1 })
+      .then(res => { if (mounted) setOrganicDataList((res.records ?? []).map(toAlgorithmRecord)) })
+      .catch(() => {})
+    return () => { mounted = false }
+  }, [isGroupBuyOrganic, targetParam])
 
   // 点击卡片 → 进入列表（同步 type/tab 到 URL，使小蜜蜂 PRD 切换到列表界面）
   const handleSelectType = (type: AlgorithmType, tab: 'delivery' | 'groupBuy') => {
@@ -399,12 +414,12 @@ function LegacyAlgorithm() {
 
   // 查看详情（跳转只读详情页）
   const handleViewDetail = (record: AlgorithmRecord) => {
-    navigate(`/promotion-algorithm-add?type=${record.type}&id=${record.id}&tab=${businessType}${isGroupBuyStar ? `&target=${isProductPreview ? 'product' : 'store'}` : ''}&mode=detail`)
+    navigate(`/promotion-algorithm-add?type=${record.type}&id=${record.id}&tab=${businessType}${hasTargetTabs ? `&target=${targetParam === 'product' ? 'product' : 'store'}` : ''}&mode=detail`)
   }
 
   // 跳转到新增页面（携带当前算法类型和业务类型）
   const handleGoToAdd = () => {
-    navigate(`/promotion-algorithm-add?type=${selectedType}&tab=${businessType}${isGroupBuyStar ? `&target=${isProductPreview ? 'product' : 'store'}` : ''}`)
+    navigate(`/promotion-algorithm-add?type=${selectedType}&tab=${businessType}${hasTargetTabs ? `&target=${targetParam === 'product' ? 'product' : 'store'}` : ''}`)
   }
 
   // 当前选中的类型信息
@@ -460,7 +475,7 @@ function LegacyAlgorithm() {
             <Button type="link" size="small" onClick={() => navigate(`/merchant-score-insight?algo=${encodeURIComponent(record.code)}`)}>{t('algorithm.btnScoreResult')}</Button>
           )}
           <Button type="link" size="small" onClick={() => handleViewDetail(record)}>{t('common.detail')}</Button>
-          <Button type="link" size="small" onClick={() => navigate(`/promotion-algorithm-add?type=${record.type}&id=${record.id}&tab=${businessType}${isGroupBuyStar ? `&target=${isProductPreview ? 'product' : 'store'}` : ''}`)}>{t('common.edit')}</Button>
+          <Button type="link" size="small" onClick={() => navigate(`/promotion-algorithm-add?type=${record.type}&id=${record.id}&tab=${businessType}${hasTargetTabs ? `&target=${targetParam === 'product' ? 'product' : 'store'}` : ''}`)}>{t('common.edit')}</Button>
           <Button type="link" size="small" danger onClick={() => handleDelete(record)}>
             {t('common.delete')}
           </Button>
@@ -666,9 +681,11 @@ function LegacyAlgorithm() {
         </div>
       </div>
 
-      {/* 门店/商品双对象入口。 */}
-      {isGroupBuyStar && <Tabs activeKey={isProductPreview ? 'product' : 'store'} onChange={handleTargetChange}
-        items={[{ key: 'store', label: t('algorithm.targetStore') }, { key: 'product', label: t('algorithm.targetProduct') }]} />}
+      {/* 门店/商品双对象入口：无敌星星=门店/商品推广，自然流量=门店/商品计分。 */}
+      {hasTargetTabs && <Tabs activeKey={targetParam === 'product' ? 'product' : 'store'} onChange={handleTargetChange}
+        items={isGroupBuyOrganic
+          ? [{ key: 'store', label: t('algorithm.organicScoringStore') }, { key: 'product', label: t('algorithm.organicScoringProduct') }]
+          : [{ key: 'store', label: t('algorithm.targetStore') }, { key: 'product', label: t('algorithm.targetProduct') }]} />}
 
       {/* 查询区域 */}
       <div className="search-section">
@@ -713,8 +730,8 @@ function LegacyAlgorithm() {
         <Table<AlgorithmRecord>
           rowKey="id"
           columns={applyConfig(columns)}
-          dataSource={isProductPreview ? productFilteredData : filteredData}
-          locale={isProductPreview ? { emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('algorithm.productEmpty')} /> } : undefined}
+          dataSource={isGroupBuyOrganic ? organicFilteredData : isProductPreview ? productFilteredData : filteredData}
+          locale={isGroupBuyOrganic || isProductPreview ? { emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('algorithm.productEmpty')} /> } : undefined}
           scroll={{ x: 'max-content' }}
           pagination={{
             ...pagination,

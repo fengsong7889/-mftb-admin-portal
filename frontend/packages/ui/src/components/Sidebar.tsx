@@ -748,10 +748,12 @@ const keyToIcon: Record<string, ReactNode> = {
   'rdm-test-quality-group':  <ExperimentOutlined />,
   'rdm-release-accept-group': <CloudUploadOutlined />,
   // 原生文档菜单图标与后端种子保持一致，名称仍以后端为准。
-  'doc-plans': <FileTextOutlined />,
+  // doc-plans 用 FileDoneOutlined 与文檔庫 FileTextOutlined 区分（同系统图标不重复）
+  'doc-plans': <FileDoneOutlined />,
   'doc-governance': <SafetyCertificateOutlined />,
   'doc-system-plans': <FolderOpenOutlined />,
   'doc-api-center': <ApiOutlined />,
+  'doc-prd-library': <ProfileOutlined />,
 }
 
 /** 按实际归属剪枝；跨系统挂载的节点提升到所属系统，不继承外层系统的入口。 */

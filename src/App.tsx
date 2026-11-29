@@ -300,6 +300,9 @@ const DocBooks = lazy(() => import('@/pages/DocCenter/DocBooks'))
 const DocArchives = lazy(() => import('@/pages/DocCenter/DocArchives'))
 const DocSystemPlans = lazy(() => import('@/pages/DocCenter/DocSystemPlans'))
 const DocSystemPlanDetail = lazy(() => import('@/pages/DocCenter/DocSystemPlanDetail'))
+const DocPrdLibrary = lazy(() => import('@/pages/DocCenter/DocPrdLibrary'))
+const DocPrdDetail = lazy(() => import('@/pages/DocCenter/DocPrdDetail'))
+const DocPrdEdit = lazy(() => import('@/pages/DocCenter/DocPrdEdit'))
 const DocApiCenter = lazy(() => import('@/pages/DocCenter/DocApiCenter'))
 const DocSpaceManage = lazy(() => import('@/pages/DocCenter/DocSpaceManage'))
 const DocSpaceForm = lazy(() => import('@/pages/DocCenter/DocSpaceForm'))
@@ -712,6 +715,10 @@ function AuthenticatedLayout() {
               <Route path="/doc-archives" element={<DocArchives />} />
               <Route path="/doc-system-plans" element={<DocSystemPlans />} />
               <Route path="/doc-system-plans/detail" element={<DocSystemPlanDetail />} />
+              {/* 需求文檔庫：廣告 PRD 列表/文檔詳情/編輯（詳情與編輯為非菜單子頁） */}
+              <Route path="/doc-prd-library" element={<DocPrdLibrary />} />
+              <Route path="/doc-prd-library/detail" element={<DocPrdDetail />} />
+              <Route path="/doc-prd-library/edit" element={<DocPrdEdit />} />
               <Route path="/doc-api-center" element={<DocApiCenter />} />
               <Route path="/doc-plans" element={<DocPlans />} />
               <Route path="/doc-plans/detail" element={<DocPlanDetail />} />

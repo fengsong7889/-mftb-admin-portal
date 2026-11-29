@@ -53,13 +53,16 @@ public class AdPricingStarServiceImpl extends
     /* ==================== 接口方法 — 签名各异不能提至基类 ==================== */
 
     @Override
-    public PageResult<AdPricingStarVO> page(long page, long size, Long algoId, String brand, Integer status) {
+    public PageResult<AdPricingStarVO> page(long page, long size, Long algoId, String brand, Integer status,
+                                            Integer channel, Integer targetType) {
         page = PageResult.normalizePage(page);
         size = PageResult.normalizeSize(size);
         LambdaQueryWrapper<AdPricingStar> wrapper = new LambdaQueryWrapper<>();
         if (algoId != null) wrapper.eq(AdPricingStar::getAlgoId, algoId);
         if (StringUtils.hasText(brand)) wrapper.eq(AdPricingStar::getBrand, brand);
         if (status != null) wrapper.eq(AdPricingStar::getStatus, status);
+        if (channel != null) wrapper.eq(AdPricingStar::getChannel, channel);
+        applyTargetType(wrapper, targetType);
         wrapper.orderByDesc(AdPricingStar::getId);
 
         Page<AdPricingStar> result = pricingMapper.selectPage(new Page<>(page, size), wrapper);
@@ -67,6 +70,22 @@ public class AdPricingStarServiceImpl extends
                 .map(this::toVO)
                 .toList();
         return new PageResult<>(records, result.getTotal());
+    }
+
+    /**
+     * 推廣對象過濾：商品必須精確匹配，門店要兼容改造前尚未寫入 target_type 的存量記錄
+     * （那些記錄的默認值即門店，若用 eq(1) 会把它们整批藏起来，列表看起来"数据丢了"）。
+     */
+    private static void applyTargetType(LambdaQueryWrapper<AdPricingStar> wrapper, Integer targetType) {
+        if (targetType == null) return;
+        if (targetType == AdStarAlgorithmParams.PRODUCT) {
+            wrapper.eq(AdPricingStar::getTargetType, AdStarAlgorithmParams.PRODUCT);
+        } else if (targetType == AdStarAlgorithmParams.STORE) {
+            wrapper.and(w -> w.eq(AdPricingStar::getTargetType, AdStarAlgorithmParams.STORE)
+                    .or().isNull(AdPricingStar::getTargetType));
+        } else {
+            throw new BusinessException(422, "推廣對象參數無效");
+        }
     }
 
     @Override
@@ -180,6 +199,8 @@ public class AdPricingStarServiceImpl extends
         if (product) {
             // 商品维度全天口径：格子=商圈×日期，无餐段可售时段/餐段折扣/多时段梯度折扣。
             requireProductAllDay(request);
+            // 商品维度屏蔽主体是集团，门店名单在该口径下不可能命中，禁止落库。
+            requireProductBlockList(request);
         }
         entity.setTargetType(targetType);
         entity.setAlgoId(algorithm.getId());
@@ -249,6 +270,29 @@ public class AdPricingStarServiceImpl extends
     private static int resolveTargetType(AdAlgorithm algorithm) {
         Integer target = AdStarAlgorithmParams.starTargetType(algorithm);
         return target == null ? AdStarAlgorithmParams.STORE : target;
+    }
+
+    /**
+     * 商品维度的屏蔽名单必须是集团键（前端把「屏蔽商家」换成「屏蔽集团」只是 UX，服务端才是边界）。
+     * <p>依据：商品无敌星星的订单归属「集团＋商品」且不选门店，购买链路只送 groupCode+productId，
+     * 因此门店键永远命中不了 {@code requireNotBlocked}——收下它等于配了一个静默失效的开关。
+     */
+    private void requireProductBlockList(AdPricingStarRequest request) {
+        if (request.getBlockList() == null) {
+            return;
+        }
+        for (Map<String, Object> entry : request.getBlockList()) {
+            Object groupCode = entry.get("groupCode");
+            Object storeCode = entry.get("storeCode");
+            boolean hasGroup = groupCode != null && !String.valueOf(groupCode).isBlank();
+            boolean hasStore = storeCode != null && !String.valueOf(storeCode).isBlank();
+            if (hasStore) {
+                throw new BusinessException(422, "商品維度屏蔽名單不支持門店，請改用屏蔽集團");
+            }
+            if (!hasGroup) {
+                throw new BusinessException(422, "商品維度屏蔽名單必須為集團");
+            }
+        }
     }
 
     /** 商品维度全天口径安全校验（前端隐藏只是 UX，服务端必须拒绝餐段配置写入库）。 */

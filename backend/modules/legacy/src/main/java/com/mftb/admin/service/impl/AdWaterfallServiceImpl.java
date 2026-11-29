@@ -1,5 +1,6 @@
 package com.mftb.admin.service.impl;
 
+import com.mftb.admin.service.support.AdOrganicAlgorithmParams;
 import com.mftb.admin.service.support.AdStarAlgorithmParams;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -189,7 +190,7 @@ public class AdWaterfallServiceImpl implements AdWaterfallService {
      *  同时包含 naturalAlgoId（如有），避免后续重复查询。 */
     private Map<String, AdAlgorithm> validateSlots(AdWaterfallRequest request) {
         int businessType = normalizeBusinessType(request.getBusinessType());
-        int contentType = normalizeContentType(request.getContentType(), businessType);
+        int contentType = normalizeContentType(request.getContentType(), businessType, request.getBizChannel());
         String displayMode = normalizeDisplayMode(request, businessType, contentType);
         validateConfiguration(request, businessType, contentType, displayMode);
 
@@ -227,18 +228,24 @@ public class AdWaterfallServiceImpl implements AdWaterfallService {
                 throw new BusinessException("算法不存在: " + algoCode);
             }
         }
-        if (businessType == BUSINESS_GROUP_BUY) {
-            // 团购：坑位算法按展示维度裁决（商品维度只能绑商品星星，门店维度拒绝商品星星）；
-            // 自然兜底仅门店维度可用且必须是门店兼容算法。
+        // 内容型频道（团购到店 / 超市百货）共用同一套维度裁决；纯美食外卖维持旧的门店型口径。
+        boolean contentChannel = businessType == BUSINESS_GROUP_BUY
+                || isSupermarketChannel(request.getBizChannel());
+        if (contentChannel) {
+            // 坑位算法按展示维度裁决（商品维度只能绑商品型星星，门店维度拒绝商品型星星）；
+            // 自然兜底必须是版本化自然算法，且推广对象与展示维度一致。
             for (String algoCode : slotAlgoCodes) {
                 AdStarAlgorithmParams.requireWaterfallDimension(algorithms.get(algoCode), contentType);
             }
             AdAlgorithm natural = algorithms.get(request.getNaturalAlgoId());
             if (natural != null) {
-                AdStarAlgorithmParams.requireStoreCompatible(natural);
+                if (!AdOrganicAlgorithmParams.isVersionedOrganic(natural)) {
+                    throw new BusinessException(422, "自然流量兜底必須是對應業務線的自然流量算法");
+                }
+                AdOrganicAlgorithmParams.requireWaterfallDimension(natural, contentType);
             }
         } else {
-            // 外卖：保持旧口径——坑位与自然兜底都不接受商品协议。
+            // 美食外卖：坑位与自然兜底都不接受商品协议。
             algorithms.values().forEach(AdStarAlgorithmParams::requireStoreCompatible);
         }
         return algorithms;
@@ -254,15 +261,23 @@ public class AdWaterfallServiceImpl implements AdWaterfallService {
         return value;
     }
 
-    private static int normalizeContentType(Integer value, int businessType) {
+    private static int normalizeContentType(Integer value, int businessType, String bizChannel) {
         int contentType = value == null ? CONTENT_STORE : value;
         if (contentType != CONTENT_STORE && contentType != CONTENT_PRODUCT) {
             throw new BusinessException(422, "非法的展示維度: " + value);
         }
-        if (contentType == CONTENT_PRODUCT && businessType != BUSINESS_GROUP_BUY) {
-            throw new BusinessException(422, "外賣到家不支持商品展示維度");
+        // 商品维度适用于两条内容型频道：团购到店、以及外卖到家下的超市百货（生鲜/百货 SKU）。
+        // 美食外卖仍是门店维度专属——它没有可独立推广的商品目录。
+        boolean productAllowed = businessType == BUSINESS_GROUP_BUY || isSupermarketChannel(bizChannel);
+        if (contentType == CONTENT_PRODUCT && !productAllowed) {
+            throw new BusinessException(422, "美食外卖不支持商品展示維度");
         }
         return contentType;
+    }
+
+    /** 内容型频道判定：团购到店业务线，或外卖到家下的超市百货频道。两者共用同一套商品维度规则。 */
+    private static boolean isSupermarketChannel(String bizChannel) {
+        return "supermarket".equalsIgnoreCase(bizChannel == null ? "" : bizChannel.trim());
     }
 
     /** 团购旧记录未保存模式时沿用类目模式（与前端 getDisplayCategoryMode 归一边齐）；外卖不强制。 */
@@ -293,7 +308,8 @@ public class AdWaterfallServiceImpl implements AdWaterfallService {
                     : DELIVERY_BIZ_CHANNELS.contains(channel);
             if (!legal) throw new BusinessException(422, "非法的業務頻道: " + channel);
         }
-        if (businessType != BUSINESS_GROUP_BUY) return;
+        // 内容配置校验覆盖团购到店与超市百货（两者都是内容型频道）；纯美食外卖不适用。
+        if (businessType != BUSINESS_GROUP_BUY && !isSupermarketChannel(request.getBizChannel())) return;
 
         List<AdWaterfallRequest.SlotItem> slots = request.getSlots() == null ? List.of() : request.getSlots();
         List<String> fallbackCategories = normalizeFallbackCategories(request.getFallbackCategoryIds());
@@ -302,17 +318,15 @@ public class AdWaterfallServiceImpl implements AdWaterfallService {
         switch (displayMode) {
             case "algorithm" -> {
                 if (contentType == CONTENT_PRODUCT) {
-                    // 商品维度没有门店型自然流量可兜：禁自然兜底，必须配商品类目兜底。
-                    if (StringUtils.hasText(request.getNaturalAlgoId())) {
-                        throw new BusinessException(422, "商品維度不支持自然流量兜底，請改用商品類目兜底");
-                    }
-                    if (fallbackCategories.isEmpty()) {
-                        throw new BusinessException(422, "商品維度算法提供模式必須配置商品類目兜底");
+                    // 商品维度算法提供：改用商品自然流量兜底（不再要求商品类目兜底，也不禁用自然）。
+                    if (!StringUtils.hasText(request.getNaturalAlgoId())) {
+                        throw new BusinessException(422, "商品維度算法提供必須選擇自然流量兜底算法");
                     }
                 }
             }
             case "category" -> {
-                if (!slots.isEmpty()) throw new BusinessException(422, "類目模式不能配置算法坑位");
+                // 类目模式 = 展示分类划定内容范围 + 广告坑位（坑位与排序解耦），因此允许配置坑位；
+                // 坑位引用的算法仍由 requireWaterfallDimension 按展示维度裁决，不在此处放宽。
                 if (fallbackCategories.isEmpty()) throw new BusinessException(422, "類目模式必須至少選擇一個類目");
             }
             case "custom" -> {
@@ -394,7 +408,7 @@ public class AdWaterfallServiceImpl implements AdWaterfallService {
         entity.setRemark(request.getRemark());
         // 团购维度/内容配置：校验已在 validateSlots 完成，这里只落归一后的值。
         int businessType = normalizeBusinessType(request.getBusinessType());
-        int contentType = normalizeContentType(request.getContentType(), businessType);
+        int contentType = normalizeContentType(request.getContentType(), businessType, request.getBizChannel());
         entity.setBusinessType(businessType);
         entity.setContentType(contentType);
         entity.setDisplayCategoryMode(normalizeDisplayMode(request, businessType, contentType));

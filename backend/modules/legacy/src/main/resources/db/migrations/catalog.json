@@ -2331,6 +2331,38 @@
       "author": "Qoder"
     },
     {
+      "versionKey": "doc:ad-prd-v1.0",
+      "module": "doc",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "docSchemaMigrationInitializer",
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "350_doc_ad_prd.sql"
+      ],
+      "dependencies": [
+        "doc:system-plan-v1.0"
+      ],
+      "intent": "需求文档库（广告 PRD）：doc_ad_prd 一广告一文档 + doc_ad_prd_version 版本快照/变更记录",
+      "author": "Qoder",
+      "comment": "契约由 DocAdPrdSchema 从 350 脚本切片派生（与 298 系统方案库同构）；正文为 MEDIUMTEXT HTML，保存侧限 8MB；row_version 乐观锁防并发覆盖；版本只增不删，回滚以历史内容生成新版本。"
+    },
+    {
+      "versionKey": "doc:menu:v1.4",
+      "module": "doc",
+      "phase": "MENU_SEED",
+      "executionType": "JAVA",
+      "executor": "docSchemaMigrationInitializer",
+      "status": "ACTIVE",
+      "dependencies": [
+        "doc:ad-prd-v1.0",
+        "doc:menu:v1.3"
+      ],
+      "intent": "新增顶级菜单「需求文档库」（doc-prd-library → /doc-prd-library，ProfileOutlined，sort=1）+ 文档中心目录整合（知識閱讀/方案治理/技術資產三目录收纳八个叶子）",
+      "author": "Qoder",
+      "comment": "旧菜单 task 每次启动重放会把叶子拍平回顶级，v1.4 任务在 run() 末尾无条件重放对齐（幂等活逻辑，与 normalizeSystems 同法）；目录 type=1 由 my-tree 按可见子菜单保留、不需自身授权；doc-plans 图标改 FileDoneOutlined 消除与 doc-library 的同系统图标重复。"
+    },
+    {
       "versionKey": "doc:archive-v1.0",
       "module": "doc",
       "phase": "MODULE_STRUCTURE",

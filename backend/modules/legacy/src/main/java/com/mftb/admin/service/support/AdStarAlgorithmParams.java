@@ -28,6 +28,8 @@ public final class AdStarAlgorithmParams {
     public static final int STORE = 1;
     public static final int PRODUCT = 2;
     public static final int GROUP_BUY_BUSINESS = 2;
+    /** 外卖到家业务范围：超市百货的商品维度定价/坑位需要商品型星星，因此商品型算法不再只属于团购。 */
+    public static final int DELIVERY_BUSINESS = 1;
     private static final int MAX_REVISION = Integer.MAX_VALUE - 1;
     private static final ObjectMapper JSON = new ObjectMapper()
             .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
@@ -70,8 +72,10 @@ public final class AdStarAlgorithmParams {
         int target = integer(node.get("targetType"), STORE, PRODUCT);
         int revision = integer(node.get("revision"), 0, MAX_REVISION);
         JsonNode businesses = node.get("applicableBusinessTypes");
+        // 业务范围只允许单一取值，且必须是已登记的两条业务线之一：
+        // 混填 [1,2] 会让「一条算法只对应一个业务+对象」的前提失效，坑位维度裁决随之不可判定。
         if (businesses == null || !businesses.isArray() || businesses.size() != 1
-                || integer(businesses.get(0), GROUP_BUY_BUSINESS, GROUP_BUY_BUSINESS) != GROUP_BUY_BUSINESS) throw invalid();
+                || integer(businesses.get(0), DELIVERY_BUSINESS, GROUP_BUY_BUSINESS) < DELIVERY_BUSINESS) throw invalid();
         JsonNode rules = node.get(target == PRODUCT ? "productRules" : "storeRules");
         if (rules == null || !rules.isObject() || node.has(target == PRODUCT ? "storeRules" : "productRules")) throw invalid();
         Set<String> fields = target == PRODUCT ? PRODUCT_KEYS : STORE_KEYS;

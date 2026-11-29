@@ -87,6 +87,8 @@ function PromotionSlotConfigForm() {
   const [algoSlots, setAlgoSlots] = useState<AlgoSlotDraft[]>([])
   const [fallbackCategoryIds, setFallbackCategoryIds] = useState<string[]>([])
   const [fixedSlots, setFixedSlots] = useState<FixedContentSlot[]>([])
+  /** 团购自定义模式：是否启用自然流量算法（关=按导入/新增顺序，开=按自然流量算法排序） */
+  const [customNaturalOn, setCustomNaturalOn] = useState(false)
   /** 草稿归属 key（表单页 <-> 坑位页传递用） */
   const [draftKey, setDraftKey] = useState<string>(() => {
     if (localIdParam) return localKey(localIdParam)
@@ -109,16 +111,24 @@ function PromotionSlotConfigForm() {
   const supportsContentConfig = isGroupBuy || isSupermarket
   const catalogChannel = isSupermarket ? 'supermarket' : 'groupBuy'
   const useAlgorithmSlots = !supportsContentConfig || displayCategoryMode === 'algorithm'
-  /** 商品维度（仅团购）：坑位只能绑商品星星，兜底改用商品类目，不支持门店型自然流量。 */
-  const isProductDimension = isGroupBuy && contentType === 'product'
+  /**
+   * 是否携带广告坑位。不能等同于 useAlgorithmSlots：内容型频道的「类目模式」同样要配广告坑位
+   * （坑位与排序解耦），而 useAlgorithmSlots 还承担着「模式=算法提供」这一语义，
+   * 直接放宽会让 displayCategoryMode 被写成 algorithm、类目与固定内容被清空。
+   */
+  const hasAdSlots = useAlgorithmSlots || (supportsContentConfig && displayCategoryMode === 'category')
+  /** 商品维度（团购到店 / 超市百货）：坑位只能绑商品型星星，兜底用对应业务线的商品计分自然算法。 */
+  const isProductDimension = supportsContentConfig && contentType === 'product'
+  /** 内容型频道对应的业务线编码：算法候选必须按业务线隔离，否则超市能选到团购算法。 */
+  const contentBusinessType = isGroupBuy ? AdBusinessType.GROUP_BUY : AdBusinessType.DELIVERY
   /** 内容型频道（团购/超市百货）且非算法模式（分类/自定义）：走本地扩展保存 */
   const contentCategoryMode = supportsContentConfig && displayCategoryMode !== 'algorithm'
   /** 固定展示内容仅「自定义」模式可用；「门店类目/商品类目」只允许选择分类 */
   const showFixedContentCard = supportsContentConfig && displayCategoryMode === 'custom'
   /** 左列是否有内容卡片 */
   const leftHasCard = showFixedContentCard || useAlgorithmSlots
-  /** 手机模型仅算法提供/自定义模式展示，门店类目/商品类目模式不展示 */
-  const showMobilePreview = !(supportsContentConfig && displayCategoryMode === 'category')
+  /** 手机模型预览已按用户口径整体取消（团购/超市/美食外卖均不展示） */
+  const showMobilePreview = false
 
   const applyDraft = useCallback((d: WaterfallDraft) => {
     const mode = getDisplayCategoryMode(d)
@@ -167,9 +177,10 @@ function PromotionSlotConfigForm() {
     const query: Parameters<typeof fetchAdAlgorithms>[0] = { page: 1, size: 200, status: 1 }
     if (supportsContentConfig && brand) query.brand = brand
     if (isProductDimension) {
-      // 商品维度只列商品类无敌星星：后端对不传 targetType 的旧消费者默认隐藏商品记录，必须显式声明。
+      // 商品维度只列商品型无敌星星：后端对不传 targetType 的旧消费者默认隐藏商品记录，必须显式声明；
+      // 业务线也要显式带上，否则超市百货的商品维度会列到团购到店建的商品算法。
       query.algoType = AlgorithmType.INVINCIBLE_STAR
-      query.businessType = AdBusinessType.GROUP_BUY
+      query.businessType = contentBusinessType
       query.targetType = StarTarget.PRODUCT
     }
     fetchAdAlgorithms(query)
@@ -179,7 +190,7 @@ function PromotionSlotConfigForm() {
       })
       .catch(() => { /* 保留降级空选项 */ })
     return () => { active = false }
-  }, [supportsContentConfig, brand, isProductDimension])
+  }, [supportsContentConfig, brand, isProductDimension, contentBusinessType])
 
   /** 团购分类：类目/自定义模式用分类兜底；商品维度算法模式也以商品类目兜底，同样需要类目候选 */
   useEffect(() => {
@@ -202,8 +213,31 @@ function PromotionSlotConfigForm() {
     return () => { active = false }
   }, [supportsContentConfig, useAlgorithmSlots, contentType, fallbackCategoryIds, fixedSlots, brand, sortMode, catalogChannel])
 
-  /** 自然流量兜底算法选项（算法库 algoType=7） */
-  const naturalAlgoOptions = useMemo(() => algorithmOptions.filter(a => a.type === NATURAL_ALGORITHM_TYPE), [algorithmOptions])
+  /** 内容型频道自然兜底候选：算法库 → 对应业务线 → 自然流量 → 门店/商品计分，按维度精确取数（门店只列门店、商品只列商品） */
+  const [contentNaturalOptions, setContentNaturalOptions] = useState<AlgorithmOption[]>([])
+  useEffect(() => {
+    if (!supportsContentConfig || !brand) { setContentNaturalOptions([]); return }
+    let active = true
+    fetchAdAlgorithms({
+      page: 1, size: 200, status: 1, brand,
+      algoType: AlgorithmType.ORGANIC_TRAFFIC,
+      businessType: contentBusinessType,
+      targetType: contentType === 'product' ? StarTarget.PRODUCT : StarTarget.STORE,
+    })
+      .then(res => {
+        if (active) setContentNaturalOptions((res.records ?? [])
+          .filter(a => a.algoCode)
+          .map(a => ({ label: a.algoName, value: a.algoCode as string, type: a.algoType, brand: a.brand as string | undefined })))
+      })
+      .catch(() => { if (active) setContentNaturalOptions([]) })
+    return () => { active = false }
+  }, [supportsContentConfig, contentBusinessType, brand, contentType])
+
+  /** 自然流量兜底算法选项：内容型频道（团购/超市）取维度化候选，美食外卖取通用列表中的 type7 */
+  const naturalAlgoOptions = useMemo(
+    () => supportsContentConfig ? contentNaturalOptions : algorithmOptions.filter(a => a.type === NATURAL_ALGORITHM_TYPE),
+    [supportsContentConfig, contentNaturalOptions, algorithmOptions])
+
   /** 自然流量兜底算法下拉选项：名称后展示算法ID */
   const naturalAlgoDisplayOptions = useMemo(() => naturalAlgoOptions.map(a => ({ label: `${a.label}（${a.value}）`, value: a.value })), [naturalAlgoOptions])
 
@@ -255,7 +289,7 @@ function PromotionSlotConfigForm() {
       status: strategyStatus,
       naturalAlgoId: useAlgorithmSlots ? naturalAlgoId ?? null : null,
       naturalAlgoName: useAlgorithmSlots ? naturalAlgoName : undefined,
-      algoSlots: useAlgorithmSlots ? algoSlots : [],
+      algoSlots: hasAdSlots ? algoSlots : [],
       fallbackCategoryIds: useAlgorithmSlots ? [] : fallbackCategoryIds,
       fixedSlots: useAlgorithmSlots ? [] : fixedSlots,
       businessConfirmed: true,
@@ -400,31 +434,31 @@ function PromotionSlotConfigForm() {
     if (importBusyRef.current) return
     try {
       const values = await form.validateFields()
-      if (useAlgorithmSlots && !isProductDimension && !naturalAlgoId) { message.warning(t('promotionSlotConfig:fallbackAlgoRequired')); return }
+      // 自然兜底是否必填：内容型频道(团购/超市)=算法提供/类目恒需、自定义仅在启用自然时需；美食外卖=算法模式需
+      const naturalActive = supportsContentConfig ? (displayCategoryMode !== 'custom' || customNaturalOn) : useAlgorithmSlots
+      if (naturalActive && !naturalAlgoId) { message.warning(t('promotionSlotConfig:fallbackAlgoRequired')); return }
       if (contentCategoryMode && displayCategoryMode === 'category' && fallbackCategoryIds.length === 0) { message.warning(t('promotionSlotConfig:categoryFallbackRequired')); return }
-      // 商品维度算法模式以商品类目兜底（与后端校验同口径）
-      if (isProductDimension && useAlgorithmSlots && fallbackCategoryIds.length === 0) { message.warning(t('promotionSlotConfig:productCategoryFallbackRequired')); return }
       // 自定义模式不提供分类兜底，必须至少配置一个启用的固定展示内容（待第二阶段迁入 i18n）
       if (contentCategoryMode && displayCategoryMode === 'custom' && !fixedSlots.some(s => s.status === 1)) { message.warning('請至少配置一個啟用的門店／商品坑位'); return }
       setSaving(true)
 
-      if (isGroupBuy) {
-        // 团购：全量走后端——业务线/展示维度/内容来源/类目兜底/固定内容已落 biz_ad_waterfall，
+      if (isGroupBuy || isSupermarket) {
+        // 团购/超市百货：全量走后端——业务线/展示维度/内容来源/类目兜底/固定内容落 biz_ad_waterfall，
         // 前端校验不是安全边界，维度匹配与模式一致性由后端 validateSlots 再裁决。
         const request: WaterfallStrategyRequest = {
           strategyName: values.promotionName,
           brand: values.app,
-          businessType: BUSINESS_TYPE_CODE.groupBuy,
+          businessType: isGroupBuy ? BUSINESS_TYPE_CODE.groupBuy : BUSINESS_TYPE_CODE.delivery,
           contentType: CONTENT_TYPE_CODE[contentType],
           displayCategoryMode,
           layoutColumns,
-          bizChannel: 'groupBuy',
+          bizChannel: isGroupBuy ? 'groupBuy' : 'supermarket',
           sortMode,
           filterDislike: filterDislike ? 1 : 2,
           status: isServer ? undefined : 1,
-          naturalAlgoId: useAlgorithmSlots && !isProductDimension ? naturalAlgoId ?? null : null,
-          slots: useAlgorithmSlots ? algoSlots.map(item => ({ slotPosition: item.position, algoId: item.algorithmId, status: item.status })) : [],
-          fallbackCategoryIds: displayCategoryMode === 'category' || (isProductDimension && useAlgorithmSlots) ? fallbackCategoryIds : [],
+          naturalAlgoId: naturalActive ? naturalAlgoId ?? null : null,
+          slots: hasAdSlots ? algoSlots.map(item => ({ slotPosition: item.position, algoId: item.algorithmId, status: item.status })) : [],
+          fallbackCategoryIds: displayCategoryMode === 'category' ? fallbackCategoryIds : [],
           fixedSlots: displayCategoryMode === 'custom'
             ? fixedSlots.map(s => ({ slotPosition: s.position, itemId: s.itemId, itemName: s.itemName, categoryId: s.categoryId, categoryName: s.categoryName, stock: s.stock, status: s.status }))
             : [],
@@ -641,7 +675,7 @@ function PromotionSlotConfigForm() {
             <div>
               <div style={{ fontSize: 13, color: '#595959', marginBottom: 8 }}>{t('promotionSlotConfig:displayDimension')}</div>
               <Radio.Group name="waterfall-dimension" aria-label={t('promotionSlotConfig:displayDimension')} value={contentType} disabled={isDetailMode || importing} onChange={e => handleChangeContentType(e.target.value as WaterfallContentType)}>
-                {CONTENT_TYPE_OPTIONS.map(o => <Radio.Button key={o.value} value={o.value}>{t(o.labelKey)}</Radio.Button>)}
+                {CONTENT_TYPE_OPTIONS.filter(o => supportsContentConfig || o.value === 'store').map(o => <Radio.Button key={o.value} value={o.value}>{t(o.labelKey)}</Radio.Button>)}
               </Radio.Group>
             </div>
           )}
@@ -653,24 +687,26 @@ function PromotionSlotConfigForm() {
               </Radio.Group>
             </div>
           )}
-          <div>
-            <div style={{ fontSize: 13, color: '#595959', marginBottom: 8 }}>
-              {t('promotionSlotConfig:filterDislike')}
-              {/* 过滤逻辑已改为降权排序，文案待第二阶段迁入 i18n */}
-              <Popover content={<div style={{ maxWidth: 300, fontSize: 12, lineHeight: '20px', color: '#595959' }}>開啟後，用戶進入 APP 時，若推廣商家是用戶此前標記為「不喜歡」的商家，系統將自動降低排序，展示在瀑布流末尾。</div>} trigger="hover">
-                <QuestionCircleOutlined style={{ color: '#8c8c8c', fontSize: 13, cursor: 'pointer', marginLeft: 6 }} />
-              </Popover>
+          {/* 内容型频道商品维度不提供「过滤用户不喜欢」（2026-11-28 用户口径） */}
+          {!(supportsContentConfig && contentType === 'product') && (
+            <div>
+              <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 8 }}>
+                {t('promotionSlotConfig:filterDislike')}
+                <Popover content={<div style={{ maxWidth: 300, fontSize: 12, lineHeight: '20px', color: 'var(--text-2)' }}>{t('promotionSlotConfig:filterDislikePopover')}</div>} trigger="hover">
+                  <QuestionCircleOutlined style={{ color: 'var(--text-3)', fontSize: 13, cursor: 'pointer', marginLeft: 6 }} />
+                </Popover>
+              </div>
+              <Switch aria-label={t('promotionSlotConfig:filterDislike')} checked={filterDislike} disabled={isDetailMode || importing} checkedChildren={t('promotionSlotConfig:enabled')} unCheckedChildren={t('promotionSlotConfig:disabled')} onChange={c => { setFilterDislike(c); setHasUnsavedChanges(true) }} />
             </div>
-            <Switch aria-label={t('promotionSlotConfig:filterDislike')} checked={filterDislike} disabled={isDetailMode || importing} checkedChildren={t('promotionSlotConfig:enabled')} unCheckedChildren={t('promotionSlotConfig:disabled')} onChange={c => { setFilterDislike(c); setHasUnsavedChanges(true) }} />
-          </div>
+          )}
           {/* 自然流量兜底算法提前到绑定区之前：与展示佈局／過濾不喜歡／交互式推薦算法同排四配置（2026-11-25 用户口径）。 */}
           {!supportsContentConfig && (
             <div>
-              <div style={{ fontSize: 13, color: '#595959', marginBottom: 8 }}>
-                <span style={{ color: '#FF4D4F', marginRight: 4 }}>*</span>
+              <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 8 }}>
+                <span style={{ color: 'var(--danger)', marginRight: 4 }}>*</span>
                 {t('promotionSlotConfig:naturalFallback')}
-                <Popover content={<div style={{ maxWidth: 320, fontSize: 12, lineHeight: '20px', color: '#595959' }}>{t('promotionSlotConfig:naturalFallbackPopover')}</div>} trigger="hover">
-                  <QuestionCircleOutlined style={{ color: '#8c8c8c', fontSize: 13, cursor: 'pointer', marginLeft: 6 }} />
+                <Popover content={<div style={{ maxWidth: 320, fontSize: 12, lineHeight: '20px', color: 'var(--text-2)' }}>{t('promotionSlotConfig:naturalFallbackPopover')}</div>} trigger="hover">
+                  <QuestionCircleOutlined style={{ color: 'var(--text-3)', fontSize: 13, cursor: 'pointer', marginLeft: 6 }} />
                 </Popover>
               </div>
               <Select
@@ -683,10 +719,12 @@ function PromotionSlotConfigForm() {
               <div style={{ fontSize: 12, color: '#8c8c8c', marginTop: 6 }}>{t('promotionSlotConfig:naturalFallbackHint')}</div>
             </div>
           )}
-          {/* 相似推荐场景绑定：独立 PUT 保存，不并入瀑布流基础保存请求。 */}
-          <WaterfallBinding waterfallId={isServer ? Number(editIdParam) : undefined} brand={brand}
-            businessType={isGroupBuy ? 2 : 1} bizChannel={isGroupBuy ? 3 : bizChannel === 'supermarket' ? 2 : 1}
-            contentType={contentType} columns={layoutColumns} readOnly={isDetailMode || importing} />
+          {/* 相似推荐场景绑定：内容型频道（团购/超市）改造页不展示交互式推荐算法（2026-11-28 用户口径）。 */}
+          {!supportsContentConfig && (
+            <WaterfallBinding waterfallId={isServer ? Number(editIdParam) : undefined} brand={brand}
+              businessType={1} bizChannel={bizChannel === 'supermarket' ? 2 : 1}
+              contentType={contentType} columns={layoutColumns} readOnly={isDetailMode || importing} />
+          )}
           {supportsContentConfig && (
             <div>
               <label htmlFor="waterfall-display-category" style={{ display: 'block', fontSize: 13, color: '#595959', marginBottom: 8 }}>{t('promotionSlotConfig:displayCategory')}</label>
@@ -705,20 +743,53 @@ function PromotionSlotConfigForm() {
               <div style={{ fontSize: 12, color: '#8C8C8C', marginTop: 8 }}>{displayCategoryHint}</div>
             </div>
           )}
+          {/* 内容型频道自定义：启用自然流量算法开关（关=按导入/新增顺序，开=按自然流量算法排序） */}
+          {supportsContentConfig && displayCategoryMode === 'custom' && (
+            <div>
+              <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 8 }}>
+                {t('promotionSlotConfig:enableNaturalAlgo')}
+                <Popover content={<div style={{ maxWidth: 320, fontSize: 12, lineHeight: '20px', color: 'var(--text-2)' }}>{t('promotionSlotConfig:enableNaturalAlgoPopover')}</div>} trigger="hover">
+                  <QuestionCircleOutlined style={{ color: 'var(--text-3)', fontSize: 13, cursor: 'pointer', marginLeft: 6 }} />
+                </Popover>
+              </div>
+              <Switch aria-label={t('promotionSlotConfig:enableNaturalAlgo')} checked={customNaturalOn} disabled={isDetailMode || importing} checkedChildren={t('promotionSlotConfig:enabled')} unCheckedChildren={t('promotionSlotConfig:disabled')} onChange={c => { setCustomNaturalOn(c); setHasUnsavedChanges(true) }} />
+            </div>
+          )}
+          {/* 内容型频道：自然流量兜底算法（算法提供/类目恒显；自定义仅启用时显示） */}
+          {supportsContentConfig && (displayCategoryMode !== 'custom' || customNaturalOn) && (
+            <div>
+              <div style={{ fontSize: 13, color: '#595959', marginBottom: 8 }}>
+                <span style={{ color: '#FF4D4F', marginRight: 4 }}>*</span>
+                {t('promotionSlotConfig:naturalFallback')}
+                <Popover content={<div style={{ maxWidth: 320, fontSize: 12, lineHeight: '20px', color: '#595959' }}>{t('promotionSlotConfig:naturalFallbackPopover')}</div>} trigger="hover">
+                  <QuestionCircleOutlined style={{ color: 'var(--text-3)', fontSize: 13, cursor: 'pointer', marginLeft: 6 }} />
+                </Popover>
+              </div>
+              <Select
+                aria-label={t('promotionSlotConfig:naturalFallback')}
+                value={naturalAlgoId}
+                onChange={(val) => { setNaturalAlgoId(val); setNaturalAlgoName(algorithmOptions.find(a => a.value === val)?.label); setHasUnsavedChanges(true) }}
+                placeholder={t('promotionSlotConfig:selectFallbackAlgo')} allowClear showSearch optionFilterProp="label"
+                style={{ width: '100%' }} disabled={isDetailMode || importing || !brand}
+                options={naturalAlgoDisplayOptions}
+              />
+              <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 6 }}>{t('promotionSlotConfig:naturalFallbackHint')}</div>
+            </div>
+          )}
         </div>
         {/* 分类兜底：仅「门店类目 / 商品类目」模式，分类即唯一内容来源（无固定展示内容） */}
         {supportsContentConfig && displayCategoryMode === 'category' && (
           <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid #f0f0f0' }}>
             <div style={{ maxWidth: 520 }}>
               <div style={{ fontSize: 13, color: '#595959', marginBottom: 8 }}>
-                {t('promotionSlotConfig:categoryFallback')}
+                {t('promotionSlotConfig:displayCategoryFilter')}
                 <Tag color="orange" style={{ margin: '0 0 0 8px' }}>{t('promotionSlotConfig:requiredFallback')}</Tag>
               </div>
               <Select
                 mode="multiple"
                 allowClear
                 disabled={isDetailMode || importing || !brand}
-                aria-label={t('promotionSlotConfig:categoryFallback')}
+                aria-label={t('promotionSlotConfig:displayCategoryFilter')}
                 style={{ width: '100%' }}
                 placeholder={t(contentType === 'store' ? 'promotionSlotConfig:selectStoreCategories' : 'promotionSlotConfig:selectProductCategories')}
                 value={fallbackCategoryIds}
@@ -738,7 +809,54 @@ function PromotionSlotConfigForm() {
         )}
       </div>
 
-      {(leftHasCard || showMobilePreview) && (
+      {/* 内容型频道：展示位算法列表（算法提供 / 门店类目 / 商品类目） */}
+      {supportsContentConfig && (displayCategoryMode === 'algorithm' || displayCategoryMode === 'category') && (
+        <div style={cardShellStyle}>
+          {cardTitle(<AppstoreOutlined style={{ fontSize: 14, color: 'var(--warning)' }} />, 'var(--warning-soft)', t('promotionSlotConfig:slotAlgoList'))}
+          {!isDetailMode && (
+            <div className="action-section">
+              <div className="action-section-right">
+                <Button type="primary" icon={<PlusOutlined />} disabled={importing} onClick={handleGoSlots}>{t('promotionSlotConfig:addEditBtn')}</Button>
+              </div>
+            </div>
+          )}
+          <Table<AlgoSlotDraft> columns={algoColumns} dataSource={algoSlots} rowKey="position" size="small" pagination={false} scroll={{ y: 360 }} locale={{ emptyText: t('promotionSlotConfig:noConfiguredSlot') }} />
+        </div>
+      )}
+
+      {/* 内容型频道：固定展示内容配置（自定义，保留导入） */}
+      {supportsContentConfig && displayCategoryMode === 'custom' && (
+        <div style={cardShellStyle}>
+          {cardTitle(<AppstoreOutlined style={{ fontSize: 14, color: 'var(--warning)' }} />, 'var(--warning-soft)', t('promotionSlotConfig:fixedDisplayContent'), <Tag color="orange" style={{ margin: 0 }}>{t(contentType === 'store' ? 'promotionSlotConfig:contentTypeStore' : 'promotionSlotConfig:contentTypeProduct')}</Tag>)}
+          {!isDetailMode && (
+            <div className="action-section">
+              <div className="action-section-left">
+                <Space wrap>
+                  <Upload accept=".xlsx" maxCount={1} showUploadList={false} disabled={importing || !brand} beforeUpload={file => { void handleImport(file); return false }}>
+                    <Button className="btn-import" icon={<UploadOutlined />} loading={importing} disabled={!brand}>{t('promotionSlotConfig:batchImport')}</Button>
+                  </Upload>
+                  <Button icon={<DownloadOutlined />} onClick={handleDownloadTemplate}>{t('promotionSlotConfig:downloadImportTemplate')}</Button>
+                </Space>
+              </div>
+              <div className="action-section-right">
+                <Button type="primary" icon={<PlusOutlined />} disabled={importing} onClick={handleGoSlots}>{t('promotionSlotConfig:addEditBtn')}</Button>
+              </div>
+            </div>
+          )}
+          {!isDetailMode && <div style={{ fontSize: 12, color: 'var(--text-3)', lineHeight: '20px', marginBottom: 12 }}>{t('promotionSlotConfig:importHint')}</div>}
+          {importIssues.length > 0 && !isDetailMode && (
+            <Alert type="error" showIcon style={{ marginBottom: 12 }} message={t('promotionSlotConfig:importRejected', { count: importIssues.length })}
+              description={<ul style={{ margin: 0, paddingLeft: 20, maxHeight: 160, overflowY: 'auto' }}>{importIssues.map((issue, index) => (
+                <li key={`${issue.row}-${issue.code}-${index}`}>{issue.row > 0 ? t('promotionSlotConfig:importRow', { row: issue.row }) : ''}{issue.itemId ? ` ${issue.itemId}：` : ''}{t(`promotionSlotConfig:importIssue_${issue.code}`)}</li>
+              ))}</ul>}
+            />
+          )}
+          <Table<FixedContentSlot> columns={fixedColumns} dataSource={fixedSlots} rowKey="position" size="small" pagination={false} scroll={{ y: 360 }} locale={{ emptyText: t('promotionSlotConfig:noFixedSlot') }} />
+        </div>
+      )}
+
+      {/* 美食外卖：保留原有坑位列表（手机预览已全局取消） */}
+      {!supportsContentConfig && (leftHasCard || showMobilePreview) && (
       <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: leftHasCard ? 'flex-start' : 'center' }}>
         {leftHasCard && (
         <div style={{ flex: '1 1 480px', minWidth: 0 }}>

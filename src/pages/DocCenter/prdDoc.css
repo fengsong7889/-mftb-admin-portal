@@ -1,0 +1,236 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+/* 需求文档库 · 界面版 PRD 文档版式（列表页/详情页/编辑页共用）
+   色值全部走主题令牌，深浅色主题自动适配；截图纸张感用 surface-2 + card-outline。 */
+
+/* ── 详情页布局：左侧目录 + 右侧文档纸面 ── */
+.prd-layout {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.prd-toc {
+  position: sticky;
+  top: 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-3);
+  border-radius: 12px;
+  box-shadow: var(--shadow-1);
+  padding: 14px 0;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+.prd-toc-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  border-bottom: 1px solid var(--border-2);
+  margin-bottom: 8px;
+}
+.prd-toc-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  border-left: 2px solid transparent;
+  padding: 6px 14px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, border-color 0.2s;
+}
+.prd-toc-item--sub { padding-left: 28px; font-size: 12px; color: var(--text-3); }
+.prd-toc-item:hover { background: var(--surface-hover); color: var(--text-1); }
+.prd-toc-item--active {
+  border-left-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+/* 目录滚动条走自身视觉语言 */
+.prd-toc::-webkit-scrollbar { width: 6px; }
+.prd-toc::-webkit-scrollbar-track { background: transparent; }
+.prd-toc::-webkit-scrollbar-thumb { background: var(--border-1); border-radius: 3px; }
+.prd-toc::-webkit-scrollbar-thumb:hover { background: var(--brand-hover); }
+
+/* ── 文档纸面 ── */
+.prd-paper {
+  background: var(--surface-2);
+  border: 1px solid var(--border-3);
+  border-radius: 12px;
+  box-shadow: var(--shadow-1);
+  padding: 36px 44px 48px;
+  min-width: 0;
+}
+.prd-cover {
+  text-align: center;
+  padding-bottom: 24px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--border-2);
+}
+.prd-cover-kicker {
+  display: inline-block;
+  font-size: 12px;
+  letter-spacing: 4px;
+  color: var(--brand);
+  border: 1px solid var(--brand-border);
+  background: var(--brand-soft);
+  border-radius: 999px;
+  padding: 3px 14px;
+  margin-bottom: 14px;
+}
+.prd-cover-title {
+  margin: 0 0 10px;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-1);
+  line-height: 1.4;
+}
+.prd-cover-sub { font-size: 13px; color: var(--text-3); }
+
+/* ── 正文排版 ── */
+.prd-doc { font-size: 13.5px; color: var(--text-1); line-height: 1.9; }
+.prd-doc h2 {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-1);
+  margin: 34px 0 14px;
+  padding: 8px 12px;
+  background: linear-gradient(90deg, var(--brand-soft), transparent 70%);
+  border-left: 3px solid var(--brand);
+  border-radius: 0 8px 8px 0;
+  scroll-margin-top: 80px;
+}
+.prd-doc h3 {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-1);
+  margin: 22px 0 10px;
+  scroll-margin-top: 80px;
+}
+.prd-doc h3::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--brand-hover);
+  margin-right: 8px;
+  vertical-align: 2px;
+}
+.prd-doc p { margin: 8px 0; }
+.prd-doc ul, .prd-doc ol { margin: 8px 0; padding-left: 24px; }
+.prd-doc li { margin: 4px 0; }
+.prd-doc strong { color: var(--text-1); }
+
+/* 字段/规则说明表 */
+.prd-doc table, .prd-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0 16px;
+  font-size: 12.5px;
+}
+.prd-doc th, .prd-table th {
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-weight: 600;
+  text-align: left;
+  padding: 8px 12px;
+  border: 1px solid var(--border-3);
+  white-space: nowrap;
+}
+.prd-doc td, .prd-table td {
+  padding: 8px 12px;
+  border: 1px solid var(--border-3);
+  color: var(--text-1);
+  vertical-align: top;
+  line-height: 1.7;
+}
+.prd-doc tbody tr:nth-child(even) td, .prd-table tbody tr:nth-child(even) td {
+  background: var(--surface-sunken);
+}
+
+/* 界面截图：带边框纸张感 + 图注 */
+.prd-doc figure, .prd-fig { margin: 16px 0 20px; text-align: center; }
+.prd-doc figure img, .prd-fig img {
+  max-width: 100%;
+  border: 1px solid var(--border-3);
+  border-radius: 8px;
+  box-shadow: var(--shadow-2);
+  background: var(--surface-2);
+}
+.prd-doc figcaption, .prd-fig figcaption {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* 规则提示块 */
+.prd-doc blockquote, .prd-rule {
+  margin: 14px 0;
+  padding: 10px 14px;
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border-soft);
+  border-left: 3px solid var(--warning);
+  border-radius: 0 8px 8px 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+
+/* 历史版本查看横幅 */
+.prd-version-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  margin-bottom: 16px;
+  border-radius: 8px;
+  background: var(--info-soft);
+  border: 1px solid var(--info-border);
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* 变更记录表内标签 */
+.prd-change-tag { white-space: nowrap; }
+
+/* 编辑页插图提示 */
+.prd-edit-hint {
+  font-size: 12px;
+  color: var(--text-3);
+  margin-top: 8px;
+  line-height: 1.7;
+}
+
+/* 窄屏：目录收为顶部横向滚动条 */
+@media (max-width: 1100px) {
+  .prd-layout { grid-template-columns: 1fr; }
+  .prd-toc {
+    position: static;
+    max-height: none;
+    display: flex;
+    overflow-x: auto;
+    padding: 8px;
+    gap: 4px;
+  }
+  .prd-toc-title { display: none; }
+  .prd-toc-item { white-space: nowrap; border-left: none; border-radius: 6px; }
+  .prd-toc-item--sub { display: none; }
+  .prd-toc-item--active { border-left: none; }
+  .prd-paper { padding: 24px 20px 32px; }
+}

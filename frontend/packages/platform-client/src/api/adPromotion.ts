@@ -330,6 +330,10 @@ export interface AdPricingStarQuery {
   algoId?: number
   brand?: string
   status?: number
+  /** 展示頻道（RecommendChannel）：4=團購到店；分欄查看時避免混入其他頻道 */
+  channel?: number
+  /** 推廣對象快照：1=門店（含改造前 NULL 存量）2=商品；不傳返回全部 */
+  targetType?: number
 }
 
 /** 計價配置分頁查詢 */

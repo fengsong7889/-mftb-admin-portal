@@ -78,19 +78,26 @@ const contentChannels = [
 ] as const
 
 describe('瀑布流布局及算法字段显示', () => {
-  it('相似推荐引用融入行为设置区，本地草稿不开放绑定且不污染正式草稿', async () => {
+  it('内容型频道撤掉交互式推荐算法绑定，本地草稿也不污染正式草稿', async () => {
     const draft = { ...emptyDraft('groupBuy', 'flashBee'), key: 'new_groupBuy_similar', strategyName: '相似推薦布局', displayCategoryMode: 'category' as const }
     writeDraft(draft)
     await act(async () => { renderForm('/promotion-slot-config-add?biz=groupBuy&draftKey=new_groupBuy_similar') })
-    // 2026-11-25 绑定区再精简：字段更名「交互式推薦算法」且非必填（開關+下拉同行），仍嵌於行為設置柵格内
+    // 2026-11-28 用户口径：团购/超市这类内容型频道的绑定区整体撤掉，自然兜底与广告坑位改在模块内配置
+    expect(screen.queryByRole('combobox', { name: '交互式推薦算法' })).not.toBeInTheDocument()
+    expect(screen.queryByText('請先保存為正式瀑布流記錄，再配置場景綁定。')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '保存綁定' })).not.toBeInTheDocument()
+    expect(readDraft(draft.key)).not.toHaveProperty('recommendation')
+    expect(readDraft(draft.key)?.algoSlots).toEqual([])
+  })
+
+  it('美食外卖仍保留交互式推荐算法绑定，位置在行为设置栅格内', async () => {
+    await act(async () => { renderForm('/promotion-slot-config-add?biz=delivery') })
     const selector = screen.getByRole('combobox', { name: '交互式推薦算法' })
     const behavior = screen.getByRole('switch', { name: zh.promotionSlotConfig.filterDislike }).parentElement!.parentElement!
     expect(behavior).toContainElement(selector)
     expect(screen.queryByText('詳情返回相似推薦')).not.toBeInTheDocument()
     expect(screen.getByText('請先保存為正式瀑布流記錄，再配置場景綁定。')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存綁定' })).not.toBeInTheDocument()
-    expect(readDraft(draft.key)).not.toHaveProperty('recommendation')
-    expect(readDraft(draft.key)?.algoSlots).toEqual([])
   })
   it('仅美食外卖显示展示布局，切换频道隐藏控件但保留布局值', async () => {
     await act(async () => { renderForm('/promotion-slot-config-add?biz=delivery') })
@@ -195,20 +202,22 @@ describe('团购瀑布流表单和路由往返', () => {
     expect(screen.queryByText(zh.promotionSlotConfig.colStore)).not.toBeInTheDocument()
   }, 60000)
 
-  it('门店类目模式只允许选择分类，不展示固定展示内容配置', async () => {
+  it('门店类目模式用展示分类过滤内容，保留展示位算法列表但不提供固定展示内容', async () => {
     const draft = { ...emptyDraft('groupBuy', 'flashBee'), key: 'new_groupBuy_category', strategyName: '驗證門店類目', displayCategoryMode: 'category' as const }
     writeDraft(draft)
     renderForm('/promotion-slot-config-add?biz=groupBuy&draftKey=new_groupBuy_category')
     await screen.findByDisplayValue('驗證門店類目')
-    // 门店类目：分类兜底必填且可多选
-    expect(screen.getByRole('combobox', { name: zh.promotionSlotConfig.categoryFallback })).toBeInTheDocument()
-    expect(screen.getByText(zh.promotionSlotConfig.requiredFallback)).toBeInTheDocument()
-    // 不支持固定展示内容：无导入、模板下载与新增/编辑入口
+    // 2026-11-28 用户口径：「分類兜底」更名「展示分類」，第一层只决定内容范围
+    expect(screen.getByRole('combobox', { name: zh.promotionSlotConfig.displayCategoryFilter })).toBeInTheDocument()
+    expect(screen.getAllByText(zh.promotionSlotConfig.requiredFallback).length).toBeGreaterThan(0)
+    // 类目模式同样要能配广告坑位：坑位与排序解耦，走展示位算法列表
+    expect(screen.getByText(zh.promotionSlotConfig.slotAlgoList)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /新增\/編輯/ })).toBeInTheDocument()
+    // 类目模式不提供固定展示内容与导入入口
     expect(screen.queryByText(zh.promotionSlotConfig.fixedDisplayContent)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /批量導入/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /新增\/編輯/ })).not.toBeInTheDocument()
     expect(screen.queryByText('整體排序')).not.toBeInTheDocument()
-    // 门店类目模式不展示手机模型
+    // 2026-11-28 用户口径：手机模型预览整体取消，配置区占满宽度
     expect(screen.queryByText('預覽')).not.toBeInTheDocument()
   }, 60000)
 
@@ -244,25 +253,37 @@ describe('团购瀑布流表单和路由往返', () => {
     expect(listLocalStrategies()).toHaveLength(0)
   }, 120000)
 
-  it('超市百货自定义模式只展示固定内容，不再提供排序与分类兜底', async () => {
-    const draft = { ...emptyDraft('delivery', 'flashBee'), key: 'new_delivery_superTest', strategyName: '验证超市', bizChannel: 'supermarket' as const, displayCategoryMode: 'custom' as const, contentType: 'product' as const, sortMode: 'sales' as const }
+  it('超市百货自定义模式用自然流量开关替代排序，保存走后端且不再写本地草稿', async () => {
+    // 超市百货已服务端化：后端只接受 businessType=1 的门店维度，商品维度不再可选（原本地草稿无此约束）
+    const draft = { ...emptyDraft('delivery', 'flashBee'), key: 'new_delivery_superTest', strategyName: '验证超市', bizChannel: 'supermarket' as const, displayCategoryMode: 'custom' as const, contentType: 'store' as const, sortMode: 'sales' as const }
     writeDraft(draft)
     renderForm('/promotion-slot-config-add?biz=delivery&draftKey=new_delivery_superTest')
     await screen.findByRole('button', { name: /批量導入/ })
     expect(screen.getByText('超市百貨')).toBeInTheDocument()
+    // 2026-11-28 用户口径：排序改单个开关——关闭=按新增/导入顺序，开启=选自然流量算法后按其排序
+    expect(screen.getByRole('switch', { name: zh.promotionSlotConfig.enableNaturalAlgo })).toBeInTheDocument()
     expect(screen.queryByText('整體排序')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText(zh.promotionSlotConfig.categoryFallback)).not.toBeInTheDocument()
-    // 自定义模式保留手机模型
-    expect(screen.getByText('預覽')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: zh.promotionSlotConfig.displayCategoryFilter })).not.toBeInTheDocument()
+    // 手机模型预览整体取消
+    expect(screen.queryByText('預覽')).not.toBeInTheDocument()
+    // 未启用自然流量算法时不该出现算法选择，避免"开关关着却必须选算法"
+    expect(screen.queryByRole('combobox', { name: zh.promotionSlotConfig.naturalFallback })).not.toBeInTheDocument()
+
     fireEvent.click(screen.getByRole('button', { name: /新增\/編輯/ }))
-    const search = await screen.findByRole('combobox', { name: '選擇商品' }, { timeout: 15000 })
-    await selectOption(search, 'SP1001')
+    // 目录按频道隔离：超市百货只能选到 channel=supermarket 的门店（MD1001 属团购到店）
+    const search = await screen.findByRole('combobox', { name: '選擇門店' }, { timeout: 15000 })
+    await selectOption(search, 'SM1001')
     fireEvent.click(screen.getByRole('button', { name: '1號位' }))
     fireEvent.click(screen.getByRole('button', { name: /應用並返回/ }))
     await screen.findByRole('button', { name: /批量導入/ })
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     await screen.findByText('已回到列表')
-    expect(listLocalStrategies()[0]).toMatchObject({ businessType: 'delivery', bizChannel: 'supermarket', sortMode: 'sales', contentType: 'product' })
+
+    // 超市已改为后端存储：请求带业务线=外卖到家 + 频道=超市，且不再往浏览器本地扩展存储写记录
+    const saved = vi.mocked(createWaterfall).mock.calls[0][0]
+    expect(saved).toMatchObject({ strategyName: '验证超市', businessType: 1, bizChannel: 'supermarket', contentType: 1, displayCategoryMode: 'custom' })
+    expect(saved.fixedSlots?.map(slot => slot.slotPosition)).toEqual([1])
+    expect(listLocalStrategies()).toHaveLength(0)
   }, 60000)
 
   it('主表单导入跨品牌整批拒绝，同品牌导入直接回显且可保存', async () => {
@@ -296,29 +317,31 @@ describe('团购瀑布流表单和路由往返', () => {
 })
 
 describe('团购商品维度算法提供模式', () => {
-  it('候选按 targetType=2 拉取，自然兜底换成商品类目兜底，缺类目时拦截保存', async () => {
+  it('候选按 targetType=2 拉取，兜底改用商品自然流量算法，缺算法时拦截保存', async () => {
     const draft = { ...emptyDraft('groupBuy', 'flashBee'), key: 'new_groupBuy_product_algo', strategyName: '驗證商品維度', displayCategoryMode: 'algorithm' as const, contentType: 'product' as const }
     writeDraft(draft)
     renderForm('/promotion-slot-config-add?biz=groupBuy&draftKey=new_groupBuy_product_algo')
     await screen.findByDisplayValue('驗證商品維度')
+    // 商品维度只能选「算法库 → 团购到店 → 自然流量 → 商品计分」的算法
     await waitFor(() => expect(fetchAdAlgorithms).toHaveBeenCalledWith(expect.objectContaining({ algoType: 1, businessType: 2, targetType: 2 })))
-    // 门店型自然流量不可用；商品类目兜底必填（文案待 i18n 接入后改读 zh 键）
-    expect(screen.queryByRole('combobox', { name: zh.promotionSlotConfig.naturalFallback })).not.toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '商品類目兜底' })).toBeInTheDocument()
+    // 2026-11-28 用户口径：商品维度与门店维度语义统一为「自然流量兜底算法」，不再用「商品类目兜底」
+    expect(screen.getByRole('combobox', { name: zh.promotionSlotConfig.naturalFallback })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: zh.promotionSlotConfig.productCategoryFallback })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
-    expect(await screen.findByText('請至少選擇一個商品類目兜底')).toBeInTheDocument()
+    expect(await screen.findByText(zh.promotionSlotConfig.fallbackAlgoRequired)).toBeInTheDocument()
     expect(createWaterfall).not.toHaveBeenCalled()
   }, 60000)
 
-  it('门店维度算法模式仍请求自然流量兜底候选且不带 targetType 参数', async () => {
+  it('门店维度算法模式请求门店自然流量候选，商品记录不得混入', async () => {
     const draft = { ...emptyDraft('groupBuy', 'flashBee'), key: 'new_groupBuy_store_algo', strategyName: '驗證門店維度', displayCategoryMode: 'algorithm' as const }
     writeDraft(draft)
     renderForm('/promotion-slot-config-add?biz=groupBuy&draftKey=new_groupBuy_store_algo')
     await screen.findByDisplayValue('驗證門店維度')
     await waitFor(() => expect(fetchAdAlgorithms).toHaveBeenCalled())
     const lastCall = vi.mocked(fetchAdAlgorithms).mock.calls.at(-1)?.[0]
-    expect(lastCall).not.toHaveProperty('targetType')
+    // 兜底候选必须与展示维度同口径：门店只列门店算法，靠后端 targetType 过滤而不是前端记得传
+    expect(lastCall).toMatchObject({ businessType: 2, targetType: 1 })
     expect(screen.getByRole('combobox', { name: zh.promotionSlotConfig.naturalFallback })).toBeInTheDocument()
-    expect(screen.queryByRole('combobox', { name: '商品類目兜底' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: zh.promotionSlotConfig.productCategoryFallback })).not.toBeInTheDocument()
   }, 60000)
 })

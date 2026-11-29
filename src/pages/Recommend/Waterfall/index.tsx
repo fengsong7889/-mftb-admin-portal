@@ -1,11 +1,13 @@
-import { useState, useMemo, useEffect, useRef } from 'react'
+import { useState, useMemo, useEffect, useCallback } from 'react'
 import { Button, Space, Table, Tag, Badge, Input, Select, Form, Modal, message, InputNumber, Switch, Descriptions, Divider, Card, Checkbox, Alert, Tabs } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
 import BrandTag from '@/components/BrandTag'
-import { PlusOutlined, SearchOutlined, ReloadOutlined, ArrowLeftOutlined, WalletOutlined } from '@ant-design/icons'
+import { PlusOutlined, SearchOutlined, ReloadOutlined, ArrowLeftOutlined, WalletOutlined, ExportOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useAuth } from '@/contexts/AuthContext'
+import { exportToCSV } from '@/utils/exportCSV'
 import { 
   AppType, 
   RecommendChannel, 
@@ -18,6 +20,7 @@ import {
   REGION_LABEL_KEY,
   ALGO_CARD_COLOR_MAP,
 } from '@mftb/contracts/recommendConstants'
+import { StarTarget } from '@mftb/contracts/starAlgorithm'
 import type { WaterfallSlotConfig } from '../types'
 import { fetchAdPricingList, updateAdPricingStatus, deleteAdPricing, fetchAdRevivePricingList, updateAdRevivePricingStatus, deleteAdRevivePricing, fetchAdHotPricingList, updateAdHotPricingStatus, deleteAdHotPricing, updateAdSignboardPricingStatus, deleteAdSignboardPricing, fetchAdSignboardPricingList, fetchAdTrafficPricingList, updateAdTrafficPricingStatus, deleteAdTrafficPricing, fetchAdTimeSlotPricingList, updateAdTimeSlotPricingStatus, deleteAdTimeSlotPricing, fetchAdAlgorithms, brandToAppType, type AdPricingStar, type AdPricingHot, type AdPricingTraffic, type AdPricingTimeSlot, type AdAlgorithm } from '@/api/adPromotion'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
@@ -68,7 +71,6 @@ const _CHANNEL_TO_BIZ: Record<number, string> = {
   [RecommendChannel.SUPERMARKET]: 'supermarket',
   [RecommendChannel.GROUP_BUY]: 'groupBuy',
 }
-const BIZ_CHANNEL_POOL = ['food', 'supermarket', 'groupBuy']
 
 const ALGORITHM_TYPE_COLOR: Record<AlgorithmType, string> = {
   [AlgorithmType.INVINCIBLE_STAR]: 'gold',
@@ -160,16 +162,38 @@ const toPricingRow = (vo: AdPricingStar, algoType: AlgorithmType): WaterfallSlot
 export default function Waterfall() {
   const navigate = useNavigate()
   const { t } = useTranslation()
-  const [searchParams] = useSearchParams()
+  const { hasPermission } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const bizTypeTab = searchParams.get('module') === 'groupBuy' ? 'groupBuy' : 'delivery'
   const urlType = searchParams.get('type') ? Number(searchParams.get('type')) as AlgorithmType : null
+  const selectedAlgorithmType = urlType != null && TAB_ALGORITHM_MAP[bizTypeTab].includes(urlType) ? urlType : null
+  const isGroupBuyStar = bizTypeTab === 'groupBuy' && selectedAlgorithmType === AlgorithmType.INVINCIBLE_STAR
+  const targetTab = isGroupBuyStar && searchParams.get('target') === 'product' ? 'product' : 'store'
   const [searchForm] = Form.useForm()
-  const [selectedAlgorithmType, setSelectedAlgorithmType] = useState<AlgorithmType | null>(urlType) // null = 卡片选择页
-  const [bizTypeTab, setBizTypeTab] = useState<string>('delivery') // 外賣到家 / 團購到店
-  // 使用 ref 同步追踪最新状态，避免异步回调中闭包值过期导致过滤失效
-  const selectedTypeRef = useRef<AlgorithmType | null>(urlType)
-  const bizTypeTabRef = useRef<string>('delivery')
   const [dataList, setDataList] = useState<WaterfallSlotConfig[]>([])
-  const [filteredData, setFilteredData] = useState<WaterfallSlotConfig[]>([])
+  /** 团购到店·无敌星星的定价行：由服务端按「頻道+推廣對象」切片，独立于六路合并的 dataList */
+  const [groupBuyStarRows, setGroupBuyStarRows] = useState<WaterfallSlotConfig[]>([])
+  const [searchValues, setSearchValues] = useState<Record<string, unknown>>({})
+  const [pagination, setPagination] = useState({ page: 1, size: 10 })
+
+  // URL 保存业务、广告类型和推广对象，返回、刷新及浏览器前后退不再落回外卖。
+  useEffect(() => {
+    searchForm.resetFields()
+    setSearchValues({})
+    setPagination(prev => ({ ...prev, page: 1 }))
+  }, [bizTypeTab, selectedAlgorithmType, targetTab, searchForm])
+
+  // 团购星星取服务端切片的行，其余沿用六路合并结果；客户端再过滤一次作为防御（接口未升级时也不会混排）。
+  const scopedData = useMemo(() => {
+    const base = isGroupBuyStar ? groupBuyStarRows : dataList
+    const allowed = TAB_BIZ_CHANNELS[bizTypeTab]
+    return base.filter(item =>
+      (selectedAlgorithmType == null || item.algorithmType === selectedAlgorithmType) &&
+      allowed.includes(item.bizChannel ?? '') &&
+      (!isGroupBuyStar || (item.starTargetType ?? StarTarget.STORE) ===
+        (targetTab === 'product' ? StarTarget.PRODUCT : StarTarget.STORE))
+    )
+  }, [dataList, groupBuyStarRows, bizTypeTab, selectedAlgorithmType, isGroupBuyStar, targetTab])
   const [modalVisible, setModalVisible] = useState(false)
   const [detailVisible, setDetailVisible] = useState(false)
   const [editingRecord, setEditingRecord] = useState<WaterfallSlotConfig | null>(null)
@@ -260,18 +284,25 @@ export default function Waterfall() {
         setDataList(list)
         // 缓存全量算法列表（排除金字招牌，只需标签不需坑位配置；algoCode 前缀 SFJZ 兜底过滤）
         setAllAlgorithms((algoRes.records ?? []).filter(a => !a.algoCode?.startsWith('SFJZ')))
-        // 使用 ref 获取最新状态，避免闭包值过期
-        const currentType = selectedTypeRef.current
-        const currentTab = bizTypeTabRef.current
-        const allowed = TAB_BIZ_CHANNELS[currentTab] || BIZ_CHANNEL_POOL
-        if (currentType != null) {
-          setFilteredData(list.filter(item => item.algorithmType === currentType && allowed.includes(item.bizChannel ?? '')))
-        } else {
-          setFilteredData(list)
-        }
       })
     return () => { mounted = false }
   }, [])
+
+  // 团购星星定价的行由服务端按频道+推广对象切片，避免前端 200 条上限把另一类记录挤掉
+  const reloadGroupBuyStarRows = useCallback(() => {
+    fetchAdPricingList({
+      page: 1, size: 500,
+      channel: RecommendChannel.GROUP_BUY,
+      targetType: targetTab === 'product' ? StarTarget.PRODUCT : StarTarget.STORE,
+    })
+      .then(res => setGroupBuyStarRows((res.records ?? []).map(vo => toPricingRow(vo, AlgorithmType.INVINCIBLE_STAR))))
+      .catch(() => { /* 静默请求：失败保留上一次结果，错误由统一拦截器提示 */ })
+  }, [targetTab])
+
+  useEffect(() => {
+    if (!isGroupBuyStar) { setGroupBuyStarRows([]); return }
+    reloadGroupBuyStarRows()
+  }, [isGroupBuyStar, reloadGroupBuyStarRows])
 
   // 业务频道选项（根据业务类型过滤）
   const bizChannelOptions = useMemo(() => {
@@ -281,21 +312,27 @@ export default function Waterfall() {
     return BIZ_CHANNEL_OPTIONS.filter(opt => opt.value !== 'groupBuy')
   }, [bizTypeTab])
 
-  // 点击卡片进入列表
+  // 点击卡片进入列表，团购星星默认进入门店推广。
   const handleSelectType = (type: AlgorithmType) => {
-    setSelectedAlgorithmType(type)
-    selectedTypeRef.current = type
-    const allowed = TAB_BIZ_CHANNELS[bizTypeTabRef.current] || BIZ_CHANNEL_POOL
-    setFilteredData(dataList.filter(item => item.algorithmType === type && allowed.includes(item.bizChannel ?? '')))
-    searchForm.resetFields()
+    setSearchParams({ module: bizTypeTab, type: String(type),
+      ...(bizTypeTab === 'groupBuy' && type === AlgorithmType.INVINCIBLE_STAR ? { target: 'store' } : {}) })
   }
 
-  // 返回卡片选择页
-  const handleBackToCards = () => {
-    setSelectedAlgorithmType(null)
-    selectedTypeRef.current = null
-    setFilteredData(dataList)
-    searchForm.resetFields()
+  const handleBackToCards = () => setSearchParams({ module: bizTypeTab })
+
+  const handleTargetChange = (target: string) => {
+    if (target !== 'store' && target !== 'product') return
+    setSearchParams({ module: bizTypeTab, type: String(AlgorithmType.INVINCIBLE_STAR), target })
+  }
+
+  const pricingFormPath = (record?: WaterfallSlotConfig, detail = false) => {
+    const params = new URLSearchParams({ type: String(selectedAlgorithmType), module: bizTypeTab })
+    if (isGroupBuyStar) {
+      params.set('target', record ? (record.starTargetType === StarTarget.PRODUCT ? 'product' : 'store') : targetTab)
+    }
+    if (record) params.set('id', String(record.source === 'api' ? -record.id : record.id))
+    if (detail) params.set('mode', 'detail')
+    return `/promotion-waterfall-add?${params.toString()}`
   }
   
   // 算法选择相关状态
@@ -308,14 +345,10 @@ export default function Waterfall() {
   const [merchantModalVisible, setMerchantModalVisible] = useState(false)
   const [regionLimit, _setRegionLimit] = useState<'limited' | 'unlimited'>('unlimited')
   
-  // 搜索处理
-  const handleSearch = (values: Record<string, unknown>) => {
-    // 基礎範圏：當前選中的廣告類型 + 當前業務類型（tab）允許的業務頻道
-    const allowed = TAB_BIZ_CHANNELS[bizTypeTab] || BIZ_CHANNEL_POOL
-    let result = dataList.filter(item =>
-      (selectedAlgorithmType == null || item.algorithmType === selectedAlgorithmType) &&
-      allowed.includes(item.bizChannel ?? '')
-    )
+  // 搜索只作用于当前业务和推广对象，不在重置后混回另一类定价。
+  const filteredData = useMemo(() => {
+    const values = searchValues
+    let result = scopedData
     
     // 配置ID搜索（按定價編號 pricingNo 模糊匹配）
     if (values.adId) {
@@ -342,7 +375,12 @@ export default function Waterfall() {
       result = result.filter(item => item.status === values.status)
     }
     
-    setFilteredData(result)
+    return result
+  }, [scopedData, searchValues])
+
+  const handleSearch = (values: Record<string, unknown>) => {
+    setSearchValues(values)
+    setPagination(prev => ({ ...prev, page: 1 }))
   }
 
   // 弹窗中选算法后自动带出品牌
@@ -351,11 +389,32 @@ export default function Waterfall() {
   // 重置搜索
   const handleReset = () => {
     searchForm.resetFields()
-    const allowed = TAB_BIZ_CHANNELS[bizTypeTab] || BIZ_CHANNEL_POOL
-    setFilteredData(dataList.filter(item =>
-      (selectedAlgorithmType == null || item.algorithmType === selectedAlgorithmType) &&
-      allowed.includes(item.bizChannel ?? '')
-    ))
+    setSearchValues({})
+    setPagination(prev => ({ ...prev, page: 1 }))
+  }
+
+  // 导出当前筛选结果全量（非当前页），列固定不跟随列显隐配置，保证跨人对账一致。
+  const handleExport = () => {
+    if (!filteredData.length) { message.warning(t('common:noDataToExport')); return }
+    const appLabel = new Map(tAppOptions.map(o => [o.value, o.label]))
+    exportToCSV(
+      t('waterfall.pricingExportFileName', {
+        type: ALGORITHM_TYPE_LABEL[selectedAlgorithmType as AlgorithmType],
+        channel: BIZ_CHANNEL_LABEL[bizTypeTab] ?? bizTypeTab,
+      }),
+      [
+        { title: t('waterfall.colConfigId'), dataIndex: 'pricingNo' },
+        { title: t('waterfall.colAlgorithmName'), dataIndex: 'algorithmName' },
+        { title: t('recommend.targetObjectLabel'), dataIndex: 'starTargetType', render: (v: unknown) => (v === StarTarget.PRODUCT ? t('algorithm.targetProduct') : t('algorithm.targetStore')) },
+        { title: t('common.colBrand'), dataIndex: 'app', render: (v: AppType) => appLabel.get(v) ?? String(v) },
+        { title: t('waterfall.colBizChannel'), dataIndex: 'bizChannel', render: (v: string) => BIZ_CHANNEL_LABEL[v] ?? v },
+        { title: t('common.colStatus'), dataIndex: 'status', render: (v: ServiceStatus) => (v === ServiceStatus.ENABLED ? t('common.enable') : t('common.disable')) },
+        { title: t('waterfall.colLastUpdater'), dataIndex: 'updatedBy' },
+        { title: t('waterfall.colLastUpdateTime'), dataIndex: 'updatedAt' },
+      ],
+      filteredData,
+    )
+    message.success(t('common:exportSuccess', { count: filteredData.length }))
   }
 
   // 算法类型变化
@@ -429,7 +488,8 @@ export default function Waterfall() {
             return
           }
           setDataList(prev => prev.filter(item => item.id !== record.id))
-          setFilteredData(prev => prev.filter(item => item.id !== record.id))
+          // 团购星星的行由服务端切片持有，本地剔除不会生效，必须重新取一次
+          if (isGroupBuyStar) reloadGroupBuyStarRows()
         }
         message.success(t('common.deleteSuccess'))
       },
@@ -469,7 +529,7 @@ export default function Waterfall() {
             return
           }
           setDataList(prev => prev.map(item => item.id === record.id ? { ...item, status: newStatus } : item))
-          setFilteredData(prev => prev.map(item => item.id === record.id ? { ...item, status: newStatus } : item))
+          setGroupBuyStarRows(prev => prev.map(item => item.id === record.id ? { ...item, status: newStatus } : item))
         }
         message.success(t('waterfall.toggleSuccess', { action: actionText }))
       },
@@ -577,14 +637,14 @@ export default function Waterfall() {
           <Button 
             type="link" 
             size="small" 
-            onClick={() => navigate(`/promotion-waterfall-add?id=${record.source === 'api' ? -record.id : record.id}&mode=detail&type=${selectedAlgorithmType}&module=${bizTypeTab}`)}
+            onClick={() => navigate(pricingFormPath(record, true))}
           >
             {t('common.detail')}
           </Button>
           <Button 
             type="link" 
             size="small" 
-            onClick={() => navigate(`/promotion-waterfall-add?id=${record.source === 'api' ? -record.id : record.id}&type=${selectedAlgorithmType}&module=${bizTypeTab}`)}
+            onClick={() => navigate(pricingFormPath(record))}
           >
             {t('common.edit')}
           </Button>
@@ -633,19 +693,7 @@ export default function Waterfall() {
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '5px 24px' }}>
           <Tabs
             activeKey={bizTypeTab}
-            onChange={(key) => {
-              setBizTypeTab(key)
-              bizTypeTabRef.current = key
-              // 切换 tab 时同步重新过滤，避免显示不匹配的业务频道数据
-              const allowed = TAB_BIZ_CHANNELS[key] || BIZ_CHANNEL_POOL
-              const currentType = selectedTypeRef.current
-              if (currentType != null) {
-                setFilteredData(dataList.filter(item => item.algorithmType === currentType && allowed.includes(item.bizChannel ?? '')))
-              } else {
-                setFilteredData(dataList)
-              }
-              searchForm.resetFields()
-            }}
+            onChange={(key) => setSearchParams({ module: key })}
             items={['delivery', 'groupBuy'].map(tabKey => ({
               key: tabKey,
               label: tabKey === 'delivery' ? t('waterfall.bizDelivery') : t('waterfall.bizGroupBuy'),
@@ -735,6 +783,17 @@ export default function Waterfall() {
         </div>
       </div>
 
+      {isGroupBuyStar && (
+        <Tabs
+          activeKey={targetTab}
+          onChange={handleTargetChange}
+          items={[
+            { key: 'store', label: t('algorithm.targetStore') },
+            { key: 'product', label: t('algorithm.targetProduct') },
+          ]}
+        />
+      )}
+
       {/* 查询区域 */}
       <div className="search-section">
         <Form layout="inline" form={searchForm} onFinish={handleSearch}>
@@ -747,7 +806,9 @@ export default function Waterfall() {
               allowClear
               showSearch
               optionFilterProp="label"
-              options={allAlgorithms.map(a => ({ label: a.algoName, value: a.algoName }))}
+              options={isGroupBuyStar
+                ? [...new Set(scopedData.map(item => item.algorithmName).filter(Boolean))].map(name => ({ label: name, value: name }))
+                : allAlgorithms.map(a => ({ label: a.algoName, value: a.algoName }))}
             />
           </Form.Item>
           <Form.Item label={t('waterfall.colBizChannel')} name="bizChannel">
@@ -769,12 +830,19 @@ export default function Waterfall() {
       </div>
 
       {/* 功能区域 */}
-      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+      <div className="action-section">
+        <div className="action-section-left">
+          {hasPermission('promotion-waterfall:export') && (
+            <Button className="btn-export" icon={<ExportOutlined />} disabled={!filteredData.length} onClick={handleExport}>
+              {t('common.export')}
+            </Button>
+          )}
+        </div>
+        <div className="action-section-right">
           <Button 
             type="primary" 
             icon={<PlusOutlined />}
-            onClick={() => navigate(`/promotion-waterfall-add?type=${selectedAlgorithmType}&module=${bizTypeTab}`)}
+            onClick={() => navigate(pricingFormPath())}
           >
             {t('common.add')}
           </Button>
@@ -790,11 +858,13 @@ export default function Waterfall() {
           dataSource={filteredData}
           scroll={{ x: 1300 }}
           pagination={{
-            pageSize: 10,
+            current: pagination.page,
+            pageSize: pagination.size,
             showTotal: (total) => t('common.total', { count: total }),
             showSizeChanger: true,
-            pageSizeOptions: ['10', '20', '50'],
+            pageSizeOptions: ['10', '20', '50', '100'],
             showQuickJumper: true,
+            onChange: (page, size) => setPagination({ page: size !== pagination.size ? 1 : page, size }),
           }}
         />
       </div>

@@ -6,7 +6,7 @@
  * 非受控设计：DOM 只在外部 value 变化（编辑回填、AI 草稿注入）时写入，
  * 用户输入过程直接读 innerHTML 上报，避免受控重渲染导致光标跳位。
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import DOMPurify from 'dompurify'
 import { useTranslation } from 'react-i18next'
 import {
@@ -32,6 +32,8 @@ interface RichTextEditorProps {
   /** 编辑区最小高度，默认 360px */
   minHeight?: number
   ariaLabel?: string
+  /** 工具栏扩展位（如需求文档库的「插入圖片」）：渲染在清除格式之后，自带分隔线 */
+  toolbarExtra?: ReactNode
 }
 
 export default function RichTextEditor({
@@ -41,6 +43,7 @@ export default function RichTextEditor({
   disabled,
   minHeight = 360,
   ariaLabel,
+  toolbarExtra,
 }: RichTextEditorProps) {
   const { t } = useTranslation()
   const editorRef = useRef<HTMLDivElement>(null)
@@ -133,6 +136,7 @@ export default function RichTextEditor({
         <button type="button" className="rte__btn" title={t('common.richText.clear', { defaultValue: '清除格式' })} aria-label={t('common.richText.clear', { defaultValue: '清除格式' })} {...hold} onClick={clearFormat}>
           <ClearOutlined />
         </button>
+        {toolbarExtra && <><span className="rte__split" />{toolbarExtra}</>}
       </div>
       <div
         ref={editorRef}

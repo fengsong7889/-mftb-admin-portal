@@ -6173,7 +6173,7 @@
     "filterDislike": "Filter Disliked",
     "filterDislikeOn": "Dislike filter enabled",
     "filterDislikeOff": "Dislike filter disabled",
-    "filterDislikePopover": "When enabled, if a promoted merchant is marked as \"disliked\" by the user, the system will automatically filter it out and not show it to that user.",
+    "filterDislikePopover": "When enabled, a promoted merchant the user previously marked as \"disliked\" is automatically ranked down and shown at the end of the waterfall feed.",
     "naturalFallback": "Organic Traffic Fallback Algorithm",
     "unconfiguredSlotEffective": "Effective for unconfigured slots",
     "naturalFallbackPopover": "Slots without configured ad algorithms will uniformly read data from this algorithm. As users keep scrolling, hundreds or thousands of unconfigured slots will be filled by organic traffic, no need to configure each slot manually. Organic traffic slots do not appear in the left phone preview or the slot list below.",
@@ -6333,7 +6333,10 @@
     "productCategoryFallback": "Product category fallback",
     "productCategoryFallbackHint": "Cells not covered by algorithms are auto-filled from selected product categories; the product dimension does not support store-type organic fallback.",
     "productCategoryFallbackRequired": "Select at least one product category fallback",
-    "productAlgorithmModeHint": "Slots can only bind product Invincible Star algorithms; uncovered cells fall back to product categories."
+    "productAlgorithmModeHint": "Slots can only bind product Invincible Star algorithms; uncovered cells fall back to product categories.",
+    "displayCategoryFilter": "Display Category",
+    "enableNaturalAlgo": "Enable Organic Traffic Algorithm",
+    "enableNaturalAlgoPopover": "Off: items are shown in the fixed display order or the imported order. On: items become a candidate pool ranked by the selected organic traffic algorithm."
   },
   "promotionWordLibrary": {
     "colRank": "Rank",
@@ -6434,7 +6437,10 @@
     "waterfallRefImpact": "Disabling/deleting will also remove references in waterfall configs. Continue?",
     "affectedSlots": "slots {{positions}}",
     "selectAlgorithmFirst": "Select an algorithm first",
-    "btnScoreResult": "Score Result"
+    "btnScoreResult": "Score Result",
+    "organicScoringStore": "Store Scoring",
+    "organicScoringProduct": "Product Scoring",
+    "organicScoringSection": "Independent Scoring Configuration"
   },
   "recommendDashboard": {
     "pageTitle": "Dashboard",
@@ -6619,7 +6625,8 @@
     "slotPositionPrefix": "Position ",
     "editSuccess": "Edit succeeded",
     "addSuccess": "Add succeeded",
-    "deleteFailed": "Failed to delete"
+    "deleteFailed": "Failed to delete",
+    "pricingExportFileName": "{{type}}_{{channel}}_Pricing"
   },
   "organicTrafficScore": {
     "display": {
@@ -10466,7 +10473,20 @@
         "pendingSuffix": " (in development)"
       },
       "algoName": "Global Similar Strategy"
-    }
+    },
+    "invalidStarTargetTitle": "This promotion target is not supported",
+    "invalidStarTargetSubTitle": "Product promotion pricing is available only for the Invincible Star ad under Group Buying In-Store.",
+    "starAlgoEmptyForTarget": "No enabled algorithm of this brand under \"Algorithm Library → Group Buying In-Store → Invincible Star → {{target}}\". Please add an algorithm first.",
+    "productDailySalesLimitHint": "This is the number of products that can be promoted in the district on that day ({{count}}); multiple products share the same cell quota.",
+    "organicScoringPendingTitle": "Group Buying In-Store · Organic Traffic · {{target}}",
+    "organicScoringPendingDesc": "This algorithm uses its own scoring configuration instead of the shared delivery-wide scoring. Saving currently persists only the promotion target and business scope; the scoring editor is coming next.",
+    "blockGroupsLabel": "Blocked Groups:",
+    "blockGroupsTip": "A blocked group cannot purchase this ad algorithm, and the algorithm is hidden from its purchase view. Group-buying product orders belong to \"group + product\" without a store, so only the group key can match the block check.",
+    "selectBlockGroup": "Select Groups to Block",
+    "selectGroup": "Select Group",
+    "manageGroups": "Manage Groups",
+    "groupsSelectedCount": "{{count}} groups selected",
+    "groupStoreCountCol": "Stores"
   },
   "trafficSandbox": {
     "conditionTitle": "Simulation Conditions",

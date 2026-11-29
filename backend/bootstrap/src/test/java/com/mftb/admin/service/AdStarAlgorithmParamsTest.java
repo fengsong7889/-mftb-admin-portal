@@ -110,7 +110,14 @@ class AdStarAlgorithmParamsTest {
         assertThrows(BusinessException.class, () -> AdStarAlgorithmParams.metadata(unknownVersion));
         Map<String, Object> delivery = product(0);
         delivery.put("applicableBusinessTypes", List.of(1));
-        assertThrows(BusinessException.class, () -> AdStarAlgorithmParams.metadata(delivery));
+        // 外卖到家（超市百货商品维度）同样是合法业务线；未登记的业务值与混填多条仍须拒绝
+        assertEquals(AdStarAlgorithmParams.PRODUCT, AdStarAlgorithmParams.metadata(delivery).targetType());
+        Map<String, Object> bogusBusiness = product(0);
+        bogusBusiness.put("applicableBusinessTypes", List.of(3));
+        assertThrows(BusinessException.class, () -> AdStarAlgorithmParams.metadata(bogusBusiness));
+        Map<String, Object> multiBusiness = product(0);
+        multiBusiness.put("applicableBusinessTypes", List.of(1, 2));
+        assertThrows(BusinessException.class, () -> AdStarAlgorithmParams.metadata(multiBusiness));
         Map<String, Object> bogusStrategy = product(0);
         bogusStrategy.put("productRules", Map.of("consistencyCheckInterval", 5, "exposureStrategy", "discountFirst"));
         assertThrows(BusinessException.class, () -> AdStarAlgorithmParams.metadata(bogusStrategy));

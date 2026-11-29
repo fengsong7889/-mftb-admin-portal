@@ -25,6 +25,7 @@ import com.mftb.admin.mapper.BizMerchantGroupMapper;
 import com.mftb.admin.mapper.BizStoreMapper;
 import com.mftb.admin.service.AdAlgorithmService;
 import com.mftb.admin.service.support.AdSimilarAlgorithmParams;
+import com.mftb.admin.service.support.AdOrganicAlgorithmParams;
 import com.mftb.admin.service.support.AdStarAlgorithmParams;
 import com.mftb.admin.service.support.AdStarAlgorithmQuerySupport;
 import com.mftb.admin.service.AdPricingHotService;
@@ -274,6 +275,11 @@ public class AdAlgorithmServiceImpl implements AdAlgorithmService {
         if (current != null && AdSimilarAlgorithmParams.isSimilarType(current.getAlgoType())) {
             throw new BusinessException(422, "算法類型不可跨類變更");
         }
+        // 自然流量（type7）走独立协议：团购按门店/商品维度版本化，外卖旧无协议记录原样透传。
+        if (AdOrganicAlgorithmParams.isOrganicType(request.getAlgoType())
+                || (current != null && AdOrganicAlgorithmParams.isOrganicType(current.getAlgoType()))) {
+            return AdOrganicAlgorithmParams.prepare(current, request);
+        }
         return AdStarAlgorithmParams.prepare(current, request);
     }
 
@@ -317,6 +323,13 @@ public class AdAlgorithmServiceImpl implements AdAlgorithmService {
             if (metadata.versioned()) {
                 params.put("revision", metadata.revision() + 1);
                 entity.setParams(AdStarAlgorithmParams.encode(params));
+            }
+        } else if (AdOrganicAlgorithmParams.isOrganicType(entity.getAlgoType())) {
+            Map<String, Object> params = AdOrganicAlgorithmParams.read(entity.getParams());
+            AdOrganicAlgorithmParams.Metadata metadata = AdOrganicAlgorithmParams.metadata(params);
+            if (metadata.versioned()) {
+                params.put("revision", metadata.revision() + 1);
+                entity.setParams(AdOrganicAlgorithmParams.encode(params));
             }
         }
         entity.setStatus(status);

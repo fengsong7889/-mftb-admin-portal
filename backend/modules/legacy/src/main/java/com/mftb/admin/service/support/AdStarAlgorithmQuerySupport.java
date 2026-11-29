@@ -15,7 +15,12 @@ import org.springframework.util.StringUtils;
 
 import java.util.Objects;
 
-/** 只使用固定 JSON 路径和绑定参数，目标／业务筛选必须在 SQL 分页之前执行。 */
+/**
+ * 算法库「业务适用范围 + 推广对象」筛选：只使用固定 JSON 路径与绑定参数，筛选先于分页。
+ * <p>版本化协议记录（星星 type1 / 自然流量 type7）按 {@code params.targetType} 与
+ * {@code params.applicableBusinessTypes} 精确判定；交互式相似推荐 type17 按自身 applicableBusinessTypes；
+ * 其余无协议旧记录按历史 channel 兼容，避免误伤存量数据。
+ */
 public final class AdStarAlgorithmQuerySupport {
     private static final String SAFE_PARAMS = "(CASE WHEN JSON_VALID(params) THEN params ELSE JSON_OBJECT() END)";
     private static final String HAS_SCOPE = "JSON_CONTAINS_PATH(" + SAFE_PARAMS + ", 'one', '$.schemaVersion', '$.targetType')";
@@ -27,32 +32,40 @@ public final class AdStarAlgorithmQuerySupport {
     public static void apply(LambdaQueryWrapper<AdAlgorithm> wrapper, AdAlgorithmQuery query) {
         Integer target = query.getTargetType();
         Integer business = query.getBusinessType();
+        Integer algoType = query.getAlgoType();
         if (target != null && target != AdStarAlgorithmParams.STORE && target != AdStarAlgorithmParams.PRODUCT) throw invalid();
         if (business != null && business != 1 && business != AdStarAlgorithmParams.GROUP_BUY_BUSINESS) throw invalid();
         if (Objects.equals(target, AdStarAlgorithmParams.PRODUCT)) {
-            if (!Objects.equals(query.getAlgoType(), AdStarAlgorithmParams.ALGORITHM_TYPE)
-                    || !Objects.equals(business, AdStarAlgorithmParams.GROUP_BUY_BUSINESS)
+            // 商品维度：仅星星(type1)或自然流量(type7)，且必须显式声明业务线（团购或外卖到家的超市百货）；
+            // 商品不参与销售侧门店/定价过滤。不声明业务线就查商品会把两条业务线的商品算法混在一起。
+            if (business == null
                     || StringUtils.hasText(query.getStoreCode()) || Boolean.TRUE.equals(query.getHasPricing())
                     || query.getPricingChannel() != null) throw invalid();
-            wrapper.eq(AdAlgorithm::getAlgoType, AdStarAlgorithmParams.ALGORITHM_TYPE).apply(TARGET + " = {0}", "2");
+            if (algoType != null && algoType != AdStarAlgorithmParams.ALGORITHM_TYPE
+                    && algoType != AdOrganicAlgorithmParams.ALGORITHM_TYPE) throw invalid();
+            wrapper.apply(TARGET + " = {0}", "2");
         } else {
-            // 所有旧下拉默认排除商品，不能靠前端记得传 targetType 才保护。
-            wrapper.and(w -> w.ne(AdAlgorithm::getAlgoType, AdStarAlgorithmParams.ALGORITHM_TYPE)
-                    .or().apply(HAS_SCOPE + " = 0")
-                    .or().apply(TARGET + " = {0}", "1"));
+            // 门店/未声明维度：只排除「星星/自然流量」的版本化商品记录（targetType=2）。
+            // 排除范围必须按类型限定：type17 等协议里根本没有 targetType，用裸 HAS_SCOPE 判定会把它们
+            // 一并当成「非门店对象」滤掉，导致场景引用与旧下拉静默变空列表。
+            wrapper.and(w -> w.notIn(AdAlgorithm::getAlgoType,
+                                    AdStarAlgorithmParams.ALGORITHM_TYPE, AdOrganicAlgorithmParams.ALGORITHM_TYPE)
+                            .or().apply(HAS_SCOPE + " = 0")
+                            .or().apply(TARGET + " = {0}", "1"));
         }
         if (business != null) {
             wrapper.and(w -> {
                 w.or(sim -> sim.eq(AdAlgorithm::getAlgoType, AdSimilarAlgorithmParams.ALGORITHM_TYPE)
                         .apply("JSON_CONTAINS(JSON_EXTRACT(" + SAFE_PARAMS + ", '$.applicableBusinessTypes'), {0}) = 1",
                                 String.valueOf(business)));
-                w.nested(versioned -> versioned.eq(AdAlgorithm::getAlgoType, AdStarAlgorithmParams.ALGORITHM_TYPE)
+                w.or(versioned -> versioned.in(AdAlgorithm::getAlgoType,
+                                AdStarAlgorithmParams.ALGORITHM_TYPE, AdOrganicAlgorithmParams.ALGORITHM_TYPE)
                         .apply(HAS_SCOPE + " = 1")
                         .apply("JSON_CONTAINS(" + BUSINESSES + ", {0}) = 1", String.valueOf(business)));
                 w.or(legacy -> {
-                    // type17 的业务范围只认参数内 applicableBusinessTypes，不能走旧频道推断分支。
-                    legacy.ne(AdAlgorithm::getAlgoType, AdSimilarAlgorithmParams.ALGORITHM_TYPE);
-                    legacy.and(noScope -> noScope.ne(AdAlgorithm::getAlgoType, AdStarAlgorithmParams.ALGORITHM_TYPE)
+                    legacy.and(noScope -> noScope.notIn(AdAlgorithm::getAlgoType,
+                                    AdSimilarAlgorithmParams.ALGORITHM_TYPE, AdStarAlgorithmParams.ALGORITHM_TYPE,
+                                    AdOrganicAlgorithmParams.ALGORITHM_TYPE)
                             .or().apply(HAS_SCOPE + " = 0"));
                     if (business == AdStarAlgorithmParams.GROUP_BUY_BUSINESS) legacy.eq(AdAlgorithm::getChannel, LEGACY_GROUP_BUY_CHANNEL);
                     else legacy.and(ch -> ch.ne(AdAlgorithm::getChannel, LEGACY_GROUP_BUY_CHANNEL).or().isNull(AdAlgorithm::getChannel));

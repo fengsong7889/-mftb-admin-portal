@@ -6053,7 +6053,7 @@
     "filterDislike": "過濾用戶不喜歡",
     "filterDislikeOn": "已開啟過濾用戶不喜歡",
     "filterDislikeOff": "已關閉過濾用戶不喜歡",
-    "filterDislikePopover": "開啟後，用戶進入 APP 時，若推廣商家是用戶此前標記為「不喜歡」的商家，系統將自動過濾，不再向該用戶展示此商家。",
+    "filterDislikePopover": "開啟後，用戶進入 APP 時，若推廣商家是用戶此前標記為「不喜歡」的商家，系統將自動降低排序，展示在瀑布流末尾。",
     "naturalFallback": "自然流量兜底算法",
     "unconfiguredSlotEffective": "未配置坑位生效",
     "naturalFallbackPopover": "瀑布流中未配置廣告算法的坑位，統一讀取該算法計算出來的數據。用戶不斷下滑時會刷到幾百、幾千個未配置坑位，由自然流量兜底，無需逐坑位人工配置。自然流量坑位不出現在左側手機預覽和下方坑位列表中。",
@@ -6213,7 +6213,10 @@
     "productCategoryFallback": "商品類目兜底",
     "productCategoryFallbackHint": "未被算法坑位覆蓋的商品坑位由所選類目自動補位；商品維度不支持門店型自然流量兜底。",
     "productCategoryFallbackRequired": "請至少選擇一個商品類目兜底",
-    "productAlgorithmModeHint": "坑位僅可綁定商品類無敵星星；未被坑位覆蓋的部分由商品類目兜底補位。"
+    "productAlgorithmModeHint": "坑位僅可綁定商品類無敵星星；未被坑位覆蓋的部分由商品類目兜底補位。",
+    "displayCategoryFilter": "展示分類",
+    "enableNaturalAlgo": "啟用自然流量算法",
+    "enableNaturalAlgoPopover": "關閉：按固定展示內容或導入的順序展示。開啟：把內容作為候選池，按所選自然流量算法排序。"
   },
   "promotionWordLibrary": {
     "colRank": "排名",
@@ -6314,7 +6317,10 @@
     "waterfallRefImpact": "停用/刪除後將同步清除瀑布流中的引用，確定繼續？",
     "affectedSlots": "坑位 {{positions}}",
     "selectAlgorithmFirst": "請先選擇算法",
-    "btnScoreResult": "計分結果"
+    "btnScoreResult": "計分結果",
+    "organicScoringStore": "門店計分",
+    "organicScoringProduct": "商品計分",
+    "organicScoringSection": "獨立計分配置"
   },
   "recommendDashboard": {
     "pageTitle": "數據看板",
@@ -6499,7 +6505,8 @@
     "slotPositionPrefix": "位置",
     "editSuccess": "編輯成功",
     "addSuccess": "新增成功",
-    "deleteFailed": "刪除失敗"
+    "deleteFailed": "刪除失敗",
+    "pricingExportFileName": "{{type}}_{{channel}}_定價"
   },
   "organicTrafficScore": {
     "display": {
@@ -10316,7 +10323,20 @@
           "1": "交互式推薦"
         }
       }
-    }
+    },
+    "invalidStarTargetTitle": "不支援此推廣對象",
+    "invalidStarTargetSubTitle": "商品推廣定價僅適用於團購到店的無敵星星廣告。",
+    "starAlgoEmptyForTarget": "「算法庫 → 團購到店 → 無敵星星 → {{target}}」下暫無該品牌的啟用算法，請先新增算法。",
+    "productDailySalesLimitHint": "該商圈該日可上架推廣的商品數為 {{count}} 個，多商品共享同一格子名額。",
+    "organicScoringPendingTitle": "團購到店 · 自然流量 · {{target}}",
+    "organicScoringPendingDesc": "本算法使用獨立計分配置，不復用外賣全局評分；當前保存僅落推廣對象與業務範圍，計分編輯器隨後接入。",
+    "blockGroupsLabel": "屏蔽集團:",
+    "blockGroupsTip": "被屏蔽的集團無法購買該算法廣告，且在廣告購買界面查詢不到該算法；團購商品訂單歸屬「集團＋商品」且不選門店，因此只有集團能命中屏蔽校驗。",
+    "selectBlockGroup": "選擇屏蔽集團",
+    "selectGroup": "選擇集團",
+    "manageGroups": "管理集團",
+    "groupsSelectedCount": "已選擇 {{count}} 個集團",
+    "groupStoreCountCol": "門店數"
   },
   "trafficSandbox": {
     "conditionTitle": "推演條件",

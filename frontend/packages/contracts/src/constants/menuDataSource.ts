@@ -318,6 +318,13 @@ export const keyToPath: Record<string, string> = {
   'attendance-monthly':    '/attendance-monthly',
   'attendance-setting':    '/attendance-setting',
   // 文檔中心：菜單真值由 DocSchemaMigrationInitializer 寫入 sys_menu
+  // v1.4 目錄整合：三個目錄的折疊態跳轉指向首個子頁；聲明必須在葉子之前
+  // （pathToKey 反向映射後寫覆蓋先寫，葉子在後才能保住自身路徑的高亮歸屬）
+  'doc-knowledge-group': '/doc-center',
+  'doc-plan-group': '/doc-plans',
+  'doc-tech-group': '/doc-system-plans',
+  // 需求文檔庫：頂級直達，sort=1（公共首頁入口由 Sidebar 合成永遠在最前）
+  'doc-prd-library': '/doc-prd-library',
   'doc-plans': '/doc-plans',
   'doc-governance': '/doc-governance',
   'doc-library': '/doc-center',
@@ -529,6 +536,9 @@ pathToKey['/doc-space/form'] = 'doc-space'
 // 學習路徑子頁（詳情/策展表單）：守衛與頁簽高亮錨點
 pathToKey['/doc-learning/detail'] = 'doc-learning'
 pathToKey['/doc-learning/form'] = 'doc-learning'
+// 需求文檔庫子頁（文檔詳情/編輯）：守衛與頁簽高亮錨點
+pathToKey['/doc-prd-library/detail'] = 'doc-prd-library'
+pathToKey['/doc-prd-library/edit'] = 'doc-prd-library'
 
 /** ────────────────────────────────────────────────────────────
  *  2.1 共用落地頁的來源歸屬（側邊欄高亮跟隨進入的菜單）
@@ -729,6 +739,8 @@ export const BACKEND_CONNECTED_KEYS: Set<string> = new Set([
   'doc-plans', 'doc-governance',
   // 专题视图：系统方案库、接口管理
   'doc-system-plans', 'doc-api-center',
+  // 需求文档库（广告 PRD）：菜单与权限走真实后端，文档内容接口未就绪时由 API 层降级种子数据
+  'doc-prd-library',
   // EAM 採購
   'purchase-order', 'purchase-request',
   // 耗材管理

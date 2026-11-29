@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Form, InputNumber, Select, Space, message, Divider, Tag, DatePicker, Switch, Modal, Checkbox, Table, Tree, Upload, Radio } from 'antd'
+import { Button, Form, InputNumber, Select, Space, message, Divider, Tag, DatePicker, Switch, Modal, Checkbox, Table, Tree, Upload, Result } from 'antd'
 import type { UploadFile } from 'antd/es/upload/interface'
 import {
   ArrowLeftOutlined,
@@ -40,6 +40,7 @@ import TrafficPackagePricing from './TrafficPackagePricing'
 import TimeSlotAdPricing from './TimeSlotAdPricing'
 import { fetchAdAlgorithms, fetchAdPricingDetail, createAdPricing, updateAdPricing, fetchAdRevivePricingDetail, createAdRevivePricing, updateAdRevivePricing, fetchAdPricingList, fetchAdRevivePricingList, appTypeToBrand, brandToAppType, type AdPricingStarRequest, type AdPricingReviveRequest } from '@/api/adPromotion'
 import { fetchStores } from '@/api/store'
+import { fetchAllMerchantGroups, type MerchantGroupItem } from '@/api/merchantGroup'
 
 /** 解析 JSON 數組字符串（折扣/扣費梯度），失敗返回空數組 */
 function parseJsonList(json?: string): Record<string, unknown>[] {
@@ -144,7 +145,19 @@ function MapResizer({ active }: { active: boolean }) {
 
 export default function WaterfallAdd() {
   const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const { t } = useTranslation()
   const typeParam = searchParams.get('type')
+  const target = searchParams.get('target')
+  const isGroupBuyStar = searchParams.get('module') === 'groupBuy' && Number(typeParam) === AlgorithmType.INVINCIBLE_STAR
+  const invalidTarget = (target !== null && target !== 'store' && target !== 'product') || (target === 'product' && !isGroupBuyStar)
+  const pageKey = JSON.stringify(['type', 'module', 'target', 'id', 'mode'].map(key => searchParams.get(key)))
+  if (invalidTarget) {
+    return <div className="content-area"><Result status="warning"
+      title={t('recommend.invalidStarTargetTitle')}
+      subTitle={t('recommend.invalidStarTargetSubTitle')}
+      extra={<Button onClick={() => navigate('/promotion-waterfall?module=groupBuy')}>{t('common:back')}</Button>} /></div>
+  }
   // 人氣商家：獨立的皮膚定價界面（賣皮膚模式，上傳皮膚樣式並配售價）
   if (typeParam && Number(typeParam) === AlgorithmType.POPULAR_MERCHANT_KA) {
     return <PopularSkinPricing />
@@ -161,7 +174,7 @@ export default function WaterfallAdd() {
   if (typeParam && Number(typeParam) === AlgorithmType.TIME_SLOT_AD) {
     return <TimeSlotAdPricing />
   }
-  return <WaterfallAddGeneral />
+  return <WaterfallAddGeneral key={pageKey} />
 }
 
 /** 通用銷售定價表單（無敵星星/盤活復蘇等） */
@@ -190,20 +203,13 @@ function WaterfallAddGeneral() {
 
   const tAppOptions = useMemo(() => APP_OPTIONS.map(o => ({ label: t(o.labelKey), value: o.value })), [t])
 
-  // 根据模块过滤业务频道选项
-  const channelOptions = urlModule === 'groupBuy'
-    ? [{ label: t('recommend.channelGroupBuyName'), value: RecommendChannel.GROUP_BUY }]
-    : [
-        { label: t('recommend.channelDeliveryName'), value: RecommendChannel.DELIVERY },
-        { label: t('recommend.channelSupermarketName'), value: RecommendChannel.SUPERMARKET },
-      ]
-
   // 基础信息
   const [selectedApp, setSelectedApp] = useState<AppType | undefined>(undefined)
-  const [selectedChannel, setSelectedChannel] = useState<RecommendChannel | undefined>(undefined)
+  const initialGroupBuyStar = urlModule === 'groupBuy' && urlAlgorithmType === AlgorithmType.INVINCIBLE_STAR
+  const [selectedChannel, setSelectedChannel] = useState<RecommendChannel | undefined>(initialGroupBuyStar ? RecommendChannel.GROUP_BUY : undefined)
   const [selectedAlgorithmType, setSelectedAlgorithmType] = useState<AlgorithmType | undefined>(urlAlgorithmType ?? undefined)
-  // 团购星星的推广对象（门店/商品）：决定算法候选池与全天口径；仅团购模块参与
-  const [starTarget, setStarTarget] = useState<number>(StarTarget.STORE)
+  // 新增由列表对象 Tab 带入；编辑和详情仍由服务器的推广对象快照回填。
+  const [starTarget, setStarTarget] = useState<number>(initialGroupBuyStar && searchParams.get('target') === 'product' ? StarTarget.PRODUCT : StarTarget.STORE)
 
   // 取消扣费规则配置
   const [cancelFeeRules, setCancelFeeRules] = useState<{ id: number; maxDays: number; feePercent: number }[]>([
@@ -249,10 +255,17 @@ function WaterfallAddGeneral() {
   const [presaleDays, setPresaleDays] = useState<number>(7) // 预售天数
   const [merchantLimit, setMerchantLimit] = useState(false) // 商家限制
   const [selectedMerchants, setSelectedMerchants] = useState<Merchant[]>([]) // 选择的商家
+  // 商品推广的屏蔽主体是集团：订单归属「集团+商品」且不选门店，按门店屏蔽永远命中不了服务端校验
+  const [blockedGroups, setBlockedGroups] = useState<{ groupId: string; groupName: string }[]>([])
   const [onlySellTimeSlots, setOnlySellTimeSlots] = useState<string[]>(['fullDay']) // 只销售时段
   
   // 商家选择弹窗
   const [merchantModalVisible, setMerchantModalVisible] = useState(false)
+  // 集团选择弹窗：与商家选择同一套交互（搜索 + 表格多选 + 已选提示 + 确认选择）
+  const [groupModalVisible, setGroupModalVisible] = useState(false)
+  const [tempSelectedGroups, setTempSelectedGroups] = useState<{ groupId: string; groupName: string }[]>([])
+  const [groupSearchForm] = Form.useForm()
+  const [groupSearchValues, setGroupSearchValues] = useState<Record<string, string>>({})
   const [merchantSearchForm] = Form.useForm()
   const [tempSelectedMerchants, setTempSelectedMerchants] = useState<Merchant[]>([]) // 弹窗临时选择
   const [merchantSearchValues, setMerchantSearchValues] = useState<Record<string, string>>({}) // 已应用的搜索条件
@@ -281,10 +294,19 @@ function WaterfallAddGeneral() {
   // 是否为盤活復蘇算法类型
   const isReviveAlgorithm = selectedAlgorithmType === AlgorithmType.HOT_REVIVE_AD
 
-  /** 团购到店模块的无敌星星定价：才展示推广对象切换 */
-  const isGroupBuyStarPricing = urlModule === 'groupBuy' && urlAlgorithmType === AlgorithmType.INVINCIBLE_STAR
+  /** 兼容没有 module 的旧详情链接，加载后以定价实际频道恢复团购展示。 */
+  const isGroupBuyStarPricing = selectedAlgorithmType === AlgorithmType.INVINCIBLE_STAR &&
+    (urlModule === 'groupBuy' || selectedChannel === RecommendChannel.GROUP_BUY)
   /** 商品维度：全天售卖（商圈×日期），无餐段可售时段/餐段折扣/多时段梯度折扣 */
   const isProductStarPricing = isGroupBuyStarPricing && starTarget === StarTarget.PRODUCT
+
+  // 根据模块过滤业务频道选项（团购星星以频道回填识别，兼容无 module 的旧详情链接）
+  const channelOptions = isGroupBuyStarPricing
+    ? [{ label: t('recommend.channelGroupBuyName'), value: RecommendChannel.GROUP_BUY }]
+    : [
+        { label: t('recommend.channelDeliveryName'), value: RecommendChannel.DELIVERY },
+        { label: t('recommend.channelSupermarketName'), value: RecommendChannel.SUPERMARKET },
+      ]
 
   // 是否为單圖類型（無敵星星/盤活復蘇只有詳情圖，合併進基礎信息卡片）
   const isSingleImageType =
@@ -305,11 +327,15 @@ function WaterfallAddGeneral() {
     if (urlAlgorithmType) {
       fetchParams.algoType = urlAlgorithmType
     }
-    if (isGroupBuyStarPricing && starTarget === StarTarget.PRODUCT) {
-      // 商品星星必须显式声明对象（不传 targetType 的旧口径后端默认不返回商品）；
-      // 门店口径由后端自动排除商品记录，无需额外参数。
+    if (isGroupBuyStarPricing) {
+      // 团购星星定价的算法候选与算法库子 Tab 同源：门店只列门店算法、商品只列商品算法。
+      // 商品记录必须显式声明对象（不传 targetType 的旧口径后端默认不返回商品）。
       fetchParams.businessType = AdBusinessType.GROUP_BUY
-      fetchParams.targetType = StarTarget.PRODUCT
+      fetchParams.targetType = starTarget
+    } else if (urlAlgorithmType === AlgorithmType.INVINCIBLE_STAR || urlAlgorithmType === AlgorithmType.HOT_REVIVE_AD) {
+      // 外卖到家侧同样按业务范围取数，避免团购到店专用算法混进外卖定价候选
+      // （后端对无协议的存量记录按「频道≠团购到店或频道为空」兼容，不会因此变空）。
+      fetchParams.businessType = AdBusinessType.DELIVERY
     }
     fetchAdAlgorithms(fetchParams as Parameters<typeof fetchAdAlgorithms>[0])
       .then(res => {
@@ -321,10 +347,18 @@ function WaterfallAddGeneral() {
           algoType: a.algoType,
           app: (brandToAppType(a.brand) ?? AppType.SHANFENG) as AppType,
         }))
-        if (opts.length > 0) setAlgorithmSelectOptions(opts)
+        // 编辑/详情的已绑算法可能已停用或不在当前对象池，补进候选避免下拉只显示 ID。
+        setAlgorithmSelectOptions(opts)
       })
       .catch(() => { /* 静默请求：错误不阻断页面 */ })
   }, [urlAlgorithmType, isGroupBuyStarPricing, starTarget])
+
+  /** 下拉展示用的候选：在当前对象池基础上补齐已绑算法（只读回填需要显示名称） */
+  const starAlgorithmOptions = useMemo(() => {
+    const bound = selectedAlgorithmInfo
+    if (!bound || algorithmSelectOptions.some(o => o.id === bound.id)) return algorithmSelectOptions
+    return [...algorithmSelectOptions, { id: bound.id, name: bound.name, app: selectedApp ?? AppType.SHANFENG }]
+  }, [algorithmSelectOptions, selectedAlgorithmInfo, selectedApp])
 
   // 编辑/详情模式下加载数据
   useEffect(() => {
@@ -421,6 +455,14 @@ function WaterfallAddGeneral() {
           storeId: String(b.storeCode ?? ''),
           storeName: String(b.storeName ?? ''),
         })).filter(m => m.storeId))
+        // 商品维度名单按集团屏蔽。存量记录若曾配过门店名单，这里一律读回为空：
+        // 门店名单里也带 groupCode，直接沿用会把「拦一家店」静默放大成「拦整个集团」，属未经确认的行为变更。
+        setBlockedGroups(detail.targetType === StarTarget.PRODUCT
+          ? parseJsonList(detail.blockList)
+              .filter(b => !String(b.storeCode ?? ''))
+              .map(b => ({ groupId: String(b.groupCode ?? ''), groupName: String(b.groupName ?? '') }))
+              .filter(g => g.groupId)
+          : [])
         // 可售时段回填（后端 supper → 前端 night；空或含 fullDay → 全部时段）
         const sellSlots = parseJsonList(detail.sellTimeSlots).map(s => String(s)).map(s => s === 'supper' ? 'night' : s)
         setOnlySellTimeSlots(sellSlots.length > 0 ? sellSlots : ['fullDay'])
@@ -711,14 +753,13 @@ function WaterfallAddGeneral() {
     }))
   }
 
-  // 返回列表（始终携带当前算法类型，保证回到该类型的列表视图）
+  // 返回、取消和保存成功共用上下文，商品定价不会退回门店或外卖列表。
   const handleBack = () => {
     const type = urlAlgorithmType ?? selectedAlgorithmType
-    if (type != null) {
-      navigate(`/promotion-waterfall?type=${type}`)
-    } else {
-      navigate('/promotion-waterfall')
-    }
+    const params = new URLSearchParams({ module: isGroupBuyStarPricing ? 'groupBuy' : urlModule })
+    if (type != null) params.set('type', String(type))
+    if (isGroupBuyStarPricing) params.set('target', starTarget === StarTarget.PRODUCT ? 'product' : 'store')
+    navigate(`/promotion-waterfall?${params.toString()}`)
   }
 
   // 提交表单（无敌星星写入后端计价配置，后端不可用时降级为本地提示）
@@ -752,11 +793,11 @@ function WaterfallAddGeneral() {
             ? gradients.filter(g => g.count && g.discount).map(g => ({ minSlots: g.count!, discount: Math.round(g.discount! * 100) / 10 }))
             : [],
           cancelFeeTiers: cancelFeeRules.map(r => ({ remainDays: r.maxDays, ratio: r.feePercent })),
-          // 屏蔽商家（规则6）：开关+名单落库，销售端据此拦截
+          // 屏蔽主体（规则6）：门店维度按门店屏蔽，商品维度按集团屏蔽；开关+名单落库，销售端据此拦截
           blockMerchant: merchantLimit ? 1 : 2,
-          blockList: merchantLimit
-            ? selectedMerchants.map(m => ({ storeCode: m.storeId, storeName: m.storeName, groupCode: m.groupId, groupName: m.groupName }))
-            : [],
+          blockList: !merchantLimit ? [] : isProductStarPricing
+            ? blockedGroups.map(g => ({ groupCode: g.groupId, groupName: g.groupName }))
+            : selectedMerchants.map(m => ({ storeCode: m.storeId, storeName: m.storeName, groupCode: m.groupId, groupName: m.groupName })),
           // 可售时段（规则7）：前端 night ↔ 后端 supper；商品维度固定全天
           sellTimeSlots: isProductStarPricing ? ['fullDay'] : onlySellTimeSlots.map(s => s === 'night' ? 'supper' : s),
           // 时段折扣配置（分商圈落库，前端「折」记法 → 后端百分比记法: 8折=80；商品维度只提交全时段折扣）
@@ -790,7 +831,7 @@ function WaterfallAddGeneral() {
           await createAdPricing(payload)
         }
         message.success(isEditMode ? t('recommend.pricingUpdated') : t('recommend.pricingSaved'))
-        navigate(`/promotion-waterfall?type=${AlgorithmType.INVINCIBLE_STAR}`)
+        handleBack()
         return
       }
 
@@ -897,6 +938,59 @@ function WaterfallAddGeneral() {
     return Array.from(map.values())
   }, [dbMerchants])
 
+  /**
+   * 屏蔽集团候选：取集团主档（/merchant-groups/all）。
+   * 不能只用「前 500 家门店去重出的集团」——门店超过取数上限会漏集团，
+   * 而且集团可能还没有任何门店记录，那样就永远屏蔽不到它。门店目录仅作降级兜底。
+   */
+  const [merchantGroups, setMerchantGroups] = useState<MerchantGroupItem[]>([])
+  useEffect(() => {
+    if (!isGroupBuyStarPricing) return
+    let active = true
+    fetchAllMerchantGroups()
+      .then(rows => { if (active) setMerchantGroups(rows) })
+      .catch(() => { /* 静默请求：失败降级到门店目录去重的集团，不阻断表单 */ })
+    return () => { active = false }
+  }, [isGroupBuyStarPricing])
+
+  /** 集团主档下拉项；主档不可用时退回门店目录去重结果 */
+  const blockedGroupOptions = useMemo(() => {
+    if (merchantGroups.length > 0) return merchantGroups.map(g => ({ label: `${g.groupCode} - ${g.groupName}`, value: g.groupCode }))
+    return groupOptions
+  }, [merchantGroups, groupOptions])
+
+  /** 弹窗列表：按集团ID/名称模糊过滤，口径与商家弹窗一致 */
+  const filteredGroups = useMemo(() => {
+    const kw = (groupSearchValues.groupKeyword ?? '').toLowerCase()
+    if (!kw) return merchantGroups
+    return merchantGroups.filter(g => g.groupCode.toLowerCase().includes(kw) || g.groupName.toLowerCase().includes(kw))
+  }, [merchantGroups, groupSearchValues])
+
+  const handleOpenGroupModal = () => {
+    setTempSelectedGroups([...blockedGroups])
+    groupSearchForm.resetFields()
+    setGroupSearchValues({})
+    setGroupModalVisible(true)
+  }
+
+  const handleConfirmGroups = () => {
+    setBlockedGroups(tempSelectedGroups)
+    setGroupModalVisible(false)
+    message.success(t('recommend.groupsSelectedCount', { count: tempSelectedGroups.length }))
+  }
+
+  const handleGroupSearch = () => setGroupSearchValues(groupSearchForm.getFieldsValue() || {})
+
+  const handleGroupSearchReset = () => {
+    groupSearchForm.resetFields()
+    setGroupSearchValues({})
+  }
+
+  const handleRemoveGroup = (groupId: string) => {
+    setBlockedGroups(prev => prev.filter(g => g.groupId !== groupId))
+    setTempSelectedGroups(prev => prev.filter(g => g.groupId !== groupId))
+  }
+
   // 门店下拉选项（去重）
   const storeOptions = useMemo(() => {
     const map = new Map<string, { label: string; value: string }>()
@@ -948,12 +1042,18 @@ function WaterfallAddGeneral() {
           tags={urlAlgorithmType != null && (
             <span style={{ fontSize: 14, color: 'var(--text-2)' }}>
               {TYPE_ICON[urlAlgorithmType]} {(ALGORITHM_TYPE_OPTIONS.find(o => o.value === urlAlgorithmType)?.labelKey ? t(ALGORITHM_TYPE_OPTIONS.find(o => o.value === urlAlgorithmType)!.labelKey) : '')}
+              {isGroupBuyStarPricing && <> · {t(isProductStarPricing ? 'algorithm.targetProduct' : 'algorithm.targetStore')}</>}
             </span>
           )}
           onBack={handleBack}
           onEdit={() => {
             const p = new URLSearchParams(searchParams)
             p.delete('mode')
+            if (isGroupBuyStarPricing) {
+              p.set('module', 'groupBuy')
+              p.set('type', String(AlgorithmType.INVINCIBLE_STAR))
+              p.set('target', starTarget === StarTarget.PRODUCT ? 'product' : 'store')
+            }
             navigate(`/promotion-waterfall-add?${p.toString()}`)
           }}
           menuKey="promotion-waterfall"
@@ -990,6 +1090,7 @@ function WaterfallAddGeneral() {
               {urlAlgorithmType != null && (
                 <span style={{ fontSize: 14, color: 'var(--text-2)' }}>
                   {TYPE_ICON[urlAlgorithmType]} {(ALGORITHM_TYPE_OPTIONS.find(o => o.value === urlAlgorithmType)?.labelKey ? t(ALGORITHM_TYPE_OPTIONS.find(o => o.value === urlAlgorithmType)!.labelKey) : '')}
+                  {isGroupBuyStarPricing && <> · {t(isProductStarPricing ? 'algorithm.targetProduct' : 'algorithm.targetStore')}</>}
                 </span>
               )}
             </div>
@@ -1000,7 +1101,8 @@ function WaterfallAddGeneral() {
 
       {/* 表单内容区域 */}
       <div style={{ padding: 0 }}>
-        <Form form={form} layout="vertical" disabled={isDetailMode}>
+        <Form form={form} layout="vertical" disabled={isDetailMode}
+          initialValues={{ channel: initialGroupBuyStar ? RecommendChannel.GROUP_BUY : undefined }}>
           {/* 基础信息 */}
           <div style={{ border: '1px solid var(--border-3)', borderRadius: 8, background: 'var(--surface-2)', padding: '20px 24px', marginBottom: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 }}>
@@ -1039,7 +1141,7 @@ function WaterfallAddGeneral() {
                   placeholder={selectedApp ? t('recommend.selectAlgo') : t('recommend.selectBrandFirst')}
                   showSearch
                   optionFilterProp="label"
-                  options={algorithmSelectOptions
+                  options={starAlgorithmOptions
                     .filter(alg => !selectedApp || alg.app === selectedApp)
                     .map(alg => ({
                       label: alg.code ? `${alg.name}(${alg.code})` : alg.name,
@@ -1047,11 +1149,14 @@ function WaterfallAddGeneral() {
                     }))}
                   onChange={(value) => {
                     // 記錄選中算法信息
-                    const selectedAlg = algorithmSelectOptions.find(alg => alg.id === value)
+                    const selectedAlg = starAlgorithmOptions.find(alg => alg.id === value)
                     if (selectedAlg) {
                       setSelectedAlgorithmInfo({ id: selectedAlg.id, name: selectedAlg.name })
                     }
                   }}
+                  notFoundContent={isGroupBuyStarPricing
+                    ? t('recommend.starAlgoEmptyForTarget', { target: t(isProductStarPricing ? 'algorithm.targetProduct' : 'algorithm.targetStore') })
+                    : undefined}
                 />
               </Form.Item>
 
@@ -1071,32 +1176,6 @@ function WaterfallAddGeneral() {
                   }}
                 />
               </Form.Item>
-
-              {/* 团购星星推广对象：门店/商品决定算法候选与计价口径；后端从算法协议再裁决，不信任前端 */}
-              {isGroupBuyStarPricing && (
-                <Form.Item label={t('recommend.targetObjectLabel')} required style={{ marginBottom: 0 }}>
-                  <Radio.Group
-                    aria-label={t('recommend.targetObjectLabel')}
-                    value={starTarget}
-                    disabled={isEditMode || isDetailMode}
-                    onChange={(e) => {
-                      const next = e.target.value as number
-                      setStarTarget(next)
-                      // 切换对象即清空已选算法（候选池不同）；商品维度锁定团购到店频道（后端亦强制）
-                      form.setFieldsValue({ algorithmId: undefined })
-                      setSelectedAlgorithmInfo(null)
-                      if (next === StarTarget.PRODUCT) {
-                        setSelectedChannel(RecommendChannel.GROUP_BUY)
-                        form.setFieldsValue({ channel: RecommendChannel.GROUP_BUY })
-                      }
-                    }}
-                    options={[
-                      { value: StarTarget.STORE, label: t('algorithm:targetStore') },
-                      { value: StarTarget.PRODUCT, label: t('algorithm:targetProduct') },
-                    ]}
-                  />
-                </Form.Item>
-              )}
             </div>
             {/* 單圖類型：詳情圖置於第二行，與算法名稱左對齊 */}
             {isSingleImageType && (
@@ -1208,10 +1287,10 @@ function WaterfallAddGeneral() {
                 </div>
               </div>
 
-              {/* 屏蔽商家：Switch + 选择商家 + 备注 */}
+              {/* 屏蔽主体：门店维度按门店屏蔽；商品维度订单归属「集团+商品」且不选门店，只有集团键能命中服务端校验 */}
               <div style={{ display: 'flex', gap: 16, marginBottom: 16, alignItems: 'center' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 200 }}>
-                  <span style={{ fontSize: 13, color: 'var(--text-2)', minWidth: 80 }}>{t('recommend.blockMerchantsLabel')}</span>
+                  <span style={{ fontSize: 13, color: 'var(--text-2)', minWidth: 80 }}>{t(isProductStarPricing ? 'recommend.blockGroupsLabel' : 'recommend.blockMerchantsLabel')}</span>
                   <Switch 
                     checked={merchantLimit}
                     onChange={(checked) => setMerchantLimit(checked)}
@@ -1219,7 +1298,38 @@ function WaterfallAddGeneral() {
                     unCheckedChildren={t('recommend.blockOff')}
                   />
                 </div>
-                {merchantLimit && (
+                {merchantLimit && isProductStarPricing && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <Button
+                      icon={<PlusOutlined />}
+                      onClick={handleOpenGroupModal}
+                      type={blockedGroups.length > 0 ? 'default' : 'default'}
+                    >
+                      {blockedGroups.length > 0 ? t('recommend.manageGroups') : t('recommend.selectGroup')}
+                    </Button>
+                    {blockedGroups.length > 0 && (
+                      <Space size={4} wrap>
+                        {blockedGroups.slice(0, 3).map(g => (
+                          <Tag
+                            key={g.groupId}
+                            color="blue"
+                            closable
+                            onClose={(e) => { e.preventDefault(); handleRemoveGroup(g.groupId) }}
+                            style={{ margin: 0 }}
+                          >
+                            {g.groupName}
+                          </Tag>
+                        ))}
+                        {blockedGroups.length > 3 && (
+                          <Tag color="blue" style={{ margin: 0, cursor: 'pointer' }} onClick={handleOpenGroupModal}>
+                            +{blockedGroups.length - 3} {t('recommend.moreCount', { count: blockedGroups.length - 3 })}
+                          </Tag>
+                        )}
+                      </Space>
+                    )}
+                  </div>
+                )}
+                {merchantLimit && !isProductStarPricing && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <Button 
                       icon={<PlusOutlined />} 
@@ -1251,7 +1361,7 @@ function WaterfallAddGeneral() {
                   </div>
                 )}
                 <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
-                  {t('recommend.blockMerchantTip')}
+                  {t(isProductStarPricing ? 'recommend.blockGroupsTip' : 'recommend.blockMerchantTip')}
                 </span>
               </div>
 
@@ -1369,7 +1479,10 @@ function WaterfallAddGeneral() {
                           style={{ width: 140 }}
                         />
                         <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
-                          {t('recommend.dailySalesHint', { count: config.dailySalesLimit })}
+                          {/* 商品维度的格子配额语义是「可上架推广的商品数」而非商家数，口径与门店不同 */}
+                          {isProductStarPricing
+                            ? t('recommend.productDailySalesLimitHint', { count: config.dailySalesLimit })
+                            : t('recommend.dailySalesHint', { count: config.dailySalesLimit })}
                         </span>
                       </div>
                     </div>
@@ -2191,6 +2304,106 @@ function WaterfallAddGeneral() {
               dataIndex: 'storeName',
               key: 'storeName',
             },
+          ]}
+        />
+      </Modal>
+
+      {/* 集团选择弹窗：与商家选择弹窗同一套交互（搜索 + 已选提示 + 表格多选 + 确认选择） */}
+      <Modal
+        title={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ width: 24, height: 24, borderRadius: 6, background: 'var(--info-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <ShopOutlined style={{ fontSize: 12, color: 'var(--info)' }} />
+            </div>
+            <span style={{ fontSize: 16, fontWeight: 600, color: 'var(--info)' }}>{t('recommend.selectBlockGroup')}</span>
+          </div>
+        }
+        open={groupModalVisible}
+        onCancel={() => setGroupModalVisible(false)}
+        width={800}
+        onOk={handleConfirmGroups}
+        okText={t('recommend.confirmSelectMerchants')}
+        cancelText={t('common:cancel')}
+        destroyOnClose
+      >
+        {/* 查询条件 */}
+        <div className="search-section">
+          <Form form={groupSearchForm} layout="inline" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+            <Form.Item label={t('recommend.groupLabel')} name="groupKeyword">
+              <Select
+                showSearch
+                allowClear
+                placeholder={t('recommend.groupSearchPh')}
+                options={blockedGroupOptions}
+                filterOption={(input, option) =>
+                  (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+                }
+              />
+            </Form.Item>
+            <Form.Item>
+              <div className="search-actions">
+                <Button type="primary" onClick={handleGroupSearch}>{t('common:search')}</Button>
+                <Button onClick={handleGroupSearchReset}>{t('common:reset')}</Button>
+              </div>
+            </Form.Item>
+          </Form>
+        </div>
+
+        {/* 已选提示 */}
+        {tempSelectedGroups.length > 0 && (
+          <div style={{ marginBottom: 12, padding: '6px 12px', background: 'var(--success-soft)', borderRadius: 6, border: '1px solid var(--success-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: 12, color: 'var(--success)', fontWeight: 500 }}>
+              {t('recommend.groupsSelectedCount', { count: tempSelectedGroups.length })}
+            </span>
+            <Space size={4} wrap>
+              {tempSelectedGroups.slice(0, 5).map(g => (
+                <Tag
+                  key={g.groupId}
+                  color="blue"
+                  closable
+                  onClose={(e) => { e.preventDefault(); handleRemoveGroup(g.groupId) }}
+                  style={{ margin: 0 }}
+                >
+                  {g.groupName}
+                </Tag>
+              ))}
+              {tempSelectedGroups.length > 5 && (
+                <Tag color="blue" style={{ margin: 0 }}>+{tempSelectedGroups.length - 5} {t('recommend.moreCount', { count: tempSelectedGroups.length - 5 })}</Tag>
+              )}
+            </Space>
+          </div>
+        )}
+
+        {/* 集团列表 */}
+        <Table
+          rowKey="groupCode"
+          dataSource={filteredGroups}
+          pagination={{
+            pageSize: 10,
+            showSizeChanger: true,
+            pageSizeOptions: ['10', '20', '50'],
+            showTotal: (total) => t('common:total', { count: total }),
+            size: 'small',
+          }}
+          size="small"
+          scroll={{ y: 360 }}
+          rowSelection={{
+            type: 'checkbox',
+            selectedRowKeys: tempSelectedGroups.map(g => g.groupId),
+            preserveSelectedRowKeys: true,
+            onChange: (keys, rows) => {
+              // 与商家弹窗一致：跨页保留已选；名称优先取本次行数据，缺失时回落既有快照或集团 ID
+              const known = new Map((rows as MerchantGroupItem[]).filter(Boolean).map(r => [r.groupCode, r.groupName]))
+              setTempSelectedGroups((keys as (string | number)[]).map(String).map(key => ({
+                groupId: key,
+                groupName: known.get(key) ?? tempSelectedGroups.find(g => g.groupId === key)?.groupName ?? key,
+              })))
+            },
+          }}
+          columns={[
+            { title: t('common:colGroupId'), dataIndex: 'groupCode', key: 'groupCode', width: 140 },
+            { title: t('common:colGroupName'), dataIndex: 'groupName', key: 'groupName' },
+            { title: t('recommend.groupStoreCountCol'), dataIndex: 'storeCount', key: 'storeCount', width: 120 },
           ]}
         />
       </Modal>
