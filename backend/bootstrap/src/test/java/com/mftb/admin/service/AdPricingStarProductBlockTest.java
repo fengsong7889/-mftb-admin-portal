@@ -115,15 +115,49 @@ class AdPricingStarProductBlockTest {
     @Test
     void productPricingAcceptsGroupOnlyBlockListAndSnapshotsTargetType() {
         stubAlgorithm(PRODUCT_PARAMS);
-        service.create(productRequest(List.of(Map.of("groupCode", "JT0001", "groupName", "集團A"))));
+        AdPricingStarRequest request = productRequest(List.of(Map.of("groupCode", "JT0001", "groupName", "集團A")));
+        // 商品维度已开放分时段售卖：可售时段/梯度折扣/餐段折扣与门店同口径落库，不再强制全天
+        request.setSellTimeSlots(List.of("breakfast", "dinner"));
+        request.setDiscountTiers(List.of(Map.of("minSlots", 3, "discount", 95)));
+        AdPricingStarRequest.RegionSlotDiscount discount = new AdPricingStarRequest.RegionSlotDiscount();
+        discount.setRegion(1);
+        discount.setBreakfast(90);
+        request.setSlotDiscounts(List.of(discount));
+        service.create(request);
 
         ArgumentCaptor<AdPricingStar> saved = ArgumentCaptor.forClass(AdPricingStar.class);
         org.mockito.Mockito.verify(pricingMapper).insert(saved.capture());
         assertEquals(2, saved.getValue().getTargetType());
         assertTrue(saved.getValue().getBlockList().contains("JT0001"));
-        // 商品维度名单不得被塞进门店键；同时可售时段固定全天
+        // 商品维度名单不得被塞进门店键
         assertTrue(!saved.getValue().getBlockList().contains("storeCode"));
+        // 餐段配置原样落库，不得被改写成 fullDay；不在可售时段内的折扣字段被清理
+        assertTrue(saved.getValue().getSellTimeSlots().contains("breakfast"));
+        assertTrue(!saved.getValue().getSellTimeSlots().contains("fullDay"));
+        assertTrue(saved.getValue().getDiscountTiers().contains("minSlots"));
+        assertTrue(saved.getValue().getSlotDiscounts().contains("breakfast"));
+    }
+
+    @Test
+    void productPricingStillAcceptsAllDaySellSlots() {
+        stubAlgorithm(PRODUCT_PARAMS);
+        // fullDay 仍是合法配置（全部餐段可售），存量全天口径不拒绝
+        service.create(productRequest(List.of(Map.of("groupCode", "JT0001", "groupName", "集團A"))));
+
+        ArgumentCaptor<AdPricingStar> saved = ArgumentCaptor.forClass(AdPricingStar.class);
+        org.mockito.Mockito.verify(pricingMapper).insert(saved.capture());
         assertTrue(saved.getValue().getSellTimeSlots().contains("fullDay"));
+    }
+
+    @Test
+    void productPricingRejectsUnknownSellSlotIdentifier() {
+        stubAlgorithm(PRODUCT_PARAMS);
+        AdPricingStarRequest request = productRequest(null);
+        request.setBlockMerchant(2);
+        request.setSellTimeSlots(List.of("brunch"));
+
+        BusinessException error = assertThrows(BusinessException.class, () -> service.create(request));
+        assertEquals(422, error.getCode());
     }
 
     @Test

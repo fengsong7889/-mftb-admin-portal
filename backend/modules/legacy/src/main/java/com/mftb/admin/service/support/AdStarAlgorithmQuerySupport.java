@@ -36,11 +36,11 @@ public final class AdStarAlgorithmQuerySupport {
         if (target != null && target != AdStarAlgorithmParams.STORE && target != AdStarAlgorithmParams.PRODUCT) throw invalid();
         if (business != null && business != 1 && business != AdStarAlgorithmParams.GROUP_BUY_BUSINESS) throw invalid();
         if (Objects.equals(target, AdStarAlgorithmParams.PRODUCT)) {
-            // 商品维度：仅星星(type1)或自然流量(type7)，且必须显式声明业务线（团购或外卖到家的超市百货）；
-            // 商品不参与销售侧门店/定价过滤。不声明业务线就查商品会把两条业务线的商品算法混在一起。
-            if (business == null
-                    || StringUtils.hasText(query.getStoreCode()) || Boolean.TRUE.equals(query.getHasPricing())
-                    || query.getPricingChannel() != null) throw invalid();
+            // 商品维度：仅星星(type1)或自然流量(type7)，且必须显式声明业务线（团购或外卖到家的超市百货）。
+            // 不声明业务线就查商品会把两条业务线的商品算法混在一起。
+            // 商品购买不选门店：storeCode 过滤仍拒绝；商品星星已开放「算法×頻道」定價（团购频道=4），
+            // 购买页算法下拉需要 hasPricing+pricingChannel 定位可购配置，与门店侧语义一致（商品定价同样存于 biz_ad_pricing_star）。
+            if (business == null || StringUtils.hasText(query.getStoreCode())) throw invalid();
             if (algoType != null && algoType != AdStarAlgorithmParams.ALGORITHM_TYPE
                     && algoType != AdOrganicAlgorithmParams.ALGORITHM_TYPE) throw invalid();
             wrapper.apply(TARGET + " = {0}", "2");

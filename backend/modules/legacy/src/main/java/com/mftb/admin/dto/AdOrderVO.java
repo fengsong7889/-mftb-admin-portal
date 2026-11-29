@@ -34,6 +34,8 @@ public class AdOrderVO {
     private String productId;
     /** 团购商品名称快照（仅商品订单） */
     private String productName;
+    /** 商品子行数量（多商品订单≥2；单商品/门店订单为 null，读取按 1 处理） */
+    private Integer productCount;
     private String bdEmpId;
     private Integer operatorType;
     private String operatorId;
@@ -130,6 +132,7 @@ public class AdOrderVO {
         vo.setTargetType(entity.getTargetType() == null ? 1 : entity.getTargetType());
         vo.setProductId(entity.getProductId());
         vo.setProductName(entity.getProductName());
+        vo.setProductCount(entity.getProductCount());
         vo.setBdEmpId(entity.getBdEmpId());
         vo.setOperatorType(entity.getOperatorType());
         vo.setOperatorId(entity.getOperatorId());

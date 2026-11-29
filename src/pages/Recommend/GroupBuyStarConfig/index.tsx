@@ -36,7 +36,7 @@ export default function GroupBuyStarConfig({ algorithmId = '', initialReadOnly =
   const [values, setValues] = useState<ProductStarPreviewValues>(PRODUCT_STAR_PREVIEW_DEFAULTS)
   const starForm = useStarProductForm({ algorithmId, readOnly, form, onLoaded: setMeta, onSaved })
   const brandOptions = useMemo(() => APP_OPTIONS.map(option => ({ value: option.value, label: t(option.labelKey) })), [t])
-  const scope = <span className="group-buy-star-config__scope">⭐ {t('recommend.algoInvincibleStar')} · {t('recommend.starProduct.targetProduct')}</span>
+  const scope = <span className="group-buy-star-config__scope">⭐ {t('recommend.algoInvincibleStar')} · {t('algorithm.targetProductAlgo')}</span>
   const isEdit = !!algorithmId
   const formDisabled = readOnly || starForm.loadState !== 'ready' || starForm.saving
 

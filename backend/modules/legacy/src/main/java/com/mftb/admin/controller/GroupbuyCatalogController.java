@@ -1,0 +1,55 @@
+/*
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」后端服务的组成部分，属专有代码。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+package com.mftb.admin.controller;
+
+import com.mftb.admin.annotation.RequirePermission;
+import com.mftb.admin.common.Result;
+import com.mftb.admin.dto.GroupbuyProductVO;
+import com.mftb.admin.dto.PageResult;
+import com.mftb.admin.service.GroupbuyCatalogService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 团购商品目录接口（商品推广购买链路的集团/商品候选真源）
+ * <p>
+ * 前端 waterfallCatalog 适配层商品分支切换至此；权限沿用广告销售菜单，
+ * 目录只读，上下架走数据变更，不在本接口开放写入口。
+ */
+@RestController
+@RequestMapping("/api/groupbuy/catalog")
+@RequiredArgsConstructor
+public class GroupbuyCatalogController {
+
+    private final GroupbuyCatalogService catalogService;
+
+    /** 集团候选：按品牌聚合有在售商品的归属集团并去重 */
+    @GetMapping("/groups")
+    @RequirePermission(menu = "ad-sales")
+    public Result<List<Map<String, String>>> groups(@RequestParam(required = false) String brand,
+                                                    @RequestParam(required = false, defaultValue = "groupBuy") String channel) {
+        return Result.success(catalogService.groups(brand, channel));
+    }
+
+    /** 商品分页搜索：按品牌/集团/关键词过滤，返回含下架项（enabled 标记） */
+    @GetMapping("/products")
+    @RequirePermission(menu = "ad-sales")
+    public Result<PageResult<GroupbuyProductVO>> products(@RequestParam(required = false) String brand,
+                                                          @RequestParam(required = false) String groupCode,
+                                                          @RequestParam(required = false) String keyword,
+                                                          @RequestParam(defaultValue = "1") long page,
+                                                          @RequestParam(defaultValue = "20") long size) {
+        return Result.success(catalogService.products(brand, groupCode, keyword, page, size));
+    }
+}

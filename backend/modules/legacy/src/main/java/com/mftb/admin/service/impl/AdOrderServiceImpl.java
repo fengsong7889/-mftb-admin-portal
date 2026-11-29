@@ -70,6 +70,7 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -131,7 +132,13 @@ public class AdOrderServiceImpl implements AdOrderService {
         if (StringUtils.hasText(storeCode)) wrapper.eq(AdOrder::getStoreCode, storeCode);
         // 推广对象/商品筛选在 SQL 分页前进行；存量订单 target_type 默认 1=门店
         if (targetType != null) wrapper.eq(AdOrder::getTargetType, targetType);
-        if (StringUtils.hasText(productId)) wrapper.eq(AdOrder::getProductId, productId.trim());
+        if (StringUtils.hasText(productId)) {
+            String pid = productId.trim();
+            // 多商品订单主表商品列为空，商品筛选必须同时匹配明细行商品归属列（EXISTS 参数化，不拼接）
+            wrapper.and(w -> w.eq(AdOrder::getProductId, pid)
+                    .or().exists("SELECT 1 FROM biz_ad_order_item_star gi WHERE gi.order_id = biz_ad_order.id"
+                            + " AND gi.product_id = {0} AND gi.deleted = 0", pid));
+        }
         if (status != null) wrapper.eq(AdOrder::getStatus, status);
         if (StringUtils.hasText(startDate)) wrapper.ge(AdOrder::getOrderTime, LocalDate.parse(startDate).atStartOfDay());
         if (StringUtils.hasText(endDate)) wrapper.le(AdOrder::getOrderTime, LocalDate.parse(endDate).atTime(23, 59, 59));
@@ -203,7 +210,15 @@ public class AdOrderServiceImpl implements AdOrderService {
                             .eq(AdOrderItemStar::getOrderId, order.getId())
                             .orderByAsc(AdOrderItemStar::getBizDate)
                             .orderByAsc(AdOrderItemStar::getRegion));
-            items.forEach(item -> vo.getItems().add(AdOrderDetailVO.Item.from(item)));
+            items.forEach(item -> {
+                AdOrderDetailVO.Item vi = AdOrderDetailVO.Item.from(item);
+                // 存量/单商品订单明细商品列为空：回退主表商品快照
+                if (vi.getProductId() == null) {
+                    vi.setProductId(order.getProductId());
+                    vi.setProductName(order.getProductName());
+                }
+                vo.getItems().add(vi);
+            });
         }
         return vo;
     }
@@ -379,6 +394,144 @@ public class AdOrderServiceImpl implements AdOrderService {
         order.setUpdatedBy(operatorResolver.currentOperatorName());
         orderMapper.updateById(order);
         return detail(orderNo);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AdOrderDetailVO refundProduct(String orderNo, String productId) {
+        if (!StringUtils.hasText(productId)) {
+            throw new BusinessException("商品編碼不能為空");
+        }
+        // 悲观锁: 与整单退款/取消互斥，防并发双重退款
+        AdOrder order = orderMapper.selectOne(
+                new LambdaQueryWrapper<AdOrder>()
+                        .eq(AdOrder::getOrderNo, orderNo)
+                        .last("FOR UPDATE"));
+        if (order == null) {
+            throw new BusinessException("訂單不存在");
+        }
+        if (order.getStatus() == null || order.getStatus() > 2) {
+            throw new BusinessException("當前訂單狀態不可退款");
+        }
+        if (order.getTargetType() == null || order.getTargetType() != 2) {
+            throw new BusinessException("僅商品訂單支持按商品行退款");
+        }
+        RefundConfig refundConfig = resolveRefundConfig(order);
+        if (refundConfig.refundEnabled() != null && refundConfig.refundEnabled() == 2) {
+            throw new BusinessException("該訂單不允許退款");
+        }
+        FinAccount account = accountService.find(order.getGroupCode(), order.getBrand());
+        if (account == null) {
+            throw new BusinessException("推廣金賬戶不存在，無法退款");
+        }
+        String pid = productId.trim();
+        List<AdOrderItemStar> activeItems = itemMapper.selectList(new LambdaQueryWrapper<AdOrderItemStar>()
+                .eq(AdOrderItemStar::getOrderId, order.getId())
+                .in(AdOrderItemStar::getDeliveryStatus, 1, 2));
+        List<AdOrderItemStar> target = activeItems.stream().filter(i -> pid.equals(itemProductId(i, order))).toList();
+        if (target.isEmpty()) {
+            throw new BusinessException("訂單沒有該商品的明細");
+        }
+        List<AdOrderItemStar> rest = activeItems.stream().filter(i -> !pid.equals(itemProductId(i, order))).toList();
+
+        // 退款基数 = 退款前剩余应付 − 退款后剩余应付（跌档/全天失效回退由退款方承担，telescoping 求和=实付永不超退）
+        AdPricingStarVO pricing = pricingService.activeByAlgoAndChannel(order.getAlgoId(), order.getChannel());
+        BigDecimal sBefore = recalcStarPayable(order, activeItems, pricing);
+        BigDecimal sAfter = recalcStarPayable(order, rest, pricing);
+        BigDecimal base = sBefore.subtract(sAfter).max(BigDecimal.ZERO);
+        BigDecimal lineOriginal = target.stream().map(i -> safe(i.getOriginalPrice())).reduce(BigDecimal.ZERO, BigDecimal::add);
+        String cancelFeeTiersJson = refundConfig.cancelFeeTiersJson();
+        LocalDate today = LocalDate.now();
+        BigDecimal refundTotal = BigDecimal.ZERO;
+        BigDecimal allocated = BigDecimal.ZERO;
+        for (int idx = 0; idx < target.size(); idx++) {
+            AdOrderItemStar item = target.get(idx);
+            // 末行吃分摊余数，防逐格舍入漂移破坏守恒
+            BigDecimal share = idx == target.size() - 1
+                    ? base.subtract(allocated)
+                    : (lineOriginal.signum() > 0
+                            ? AdCalcUtils.round2(base.multiply(safe(item.getOriginalPrice())).divide(lineOriginal, RoundingMode.HALF_UP))
+                            : BigDecimal.ZERO);
+            allocated = allocated.add(share);
+            BigDecimal refundPrice = calcRefundPrice(share, cancelFeeTiersJson, today, item.getBizDate());
+            item.setRefundPrice(refundPrice);
+            item.setDeliveryStatus(3); // 已退款 → 释放格子（库存仅统计活跃明细）
+            itemMapper.updateById(item);
+            cellQuotaService.releaseCell(AdCellQuotaService.MODULE_STAR, item.getBizDate(), item.getRegion(), item.getMealSlot());
+            refundTotal = refundTotal.add(refundPrice);
+        }
+        // 退款上限: 不超过订单实付金额减去已退款金额（防御性兜底）
+        BigDecimal maxRefundable = safe(order.getActualAmount()).subtract(safe(order.getRefundAmount()));
+        if (refundTotal.compareTo(maxRefundable) > 0) {
+            refundTotal = maxRefundable;
+        }
+        if (refundTotal.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("該商品行折扣回退與取消扣費後可退金額為 0，無法退款");
+        }
+
+        // 回补推广金账户 + 写退款明细（财务写入链，备注携带商品行便于对账）
+        LocalDateTime now = LocalDateTime.now();
+        String changeType = AdAlgoTypeNames.of(order.getAlgoType());
+        String finChannel = order.getChannel() != null && order.getChannel() == 4 ? "團購" : "外賣";
+        finWriteChainService.writeAdRefund(
+                order.getGroupCode(), order.getGroupName(), order.getBrand(),
+                order.getStoreCode(), order.getStoreName(), finChannel,
+                refundTotal, changeType, order.getBdEmpId(),
+                changeType + "廣告退款(商品行) 訂單" + order.getOrderNo() + " 商品" + pid, order.getOrderNo(), now);
+
+        order.setRefundAmount(AdCalcUtils.round2(safe(order.getRefundAmount()).add(refundTotal)));
+        // 仍有活跃明细 → 剩余子行继续投放不改主单状态；全部退完 → 已退款
+        boolean allRefunded = itemMapper.selectCount(new LambdaQueryWrapper<AdOrderItemStar>()
+                .eq(AdOrderItemStar::getOrderId, order.getId())
+                .in(AdOrderItemStar::getDeliveryStatus, 1, 2)) == 0;
+        if (allRefunded) {
+            order.setStatus(4);
+        }
+        order.setUpdatedBy(operatorResolver.currentOperatorName());
+        orderMapper.updateById(order);
+        return detail(orderNo);
+    }
+
+    /** 明细行商品归属：多商品订单取明细列，存量/单商品订单回退主表快照 */
+    private static String itemProductId(AdOrderItemStar item, AdOrder order) {
+        if (StringUtils.hasText(item.getProductId())) {
+            return item.getProductId();
+        }
+        return order.getProductId() != null ? order.getProductId() : "";
+    }
+
+    /**
+     * 重算星星订单剩余格子的当前应付（与下单同源口径）：
+     * 时段折扣按「商品×商圈×日期集齐5段」判定全天（存量 fullDay 明细视同全天），
+     * 梯度按剩余总格子数取档。定价配置缺失时回退明细实付分摊价求和（不回退跌档，保守不超退）。
+     */
+    private BigDecimal recalcStarPayable(AdOrder order, List<AdOrderItemStar> items, AdPricingStarVO pricing) {
+        if (items.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+        if (pricing == null) {
+            return AdCalcUtils.round2(items.stream().map(i -> safe(i.getSalePrice())).reduce(BigDecimal.ZERO, BigDecimal::add));
+        }
+        boolean product = order.getTargetType() != null && order.getTargetType() == 2;
+        Map<Integer, Map<String, Object>> slotDiscountByRegion = AdCalcUtils.parseSlotDiscounts(pricing.getSlotDiscounts());
+        Map<String, Set<String>> coveredByKey = new LinkedHashMap<>();
+        for (AdOrderItemStar item : items) {
+            String coverKey = (product ? itemProductId(item, order) + "|" : "") + item.getBizDate() + "|" + item.getRegion();
+            coveredByKey.computeIfAbsent(coverKey, k -> new HashSet<>()).add(item.getMealSlot());
+        }
+        BigDecimal slotDiscounted = BigDecimal.ZERO;
+        for (AdOrderItemStar item : items) {
+            String coverKey = (product ? itemProductId(item, order) + "|" : "") + item.getBizDate() + "|" + item.getRegion();
+            Set<String> covered = coveredByKey.get(coverKey);
+            boolean fullDayCovered = (covered != null && covered.containsAll(AdSalesStarServiceImpl.MEAL_SLOTS))
+                    || "fullDay".equals(item.getMealSlot());
+            BigDecimal factor = AdCalcUtils.slotDiscountFactor(
+                    slotDiscountByRegion.get(item.getRegion()), item.getMealSlot(), fullDayCovered);
+            slotDiscounted = slotDiscounted.add(AdCalcUtils.round2(
+                    safe(item.getOriginalPrice()).multiply(factor).divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP)));
+        }
+        BigDecimal percent = AdCalcUtils.matchDiscountTier(pricing.getDiscountTiers(), "minSlots", items.size());
+        return AdCalcUtils.round2(slotDiscounted.multiply(percent).divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
     }
 
     @Override

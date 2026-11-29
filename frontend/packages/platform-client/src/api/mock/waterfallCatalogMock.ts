@@ -41,10 +41,12 @@ export interface MockCatalogItem {
   deliveryTime?: string
   /** 剩余库存（仅商品；undefined 表示不限库存） */
   stock?: number
-  /** 归属集团（商品购买链路字段；真实接入后由团购业务系统返回，接口就绪前不得开放生产售卖） */
+  /** 归属集团（商品购买链路字段；真实目录已接入 biz_groupbuy_product，名称快照随接口返回） */
   groupCode?: string
   /** 归属集团名称快照 */
   groupName?: string
+  /** 分类名称快照（真实目录接口随行返回；Mock 阶段由 getWaterfallCategoryName 查表） */
+  categoryName?: string
 }
 
 /** 门店分类 */

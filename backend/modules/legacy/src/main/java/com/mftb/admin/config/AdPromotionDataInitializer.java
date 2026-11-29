@@ -92,6 +92,12 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
         // 团购商品星星订单列（参考 SQL: 343_star_product_order.sql）：商品下单写 target_type/product_id/product_name
         runVerified("商品星星訂單快照列補齊", "adpromo:star_order_product_cols:v1",
                 this::ensureStarOrderProductColumns, this::verifyStarOrderProductColumns);
+        // 团购商品目录真源（参考 SQL: 351_groupbuy_product_catalog.sql）：商品归属校验与目录接口的表+种子，关闭「目录接入前不得开售」例外
+        runVerified("团购商品目录表自动创建与种子", "adpromo:groupbuy_product_catalog:v1",
+                this::ensureGroupbuyProductCatalog, this::verifyGroupbuyProductCatalog);
+        // 多商品订单结构（参考 SQL: 352_star_order_multi_product.sql）：items 下单明细归属列与主表子行数
+        runVerified("星星訂單明細商品列補齊", "adpromo:star_item_product_cols:v1",
+                this::ensureStarItemProductColumns, this::verifyStarItemProductColumns);
         String schema = jdbcTemplate.queryForObject("SELECT DATABASE()", String.class);
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce("adpromo:hot-skin-discount-v1.0",
@@ -768,6 +774,72 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
                 "SELECT COUNT(*) FROM information_schema.TABLES WHERE table_schema = DATABASE() AND table_name = ?",
                 Integer.class, table);
         return count != null && count > 0;
+    }
+
+    /** 351: 团购商品目录表建表自愈 + 表空时写入一次样例种子（种子不重播，上下架走数据变更）。 */
+    private void ensureGroupbuyProductCatalog() {
+        for (ContractSpec contract : LegacyCoreContracts.groupbuyProductCatalogContracts()) {
+            if (contract.createTableIfMissing() != null) {
+                jdbcTemplate.execute(contract.createTableIfMissing());
+            }
+        }
+        Integer existing = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_groupbuy_product", Integer.class);
+        if (existing != null && existing > 0) {
+            return;
+        }
+        jdbcTemplate.update("INSERT IGNORE INTO biz_groupbuy_product (product_code, product_name, brand,"
+                + " group_code, group_name, category_code, category_name, channel, price, origin_price,"
+                + " monthly_sales, stock, image, enabled, created_by, updated_by) VALUES"
+                + " ('GD9001','【火鍋】雙人海鮮火鍋套餐（含飲品任選）','flashBee','GRP0001','閃蜂餐飲集團（样例）','pc_set','套餐','groupBuy',299,458,560,88,'🍲',1,'系統','系統')"
+                + ",('GD9002','【19店通用】100元代金券（新花城超級市場）【新】','flashBee','GRP0001','閃蜂餐飲集團（样例）','pc_voucher','代金券','groupBuy',97,100,242,NULL,'🎫',1,'系統','系統')"
+                + ",('GD9003','招牌暴打檸檬茶(中杯)','mFood','GRP0002','M美食茶飲集團（样例）','pc_drink','飲品','groupBuy',26.1,29,1196,200,'🧋',1,'系統','系統')"
+                + ",('GD9004','五星酒店自助晚餐·雙人套餐（含酒水暢飲·週末節假日通用·限時特惠搶購價）','flashBee','GRP0003','澳門酒店餐飲集團（样例）','pc_buffet','自助餐','groupBuy',599,899,320,12,'🍽️',1,'系統','系統')"
+                + ",('GD9005','【已下架】下午茶套餐(失效示例)','flashBee','GRP0001','閃蜂餐飲集團（样例）','pc_set','套餐','groupBuy',88,128,0,0,'🍰',0,'系統','系統')"
+                + ",('GD9006','烤糖粉粿奶茶(中杯)','mFood','GRP0002','M美食茶飲集團（样例）','pc_drink','飲品','groupBuy',26.1,29,630,150,'🧋',1,'系統','系統')");
+        log.info("团购商品目录样例种子写入完成");
+    }
+
+    /** 团购商品目录表后置校验：表与关键列就绪，否则抛异常使 applyOnce 不记版本。 */
+    private void verifyGroupbuyProductCatalog() {
+        if (!tableExists("biz_groupbuy_product")) {
+            throw new IllegalStateException("团购商品目录表未就緒: biz_groupbuy_product");
+        }
+        for (String column : List.of("product_code", "group_code", "brand", "enabled", "price")) {
+            if (!columnExists("biz_groupbuy_product", column)) {
+                throw new IllegalStateException("团购商品目录列未就緒: biz_groupbuy_product." + column);
+            }
+        }
+        log.info("团购商品目录表就绪");
+    }
+
+    /** 352: 多商品订单结构：明细行商品归属列 + 主表子行数 + 明细商品索引（幂等补建）。 */
+    private void ensureStarItemProductColumns() {
+        for (ContractSpec contract : LegacyCoreContracts.starItemProductColsContracts()) {
+            for (ContractSpec.ColumnSpec column : contract.requiredColumns()) {
+                addColumnIfAbsent(contract.table(), column.column(), column.addColumnDdl());
+            }
+        }
+        Integer indexCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE table_schema = DATABASE()"
+                        + " AND table_name = 'biz_ad_order_item_star' AND index_name = 'idx_star_item_product'",
+                Integer.class);
+        if (indexCount == null || indexCount == 0) {
+            jdbcTemplate.execute("ALTER TABLE biz_ad_order_item_star ADD KEY idx_star_item_product (product_id)");
+            log.info("已为 biz_ad_order_item_star 补建 idx_star_item_product 索引");
+        }
+    }
+
+    /** 多商品订单结构后置校验：缺列即抛异常使 applyOnce 不记版本、下次启动重试。 */
+    private void verifyStarItemProductColumns() {
+        for (ContractSpec contract : LegacyCoreContracts.starItemProductColsContracts()) {
+            for (ContractSpec.ColumnSpec column : contract.requiredColumns()) {
+                if (!columnExists(contract.table(), column.column())) {
+                    throw new IllegalStateException("多商品訂單結構列未就緒: " + contract.table() + "." + column.column());
+                }
+            }
+        }
+        log.info("多商品訂單明細商品列與主表子數列就緒");
     }
 
     /** 列存在性检查（供结构后置校验使用）。 */

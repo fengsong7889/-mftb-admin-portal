@@ -513,6 +513,32 @@
       "comment": "团购商品星星订单：biz_ad_order 补 target_type/product_id/product_name 快照列与商品索引；存量订单默认 1=门店无需回填，明细复用 biz_ad_order_item_star 的 meal_slot='fullDay'。参考 SQL: sql/343_star_product_order.sql；契约每次启动自愈。"
     },
     {
+      "versionKey": "adpromo:groupbuy_product_catalog:v1",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adPromotionDataInitializer",
+      "dependencies": [
+        "adpromo:star_order_product_cols:v1"
+      ],
+      "status": "ACTIVE",
+      "selfHealContract": "groupbuy-product-catalog",
+      "comment": "团购商品目录表 biz_groupbuy_product：商品推广售卖资格与归属校验真源（商品存在/属于该集团+品牌/在售），表空时写入一次样例种子不重播；落地后关闭全链路实施记录 §5「目录接入前不得开放生产售卖」例外。参考 SQL: sql/351_groupbuy_product_catalog.sql；契约每次启动自愈建表。"
+    },
+    {
+      "versionKey": "adpromo:star_item_product_cols:v1",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adPromotionDataInitializer",
+      "dependencies": [
+        "adpromo:groupbuy_product_catalog:v1"
+      ],
+      "status": "ACTIVE",
+      "selfHealContract": "star-item-product-cols",
+      "comment": "多商品订单结构：biz_ad_order_item_star 补 product_id/product_name 明细归属列与索引，biz_ad_order 补 product_count 子行数；存量单商品订单明细商品列为空读取回退主表，无需回填。items[] 下单与按商品行部分退款的前置结构。参考 SQL: sql/352_star_order_multi_product.sql；契约每次启动自愈。"
+    },
+    {
       "versionKey": "core:drop-ai-access-request-v1",
       "module": "core",
       "phase": "MODULE_STRUCTURE",
@@ -2336,16 +2362,47 @@
       "phase": "MODULE_STRUCTURE",
       "executionType": "JAVA",
       "executor": "docSchemaMigrationInitializer",
+      "status": "RETIRED",
+      "dependencies": [
+        "doc:system-plan-v1.0"
+      ],
+      "intent": "（已废弃）需求文档库（广告 PRD）：doc_ad_prd + doc_ad_prd_version 两表",
+      "author": "Qoder",
+      "comment": "旧「广告 PRD」形态从未投入使用，前后端代码与 350 脚本整体删除；条目保留使 doc:menu:v1.4 的依赖仍可解析。存量库的 doc_ad_prd* 两张表不自动 DROP（生产禁破坏性 DDL），需清理时由 DBA 线下执行。"
+    },
+    {
+      "versionKey": "doc:prd-book-v1.0",
+      "module": "doc",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "docSchemaMigrationInitializer",
       "status": "ACTIVE",
       "scriptFiles": [
-        "350_doc_ad_prd.sql"
+        "353_doc_prd_book.sql"
       ],
       "dependencies": [
         "doc:system-plan-v1.0"
       ],
-      "intent": "需求文档库（广告 PRD）：doc_ad_prd 一广告一文档 + doc_ad_prd_version 版本快照/变更记录",
+      "intent": "需求文档库（书架式 PRD）十表：分類頁簽字典/產品線/版本正文/批注/點讚/回覆/快照資產/閱讀進度/閱讀偏好/追加式審計",
       "author": "Qoder",
-      "comment": "契约由 DocAdPrdSchema 从 350 脚本切片派生（与 298 系统方案库同构）；正文为 MEDIUMTEXT HTML，保存侧限 8MB；row_version 乐观锁防并发覆盖；版本只增不删，回滚以历史内容生成新版本。"
+      "comment": "契约由 DocPrdBookSchema 从 351 脚本切片派生（与 298/350 同构）；正文以 sections 树入 JSON 列（行内格式与列表行是按 block.text 偏移锚定的区间数组，拆表会破坏批注与 diff）；图片只存本站资产引用，禁 dataURL 与外链；软删用 deleted_at 哨兵并入唯一键以允许删除后重建同号。本键取代已 RETIRED 的 doc:ad-prd-v1.0（属不同表域，故用新键而非 SUPERSEDED 链）。"
+    },
+    {
+      "versionKey": "doc:prd-seed-v1.0",
+      "module": "doc",
+      "phase": "DATA_MIGRATION",
+      "executionType": "JAVA",
+      "executor": "docSchemaMigrationInitializer",
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "doc-prd-book-seed.json"
+      ],
+      "dependencies": [
+        "doc:prd-book-v1.0"
+      ],
+      "intent": "需求文档库建档种子：内置产品线（無敵星星）+ 7 个版本快照 + 示例批注，保证新环境开箱有示例可看",
+      "author": "Qoder",
+      "comment": "种子内容由 scripts/gen-prd-book-seed.mjs 从前端 prdReader/data.ts 导出，避免 Java 与 TS 各存一份文档真源。幂等按行判定（非表级），中断路径可安全重放；不登记为启动契约，因为管理员清空示例数据是合法操作。"
     },
     {
       "versionKey": "doc:menu:v1.4",

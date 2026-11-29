@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Card, Tag, Space, message, Empty, Button, Table, Select, Modal, Form } from 'antd'
 import {
@@ -18,6 +18,7 @@ import {
   RECOMMEND_TYPE_CONFIGS,
 } from './types'
 import { Region, AlgorithmType, RecommendChannel } from '@mftb/contracts/recommendConstants'
+import { AdBusinessType, StarTarget } from '@mftb/contracts/starAlgorithm'
 import GradientDiscountBanner from './GradientDiscountBanner'
 import NoRefundBadge from './NoRefundBadge'
 import { getSystemRuleValue } from '@/hooks/useSystemRules'
@@ -33,6 +34,7 @@ import {
   type AdInventoryVO,
 } from '@/api/adPromotion'
 import { fetchStores, type StoreItem } from '@/api/store'
+import { fetchCatalogGroups, searchWaterfallCatalog, getWaterfallCategoryName, type WaterfallCatalogItem } from '@/api/waterfallCatalog'
 import { fetchFinAccountBalance } from '@/api/finance'
 import {
   REGION_LIST,
@@ -54,6 +56,9 @@ import {
   SoldOutModal,
   PresaleInfoModal,
 } from '../_shared/ad-promotion/GridModals'
+
+// 商品推广画笔式投放文案已接入 adSales 命名空间：
+// brushHintLine / brushGateLine / brushGateTag / brushReassigned / multiProductNote（繁中真源→gen-zhcn→sync-backend）
 
 // 使用共享的 GridCartItem 类型，mealSlotKey 在 AdSales 中始终提供
 type CartItem = GridCartItem
@@ -91,6 +96,10 @@ const _MOCK_REGION_COMBINATIONS: RegionCombination[] = [
 interface DateTimeGridProps {
   inventoryItem: InventoryItem
   storeMode?: boolean
+  /** 锁定业务频道（团购到店=4）：隐藏频道下拉，算法候选与取价均按该频道切片 */
+  fixedChannel?: number
+  /** 商品推广购买模式：选集团+商品替代选门店，从集团推广金账户扣款（团购到店专用） */
+  productMode?: boolean
 }
 
 /** 算法 → 品牌映射（选择算法后自动带出品牌） */
@@ -123,7 +132,7 @@ const ALGORITHM_REFUND_CONFIG: Record<string, boolean> = {
 /** 时段锁定时长（秒），从规则配置动态读取 */
 const DEFAULT_LOCK_SECONDS = 60
 
-export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridProps) {
+export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, productMode }: DateTimeGridProps) {
   const { t } = useTranslation('adSales')
   const { t: tr } = useTranslation()
   const navigate = useNavigate()
@@ -233,9 +242,17 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
     handleDateClick, handleConfirmSwitch, handleCancelSwitch, autoSelectFirstDate,
   } = common
 
-  /** 業務頻道（品牌 → 頻道 → 算法）：無敵星星定價按「算法×頻道」配置 */
-  const [searchChannel, setSearchChannel] = useState<number | null>(null)
+  /** 業務頻道（品牌 → 頻道 → 算法）：無敵星星定價按「算法×頻道」配置；fixedChannel 時鎖定不可改 */
+  const [searchChannel, setSearchChannel] = useState<number | null>(fixedChannel ?? null)
   const [pricedChannels, setPricedChannels] = useState<number[]>([])
+
+  /* 商品推广模式：集团 → 商品 两级选择（商品目录当前为 Mock 适配层，真实接入后同签名替换） */
+  const [catalogGroups, setCatalogGroups] = useState<Array<{ groupCode: string; groupName: string }>>([])
+  const [searchGroup, setSearchGroup] = useState<string | null>(null)
+  const [productOptions, setProductOptions] = useState<WaterfallCatalogItem[]>([])
+  const [productLoading, setProductLoading] = useState(false)
+  const [searchProduct, setSearchProduct] = useState<WaterfallCatalogItem | null>(null)
+  const productSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const activeDate = common.activeDate
   const activeDateStr = common.activeDateStr
@@ -253,7 +270,15 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
       return
     }
     const backendBrand = UI_TO_BACKEND_BRAND[searchBrand]
-    fetchAdAlgorithms({ page: 1, size: 200, algoType: AlgorithmType.INVINCIBLE_STAR, brand: backendBrand, status: 1, hasPricing: true, storeCode: searchStoreName || undefined, pricingChannel: searchChannel ?? undefined })
+    fetchAdAlgorithms({
+      page: 1, size: 200, algoType: AlgorithmType.INVINCIBLE_STAR, brand: backendBrand, status: 1, hasPricing: true,
+      storeCode: productMode ? undefined : (searchStoreName || undefined),
+      pricingChannel: searchChannel ?? undefined,
+      // 团购到店按推广对象切片：商品模式只列商品算法；门店模式排除商品算法（存量无协议记录后端默认归门店）
+      ...(productMode
+        ? { targetType: StarTarget.PRODUCT, businessType: AdBusinessType.GROUP_BUY }
+        : fixedChannel === RecommendChannel.GROUP_BUY ? { targetType: StarTarget.STORE } : {}),
+    })
     .then(res => {
       if (!res) return
       const meta: Record<string, { apiId: number }> = {}
@@ -276,17 +301,18 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
       }
     }).catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchBrand, searchStoreName, searchChannel])
+  }, [searchBrand, searchStoreName, searchChannel, productMode, fixedChannel])
 
-  /* 頻道候選：真值取無敵星星定價表（/ad/algorithms/channels） */
+  /* 頻道候選：真值取無敵星星定價表（/ad/algorithms/channels）；鎖定頻道時直接使用固定值 */
   useEffect(() => {
+    if (fixedChannel != null) { setPricedChannels([fixedChannel]); return }
     if (!searchBrand) { setPricedChannels([]); setSearchChannel(null); return }
     let cancelled = false
     fetchAdPricingChannels(AlgorithmType.INVINCIBLE_STAR, UI_TO_BACKEND_BRAND[searchBrand])
       .then(list => { if (!cancelled) setPricedChannels(Array.isArray(list) ? list : []) })
       .catch(() => { if (!cancelled) setPricedChannels([]) })
     return () => { cancelled = true }
-  }, [searchBrand])
+  }, [searchBrand, fixedChannel])
 
   /* 頻道失效時重置；只剩唯一候選時自動帶出 */
   useEffect(() => {
@@ -302,8 +328,9 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
     value: code,
   })), [pricedChannels, tr])
 
-  // 真实门店下拉：加载门店列表（含集团编码与已绑定BD），选择品牌后按品牌过滤
+  // 真实门店下拉：加载门店列表（含集团编码与已绑定BD），选择品牌后按品牌过滤；商品模式不选门店
   useEffect(() => {
+    if (productMode) return
     const backendBrand = searchBrand ? UI_TO_BACKEND_BRAND[searchBrand] : undefined
     fetchStores({ page: 1, size: 500 })
       .then(res => {
@@ -322,7 +349,42 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
         setStoreMap(map)
       })
       .catch(() => { /* 静默：下拉保持为空，查询时会提示先选择门店 */ })
-  }, [searchBrand])
+  }, [searchBrand, productMode])
+
+  /* 商品模式：品牌变更后加载集团候选（目录适配层聚合归属集团），并清空已选集团/商品 */
+  useEffect(() => {
+    if (!productMode) return
+    setSearchGroup(null)
+    setSearchProduct(null)
+    setCatalogGroups([])
+    setProductOptions([])
+    if (!searchBrand) return
+    let active = true
+    fetchCatalogGroups({ contentType: 'product', brand: UI_TO_BACKEND_BRAND[searchBrand], channel: 'groupBuy' })
+      .then(list => { if (active) setCatalogGroups(list) })
+      .catch(() => { if (active) setCatalogGroups([]) })
+    return () => { active = false }
+  }, [productMode, searchBrand])
+
+  /* 商品模式：集团选定后加载该集团下的团购商品（远程搜索，300ms 防抖） */
+  const loadProducts = useCallback((keyword?: string) => {
+    if (!productMode || !searchBrand || !searchGroup) { setProductOptions([]); return }
+    setProductLoading(true)
+    searchWaterfallCatalog({
+      contentType: 'product', brand: UI_TO_BACKEND_BRAND[searchBrand],
+      groupCode: searchGroup, channel: 'groupBuy', keyword, page: 1, size: 50,
+    })
+      .then(res => setProductOptions((res.records ?? []).filter(item => item.enabled)))
+      .catch(() => setProductOptions([]))
+      .finally(() => setProductLoading(false))
+  }, [productMode, searchBrand, searchGroup])
+
+  useEffect(() => { setSearchProduct(null); loadProducts() }, [loadProducts])
+
+  const handleProductSearch = (keyword: string) => {
+    if (productSearchTimer.current) clearTimeout(productSearchTimer.current)
+    productSearchTimer.current = setTimeout(() => loadProducts(keyword), 300)
+  }
 
   // 品牌切换后已选门店不在当前品牌门店范围内时清空（含带出的BD）
   useEffect(() => {
@@ -341,12 +403,13 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
       setIsPaymentModalVisible(false)
       const apiId = searchAlgorithm ? algorithmMetaMap[searchAlgorithm]?.apiId : undefined
       const store = searchStoreName ? storeMap[searchStoreName] : undefined
-      if (apiId && store) {
-        fetchAdInventory(apiId, store.storeCode, store.groupCode, searchChannel ?? undefined).then(setInventoryData).catch(() => {})
-        loadMerchantBalance(store.groupCode, searchBrand)
+      const groupCode = productMode ? searchGroup : store?.groupCode
+      if (apiId && groupCode) {
+        fetchAdInventory(apiId, productMode ? undefined : store?.storeCode, groupCode, searchChannel ?? undefined).then(setInventoryData).catch(() => {})
+        loadMerchantBalance(groupCode, searchBrand)
       }
     }
-  }, [cartItems, isPaymentModalVisible, searchAlgorithm, searchStoreName, searchBrand, searchChannel])
+  }, [cartItems, isPaymentModalVisible, searchAlgorithm, searchStoreName, searchBrand, searchChannel, productMode, searchGroup])
   // 多时段折扣梯度（默认演示配置，查询后由定价配置覆盖）—— label 由翻译生成
   const [multiSlotTiers, setMultiSlotTiers] = useState(() =>
     DEFAULT_MULTI_SLOT_DISCOUNT_TIERS.map(tier => ({ ...tier, label: `${tier.discount > 10 ? tier.discount / 10 : tier.discount}${t('discountUnit')}` }))
@@ -404,7 +467,10 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
 
   // 购物车时段折扣后单价（同日期同商圈集齐 5 段时按全时段折扣）
   const cartSlotDiscountedPrice = (item: CartItem): number => {
-    const covered = new Set(cartItems.filter(i => i.date === item.date && i.region === item.region).map(i => i.mealSlotKey))
+    // 全天折扣判定口径（D3，与后端同源）：商品模式按「商品×商圈×日」集齐5段；门店模式按「商圈×日」
+    const covered = new Set(cartItems
+      .filter(i => i.date === item.date && i.region === item.region && (!productMode || i.storeId === item.storeId))
+      .map(i => i.mealSlotKey))
     const fullDayCovered = MEAL_TIME_SLOTS.every(m => covered.has(m.key))
     return Math.round(item.originalPrice * slotDiscountFactor(item.region, item.mealSlotKey || '', fullDayCovered)) / 100
   }
@@ -457,12 +523,12 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
   // const getAlgorithmBrand = (value: string | null) =>
   //   value ? (algorithmBrandOverrides[value] ?? ALGORITHM_BRAND_MAP[value]) : undefined
 
-  // 品牌变更处理：清空已选算法，按品牌重新加载算法列表
+  // 品牌变更处理：清空已选算法，按品牌重新加载算法列表（锁定频道保持不变）
   const handleBrandChange = (value: string | null) => {
     setSearchBrand(value)
     setSearchAlgorithm(null)
-    setSearchChannel(null)
-    setPricedChannels([])
+    setSearchChannel(fixedChannel ?? null)
+    setPricedChannels(fixedChannel != null ? [fixedChannel] : [])
     setAlgorithmOptions([])
     applyAlgorithmMeta(null)
   }
@@ -513,19 +579,66 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
     applyStoreBd(value)
   }
 
+  // 商品模式：集团变更（清空已选商品，由 loadProducts 联动重拉），检查购物车冲突
+  const handleGroupChange = (value: string | null) => {
+    const apply = () => {
+      setSearchGroup(value)
+      setSearchProduct(null)
+    }
+    if (hasCartItems && value !== searchGroup) {
+      setPendingAction(apply)
+      setIsConflictModalVisible(true)
+      return
+    }
+    apply()
+  }
 
-  // 查询：必须选择算法名称（品牌已自动带出）、门店名称
+  // 商品模式：商品为「当前投放商品」（画笔）。切换不清购物车与已选格：
+  // 已选格保留投放时的商品，点已选格可换商品或取消（一格一商品）
+  const handleProductChange = (value: string | null) => {
+    const next = value ? (productOptions.find(item => item.id === value) ?? null) : null
+    setSearchProduct(next)
+  }
+
+  // 商品模式画笔式投放：点可售格 = 盖上当前商品；同商品再点 = 取消；切换商品后点已选格 = 改派
+  // 门槛：必须先查询确认一个商品，才能选择商圈×时段
+  const handleBrushCellClick = (date: Dayjs, mealSlot: typeof MEAL_TIME_SLOTS[0], regionKey: Region | string) => {
+    const prod = searchProduct
+    if (!prod) { message.warning(t('productRequired')); return }
+    const dateStr = date.format('YYYY-MM-DD')
+    setActiveDate(date)
+    const existing = selectedCells.find(c => c.date === dateStr && c.regionKey === regionKey && c.mealSlotKey === mealSlot.key)
+    if (existing && existing.productId === prod.id) {
+      setSelectedCells(prev => prev.filter(c => !(c.date === dateStr && c.regionKey === regionKey && c.mealSlotKey === mealSlot.key)))
+      return
+    }
+    if (existing) {
+      const prevName = existing.productName || ''
+      setSelectedCells(prev => prev.map(c => (c.date === dateStr && c.regionKey === regionKey && c.mealSlotKey === mealSlot.key)
+        ? { ...c, productId: prod.id, productName: prod.name }
+        : c))
+      message.info(t('brushReassigned', { from: prevName, to: prod.name }))
+      return
+    }
+    setSelectedCells(prev => [...prev, { date: dateStr, regionKey, mealSlotKey: mealSlot.key, productId: prod.id, productName: prod.name }])
+  }
+
+
+  // 查询：必须选择算法名称（品牌已自动带出）；门店模式选门店，商品模式选集团+商品
   const handleSearch = async () => {
     if (!searchAlgorithm) { message.warning(t('adSales.selectAlgoName')); return }
     if (!searchBrand) { message.warning(t('adSales.selectBrand')); return }
     if (searchChannel == null) { message.warning(t('channelRequired')); return }
-    if (!searchStoreName) { message.warning(t('adSales.selectStoreName')); return }
+    if (productMode) {
+      if (!searchGroup) { message.warning(t('selectGroupFirst')); return }
+    } else if (!searchStoreName) { message.warning(t('adSales.selectStoreName')); return }
     // 真实算法：加载库存（售罄状态 + 预售窗口 + 折扣梯度；携带门店/集团编码供屏蔽商家拦截）
     const apiId = algorithmMetaMap[searchAlgorithm]?.apiId
+    const store = productMode ? undefined : (searchStoreName ? storeMap[searchStoreName] : undefined)
+    const groupCode = productMode ? searchGroup ?? undefined : store?.groupCode
     if (apiId) {
       try {
-        const store = storeMap[searchStoreName]
-        const inv = await fetchAdInventory(apiId, store?.storeCode, store?.groupCode, searchChannel ?? undefined).catch(() => null)
+        const inv = await fetchAdInventory(apiId, productMode ? undefined : store?.storeCode, groupCode, searchChannel ?? undefined).catch(() => null)
         if (inv) {
           setInventoryData(inv)
           const tiers = parseDiscountTiers(inv.discountTiers)
@@ -543,7 +656,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
       setInventoryData(null)
     }
     // 推广金余额（集团+品牌）
-    loadMerchantBalance(storeMap[searchStoreName]?.groupCode, searchBrand)
+    loadMerchantBalance(groupCode, searchBrand)
     setHasSearched(true)
     // 自动选中第一个可用日期
     if (allDates.length > 0) {
@@ -553,14 +666,16 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
     }
   }
 
-  // 重置查询条件
+  // 重置查询条件（锁定频道保持不变）
   const handleReset = () => {
     setSearchBrand(null)
     setSearchAlgorithm(null)
-    setSearchChannel(null)
-    setPricedChannels([])
+    setSearchChannel(fixedChannel ?? null)
+    setPricedChannels(fixedChannel != null ? [fixedChannel] : [])
     setSearchStoreName(null)
     setSearchBD(null)
+    setSearchGroup(null)
+    setSearchProduct(null)
     setHasSearched(false)
     setInventoryData(null)
     setAlgorithmOptions([])
@@ -575,20 +690,38 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
     setIsPaymentModalVisible(true)
   }
 
+  // 购物车行按商品分组为 API items 子行（一格一商品由服务端跨行互斥裁决）
+  const groupCartItemsForApi = (items: CartItem[]) => {
+    const map = new Map<string, { productId: string; productName: string; cells: { bizDate: string; region: number; mealSlot: string }[] }>()
+    items.forEach(item => {
+      const pid = item.storeId || ''
+      const entry = map.get(pid) ?? { productId: pid, productName: item.storeName, cells: [] }
+      entry.cells.push({ bizDate: item.date, region: Number(item.region), mealSlot: item.mealSlotKey || '' })
+      map.set(pid, entry)
+    })
+    return [...map.values()]
+  }
+
   // 确认支付
   const handleConfirmPayment = async () => {
     const apiId = searchAlgorithm ? algorithmMetaMap[searchAlgorithm]?.apiId : undefined
-    const store = searchStoreName ? storeMap[searchStoreName] : undefined
-    // 真實下單：調用後端接口從推廣金賬戶扣款
-    if (apiId && store && inventoryData) {
+    const store = productMode ? undefined : (searchStoreName ? storeMap[searchStoreName] : undefined)
+    const groupCode = productMode ? searchGroup ?? undefined : store?.groupCode
+    // 真實下單：調用後端接口從推廣金賬戶扣款（商品模式不选门店，订单归属集团+商品）
+    if (apiId && groupCode && inventoryData) {
       setPaying(true)
       try {
+        // 商品模式批量購買：一次請求携带 items 商品子行，服务端生成一个主订单（归属下沉明细）；门店模式仍单单
+        const itemsPayload = productMode ? groupCartItemsForApi(cartItems) : undefined
         const order = await placeAdStarOrder({
           algoId: apiId,
-          groupCode: store.groupCode,
-          storeCode: store.storeCode,
-          bdEmpId: searchBD || undefined,
+          groupCode,
+          storeCode: productMode ? undefined : store?.storeCode,
+          bdEmpId: productMode ? undefined : (searchBD || undefined),
           channel: searchChannel ?? undefined,
+          ...(productMode && itemsPayload
+            ? { items: itemsPayload }
+            : { productId: searchProduct?.id, productName: searchProduct?.name }),
           cells: cartItems.map(item => ({ bizDate: item.date, region: Number(item.region), mealSlot: item.mealSlotKey || '' })),
         })
         setIsPaymentModalVisible(false)
@@ -596,15 +729,15 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
         setLastPaidAmount(order.actualAmount)
         setIsSuccessModalVisible(true)
         // 刷新庫存（已購格子變為售罄）與推廣金餘額
-        fetchAdInventory(apiId, store.storeCode, store.groupCode, searchChannel ?? undefined).then(setInventoryData).catch(() => {})
-        loadMerchantBalance(store.groupCode, searchBrand)
+        fetchAdInventory(apiId, productMode ? undefined : store?.storeCode, groupCode, searchChannel ?? undefined).then(setInventoryData).catch(() => {})
+        loadMerchantBalance(groupCode, searchBrand)
       } catch (err) {
         const errMsg = (err as Error).message || '下單失敗，請稍後再試'
         message.error(errMsg)
-        // 下單失敗（如額度不足）：關閉彈窗，保留購物車讓用戶自行刪減，刷新庫存與餘額
+        // 下單失敗（如歸屬校驗/額度不足/格子售罄）：關閉彈窗，保留購物車讓用戶自行刪減，刷新庫存與餘額
         setIsPaymentModalVisible(false)
-        fetchAdInventory(apiId, store.storeCode, store.groupCode, searchChannel ?? undefined).then(setInventoryData).catch(() => {})
-        loadMerchantBalance(store.groupCode, searchBrand)
+        fetchAdInventory(apiId, productMode ? undefined : store?.storeCode, groupCode, searchChannel ?? undefined).then(setInventoryData).catch(() => {})
+        loadMerchantBalance(groupCode, searchBrand)
       } finally {
         setPaying(false)
       }
@@ -753,16 +886,18 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
                 ]}
               />
             </Form.Item>
-            <Form.Item label={t('channelLabel')}>
-              <Select
-                placeholder={searchBrand ? t('channelLabel') : t('selectBrandFirst')}
-                value={searchChannel}
-                onChange={handleChannelChange}
-                allowClear
-                options={channelSelectOptions}
-                disabled={!searchBrand || channelSelectOptions.length === 0}
-              />
-            </Form.Item>
+            {fixedChannel == null && (
+              <Form.Item label={t('channelLabel')}>
+                <Select
+                  placeholder={searchBrand ? t('channelLabel') : t('selectBrandFirst')}
+                  value={searchChannel}
+                  onChange={handleChannelChange}
+                  allowClear
+                  options={channelSelectOptions}
+                  disabled={!searchBrand || channelSelectOptions.length === 0}
+                />
+              </Form.Item>
+            )}
             <Form.Item label={t('algoNameLabel')}>
               <Select
                 placeholder={searchBrand ? t('algoSearchPlaceholder') : t('selectBrandFirst')}
@@ -775,7 +910,23 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
                 disabled={!searchBrand || searchChannel == null}
               />
             </Form.Item>
-            {!storeMode && (
+            {productMode && (
+              <Form.Item label={t('groupLabel')}>
+                <Select
+                  aria-label={t('groupLabel')}
+                  placeholder={searchBrand ? t('groupSelectPh') : t('selectBrandFirst')}
+                  value={searchGroup}
+                  onChange={handleGroupChange}
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  disabled={!searchBrand}
+                  options={catalogGroups.map(g => ({ label: `${g.groupName}（${g.groupCode}）`, value: g.groupCode }))}
+                  notFoundContent={t('groupSearchEmpty')}
+                />
+              </Form.Item>
+            )}
+            {!storeMode && !productMode && (
               <Form.Item label={t('storeNameLabel')}>
                 <Select
                   placeholder={t('storeSearchHint')}
@@ -788,7 +939,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
                 />
               </Form.Item>
             )}
-            {!storeMode && (
+            {!storeMode && !productMode && (
               <Form.Item label={t('bdLabel')}>
                 <Select
                   placeholder={t('bdAutoHint')}
@@ -821,9 +972,56 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
         onCancel={handleCancelSwitch}
       />
 
+      {/* 商品模式：商品查询条（画笔）——位于「選擇購買日期/時段」模块上方；必须先查询确认一个商品才能选商圈×时段 */}
+      {productMode && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px', marginBottom: 16, background: 'var(--surface-2)', border: '1px solid var(--border-3)', borderRadius: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 13, fontWeight: 600 }}>{t('choosePromoProduct')}：</span>
+          <Select
+            aria-label={t('choosePromoProduct')}
+            placeholder={searchGroup ? t('productSearchPh') : t('selectGroupFirst')}
+            value={searchProduct?.id}
+            onChange={handleProductChange}
+            showSearch
+            filterOption={false}
+            disabled={!searchBrand || !searchGroup}
+            loading={productLoading}
+            onSearch={handleProductSearch}
+            notFoundContent={productLoading ? t('loading') : t('productSearchEmpty')}
+            options={productOptions.map(item => ({ value: item.id, label: `${item.name}（${item.id}）` }))}
+            optionRender={option => {
+              const item = productOptions.find(p => p.id === option.value)
+              if (!item) return option.label
+              return (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '2px 0' }}>
+                  <span style={{ fontSize: 20, lineHeight: 1 }}>{item.image || '🛍️'}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
+                      {item.categoryName ?? getWaterfallCategoryName(item.categoryId) ?? item.categoryId} · MOP {item.price ?? '--'}
+                    </div>
+                  </div>
+                </div>
+              )
+            }}
+            style={{ width: 320 }}
+          />
+          {searchProduct ? (
+            <>
+              <span style={{ fontSize: 22, lineHeight: 1 }}>{searchProduct.image || '🛍️'}</span>
+              <span style={{ fontSize: 14, fontWeight: 600 }}>{searchProduct.name}</span>
+              <Tag color="blue">{t('groupLabel')}：{catalogGroups.find(g => g.groupCode === searchGroup)?.groupName ?? searchGroup}</Tag>
+              <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('storePresetTag')}</span>
+              <span style={{ fontSize: 12, color: 'var(--warning-deep)' }}>{t('brushHintLine')}</span>
+            </>
+          ) : (
+            <span style={{ fontSize: 12, color: 'var(--warning-deep)' }}>{t('brushGateLine')}</span>
+          )}
+        </div>
+      )}
+
       {!hasSearched ? (
         <Card bodyStyle={{ padding: '48px 24px' }}>
-          <Empty description={t('searchFirstHint')} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+          <Empty description={productMode ? t('selectGroupProductFirst') : t('searchFirstHint')} image={Empty.PRESENTED_IMAGE_SIMPLE} />
         </Card>
       ) : (
       <>
@@ -840,7 +1038,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
         {/* 日期×时段表格 */}
         <Card 
           title={<Space><CalendarOutlined style={{ color: '#1890FF' }} /><span>選擇購買日期/時段</span></Space>}
-          extra={currentAlgorithmRefundEnabled === false && <NoRefundBadge />}
+          extra={<Space>{productMode && !searchProduct && hasSearched && <Tag color="orange">{t('brushGateTag')}</Tag>}{currentAlgorithmRefundEnabled === false && <NoRefundBadge />}</Space>}
           bodyStyle={{ padding: '16px 20px' }}
           style={{ flex: 1 }}
         >
@@ -953,7 +1151,8 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
                         status = 'unavailable'
                         price = 0
                       }
-                      const isSelected = selectedCells.some(c => c.date === activeDateStr && c.regionKey === region.key && c.mealSlotKey === meal.key)
+                      const selectedCell = selectedCells.find(c => c.date === activeDateStr && c.regionKey === region.key && c.mealSlotKey === meal.key)
+                      const isSelected = !!selectedCell
                       const isAvailable = status === 'available'
                       const isSoldOut = status === 'soldOut'
                       const isLockedStatus = status === 'locked'
@@ -969,7 +1168,8 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
                           key={meal.key}
                           onClick={() => {
                             if (isAvailable) {
-                              handleMealSlotClick(activeDate, meal, region.key)
+                              if (productMode) handleBrushCellClick(activeDate, meal, region.key)
+                              else handleMealSlotClick(activeDate, meal, region.key)
                             } else {
                               message.info(t('dateNotForSale'))
                             }
@@ -1027,6 +1227,15 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
                               ${price}
                             </div>
                           )}
+                          {/* 商品模式：格内展示投放商品（一格一商品；配色与购物车商品列一致） */}
+                          {productMode && (isSelected || isLockedStatus) && (
+                            <div
+                              title={isLockedStatus ? lockedCartItem?.storeName : selectedCell?.productName}
+                              style={{ fontSize: 10, color: 'var(--purple)', maxWidth: 110, margin: '0 auto 1px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                            >
+                              {isLockedStatus ? lockedCartItem?.storeName : selectedCell?.productName}
+                            </div>
+                          )}
                           {/* 原价横杠 / 无折扣 */}
                           {(isAvailable || isLockedStatus) && (
                             hasNoDiscount ? (
@@ -1080,7 +1289,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
                 const sortedDates = Object.keys(cellsByDate).sort()
                 
                 // 计算每个日期的预览数据
-                const datePreviews: Array<{dateStr: string; items: Array<{regionKey: Region | string; regionName: string; mealSlotKey: string; mealSlotLabel: string; salePrice: number; originalPrice: number; timeSlots: number[]}>}> = []
+                const datePreviews: Array<{dateStr: string; items: Array<{regionKey: Region | string; regionName: string; mealSlotKey: string; mealSlotLabel: string; salePrice: number; originalPrice: number; timeSlots: number[]; productName: string}>}> = []
                 
                 sortedDates.forEach(dateStr => {
                   const cells = cellsByDate[dateStr]
@@ -1102,6 +1311,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
                         salePrice: realCell.cellPrice,
                         originalPrice: realCell.cellPrice,
                         timeSlots: meal.slots,
+                        productName: cell.productName || '',
                       })
                       return
                     }
@@ -1140,7 +1350,10 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
                                 </div>
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                                   {rItems.map(item => (
-                                    <Tag key={`${item.mealSlotKey}`} color="orange" style={{ fontSize: 11, margin: 0 }}>{item.mealSlotLabel}</Tag>
+                                    <span key={`${item.mealSlotKey}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginRight: 6 }}>
+                                      <Tag color="orange" style={{ fontSize: 11, margin: 0 }}>{item.mealSlotLabel}</Tag>
+                                      {productMode && item.productName && <span style={{ fontSize: 11, color: 'var(--purple)' }}>{item.productName}</span>}
+                                    </span>
                                   ))}
                                 </div>
                               </div>
@@ -1220,8 +1433,8 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
                               timeSlots,
                               originalPrice,
                               salePrice,
-                              storeId: searchStoreName || '',
-                              storeName: searchStoreName ? (storeMap[searchStoreName]?.storeName || '') : '',
+                              storeId: productMode ? (cell.productId ?? '') : (searchStoreName || ''),
+                              storeName: productMode ? (cell.productName ?? '') : (searchStoreName ? (storeMap[searchStoreName]?.storeName || '') : ''),
                               lockTime: Date.now(),
                             }
                           })
@@ -1267,18 +1480,25 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
                         if (finalItems.length > 0) {
                           // 规则4：加购时调用后端锁定格子60秒，其它商家看到已售罄，到期自动释放
                           const lockApiId = searchAlgorithm ? algorithmMetaMap[searchAlgorithm]?.apiId : undefined
-                          const lockStore = searchStoreName ? storeMap[searchStoreName] : undefined
-                          if (inventoryData && lockApiId && lockStore) {
+                          const lockStore = productMode ? undefined : (searchStoreName ? storeMap[searchStoreName] : undefined)
+                          const lockGroupCode = productMode ? searchGroup ?? undefined : lockStore?.groupCode
+                          if (inventoryData && lockApiId && lockGroupCode) {
+                            // 多商品批量投放：一次锁定请求携带商品子行（一格一商品由服务端跨行互斥裁决）
+                            const lockItems = productMode ? groupCartItemsForApi(finalItems.map(fi => fi.item)) : undefined
                             lockAdCells({
                               algoId: lockApiId,
-                              groupCode: lockStore.groupCode,
-                              storeCode: lockStore.storeCode,
+                              groupCode: lockGroupCode,
+                              storeCode: productMode ? undefined : lockStore?.storeCode,
                               channel: searchChannel ?? undefined,
+                              ...(productMode && lockItems
+                                ? { items: lockItems }
+                                : { productId: searchProduct?.id, productName: searchProduct?.name }),
                               cells: finalItems.map(fi => ({ bizDate: fi.item.date, region: Number(fi.item.region), mealSlot: fi.item.mealSlotKey || '' })),
                             }).catch(() => {
                               message.error(t('slotLockedByOthers'))
-                              setCartItems(prev => prev.filter(item => !finalItems.some(fi => fi.item.key === item.key)))
-                              fetchAdInventory(lockApiId, lockStore.storeCode, lockStore.groupCode, searchChannel ?? undefined).then(setInventoryData).catch(() => {})
+                              const keys = new Set(finalItems.map(fi => fi.item.key))
+                              setCartItems(prev => prev.filter(item => !keys.has(item.key)))
+                              fetchAdInventory(lockApiId, productMode ? undefined : lockStore?.storeCode, lockGroupCode, searchChannel ?? undefined).then(setInventoryData).catch(() => {})
                             })
                           }
                           setCartItems(prev => [...prev, ...finalItems.map(fi => fi.item)])
@@ -1336,7 +1556,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
                 ),
               },
               {
-                title: t('cartColStore'),
+                title: productMode ? t('cartColProduct') : t('cartColStore'),
                 dataIndex: 'storeName',
                 key: 'storeName',
                 width: 90,
@@ -1394,13 +1614,15 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
                     onClick={() => {
                       // 规则4：移除购物车时释放该格子的加购锁
                       const unlockApiId = searchAlgorithm ? algorithmMetaMap[searchAlgorithm]?.apiId : undefined
-                      const unlockStore = searchStoreName ? storeMap[searchStoreName] : undefined
-                      if (unlockApiId && unlockStore) {
+                      const unlockStore = productMode ? undefined : (searchStoreName ? storeMap[searchStoreName] : undefined)
+                      const unlockGroupCode = productMode ? searchGroup ?? undefined : unlockStore?.groupCode
+                      if (unlockApiId && unlockGroupCode) {
                         unlockAdCells({
                           algoId: unlockApiId,
-                          groupCode: unlockStore.groupCode,
-                          storeCode: unlockStore.storeCode,
+                          groupCode: unlockGroupCode,
+                          storeCode: productMode ? undefined : unlockStore?.storeCode,
                           channel: searchChannel ?? undefined,
+                          productId: productMode ? (record.storeId || undefined) : undefined,
                           cells: [{ bizDate: record.date, region: Number(record.region), mealSlot: record.mealSlotKey || '' }],
                         }).catch(() => {})
                       }
@@ -1508,6 +1730,12 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
         width={600}
       >
         <div style={{ maxHeight: 300, overflowY: 'auto', marginBottom: 16 }}>
+          {productMode && searchProduct && (
+            <div style={{ marginBottom: 12, fontSize: 13, lineHeight: 1.9 }}>
+              <div>{t('confirmGroupLine', { name: catalogGroups.find(g => g.groupCode === searchGroup)?.groupName ?? searchGroup ?? '' })}</div>
+              <div>{t('multiProductNote', { products: new Set(cartItems.map(i => i.storeId)).size })}</div>
+            </div>
+          )}
           <h4 style={{ marginBottom: 12, fontSize: 14, color: '#595959' }}>{t('purchaseDetail')}</h4>
           <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
             <thead>
@@ -1515,6 +1743,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
                 <th style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'left' }}>{t('cartColDate')}</th>
                 <th style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'left' }}>{t('cartColRegion')}</th>
                 <th style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'left' }}>{t('cartColSlot')}</th>
+                {productMode && <th style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'left' }}>{t('cartColProduct')}</th>}
                 <th style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'right' }}>{t('cartColPrice')}</th>
               </tr>
             </thead>
@@ -1524,6 +1753,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode }: DateTimeGridP
                   <td style={{ padding: '8px', border: '1px solid #e8e8e8' }}>{item.date}</td>
                   <td style={{ padding: '8px', border: '1px solid #e8e8e8' }}>{item.regionName}</td>
                   <td style={{ padding: '8px', border: '1px solid #e8e8e8' }}>{item.mealSlot}</td>
+                  {productMode && <td style={{ padding: '8px', border: '1px solid #e8e8e8', color: 'var(--purple)', fontWeight: 600 }}>{item.storeName}</td>}
                   <td style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'right', color: '#ff4d4f', fontWeight: 600 }}>
                     ${item.salePrice}
                   </td>

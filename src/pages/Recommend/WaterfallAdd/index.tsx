@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Form, InputNumber, Select, Space, message, Divider, Tag, DatePicker, Switch, Modal, Checkbox, Table, Tree, Upload, Result } from 'antd'
+import { Button, Form, InputNumber, Radio, Select, Space, message, Divider, Tag, DatePicker, Switch, Modal, Checkbox, Table, Tree, Upload, Result } from 'antd'
 import type { UploadFile } from 'antd/es/upload/interface'
 import {
   ArrowLeftOutlined,
@@ -93,6 +93,14 @@ const TIME_SLOTS = [
   { key: 'night', labelKey: 'recommend.lateNightSlot' },
 ]
 
+const INVENTORY_TIME_SLOTS = TIME_SLOTS.filter(slot => slot.key !== 'fullDay')
+type InventoryMode = 'common' | 'slot'
+const createSlotSalesLimits = (limit: number): Record<string, number | undefined> =>
+  INVENTORY_TIME_SLOTS.reduce<Record<string, number | undefined>>((limits, slot) => {
+    limits[slot.key] = limit
+    return limits
+  }, {})
+
 // 商圈选择树形数据：在组件内翻译 titleKey
 
 // 区域计价配置接口
@@ -104,7 +112,9 @@ interface RegionPricingConfig {
   discounts: Record<string, number | undefined>
   limitedTimeDiscount: boolean // 限时折扣开关
   discountDateRange?: [dayjs.Dayjs, dayjs.Dayjs] // 限时折扣日期周期
-  dailySalesLimit: number // 每天销售个数限制
+  dailySalesLimit: number // 统一库存：每时段可售个数
+  inventoryMode: InventoryMode
+  slotSalesLimits: Record<string, number | undefined>
 }
 
 // 梯度配置接口
@@ -293,11 +303,13 @@ function WaterfallAddGeneral() {
   
   // 是否为盤活復蘇算法类型
   const isReviveAlgorithm = selectedAlgorithmType === AlgorithmType.HOT_REVIVE_AD
+  // 无敌星星支持统一/分时段库存；盘活复苏继续保持按天库存
+  const supportsSlotInventory = selectedAlgorithmType === AlgorithmType.INVINCIBLE_STAR
 
   /** 兼容没有 module 的旧详情链接，加载后以定价实际频道恢复团购展示。 */
   const isGroupBuyStarPricing = selectedAlgorithmType === AlgorithmType.INVINCIBLE_STAR &&
     (urlModule === 'groupBuy' || selectedChannel === RecommendChannel.GROUP_BUY)
-  /** 商品维度：全天售卖（商圈×日期），无餐段可售时段/餐段折扣/多时段梯度折扣 */
+  /** 商品维度：与门店一致支持分时段售卖（商圈×日期×餐段），不选门店；屏蔽主体按集团 */
   const isProductStarPricing = isGroupBuyStarPricing && starTarget === StarTarget.PRODUCT
 
   // 根据模块过滤业务频道选项（团购星星以频道回填识别，兼容无 module 的旧详情链接）
@@ -413,6 +425,8 @@ function WaterfallAddGeneral() {
               limitedTimeDiscount: false,
               discountDateRange: undefined,
               dailySalesLimit: rp.dailySalesLimit ?? 2,
+              inventoryMode: 'common',
+              slotSalesLimits: createSlotSalesLimits(rp.dailySalesLimit ?? 2),
             }
           })
           setSelectedRegions(configs.map(c => c.region))
@@ -471,7 +485,7 @@ function WaterfallAddGeneral() {
         if (fees.length > 0) {
           setCancelFeeRules(fees.map((f, i) => ({ id: i + 1, maxDays: Number(f.remainDays) || 0, feePercent: Number(f.ratio) || 0 })))
         }
-        // 分商圈日单价（按 5 餐段拆分展示；每日销售个数=库存回填）
+        // 分商圈日单价（按 5 餐段拆分展示；统一库存回填）
         const configs: RegionPricingConfig[] = (detail.regionPrices ?? []).map(rp => {
           const price = Number(rp.dailyPrice) || 0
           return {
@@ -483,6 +497,8 @@ function WaterfallAddGeneral() {
             limitedTimeDiscount: false,
             discountDateRange: undefined,
             dailySalesLimit: rp.dailySalesLimit ?? 2,
+            inventoryMode: 'common',
+            slotSalesLimits: createSlotSalesLimits(rp.dailySalesLimit ?? 2),
           }
         })
         // 时段折扣配置回填（后端百分比 → 前端「折」记法）
@@ -615,6 +631,8 @@ function WaterfallAddGeneral() {
       limitedTimeDiscount: false,
       discountDateRange: undefined,
       dailySalesLimit: 2,
+      inventoryMode: 'common',
+      slotSalesLimits: createSlotSalesLimits(2),
     }
     setRegionPricingConfigs([...regionPricingConfigs, newConfig])
     setSelectedRegions([...selectedRegions, region])
@@ -721,12 +739,39 @@ function WaterfallAddGeneral() {
     )
   }
 
-  // 更新区域每天销售个数
+  // 更新统一库存
   const handleUpdateRegionDailySalesLimit = (region: Region, value: number | null) => {
     setRegionPricingConfigs(configs =>
       configs.map(config => {
         if (config.region === region) {
-          return { ...config, dailySalesLimit: value ?? 2 }
+          const nextLimit = value ?? 2
+          return {
+            ...config,
+            dailySalesLimit: nextLimit,
+            ...(config.inventoryMode === 'common' ? { slotSalesLimits: createSlotSalesLimits(nextLimit) } : {}),
+          }
+        }
+        return config
+      })
+    )
+  }
+
+  // 切换统一/分时段库存模式
+  const handleUpdateRegionInventoryMode = (region: Region, mode: InventoryMode) => {
+    setRegionPricingConfigs(configs =>
+      configs.map(config => config.region === region ? { ...config, inventoryMode: mode } : config)
+    )
+  }
+
+  // 更新分时段库存
+  const handleUpdateRegionSlotSalesLimit = (region: Region, slotKey: string, value: number | null) => {
+    setRegionPricingConfigs(configs =>
+      configs.map(config => {
+        if (config.region === region) {
+          return {
+            ...config,
+            slotSalesLimits: { ...config.slotSalesLimits, [slotKey]: value ?? 2 },
+          }
         }
         return config
       })
@@ -788,8 +833,8 @@ function WaterfallAddGeneral() {
           channel: selectedChannel,
           presaleDays,
           refundEnabled: refundEnabled ? 1 : 2,
-          // 「折」记法 → 后端百分比记法（6折 = 60，支持2位小数）；商品维度全天单格不支持多时段梯度（后端同步强制）
-          discountTiers: gradientEnabled && !isProductStarPricing
+          // 「折」记法 → 后端百分比记法（6折 = 60，支持2位小数）；商品与门店同口径支持多时段梯度
+          discountTiers: gradientEnabled
             ? gradients.filter(g => g.count && g.discount).map(g => ({ minSlots: g.count!, discount: Math.round(g.discount! * 100) / 10 }))
             : [],
           cancelFeeTiers: cancelFeeRules.map(r => ({ remainDays: r.maxDays, ratio: r.feePercent })),
@@ -798,9 +843,9 @@ function WaterfallAddGeneral() {
           blockList: !merchantLimit ? [] : isProductStarPricing
             ? blockedGroups.map(g => ({ groupCode: g.groupId, groupName: g.groupName }))
             : selectedMerchants.map(m => ({ storeCode: m.storeId, storeName: m.storeName, groupCode: m.groupId, groupName: m.groupName })),
-          // 可售时段（规则7）：前端 night ↔ 后端 supper；商品维度固定全天
-          sellTimeSlots: isProductStarPricing ? ['fullDay'] : onlySellTimeSlots.map(s => s === 'night' ? 'supper' : s),
-          // 时段折扣配置（分商圈落库，前端「折」记法 → 后端百分比记法: 8折=80；商品维度只提交全时段折扣）
+          // 可售时段（规则7）：前端 night ↔ 后端 supper；商品与门店同口径读勾选配置
+          sellTimeSlots: onlySellTimeSlots.map(s => s === 'night' ? 'supper' : s),
+          // 时段折扣配置（分商圈落库，前端「折」记法 → 后端百分比记法: 8折=80；商品与门店同口径提交餐段折扣）
           slotDiscounts: regionPricingConfigs
             .filter(c => c.discountEnabled)
             .map(c => {
@@ -808,11 +853,11 @@ function WaterfallAddGeneral() {
               return {
                 region: c.region,
                 fullDay: toPercent(c.discounts.fullDay),
-                breakfast: isProductStarPricing ? undefined : toPercent(c.discounts.breakfast),
-                lunch: isProductStarPricing ? undefined : toPercent(c.discounts.lunch),
-                afternoon: isProductStarPricing ? undefined : toPercent(c.discounts.afternoon),
-                dinner: isProductStarPricing ? undefined : toPercent(c.discounts.dinner),
-                supper: isProductStarPricing ? undefined : toPercent(c.discounts.night),
+                breakfast: toPercent(c.discounts.breakfast),
+                lunch: toPercent(c.discounts.lunch),
+                afternoon: toPercent(c.discounts.afternoon),
+                dinner: toPercent(c.discounts.dinner),
+                supper: toPercent(c.discounts.night),
                 limitedTime: c.limitedTimeDiscount || undefined,
                 startDate: c.limitedTimeDiscount && c.discountDateRange?.[0] ? c.discountDateRange[0].format('YYYY-MM-DD') : undefined,
                 endDate: c.limitedTimeDiscount && c.discountDateRange?.[1] ? c.discountDateRange[1].format('YYYY-MM-DD') : undefined,
@@ -1042,7 +1087,7 @@ function WaterfallAddGeneral() {
           tags={urlAlgorithmType != null && (
             <span style={{ fontSize: 14, color: 'var(--text-2)' }}>
               {TYPE_ICON[urlAlgorithmType]} {(ALGORITHM_TYPE_OPTIONS.find(o => o.value === urlAlgorithmType)?.labelKey ? t(ALGORITHM_TYPE_OPTIONS.find(o => o.value === urlAlgorithmType)!.labelKey) : '')}
-              {isGroupBuyStarPricing && <> · {t(isProductStarPricing ? 'algorithm.targetProduct' : 'algorithm.targetStore')}</>}
+              {isGroupBuyStarPricing && <> · {isProductStarPricing ? '商品定價' : '門店定價'}</>}
             </span>
           )}
           onBack={handleBack}
@@ -1090,7 +1135,7 @@ function WaterfallAddGeneral() {
               {urlAlgorithmType != null && (
                 <span style={{ fontSize: 14, color: 'var(--text-2)' }}>
                   {TYPE_ICON[urlAlgorithmType]} {(ALGORITHM_TYPE_OPTIONS.find(o => o.value === urlAlgorithmType)?.labelKey ? t(ALGORITHM_TYPE_OPTIONS.find(o => o.value === urlAlgorithmType)!.labelKey) : '')}
-                  {isGroupBuyStarPricing && <> · {t(isProductStarPricing ? 'algorithm.targetProduct' : 'algorithm.targetStore')}</>}
+                  {isGroupBuyStarPricing && <> · {isProductStarPricing ? '商品定價' : '門店定價'}</>}
                 </span>
               )}
             </div>
@@ -1155,7 +1200,7 @@ function WaterfallAddGeneral() {
                     }
                   }}
                   notFoundContent={isGroupBuyStarPricing
-                    ? t('recommend.starAlgoEmptyForTarget', { target: t(isProductStarPricing ? 'algorithm.targetProduct' : 'algorithm.targetStore') })
+                    ? t('recommend.starAlgoEmptyForTarget', { target: isProductStarPricing ? '商品算法' : '門店算法' })
                     : undefined}
                 />
               </Form.Item>
@@ -1365,8 +1410,8 @@ function WaterfallAddGeneral() {
                 </span>
               </div>
 
-              {/* 可售时段（仅无敌星星门店维度；商品维度固定全天售卖） */}
-              {!isReviveAlgorithm && !isProductStarPricing && (
+              {/* 可售时段（无敌星星门店与商品维度均可配；商品已开放分时段售卖） */}
+              {!isReviveAlgorithm && (
               <div style={{ display: 'flex', gap: 16 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 200 }}>
                   <span style={{ fontSize: 13, color: 'var(--text-2)', minWidth: 80 }}>{t('recommend.sellableTimeSlots')}</span>
@@ -1468,23 +1513,24 @@ function WaterfallAddGeneral() {
                       <Tag color="cyan" style={{ fontSize: 14, padding: '4px 12px' }}>
                         {config.regionLabel}
                       </Tag>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 13, color: 'var(--text-2)' }}>{t('recommend.dailySalesCount')}</span>
-                        <InputNumber
-                          min={1}
-                          max={999}
-                          value={config.dailySalesLimit}
-                          onChange={(value) => handleUpdateRegionDailySalesLimit(config.region, value)}
-                          addonAfter={t('recommend.dailySalesUnit')}
-                          style={{ width: 140 }}
-                        />
-                        <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
-                          {/* 商品维度的格子配额语义是「可上架推广的商品数」而非商家数，口径与门店不同 */}
-                          {isProductStarPricing
-                            ? t('recommend.productDailySalesLimitHint', { count: config.dailySalesLimit })
-                            : t('recommend.dailySalesHint', { count: config.dailySalesLimit })}
-                        </span>
-                      </div>
+                      {!supportsSlotInventory && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: 13, color: 'var(--text-2)' }}>{t('recommend.dailySalesCount')}</span>
+                          <InputNumber
+                            min={1}
+                            max={999}
+                            value={config.dailySalesLimit}
+                            onChange={(value) => handleUpdateRegionDailySalesLimit(config.region, value)}
+                            addonAfter={t('recommend.dailySalesUnit')}
+                            style={{ width: 140 }}
+                          />
+                          <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
+                            {isProductStarPricing
+                              ? t('recommend.productDailySalesLimitHint', { count: config.dailySalesLimit })
+                              : t('recommend.dailySalesHint', { count: config.dailySalesLimit })}
+                          </span>
+                        </div>
+                      )}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <Button
@@ -1507,12 +1553,66 @@ function WaterfallAddGeneral() {
                     </div>
                   </div>
 
-                  {/* 时段售价 / 按天售价；商品维度全天单价（商圈×日期） */}
-                  {isReviveAlgorithm || isProductStarPricing ? (
-                    // 盤活復蘇/团购商品星星：按天计价
+                  {supportsSlotInventory && (
+                    <div style={{ marginBottom: 12, padding: '10px 12px', background: 'var(--surface-2)', borderRadius: 6, border: '1px solid var(--border-3)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
+                        <span style={{ fontSize: 13, color: 'var(--text-2)' }}>庫存模式</span>
+                        <Radio.Group
+                          value={config.inventoryMode}
+                          onChange={event => handleUpdateRegionInventoryMode(config.region, event.target.value as InventoryMode)}
+                          disabled={isDetailMode}
+                        >
+                          <Radio.Button value="common">統一庫存</Radio.Button>
+                          <Radio.Button value="slot">獨立庫存</Radio.Button>
+                        </Radio.Group>
+                        <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
+                          {config.inventoryMode === 'common' ? '五個餐段使用同一庫存' : '各餐段獨立計算庫存'}；購買全天將同時扣減五個餐段
+                        </span>
+                      </div>
+                      {config.inventoryMode === 'common' ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ fontSize: 13, color: 'var(--text-2)' }}>每時段可售</span>
+                          <InputNumber
+                            min={1}
+                            max={999}
+                            value={config.dailySalesLimit}
+                            onChange={(value) => handleUpdateRegionDailySalesLimit(config.region, value)}
+                            addonAfter={t('recommend.dailySalesUnit')}
+                            style={{ width: 140 }}
+                          />
+                          <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
+                            {isProductStarPricing ? '按商品數計算' : '按商家數計算'}
+                          </span>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(120px, 1fr))', gap: 12 }}>
+                          {INVENTORY_TIME_SLOTS.map(slot => (
+                            <Form.Item
+                              key={slot.key}
+                              label={t(slot.labelKey)}
+                              style={{ marginBottom: 0 }}
+                            >
+                              <InputNumber
+                                min={1}
+                                max={999}
+                                value={config.slotSalesLimits[slot.key]}
+                                onChange={(value) => handleUpdateRegionSlotSalesLimit(config.region, slot.key, value)}
+                                addonAfter={t('recommend.dailySalesUnit')}
+                                style={{ width: '100%' }}
+                              />
+                            </Form.Item>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 时段售价 / 按天售价；门店与商品星星统一按时段计价，盘活复苏保持按天计价 */}
+                  {isReviveAlgorithm ? (
+                    // 盤活復蘇：按天计价
                     <div style={{ width: '100%' }}>
                       <Form.Item
-                        label={isProductStarPricing ? t('recommend.productDailyPriceLabel') : t('recommend.dailyPriceLabel')}
+                        label={t('recommend.dailyPriceLabel')}
                         style={{ marginBottom: 0, maxWidth: 500 }}
                       >
                         <InputNumber
@@ -1527,7 +1627,7 @@ function WaterfallAddGeneral() {
                       </Form.Item>
                     </div>
                   ) : (
-                    // 無敵星星：按时段计价（指定时段模式下只展示已勾选的时段）
+                    // 無敵星星（门店/商品）：按时段计价（指定时段模式下只展示已勾选的时段）
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 12 }}>
                       {TIME_SLOTS.filter(slot => {
                         // 全部时段模式：展示所有时段
@@ -1602,8 +1702,6 @@ function WaterfallAddGeneral() {
 
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
                       {TIME_SLOTS.filter(slot => {
-                        // 商品维度只按全时段折扣（全天售卖无餐段）
-                        if (isProductStarPricing) return slot.key === 'fullDay'
                         // 全部时段模式：展示所有时段折扣
                         if (onlySellTimeSlots.includes('fullDay')) return true
                         // 指定时段模式：只展示已勾选的时段折扣
@@ -1716,8 +1814,8 @@ function WaterfallAddGeneral() {
             </div>
           )}
 
-          {/* 时段个数折扣配置 - 仅无敌星星门店维度显示（商品维度全天单格无个数梯度） */}
-          {!isReviveAlgorithm && !isProductStarPricing && selectedRegions.length > 0 && (
+          {/* 时段个数折扣配置 - 无敌星星门店与商品维度均显示（商品已开放分时段购买） */}
+          {!isReviveAlgorithm && selectedRegions.length > 0 && (
             <div style={{ border: '1px solid var(--border-3)', borderRadius: 8, background: 'var(--surface-2)', padding: '20px 24px', marginBottom: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 }}>
                 <div style={{ width: 28, height: 28, borderRadius: 6, background: '#e6fffb', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

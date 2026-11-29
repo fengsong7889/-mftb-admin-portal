@@ -419,10 +419,12 @@ export interface AdStarOrderRequest {
   channel?: number
   /** 團購商品編碼：商品星星下單必填，門店訂單禁傳 */
   productId?: string
-  /** 團購商品名稱快照（僅商品訂單） */
+  /** 團購商品名稱快照（僅商品訂單；服务端一律按目录表覆盖，不信任前端） */
   productName?: string
+  /** 多商品子行（仅商品星星）：一行 = 一个商品 + 它的格子；与顶层 productId 二选一，items 请求需同时携带扁平化 cells */
+  items?: { productId: string; productName?: string; cells: { bizDate: string; region: number; mealSlot: string }[] }[]
   remark?: string
-  /** 選購的格子列表（組合商圈在前端拆解後傳入；商品維度 mealSlot 固定 fullDay） */
+  /** 選購的格子列表（組合商圈在前端拆解後傳入；门店與商品維度均為實際餐段標識，存量商品訂單的 fullDay 僅後端兼容讀取） */
   cells: { bizDate: string; region: number; mealSlot: string }[]
 }
 
@@ -487,8 +489,10 @@ export interface AdOrder {
   targetType?: number
   /** 團購商品編碼快照（僅商品訂單） */
   productId?: string
-  /** 團購商品名稱快照（僅商品訂單） */
+  /** 團購商品名稱快照（僅商品訂單；多商品訂單為空，配合 productCount 展示） */
   productName?: string
+  /** 商品子行數量（多商品訂單≥2；單商品/門店訂單為 null） */
+  productCount?: number | null
   bdEmpId?: string
   /** 下单人类型: 1=商家 2=业务人员 */
   operatorType?: number
@@ -546,6 +550,9 @@ export interface AdOrderItem {
   /** 折後實付分攤價 */
   salePrice: number
   refundPrice?: number | null
+  /** 團購商品歸屬快照（多商品訂單按行；存量行空，後端詳情已回退主表） */
+  productId?: string | null
+  productName?: string | null
   /** 投放狀態: 1=待投放 2=已投放 3=已退款 */
   deliveryStatus: number
 }
@@ -587,6 +594,14 @@ export function fetchAdOrderDetail(orderNo: string) {
 /** 退款（按取消扣费梯度計算後回補推廣金賬戶） */
 export function refundAdOrder(orderNo: string) {
   return request.post<unknown, AdOrderDetail>(`/ad/orders/${orderNo}/refund`, null, SILENT)
+}
+
+/** 按商品行部分退款（多商品訂單）：後端按剩餘格子重算裁決，跌檔差額由退款方承擔 */
+export function refundAdOrderProduct(orderNo: string, productId: string) {
+  return request.post<unknown, AdOrderDetail>(`/ad/orders/${orderNo}/refund-product`, null, {
+    ...SILENT,
+    params: { productId },
+  })
 }
 
 /** 取消訂單（狀態變為已取消，釋放格子並回補推廣金） */

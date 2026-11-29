@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<!--
+  Copyright (c) 2026 fengsong7889. All Rights Reserved.
+  本文件为「MFTB 企业一体化管理平台软件」设计评审原型（非生产代码）。
+  未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+  完整许可条款见仓库根目录 LICENSE 文件。
+  配套方案：docs/design/团购商品推广批量购买与分时段配置设计_2026-11-29.md
+  视觉与交互严格对齐 src/pages/AdSales/DateTimeGrid.tsx（门店无敌星星购买界面）：
+  格子点选 → 弹窗指定商品；一格一商品；商品名落到格子 / 支付确认 / 订单三处。
+-->
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>商品推广批量购买原型 · 无敌星星（团购到店）</title>
+<style>
+/* ══ 设计令牌：取自 theme.css / themeTokens.ts / DateTimeGrid.tsx 硬编码值 ══ */
+:root{
+  --primary:#E8720C; --primary-hover:#F58A2E;
+  --warning:#FA8C16; --danger:#FF4D4F; --success:#52C41A; --purple:#722ED1; --info:#1677FF;
+  --text-1:#333; --text-2:#595959; --text-3:#8c8c8c; --text-4:#bfbfbf;
+  --border:#d9d9d9; --border-2:#f0f0f0; --split:#e8e8e8;
+  --bg:#F5F5F5; --surface:#fff; --surface-3:#FAFAFA;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:rgba(0,0,0,.88);font-size:14px;line-height:1.5715;-webkit-font-smoothing:antialiased}
+button{font-family:inherit;cursor:pointer}
+input,select{font-family:inherit}
+.num{font-variant-numeric:tabular-nums}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#d9d9d9;border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:#bfbfbf}
+*{scrollbar-width:thin;scrollbar-color:#d9d9d9 transparent}
+
+/* ══ antd 基础控件复刻 ══ */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:4px 15px;font-size:14px;border-radius:6px;border:1px solid var(--border);background:#fff;color:rgba(0,0,0,.88);transition:all .2s;white-space:nowrap}
+.btn:hover{color:var(--primary-hover);border-color:var(--primary-hover)}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn-primary:hover{background:var(--primary-hover);border-color:var(--primary-hover);color:#fff}
+.btn-danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn-danger:hover{background:#ff7875;border-color:#ff7875;color:#fff}
+.btn-warn{background:var(--warning);border-color:var(--warning);color:#fff}
+.btn-warn:hover{background:#ffa940;border-color:#ffa940;color:#fff}
+.btn-sm{height:24px;padding:0 7px;font-size:14px;border-radius:4px}
+.btn-lg{height:40px;padding:6px 15px;font-size:16px;border-radius:8px}
+.btn-block{width:100%}
+.btn-link{border:none;background:none;color:var(--danger);font-size:12px;padding:0;height:auto}
+.btn-link:hover{text-decoration:underline;color:#ff7875;border:none}
+.btn:disabled{background:#f5f5f5!important;border-color:#d9d9d9!important;color:rgba(0,0,0,.25)!important;cursor:not-allowed}
+.ipt,.sel{height:32px;border:1px solid var(--border);border-radius:6px;padding:4px 11px;font-size:14px;background:#fff;color:rgba(0,0,0,.88);outline:none;transition:all .2s;width:100%}
+.ipt:hover,.sel:hover{border-color:var(--primary-hover)}
+.ipt:focus,.sel:focus{border-color:var(--primary);box-shadow:0 0 0 2px rgba(232,114,12,.1)}
+.sel{appearance:auto}
+.card{background:#fff;border:1px solid var(--border-2);border-radius:8px}
+.card-hd{display:flex;align-items:center;gap:8px;padding:12px 24px;border-bottom:1px solid var(--border-2);font-size:16px;font-weight:600;color:rgba(0,0,0,.88)}
+.card-hd .extra{margin-left:auto;font-size:13px;font-weight:400}
+.card-bd{padding:24px}
+.card-sm .card-hd{padding:8px 12px;font-size:14px;min-height:38px}
+.card-sm .card-bd{padding:12px}
+.tag{display:inline-block;font-size:12px;line-height:20px;padding:0 7px;border-radius:4px;border:1px solid transparent;white-space:nowrap}
+.tag-success{background:#f6ffed;border-color:#b7eb8f;color:#52c41a}
+.tag-error{background:#fff2f0;border-color:#ffccc7;color:#ff4d4f}
+.tag-purple{background:#f9f0ff;border-color:#d3adf7;color:#722ed1}
+.tag-orange{background:#fff7e6;border-color:#ffd591;color:#fa8c16}
+.tag-blue{background:#e6f4ff;border-color:#91caff;color:#1677ff}
+.tag-default{background:#fafafa;border-color:#d9d9d9;color:rgba(0,0,0,.88)}
+.tag-solid-orange{background:#E8720C;color:#fff}
+.tag-solid-purple{background:#722ed1;color:#fff}
+.a-table{width:100%;border-collapse:collapse;font-size:12px}
+.a-table th{background:#fafafa;padding:8px;font-weight:600;color:#333;border-bottom:1px solid var(--border-2);text-align:left}
+.a-table td{padding:8px;border-bottom:1px solid var(--border-2);color:rgba(0,0,0,.88)}
+.a-table .r{text-align:right}
+.a-table .c{text-align:center}
+.empty{padding:24px 12px;text-align:center;color:rgba(0,0,0,.25);font-size:14px}
+.empty .e-img{font-size:40px;display:block;margin-bottom:8px;opacity:.6}
+
+/* ══ 页面骨架 ══ */
+.page{max-width:1400px;margin:0 auto;padding:16px 24px 48px}
+.page-hd{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.page-hd h1{font-size:18px;font-weight:600}
+.page-hd .sub{font-size:12px;color:var(--text-3)}
+.page-hd .spacer{flex:1}
+.demo{background:#fff;border:1px solid var(--border-2);border-radius:8px;padding:8px 16px;margin-bottom:16px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--text-2)}
+.demo .d-tag{font-size:12px;color:var(--text-3);border-right:1px solid var(--split);padding-right:14px}
+.demo label{display:inline-flex;align-items:center;gap:6px}
+.demo .sel,.demo .ipt{height:24px;font-size:12px;padding:0 7px;width:auto;border-radius:4px}
+.demo .ipt{width:88px}
+.demo .btn{height:24px;font-size:12px;padding:0 10px;border-radius:4px}
+.search-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 12px;align-items:end}
+.field label{display:block;font-size:14px;color:rgba(0,0,0,.88);margin-bottom:6px}
+.search-actions{display:flex;gap:8px}
+.split{display:flex;gap:16px;align-items:flex-start}
+.split-left{flex:1;min-width:0}
+.split-right{width:400px;flex-shrink:0;display:flex;flex-direction:column;gap:16px}
+
+/* ══ 梯度折扣横幅（GradientDiscountBanner 复刻） ══ */
+.gd-banner{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;margin-bottom:16px;background:linear-gradient(135deg,#FFF9F0,#FFF4E6);border:1px solid #FFE0B2;border-radius:8px}
+.gd-title{font-size:13px;font-weight:700;color:#E8720C;white-space:nowrap}
+.gd-pills{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.gd-pill{font-size:12px;padding:2px 10px;border-radius:12px;white-space:nowrap;font-weight:500;background:#fff;color:#E8720C;border:1px solid #FFD591;transition:all .2s}
+.gd-pill.on{background:linear-gradient(135deg,#E8720C,#F59432);color:#fff;border-color:transparent}
+.gd-pill.current{font-weight:700;box-shadow:0 2px 6px rgba(232,114,12,.35)}
+.gd-sep{font-size:10px;color:#FFD591}
+.gd-hint{margin-left:auto;font-size:12px;white-space:nowrap;color:var(--text-2)}
+
+/* ══ 日期条（DateStrip 12306 风格复刻） ══ */
+.ds{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.ds-list{flex:1;display:flex;gap:4px;padding:4px 0}
+.ds-item{flex:1;padding:6px 4px;border-radius:6px;border:1px solid #e8e8e8;background:#fff;cursor:pointer;text-align:center;transition:all .2s;white-space:nowrap;overflow:hidden;position:relative}
+.ds-item.today{background:#f6ffed}
+.ds-item:hover{border:2px solid #fa8c16;background:#fff7e6}
+.ds-item.selected{border:2px solid #fa8c16;background:#fff7e6}
+.ds-d{font-size:14px;font-weight:500;color:#333}
+.ds-item.selected .ds-d,.ds-item:hover .ds-d{font-weight:700;color:var(--warning)}
+.ds-w{font-size:12px;color:var(--text-3);margin-left:4px}
+.ds-item.selected .ds-w,.ds-item:hover .ds-w{color:var(--warning)}
+.ds-dot{position:absolute;top:2px;right:2px;width:8px;height:8px;border-radius:50%;background:#ff4d4f;animation:dotPulse 1.5s ease-in-out infinite}
+@keyframes dotPulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+/* ══ 商圈×时段格子（DateTimeGrid 表格复刻） ══ */
+.g-wrap{overflow-x:auto}
+.g-table{width:100%;border-collapse:collapse;font-size:13px}
+.g-table thead th{padding:12px 8px;border:1px solid #e8e8e8;font-weight:600;color:#333;background:#f5f5f5;text-align:center}
+.g-table thead th:first-child{width:120px}
+.g-table thead th:not(:first-child){min-width:120px}
+.g-meal-range{font-size:11px;color:#8c8c8c;margin-top:2px;font-weight:400}
+.g-region{padding:10px 8px;border:1px solid #e8e8e8;text-align:center;font-weight:600;color:#333;background:#fafafa;font-size:13px}
+.g-cell{padding:6px 4px;text-align:center;border:1px solid #e8e8e8;transition:all .2s;cursor:pointer;background:#fff;vertical-align:middle}
+.g-cell.selected{background:#f6ffed;border:2px solid #52c41a}
+.g-cell.locked{background:#f9f0ff;border:1px solid #d3adf7;cursor:default}
+.g-cell.soldout{background:#fff2f0;border:1px solid #ffccc7;cursor:not-allowed}
+.g-cell.unavailable{background:#f5f5f5;opacity:.6;cursor:not-allowed}
+.g-tags{margin-bottom:2px;display:flex;align-items:center;justify-content:center;gap:4px}
+.g-tag{font-size:10px;padding:0 3px;line-height:16px;border-radius:4px;display:inline-block}
+.g-cd{font-size:14px;font-weight:700;color:#ff4d4f}
+.g-cd-u{font-size:9px;color:#ff7875}
+.g-prod{font-size:11px;color:#333;max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 auto 1px}
+.g-price{font-size:14px;font-weight:700;color:#fa541c;margin-bottom:1px}
+.g-cell.locked .g-price{color:#722ed1}
+.g-cell.soldout .g-price{color:#bfbfbf}
+.g-nodisc{font-size:10px;color:#8c8c8c;margin-bottom:1px}
+.g-stock{font-size:10px;color:#8c8c8c;margin-bottom:1px}
+.g-na{font-size:11px;color:#bfbfbf;margin-top:2px}
+
+/* ══ 当前所选 / 购物车 / 结算（右侧栏复刻） ══ */
+.sel-date{margin-bottom:12px;border:1px solid #d9f7be;border-radius:8px;overflow:hidden;background:#fcfff5}
+.sel-date-hd{padding:8px 12px;background:#f6ffed;border-bottom:1px solid #d9f7be;font-size:13px;font-weight:600;color:#389e0d}
+.sel-date-bd{padding:8px 12px}
+.sel-region{font-size:12px;font-weight:600;color:#722ed1;margin-bottom:3px}
+.sel-items{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.sel-item{display:inline-flex;align-items:center;gap:4px}
+.sel-item .tag{font-size:11px;margin:0}
+.sel-prod{font-size:11px;color:var(--text-2)}
+.disc-box{padding:10px 12px;border-radius:8px;margin-bottom:12px;background:linear-gradient(135deg,#fff7e6,#fff1cc);border:1px solid #ffe58f;display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#595959}
+.lock-warn{font-size:11px;color:#ff4d4f;margin-bottom:12px;line-height:1.4}
+.cd{font-weight:700;color:#fa8c16}
+.cd.urgent{color:#ff4d4f}
+.cd-u{font-size:10px;color:#8c8c8c;margin-left:2px}
+.bal-card{padding:12px 16px;margin-bottom:12px;background:linear-gradient(135deg,#E8720C 0%,#F39C12 100%);border-radius:6px;display:flex;justify-content:space-between;align-items:center}
+.bal-l{font-size:13px;color:#fff;opacity:.9}
+.bal-v{font-size:22px;font-weight:700;color:#fff}
+.settle-box{background:#fafafa;padding:16px;border-radius:8px;margin-bottom:12px}
+.s-row{display:flex;justify-content:space-between;margin-bottom:8px;color:#595959;font-size:14px}
+.s-row b{font-weight:600;color:rgba(0,0,0,.88)}
+.s-row .green{font-weight:600;color:#52C41A}
+.s-row .orange{font-weight:600;color:#fa8c16}
+.s-row .gray{color:#BFBFBF}
+.s-total{display:flex;justify-content:space-between;font-size:16px;color:#ff4d4f;border-top:1px solid #d9d9d9;padding-top:8px;margin-top:8px;font-weight:600}
+.s-total .big{font-weight:700}
+
+/* ══ 弹窗（antd Modal 复刻） ══ */
+.mask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000;display:none;justify-content:center;align-items:flex-start;padding:100px 16px 32px;overflow-y:auto}
+.mask.show{display:flex}
+.modal{background:#fff;border-radius:8px;box-shadow:0 6px 16px 0 rgba(0,0,0,.08),0 3px 6px -4px rgba(0,0,0,.12),0 9px 28px 8px rgba(0,0,0,.05);width:600px;max-width:100%;animation:modalZoom .2s ease}
+@keyframes modalZoom{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:scale(1)}}
+.modal-hd{padding:16px 24px;font-size:16px;font-weight:600;color:rgba(0,0,0,.88)}
+.modal-bd{padding:0 24px 8px}
+.modal-ft{padding:12px 24px 20px;text-align:right;display:flex;justify-content:flex-end;gap:8px}
+.modal-ft .left{margin-right:auto}
+.brush-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.brush-label{font-size:13px;color:var(--text-2);font-weight:600;white-space:nowrap}
+.brush-tag{display:inline-flex;align-items:center;gap:5px;border:1px solid #d9d9d9;background:#fff;color:rgba(0,0,0,.88);border-radius:6px;padding:2px 10px;font-size:13px;cursor:pointer;transition:all .2s;white-space:nowrap}
+.brush-tag:hover{color:var(--primary-hover);border-color:var(--primary-hover)}
+.brush-tag.on{border-color:#E8720C;color:#E8720C;font-weight:600}
+.pay-table{width:100%;font-size:12px;border-collapse:collapse}
+.pay-table th{padding:8px;border:1px solid #e8e8e8;background:#fafafa;text-align:left;font-weight:600}
+.pay-table td{padding:8px;border:1px solid #e8e8e8}
+.pay-table .r{text-align:right}
+.pay-prod{font-weight:600;color:#722ed1}
+.success-amt{background:linear-gradient(135deg,#fff7e6 0%,#ffe58f 100%);padding:20px 16px;border-radius:8px;margin-bottom:16px;text-align:center}
+.rf-callout{font-size:12px;border-radius:6px;padding:8px 12px;margin-top:8px;line-height:1.6}
+.rf-callout.drop{background:#FFF7E6;border:1px solid #FFE0B2;color:#D46B08}
+.rf-callout.keep{background:#F6FFED;border:1px solid #B7EB8F;color:#389E0D}
+.rf-step{display:flex;gap:10px;padding:8px 0;border-bottom:1px dashed var(--border-2);font-size:13px}
+.rf-step:last-child{border-bottom:none}
+.rf-no{width:22px;height:22px;border-radius:50%;background:#FFF7E6;border:1px solid #FFD591;color:#E8720C;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.rf-final{background:#fafafa;border:1px solid var(--border-2);border-radius:6px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+.rf-final .v{font-size:22px;font-weight:700;color:#52C41A}
+
+/* ══ 订单视图 ══ */
+.o-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.o-stat{background:#fafafa;border:1px solid var(--border-2);border-radius:8px;padding:12px 16px}
+.o-stat .k{font-size:12px;color:var(--text-3)}
+.o-stat .v{font-size:20px;font-weight:700;margin-top:2px}
+.o-line{border:1px solid var(--border-2);border-radius:8px;padding:12px 16px;margin-bottom:12px;display:flex;align-items:center;gap:12px}
+.o-line.refunded{background:#fafafa;opacity:.7}
+.o-av{font-size:22px;width:40px;height:40px;background:#FFF7E6;border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.o-info{flex:1;min-width:0}
+.o-nm{font-size:14px;font-weight:600}
+.o-tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;align-items:center}
+.o-money{text-align:right}
+.o-note{font-size:12px;color:var(--text-3);margin-bottom:12px;line-height:1.6}
+
+/* ══ antd message 复刻 ══ */
+.msg-wrap{position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:2000;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+.msg{pointer-events:auto;background:#fff;border-radius:8px;box-shadow:0 6px 16px 0 rgba(0,0,0,.08),0 3px 6px -4px rgba(0,0,0,.12),0 9px 28px 8px rgba(0,0,0,.05);padding:9px 12px;font-size:14px;display:flex;align-items:center;gap:8px;animation:msgIn .2s ease;max-width:88vw}
+.msg.out{opacity:0;transform:translateY(-8px);transition:all .2s}
+@keyframes msgIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+
+@media (max-width:1100px){
+  .split{flex-direction:column}
+  .split-right{width:100%}
+  .search-grid{grid-template-columns:repeat(2,1fr)}
+  .o-stats{grid-template-columns:repeat(2,1fr)}
+}
+@media (max-width:640px){
+  .search-grid{grid-template-columns:1fr}
+  .page{padding:12px}
+  .mask{padding-top:40px}
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-hd">
+    <button class="btn" data-action="back">← 返回</button>
+    <h1>無敵星星 · 商品推廣</h1>
+    <span class="sub">廣告銷售 / 團購到店（頻道鎖定） · 一格一商品，多商品請分配不同時段</span>
+    <span class="spacer"></span>
+    <button class="btn" data-action="view-orders">查看訂單</button>
+  </div>
+
+  <div class="demo">
+    <span class="d-tag">演示參數</span>
+    <label>梯度档位
+      <select class="sel" data-demo="tiers">
+        <option value="default">3格95 / 5格90 / 8格85 / 10格80</option>
+        <option value="aggressive">3格90 / 5格80（跌档演示）</option>
+        <option value="none">无梯度</option>
+      </select>
+    </label>
+    <label>全天折扣
+      <select class="sel" data-demo="fullDay">
+        <option value="70">7折</option><option value="80" selected>8折</option>
+        <option value="90">9折</option><option value="100">无</option>
+      </select>
+    </label>
+    <label>格子单价
+      <select class="sel" data-demo="cellPrice">
+        <option value="20">$20</option><option value="50" selected>$50</option><option value="100">$100</option>
+      </select>
+    </label>
+    <label>推广金余额 <input class="ipt num" type="number" data-demo="balance" value="10000" min="0" step="100"></label>
+    <label>加购锁
+      <select class="sel" data-demo="lock">
+        <option value="30">30s</option><option value="60" selected>60s</option><option value="120">120s</option>
+      </select>
+    </label>
+    <button class="btn btn-primary" data-action="demo-random">随机填充并加购</button>
+    <button class="btn" data-action="demo-reset">重置演示</button>
+  </div>
+
+  <!-- 购买视图 -->
+  <div id="purchaseView">
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-bd" style="padding:16px 24px">
+        <div class="search-grid">
+          <div class="field"><label>品牌</label>
+            <select class="sel" data-field="brand"><option value="shanfeng">闪蜂</option><option value="mfood">mFood</option></select>
+          </div>
+          <div class="field"><label>算法名稱</label><select class="sel" data-field="algo" id="algoSelect"></select></div>
+          <div class="field"><label>集團</label><select class="sel" data-field="group" id="groupSelect"></select></div>
+          <div class="field"><label>推廣商品（先選商品，再點格子投放）</label><select class="sel" data-field="brush" id="brushSelect"></select></div>
+          <div class="field"><label>&nbsp;</label>
+            <div class="search-actions">
+              <button class="btn btn-primary" data-action="query">🔍 查詢</button>
+              <button class="btn" data-action="reset-query">↺ 重置</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="bannerArea"></div>
+
+    <div class="split">
+      <div class="split-left">
+        <div class="card">
+          <div class="card-hd"><span style="color:#1890FF">📅</span>選擇購買日期/時段<span class="extra" id="gridExtra"></span></div>
+          <div class="card-bd" style="padding:16px 20px">
+            <div id="brushBar" style="margin-bottom:12px"></div>
+            <div id="dateStrip"></div>
+            <div id="gridArea"></div>
+          </div>
+        </div>
+      </div>
+      <div class="split-right">
+        <div class="card card-sm">
+          <div class="card-hd">📅 當前所選</div>
+          <div class="card-bd" id="currentBody"></div>
+        </div>
+        <div class="card card-sm">
+          <div class="card-hd">已選商圈，時段</div>
+          <div class="card-bd" id="cartBody"></div>
+        </div>
+        <div class="card card-sm">
+          <div class="card-hd">費用結算</div>
+          <div class="card-bd" id="settleBody"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 订单列表视图 -->
+  <div id="ordersView" style="display:none"></div>
+  <!-- 订单详情视图 -->
+  <div id="orderDetailView" style="display:none"></div>
+</div>
+
+<!-- 通用弹窗 -->
+<div class="mask" id="modalMask"><div class="modal" id="modalCard"></div></div>
+<div class="msg-wrap" id="msgWrap"></div>
+
+<script>
+'use strict';
+/* ════ 基础数据（Mock，与门店版同构） ════ */
+const MEALS = [
+  { key:'breakfast', label:'早餐', range:'06:00-10:00', startHour:6 },
+  { key:'lunch',     label:'午餐', range:'10:00-13:00', startHour:10 },
+  { key:'afternoon', label:'下午', range:'13:00-17:00', startHour:13 },
+  { key:'dinner',    label:'晚餐', range:'17:00-20:00', startHour:17 },
+  { key:'supper',    label:'夜宵', range:'21:00-05:00', startHour:21 },
+];
+const REGIONS = [
+  { id:1, name:'氹仔',     factor:1    },
+  { id:2, name:'澳門半島', factor:1.25 },
+  { id:3, name:'路環',     factor:0.75 },
+  { id:4, name:'黑沙環',   factor:0.9  },
+];
+const GROUPS = [
+  { code:'GRP-MCD', name:'麥當勞集團', products:[
+    { id:'MCD01', name:'麥香早餐套餐',   emoji:'🍳', cat:'套餐', price:39 },
+    { id:'MCD02', name:'巨無霸漢堡套餐', emoji:'🍔', cat:'套餐', price:52 },
+    { id:'MCD03', name:'板燒雞腿堡套餐', emoji:'🍗', cat:'套餐', price:49 },
+    { id:'MCD04', name:'薯條（大）',     emoji:'🍟', cat:'小食', price:18 },
+    { id:'MCD05', name:'麥樂雞塊（6件）',emoji:'🧆', cat:'小食', price:22 },
+    { id:'MCD06', name:'可樂（中）',     emoji:'🥤', cat:'飲品', price:12 },
+    { id:'MCD07', name:'圓筒冰淇淋',     emoji:'🍦', cat:'小食', price:8  },
+    { id:'MCD08', name:'麥咖啡拿鐵',     emoji:'☕', cat:'飲品', price:19 },
+  ]},
+  { code:'GRP-KFC', name:'肯德基集團', products:[
+    { id:'KFC01', name:'早餐粥品套餐',   emoji:'🥣', cat:'套餐', price:29 },
+    { id:'KFC02', name:'香辣雞腿堡套餐', emoji:'🍔', cat:'套餐', price:45 },
+    { id:'KFC03', name:'吮指原味雞（2件）',emoji:'🍗', cat:'單品', price:32 },
+    { id:'KFC04', name:'葡式蛋撻（2只）', emoji:'🥧', cat:'小食', price:16 },
+    { id:'KFC05', name:'九珍果汁',       emoji:'🧃', cat:'飲品', price:13 },
+  ]},
+  { code:'GRP-SF', name:'閃蜂餐飲集團', products:[
+    { id:'SF01', name:'雙人海鮮火鍋套餐', emoji:'🍲', cat:'套餐', price:299 },
+    { id:'SF02', name:'招牌豬扒包',       emoji:'🥪', cat:'單品', price:25  },
+    { id:'SF03', name:'木糠布甸',         emoji:'🍮', cat:'小食', price:18  },
+  ]},
+];
+const ALGOS = {
+  shanfeng:[{ id:101, name:'團購星星商品算法', code:'WD0001' }, { id:102, name:'團購星星商品算法·夜宵', code:'WD0002' }],
+  mfood:[{ id:201, name:'mFood團購星星商品', code:'WD0010' }],
+};
+const TIER_PRESETS = {
+  default:[{ min:10, d:80 }, { min:8, d:85 }, { min:5, d:90 }, { min:3, d:95 }],
+  aggressive:[{ min:5, d:80 }, { min:3, d:90 }],
+  none:[],
+};
+const CANCEL_FEE_TIERS = [{ remainDays:0, ratio:30 }, { remainDays:2, ratio:10 }, { remainDays:999, ratio:0 }];
+const WEEKDAYS = ['週日','週一','週二','週三','週四','週五','週六'];
+
+/* ════ 工具 ════ */
+const $ = s => document.querySelector(s);
+const round2 = n => Math.round(n * 100) / 100;
+const fmt = n => '$' + Number(n).toLocaleString('zh-CN', { minimumFractionDigits:0, maximumFractionDigits:2 });
+const uid = () => Math.random().toString(36).slice(2, 9);
+function hashStr(s){ let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
+function dstr(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+const TODAY = new Date(); TODAY.setHours(0,0,0,0);
+const DATES = Array.from({ length:7 }, (_, i) => { const d = new Date(TODAY); d.setDate(d.getDate()+i); return d; });
+const TODAY_STR = dstr(TODAY);
+function daysUntil(ds){ const p = ds.split('-').map(Number); return Math.round((new Date(p[0], p[1]-1, p[2]) - TODAY) / 86400000); }
+function matchCancelFee(rd){ const ts = [...CANCEL_FEE_TIERS].sort((a,b)=>a.remainDays-b.remainDays); for (const t of ts) if (rd <= t.remainDays) return t.ratio; return 0; }
+const groupByCode = c => GROUPS.find(g => g.code === c);
+const productById = id => { for (const g of GROUPS){ const p = g.products.find(x => x.id === id); if (p) return p; } return null; };
+const mealByKey = k => MEALS.find(m => m.key === k);
+const regionById = id => REGIONS.find(r => r.id === Number(id));
+const cellKey = (date, region, meal) => date + '|' + region + '|' + meal;
+function cellPrice(regionId){ return Math.round(S.demo.cellPrice * regionById(regionId).factor); }
+function cellAvailable(regionId, ds, mealKey){
+  if (ds === TODAY_STR && new Date().getHours() >= mealByKey(mealKey).startHour) return false;
+  return hashStr(regionId + '|' + ds + '|' + mealKey) % 9 !== 0;
+}
+function cellStock(regionId, ds, mealKey){ return hashStr('stock' + regionId + ds + mealKey) % 5 + 1; }
+const tiers = () => TIER_PRESETS[S.demo.tiers] || [];
+const fmtDisc = d => d % 10 === 0 ? (d/10) + '折' : d + '折';
+
+/* ════ 状态 ════ */
+let S;
+function initState(){
+  const seedDate = MEALS.every(m => cellAvailable(1, TODAY_STR, m.key)) ? TODAY_STR : dstr(DATES[1]);
+  S = {
+    view:'purchase',
+    brand:'shanfeng', algo:101, group:'GRP-MCD', queried:true,
+    activeDate:seedDate,
+    selection:{},
+    cart:[],
+    balance:10000,
+    orders:[], currentOrderId:null,
+    demo:{ tiers:'default', fullDay:80, cellPrice:50, lock:60 },
+    brush:'MCD01',
+    modal:null, confirmFn:null, refundTarget:null, lastSuccess:null,
+  };
+  S.selection[cellKey(seedDate, 1, 'breakfast')] = 'MCD01';
+  S.selection[cellKey(seedDate, 1, 'lunch')] = 'MCD02';
+  S.selection[cellKey(seedDate, 1, 'dinner')] = 'MCD03';
+}
+initState();
+
+/* ════ 计价（购买结算与退款重算共用；D1 独立计费 / D3 全天按商品·梯度按整单） ════ */
+function settle(lines){
+  let original = 0, count = 0; const cover = {};
+  lines.forEach(l => l.cells.forEach(c => {
+    count++; original += c.price;
+    const k = l.productId + '|' + c.region + '|' + c.date;
+    (cover[k] = cover[k] || new Set()).add(c.mealKey);
+  }));
+  let fdSaved = 0; const fd = S.demo.fullDay;
+  if (fd < 100) lines.forEach(l => l.cells.forEach(c => {
+    const k = l.productId + '|' + c.region + '|' + c.date;
+    if (cover[k] && cover[k].size === MEALS.length) fdSaved += c.price * (100 - fd) / 100;
+  }));
+  const afterFD = original - fdSaved;
+  const tier = tiers().find(t => count >= t.min) || null;
+  const payable = round2(afterFD * (tier ? tier.d : 100) / 100);
+  return { original:round2(original), fdSaved:round2(fdSaved), count, tier, tierSaved:round2(afterFD - payable), payable };
+}
+function cartLines(){
+  const map = {};
+  S.cart.forEach(c => {
+    (map[c.productId] = map[c.productId] || { productId:c.productId, cells:[] }).cells.push({ date:c.date, region:c.region, mealKey:c.mealKey, price:cellPrice(c.region) });
+  });
+  return Object.values(map);
+}
+function cartSettle(){ return settle(cartLines()); }
+function selectionEntries(){
+  return Object.entries(S.selection).map(([k, pid]) => { const [date, region, meal] = k.split('|'); return { key:k, date, region:Number(region), mealKey:meal, productId:pid }; });
+}
+function refundCalc(order, productId){
+  const active = order.lines.filter(l => l.status === 'active');
+  const target = active.find(l => l.productId === productId);
+  const rest = active.filter(l => l.productId !== productId);
+  const sBefore = settle(active), sAfter = settle(rest);
+  const base = Math.max(0, round2(sBefore.payable - sAfter.payable));
+  const lineOrig = target.cells.reduce((s, c) => s + c.price, 0);
+  let actual = 0, feeTotal = 0;
+  target.cells.forEach(c => {
+    const share = lineOrig ? base * c.price / lineOrig : 0;
+    const fee = matchCancelFee(daysUntil(c.date));
+    const net = round2(share * (100 - fee) / 100);
+    actual += net; feeTotal += share - net;
+  });
+  return { target, sBefore, sAfter, base, actual:round2(actual), feeTotal:round2(feeTotal) };
+}
+/* ════ 渲染 ════ */
+function render(){
+  $('[data-field=brand]').value = S.brand;
+  $('#algoSelect').innerHTML = (ALGOS[S.brand]||[]).map(a => `<option value="${a.id}">${a.name}（${a.code}）</option>`).join('');
+  $('#algoSelect').value = S.algo;
+  $('#groupSelect').innerHTML = GROUPS.map(g => `<option value="${g.code}">${g.name}（${g.code}）</option>`).join('');
+  $('#groupSelect').value = S.group;
+  $('#brushSelect').innerHTML = groupByCode(S.group).products.map(p => `<option value="${p.id}">${p.emoji} ${p.name}（${p.id} · 團購價 $${p.price}）</option>`).join('');
+  $('#brushSelect').value = S.brush || '';
+  document.querySelectorAll('[data-demo]').forEach(el => {
+    const k = el.dataset.demo;
+    if (k === 'balance'){ if (document.activeElement !== el) el.value = S.balance; } else el.value = S.demo[k];
+  });
+  $('#purchaseView').style.display = S.view === 'purchase' ? '' : 'none';
+  $('#ordersView').style.display = S.view === 'orders' ? '' : 'none';
+  $('#orderDetailView').style.display = S.view === 'order-detail' ? '' : 'none';
+  if (S.view === 'purchase'){ renderBanner(); renderBrush(); renderDateStrip(); renderGrid(); renderCurrent(); renderCart(); renderSettle(); }
+  else if (S.view === 'orders') renderOrders();
+  else renderOrderDetail();
+  renderModal();
+}
+function renderBanner(){
+  const ts = tiers();
+  if (!ts.length){ $('#bannerArea').innerHTML = ''; return; }
+  const sorted = [...ts].sort((a,b)=>a.min-b.min);
+  const count = S.cart.filter(c=>c.date===S.activeDate).length + selectionEntries().filter(e=>e.date===S.activeDate).length;
+  const achieved = [...sorted].reverse().find(t=>count>=t.min) || null;
+  const next = sorted.find(t=>count<t.min) || null;
+  const pills = sorted.map((t,i) => {
+    const on = count >= t.min, cur = achieved && achieved.min === t.min;
+    return `<span style="display:inline-flex;align-items:center;gap:4px">${i?'<span class="gd-sep">▸</span>':''}<span class="gd-pill ${on?'on':''} ${cur?'current':''}">滿${t.min}個時段 ${fmtDisc(t.d)}</span></span>`;
+  }).join('');
+  const hint = count === 0 ? '<span style="color:#8C8C8C">多買多省</span>'
+    : next ? `已選 <strong style="color:#E8720C">${count}</strong> 個時段${achieved?`，享受 <strong style="color:#E8720C">${fmtDisc(achieved.d)}</strong>`:''}，再購 <strong style="color:#FF4D4F">${next.min-count}</strong> 個時段可享<strong style="color:#FF4D4F"> ${fmtDisc(next.d)}</strong>`
+    : `<span style="color:#52C41A;font-weight:600">已選 ${count} 個時段，最高優惠 ${fmtDisc(sorted[sorted.length-1].d)} 🎉</span>`;
+  $('#bannerArea').innerHTML = `<div class="gd-banner"><span class="gd-title">多時段折扣</span><div class="gd-pills">${pills}</div><span class="gd-hint">${hint}</span></div>`;
+}
+function renderDateStrip(){
+  const items = DATES.map(d => {
+    const ds = dstr(d), sel = ds === S.activeDate, today = ds === TODAY_STR;
+    const has = selectionEntries().some(e=>e.date===ds) || S.cart.some(c=>c.date===ds);
+    return `<div class="ds-item ${sel?'selected':''} ${today&&!sel?'today':''}" data-action="date" data-date="${ds}">${has?'<span class="ds-dot"></span>':''}<span class="ds-d num">${ds.slice(5)}</span><span class="ds-w">${today?'今天':WEEKDAYS[d.getDay()]}</span></div>`;
+  }).join('');
+  $('#dateStrip').innerHTML = `<div class="ds"><button class="btn btn-sm" disabled>◀</button><div class="ds-list">${items}</div><button class="btn btn-sm" disabled>▶</button></div>`;
+}
+function renderGrid(){
+  $('#gridExtra').innerHTML = `<span class="tag tag-blue">頻道：團購到店</span>`;
+  const head = `<thead><tr><th>商圈</th>${MEALS.map(m=>`<th><div>${m.label}</div><div class="g-meal-range num">${m.range}</div></th>`).join('')}</tr></thead>`;
+  const rows = REGIONS.map(r => {
+    const cells = MEALS.map(m => {
+      const key = cellKey(S.activeDate, r.id, m.key);
+      const cartItem = S.cart.find(c=>c.date===S.activeDate && c.region===r.id && c.mealKey===m.key);
+      const selPid = S.selection[key];
+      const avail = cellAvailable(r.id, S.activeDate, m.key);
+      const price = cellPrice(r.id);
+      const stock = cellStock(r.id, S.activeDate, m.key);
+      const prodLine = pid => { const p = productById(pid); return `<div class="g-prod" title="${p.name}">${p.emoji} ${p.name}</div>`; };
+      if (cartItem){
+        return `<td class="g-cell locked" data-action="cell" data-key="${key}"><div class="g-tags"><span class="g-tag tag-solid-purple">鎖定</span><span><span class="g-cd" data-cd="${cartItem.lockTime}">--</span><span class="g-cd-u">秒</span></span></div>${prodLine(cartItem.productId)}<div class="g-price num">$${price}</div><div class="g-stock">庫存：<span style="color:${stock<=5?'#ff4d4f':'#595959'};font-weight:${stock<=5?600:400}">${stock}</span></div></td>`;
+      }
+      if (selPid){
+        return `<td class="g-cell selected" data-action="cell" data-key="${key}"><div class="g-tags"><span class="g-tag tag-solid-orange">已選</span></div>${prodLine(selPid)}<div class="g-price num">$${price}</div><div class="g-stock">庫存：<span style="color:${stock<=5?'#ff4d4f':'#595959'};font-weight:${stock<=5?600:400}">${stock}</span></div></td>`;
+      }
+      if (avail){
+        return `<td class="g-cell" data-action="cell" data-key="${key}"><div class="g-tags"><span class="g-tag tag-success">可售</span></div><div class="g-price num">$${price}</div><div class="g-nodisc">無折扣</div><div class="g-stock">庫存：<span style="color:${stock<=5?'#ff4d4f':'#595959'};font-weight:${stock<=5?600:400}">${stock}</span></div></td>`;
+      }
+      const soldOut = hashStr(r.id+'|'+S.activeDate+'|'+m.key)%9===0 && !(S.activeDate===TODAY_STR && new Date().getHours()>=m.startHour);
+      if (soldOut){
+        return `<td class="g-cell soldout" data-action="cell" data-key="${key}"><div class="g-tags"><span class="g-tag tag-error">售罄</span></div><div class="g-price num">$${price}</div><div class="g-stock">庫存：0</div></td>`;
+      }
+      return `<td class="g-cell unavailable" data-action="cell" data-key="${key}"><div class="g-tags"><span class="g-tag tag-default">不可售</span></div><div class="g-na">--</div></td>`;
+    }).join('');
+    return `<tr><td class="g-region">${r.name}</td>${cells}</tr>`;
+  }).join('');
+  $('#gridArea').innerHTML = `<div class="g-wrap"><table class="g-table">${head}<tbody>${rows}</tbody></table></div><div style="font-size:12px;color:var(--text-3);margin-top:10px">先選擇推廣商品，再點擊可售格子投放；再次點擊已選格取消，切換商品後點已選格可換商品。一個格子（商圈×時段）僅對應一個商品，多商品請錯開時段。</div>`;
+}
+/* ════ 商品快捷切换条（antd CheckableTag 风） ════ */
+function renderBrush(){
+  const prods = groupByCode(S.group).products;
+  const tags = prods.map(p => `<span class="brush-tag ${S.brush===p.id?'on':''}" data-action="brush" data-pid="${p.id}">${p.emoji} ${p.name}</span>`).join('');
+  $('#brushBar').innerHTML = `<div class="brush-bar"><span class="brush-label">當前商品：</span>${tags}</div>`;
+}
+function renderCurrent(){
+  const entries = selectionEntries();
+  const body = $('#currentBody');
+  if (!entries.length){ body.innerHTML = '<div class="empty"><span class="e-img">🗓️</span>點擊格子選擇時段並指定商品</div>'; return; }
+  const byDate = {};
+  entries.forEach(e => { (byDate[e.date] = byDate[e.date] || []).push(e); });
+  const boxes = Object.keys(byDate).sort().map(ds => {
+    const byRegion = {};
+    byDate[ds].forEach(e => { (byRegion[e.region] = byRegion[e.region] || []).push(e); });
+    const regions = Object.entries(byRegion).map(([rid, es]) => {
+      const items = es.map(e => { const p = productById(e.productId); const m = mealByKey(e.mealKey); return `<span class="sel-item"><span class="tag tag-orange">${m.label}</span><span class="sel-prod">${p.emoji} ${p.name}</span></span>`; }).join('');
+      return `<div style="margin-bottom:6px"><div class="sel-region">🏬 ${regionById(rid).name}</div><div class="sel-items">${items}</div></div>`;
+    }).join('');
+    return `<div class="sel-date"><div class="sel-date-hd">📅 ${ds}</div><div class="sel-date-bd">${regions}</div></div>`;
+  }).join('');
+  const allCount = S.cart.length + entries.length;
+  const tier = tiers().find(t=>allCount>=t.min) || null;
+  const days = new Set(entries.map(e=>e.date)).size;
+  body.innerHTML = boxes +
+    `<div class="disc-box"><span>多時段折扣</span>${tier?`<span class="tag tag-orange" style="font-size:13px;font-weight:600">${fmtDisc(tier.d)}</span>`:'<span style="color:#bfbfbf">無折扣</span>'}</div>` +
+    `<button class="btn btn-warn btn-block btn-lg" style="height:40px;font-size:15px" data-action="add-cart">確認加購（${days} 天 ${entries.length} 時段）</button>`;
+}
+function renderCart(){
+  const body = $('#cartBody');
+  if (!S.cart.length){ body.innerHTML = '<div class="empty"><span class="e-img">🛒</span>尚未加購時段</div>'; return; }
+  const rows = S.cart.map(c => {
+    const p = productById(c.productId), m = mealByKey(c.mealKey);
+    return `<tr><td class="num">${c.date}</td><td style="font-weight:600">${regionById(c.region).name}</td><td style="font-weight:600;color:#722ed1">${p.emoji} ${p.name}</td><td style="font-weight:600">${m.label}</td><td class="r" style="color:#ff4d4f;font-weight:600">$${cellPrice(c.region)}</td><td class="c"><span class="cd" data-cd="${c.lockTime}">--</span><span class="cd-u">秒</span></td><td class="c"><button class="btn-link" data-action="cart-remove" data-id="${c.id}">移除</button></td></tr>`;
+  }).join('');
+  body.innerHTML = `<div class="lock-warn">加購後格子鎖定 ${S.demo.lock} 秒，其它商家看到已售罄，到期自動釋放；移除即解鎖。</div><table class="a-table"><thead><tr><th>日期</th><th>商圈</th><th>商品</th><th>時段</th><th class="r">價格</th><th class="c">鎖定剩餘</th><th class="c">操作</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function renderSettle(){
+  const st = cartSettle();
+  const g = groupByCode(S.group);
+  const insufficient = S.cart.length > 0 && st.payable > S.balance;
+  $('#settleBody').innerHTML =
+    `<div class="bal-card"><span class="bal-l">${g.name} · 推廣金餘額</span><span class="bal-v num">${S.balance==null?'--':fmt(S.balance)}</span></div>` +
+    `<div class="settle-box">` +
+    `<div class="s-row"><span>訂單原價：</span><b class="num">${fmt(st.original)}</b></div>` +
+    `<div class="s-row"><span>享受折扣：</span>${st.tier?`<span class="green">${fmtDisc(st.tier.d)}</span>`:'<span class="gray">無折扣</span>'}</div>` +
+    `<div class="s-row"><span>優惠金額：</span><span class="orange num">-${fmt(round2(st.original-st.payable))}</span></div>` +
+    `<div class="s-total"><span>應付總額：</span><span class="big num">${fmt(st.payable)}</span></div></div>` +
+    (insufficient?`<div style="font-size:12px;color:#ff4d4f;margin-bottom:8px">⚠ 餘額不足，還差 ${fmt(round2(st.payable-S.balance))}，請刪減格子或充值</div>`:'') +
+    `<button class="btn btn-danger btn-block" style="height:44px;font-size:16px;font-weight:600" data-action="open-pay" ${(!S.cart.length||insufficient)?'disabled':''}>🛒 提交訂單</button>`;
+}
+/* ════ 通用弹窗 ════ */
+function renderModal(){
+  const mask = $('#modalMask'), card = $('#modalCard');
+  mask.classList.toggle('show', !!S.modal);
+  if (!S.modal) return;
+  if (S.modal === 'pay'){
+    const st = cartSettle(), g = groupByCode(S.group);
+    const rows = S.cart.map(c => { const p = productById(c.productId), m = mealByKey(c.mealKey);
+      return `<tr><td class="num">${c.date}</td><td>${regionById(c.region).name}</td><td>${m.label}</td><td class="pay-prod">${p.emoji} ${p.name}</td><td class="r" style="color:#ff4d4f;font-weight:600">$${cellPrice(c.region)}</td></tr>`; }).join('');
+    card.style.width = '600px';
+    card.innerHTML = `<div class="modal-hd">確認訂單</div><div class="modal-bd">` +
+      `<div style="font-size:13px;line-height:1.9;margin-bottom:12px">集團：${g.name}（${g.code}）<br>頻道：團購到店 · 商品維度（適用門店由團購業務系統預配置）</div>` +
+      `<h4 style="margin-bottom:12px;font-size:14px;color:#595959">購買明細</h4>` +
+      `<div style="max-height:300px;overflow-y:auto;margin-bottom:16px"><table class="pay-table"><thead><tr><th>日期</th><th>商圈</th><th>時段</th><th>商品</th><th class="r">價格</th></tr></thead><tbody>${rows}</tbody></table></div>` +
+      `<div class="settle-box"><div class="s-row"><span>訂單原價：</span><b class="num">${fmt(st.original)}</b></div><div class="s-row"><span>享受折扣：</span>${st.tier?`<span class="green">${fmtDisc(st.tier.d)}</span>`:'<span class="gray">無折扣</span>'}</div><div class="s-row"><span>優惠金額：</span><span class="orange num">-${fmt(round2(st.original-st.payable))}</span></div><div class="s-total"><span>實付金額：</span><span class="big num">${fmt(st.payable)}</span></div></div>` +
+      `</div><div class="modal-ft"><button class="btn" data-action="modal-cancel">取消</button><button class="btn btn-danger" data-action="pay-confirm">確認支付</button></div>`;
+  } else if (S.modal === 'success'){
+    card.style.width = '400px';
+    card.innerHTML = `<div class="modal-hd">購買成功</div><div class="modal-bd"><div style="text-align:center;padding:20px 0"><div style="font-size:48px;margin-bottom:16px">✅</div><p style="font-size:16px;color:var(--text-2);margin-bottom:24px">訂單提交成功，已從推廣金賬戶扣款</p><div class="success-amt"><p style="font-size:14px;color:var(--text-3);margin-bottom:8px">已扣推廣金</p><p class="num" style="font-size:36px;font-weight:700;color:#fa541c;line-height:1.2">${fmt(S.lastSuccess.paid)}</p></div><p style="font-size:12px;color:var(--text-3)">主訂單號 ${S.lastSuccess.no} · ${S.lastSuccess.lines.length} 個商品子行</p></div></div><div class="modal-ft"><button class="btn btn-primary" data-action="success-order">查看訂單</button><button class="btn btn-warn" data-action="success-continue">繼續購買</button></div>`;
+  } else if (S.modal === 'conflict'){
+    card.style.width = '420px';
+    card.innerHTML = `<div class="modal-hd">切換確認</div><div class="modal-bd"><div style="padding:8px 0"><p style="margin-bottom:12px;font-size:14px">${S.confirmMsg}</p><p style="font-size:13px;color:var(--text-2)">確認後將清空當前購物車與已選格子，並釋放加購鎖。</p></div></div><div class="modal-ft"><button class="btn" data-action="modal-cancel">取消</button><button class="btn btn-danger" data-action="confirm-ok">確認切換</button></div>`;
+  } else if (S.modal === 'refund'){
+    const order = S.orders.find(o=>o.no===S.currentOrderId);
+    const p = productById(S.refundTarget.productId);
+    const c = refundCalc(order, p.id);
+    const tt = t => t ? fmtDisc(t.d) : '無折扣';
+    const dropped = c.sBefore.tier && (!c.sAfter.tier || c.sAfter.tier.d > c.sBefore.tier.d);
+    card.style.width = '560px';
+    card.innerHTML = `<div class="modal-hd">退款試算 · ${p.emoji} ${p.name}</div><div class="modal-bd">` +
+      `<div class="rf-step"><span class="rf-no">1</span><div>退款前剩餘應付 S(前)：整單 ${c.sBefore.count} 格 · 梯度 ${tt(c.sBefore.tier)} → <b class="num">${fmt(c.sBefore.payable)}</b></div></div>` +
+      `<div class="rf-step"><span class="rf-no">2</span><div>退掉本商品行後重算 S(後)：剩餘 ${c.sAfter.count} 格 · 梯度 ${tt(c.sAfter.tier)} → <b class="num">${fmt(c.sAfter.payable)}</b>` +
+      (dropped?`<div class="rf-callout drop">⚠ 整單梯度跌档：${tt(c.sBefore.tier)} → ${tt(c.sAfter.tier)}。折扣差額由退款方承擔（堵住「買5退4仍享8折」套利），剩餘訂單不補扣、不停投。</div>`:`<div class="rf-callout keep">✓ 折扣档位不變，退款按實付份額計算。</div>`) + `</div></div>` +
+      `<div class="rf-step"><span class="rf-no">3</span><div>退款基數 B = S(前) − S(後) = <b class="num">${fmt(c.base)}</b>（逐行退款求和 = 實付，永不超退）</div></div>` +
+      `<div class="rf-step"><span class="rf-no">4</span><div>疊加既有取消扣費梯度（按各格距使用日剩餘天數：當天30% / ≤2天10% / &gt;2天0%），本行扣費 <b class="num">${fmt(c.feeTotal)}</b></div></div>` +
+      `<div class="rf-final"><span style="font-size:13px;color:var(--text-2)">實際退款（回補推廣金）</span><span class="v num">${fmt(c.actual)}</span></div>` +
+      `</div><div class="modal-ft"><button class="btn" data-action="modal-cancel">取消</button><button class="btn btn-danger" data-action="refund-confirm">確認退款</button></div>`;
+  }
+}
+/* ════ 订单列表 / 详情 ════ */
+function renderOrders(){
+  const box = $('#ordersView');
+  if (!S.orders.length){ box.innerHTML = '<div class="card"><div class="card-bd"><div class="empty"><span class="e-img">📋</span>暫無訂單，先完成一次購買</div></div></div>'; return; }
+  const rows = S.orders.map(o => {
+    const names = [...new Set(o.lines.map(l=>productById(l.productId).name))].join('、');
+    const active = o.lines.filter(l=>l.status==='active').length;
+    const tag = active===0 ? '<span class="tag tag-default">已全部退款</span>' : o.refunded>0 ? '<span class="tag tag-orange">部分退款</span>' : '<span class="tag tag-success">投放中</span>';
+    return `<tr><td class="num" style="font-weight:600">${o.no}</td><td>${groupByCode(o.group).name}</td><td style="color:#722ed1;font-weight:600;max-width:280px">${names}</td><td class="c num">${o.settlement.count}</td><td class="r num" style="color:#ff4d4f;font-weight:600">${fmt(o.paid)}</td><td>${tag}</td><td class="num" style="color:var(--text-3)">${o.created}</td><td><button class="btn-link" style="color:#E8720C" data-action="order-view" data-no="${o.no}">查看</button></td></tr>`;
+  }).join('');
+  box.innerHTML = `<div class="card"><div class="card-hd">📋 推廣訂單列表<span class="extra"><button class="btn btn-sm" data-action="back-purchase">← 返回購買</button></span></div><div class="card-bd" style="padding:12px 24px 24px"><table class="a-table"><thead><tr><th>主訂單號</th><th>集團</th><th>推廣商品</th><th class="c">時段數</th><th class="r">實付金額</th><th>狀態</th><th>下單時間</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+}
+function renderOrderDetail(){
+  const o = S.orders.find(x=>x.no===S.currentOrderId);
+  const box = $('#orderDetailView');
+  if (!o){ box.innerHTML = '<div class="card"><div class="card-bd"><div class="empty">訂單不存在</div></div></div>'; return; }
+  const active = o.lines.filter(l=>l.status==='active');
+  const remaining = settle(active).payable;
+  const g = groupByCode(o.group);
+  const statusTag = active.length===0 ? '<span class="tag tag-default">已全部退款</span>' : o.refunded>0 ? '<span class="tag tag-orange">部分退款 · 剩餘投放中</span>' : '<span class="tag tag-success">投放中</span>';
+  const lines = o.lines.map(l => {
+    const p = productById(l.productId);
+    const meals = [...new Set(l.cells.map(c=>c.mealKey))].map(k=>`<span class="tag tag-orange">${mealByKey(k).label}</span>`).join('');
+    return `<div class="o-line ${l.status}"><span class="o-av">${p.emoji}</span><div class="o-info"><div class="o-nm">${p.name} ${l.status==='active'?'<span class="tag tag-success">投放中</span>':'<span class="tag tag-default">已退款</span>'}</div><div class="o-tags">${meals}<span style="font-size:11px;color:var(--text-3)" class="num">${l.cells.length} 格</span></div></div><div class="o-money"><div style="font-size:12px;color:var(--text-3)" class="num">原價 ${fmt(l.original)}</div>${l.status==='refunded'?`<div style="font-size:15px;font-weight:700;color:#52C41A" class="num">已退 ${fmt(l.refunded)}</div>`:`<div style="font-size:15px;font-weight:700;color:#E8720C" class="num">${fmt(l.original)}</div>`}</div>${l.status==='active'?`<button class="btn" data-action="refund-open" data-pid="${l.productId}">退款</button>`:''}</div>`;
+  }).join('');
+  const cellRows = o.lines.flatMap(l => l.cells.map(c => { const p = productById(l.productId);
+    return `<tr><td class="num">${c.date}</td><td>${regionById(c.region).name}</td><td>${mealByKey(c.mealKey).label}</td><td style="color:#722ed1;font-weight:600">${p.emoji} ${p.name}</td><td class="r num">$${c.price}</td><td>${l.status==='active'?'<span class="tag tag-success">投放中</span>':'<span class="tag tag-default">已退款</span>'}</td></tr>`; })).join('');
+  box.innerHTML = `<div class="card"><div class="card-hd">📋 主訂單 <span class="num">${o.no}</span> ${statusTag}<span class="extra"><button class="btn btn-sm" data-action="order-back-list">← 訂單列表</button> <button class="btn btn-sm" data-action="back-purchase">返回購買</button></span></div><div class="card-bd">` +
+    `<div style="font-size:13px;color:var(--text-2);margin-bottom:16px;line-height:1.9">集團：<b>${g.name}</b> · 下單時間：<span class="num">${o.created}</span> · 頻道：團購到店 · 商品維度</div>` +
+    `<div class="o-stats"><div class="o-stat"><div class="k">實付金額</div><div class="v num" style="color:#E8720C">${fmt(o.paid)}</div></div><div class="o-stat"><div class="k">累計已退</div><div class="v num" style="color:#52C41A">${fmt(o.refunded)}</div></div><div class="o-stat"><div class="k">剩餘應付（重算）</div><div class="v num">${fmt(remaining)}</div></div><div class="o-stat"><div class="k">平台取消扣費</div><div class="v num" style="color:#FF4D4F">${fmt(o.feeTotal)}</div></div></div>` +
+    `<div class="o-note">守恒校驗：實付 = 累計已退 + 剩餘應付 + 取消扣費（分位捨入±0.01）。退掉某商品行後整單梯度可能跌档，退款額按「剩餘格子重算」口徑計算，剩餘訂單不補扣、不停投。</div>` +
+    `<h4 style="font-size:14px;margin-bottom:12px">商品子行（按商品行部分退款）</h4>${lines}` +
+    `<h4 style="font-size:14px;margin:16px 0 12px">格子明細</h4><table class="a-table"><thead><tr><th>日期</th><th>商圈</th><th>時段</th><th>商品</th><th class="r">價格</th><th>狀態</th></tr></thead><tbody>${cellRows}</tbody></table>` +
+    `</div></div>`;
+}
+/* ════ 业务动作 ════ */
+function msg(text, type){
+  const icons = { success:['✓','#52C41A'], warning:['⚠','#FA8C16'], error:['✕','#FF4D4F'], info:['ℹ','#1677FF'] };
+  const [ic, color] = icons[type] || icons.info;
+  const el = document.createElement('div'); el.className = 'msg';
+  el.innerHTML = `<span style="color:${color};font-weight:700">${ic}</span><span>${text}</span>`;
+  $('#msgWrap').appendChild(el);
+  setTimeout(()=>{ el.classList.add('out'); setTimeout(()=>el.remove(), 220); }, 3000);
+}
+function conflictThen(fn){
+  if (S.cart.length){ S.modal = 'conflict'; S.confirmMsg = '當前購物車非空，切換品牌 / 集團將清空已加購內容。'; S.confirmFn = () => { S.cart = []; S.selection = {}; fn(); }; render(); }
+  else fn();
+}
+function addToCart(){
+  const entries = selectionEntries();
+  if (!entries.length) return msg('請先點擊格子選擇時段並指定商品', 'warning');
+  let added = 0, dup = 0;
+  entries.forEach(e => {
+    if (S.cart.some(c=>c.date===e.date && c.region===e.region && c.mealKey===e.mealKey)){ dup++; return; }
+    S.cart.push({ id:uid(), date:e.date, region:e.region, mealKey:e.mealKey, productId:e.productId, lockTime:Date.now() });
+    added++;
+  });
+  S.selection = {}; render();
+  if (added) msg(`已加購 ${added} 個時段，格子鎖定 ${S.demo.lock} 秒`, 'success');
+  if (dup) msg(`${dup} 個格子已在購物車，未重複加購`, 'warning');
+}
+let paying = false;
+function doPay(btn){
+  const st = cartSettle();
+  if (st.payable > S.balance) return msg('推廣金餘額不足', 'error');
+  paying = true; btn.disabled = true; btn.textContent = '扣款中…';
+  setTimeout(() => {
+    const lines = cartLines().map(l => ({ productId:l.productId, cells:l.cells.map(c=>({ ...c })), original:round2(l.cells.reduce((s,c)=>s+c.price,0)), status:'active', refunded:0, fee:0 }));
+    const order = { no:'DD' + String(Date.now()).slice(-8), group:S.group, algo:S.algo, brand:S.brand, created:new Date().toLocaleString('zh-CN',{hour12:false}), paid:st.payable, refunded:0, feeTotal:0, lines, settlement:st };
+    S.orders.unshift(order); S.currentOrderId = order.no;
+    S.balance = round2(S.balance - st.payable);
+    S.cart = []; S.lastSuccess = order; S.modal = 'success'; paying = false;
+    render();
+  }, 600);
+}
+function doRefund(){
+  const order = S.orders.find(o=>o.no===S.currentOrderId);
+  const c = refundCalc(order, S.refundTarget.productId);
+  c.target.status = 'refunded'; c.target.refunded = c.actual; c.target.fee = c.feeTotal;
+  order.refunded = round2(order.refunded + c.actual);
+  order.feeTotal = round2(order.feeTotal + c.feeTotal);
+  S.balance = round2(S.balance + c.actual);
+  S.modal = null; render();
+  msg(`已退款 ${fmt(c.actual)}，推廣金已回補`, 'success');
+}
+function demoRandom(){
+  const demo = S.demo, bal = S.balance;
+  initState(); S.demo = demo; S.balance = bal;
+  const ds = [dstr(DATES[0]), dstr(DATES[1])];
+  ds.forEach(d => [1,2].forEach(r => {
+    if (cellAvailable(r,d,'breakfast')) S.selection[cellKey(d,r,'breakfast')] = 'MCD01';
+    if (cellAvailable(r,d,'lunch')) S.selection[cellKey(d,r,'lunch')] = 'MCD02';
+    if (cellAvailable(r,d,'dinner')) S.selection[cellKey(d,r,'dinner')] = 'MCD03';
+  }));
+  addToCart();
+}
+/* ════ 事件 ════ */
+document.addEventListener('click', e => {
+  if (e.target.id === 'modalMask'){ if (!paying && S.modal){ S.modal = null; render(); } return; }
+  const el = e.target.closest('[data-action]'); if (!el) return;
+  const a = el.dataset.action;
+  if (a === 'back'){ if (S.view !== 'purchase'){ S.view = 'purchase'; render(); } else msg('原型演示：此處返回廣告卡片頁', 'info'); }
+  else if (a === 'back-purchase'){ S.view = 'purchase'; render(); }
+  else if (a === 'view-orders'){ S.view = 'orders'; render(); }
+  else if (a === 'order-view'){ S.currentOrderId = el.dataset.no; S.view = 'order-detail'; render(); }
+  else if (a === 'order-back-list'){ S.view = 'orders'; render(); }
+  else if (a === 'query'){ S.queried = true; render(); msg('庫存 / 格子價 / 推廣金餘額已加載', 'success'); }
+  else if (a === 'reset-query'){ conflictThen(()=>{ S.selection = {}; render(); msg('已重置'); }); }
+  else if (a === 'date'){ S.activeDate = el.dataset.date; render(); }
+  else if (a === 'cell'){
+    const key = el.dataset.key;
+    const [date, region, meal] = key.split('|');
+    if (S.cart.some(c=>c.date===date && c.region===Number(region) && c.mealKey===meal)) return msg('該格子已加購，請在購物車移除後再操作', 'info');
+    if (!cellAvailable(region, date, meal)) return msg('該時段不可售', 'info');
+    if (!S.brush) return msg('請先選擇推廣商品', 'warning');
+    const prev = S.selection[key];
+    if (prev === S.brush){ delete S.selection[key]; render(); return; }
+    if (prev) msg(`已將該格商品由「${productById(prev).name}」改為「${productById(S.brush).name}」`, 'info');
+    S.selection[key] = S.brush; render();
+  }
+  else if (a === 'brush'){ S.brush = el.dataset.pid; render(); }
+  else if (a === 'add-cart'){ addToCart(); }
+  else if (a === 'cart-remove'){ S.cart = S.cart.filter(c=>c.id!==el.dataset.id); render(); msg('已移除並釋放加購鎖', 'info'); }
+  else if (a === 'open-pay'){ if (!S.cart.length) return msg('購物車為空', 'warning'); S.modal = 'pay'; render(); }
+  else if (a === 'pay-confirm'){ doPay(el); }
+  else if (a === 'modal-cancel'){ if (paying) return; S.modal = null; render(); }
+  else if (a === 'confirm-ok'){ const fn = S.confirmFn; S.modal = null; S.confirmFn = null; if (fn) fn(); }
+  else if (a === 'success-continue'){ S.modal = null; render(); msg('繼續購買', 'success'); }
+  else if (a === 'success-order'){ S.modal = null; S.view = 'order-detail'; S.currentOrderId = S.lastSuccess.no; render(); }
+  else if (a === 'refund-open'){ S.refundTarget = { productId:el.dataset.pid }; S.modal = 'refund'; render(); }
+  else if (a === 'refund-confirm'){ doRefund(); }
+  else if (a === 'demo-random'){ demoRandom(); }
+  else if (a === 'demo-reset'){ initState(); render(); msg('演示已重置', 'info'); }
+});
+document.addEventListener('change', e => {
+  const f = e.target.dataset.field, d = e.target.dataset.demo;
+  if (f === 'brand'){ const v = e.target.value; conflictThen(()=>{ S.brand = v; S.algo = ALGOS[v][0].id; render(); }); }
+  else if (f === 'algo'){ S.algo = Number(e.target.value); render(); }
+  else if (f === 'group'){ const v = e.target.value; conflictThen(()=>{ S.group = v; S.selection = {}; S.brush = groupByCode(v).products[0].id; render(); msg('已切換集團'); }); }
+  else if (f === 'brush'){ S.brush = e.target.value; render(); }
+  else if (d === 'balance'){ S.balance = Math.max(0, Number(e.target.value)||0); render(); }
+  else if (d){ S.demo[d] = d === 'tiers' ? e.target.value : Number(e.target.value); render(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && S.modal && !paying){ S.modal = null; render(); }
+});
+setInterval(() => {
+  const now = Date.now();
+  const expired = S.cart.filter(c=>now - c.lockTime >= S.demo.lock*1000);
+  if (expired.length){
+    S.cart = S.cart.filter(c=>now - c.lockTime < S.demo.lock*1000);
+    if (S.modal === 'pay') S.modal = null;
+    msg(`${expired.length} 個格子加購鎖已到期釋放`, 'warning');
+    render(); return;
+  }
+  document.querySelectorAll('[data-cd]').forEach(el => {
+    const rem = Math.max(0, S.demo.lock - Math.floor((now - Number(el.dataset.cd))/1000));
+    el.textContent = rem;
+    el.classList.toggle('urgent', rem <= 10);
+  });
+}, 1000);
+render();
+</script>
+</body>
+</html>

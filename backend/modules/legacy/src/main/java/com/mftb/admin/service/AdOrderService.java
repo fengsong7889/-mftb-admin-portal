@@ -20,6 +20,13 @@ public interface AdOrderService {
     /** 退款：按取消扣费梯度计算应退金额，回补推广金账户并释放格子 */
     AdOrderDetailVO refund(String orderNo);
 
+    /**
+     * 按商品行部分退款（多商品订单）：退款基数 = 退款前剩余应付 − 退款后剩余应付
+     * （时段折扣按商品×商圈×日、梯度按剩余总格子数重算），跌档差额由退款方承担；
+     * 再逐格叠加取消扣费梯度，回补推广金并释放格子。剩余订单不补扣、不停投。
+     */
+    AdOrderDetailVO refundProduct(String orderNo, String productId);
+
     /** 取消订单：状态变为已取消(5)，释放格子并回补推广金 */
     AdOrderDetailVO cancel(String orderNo);
 }

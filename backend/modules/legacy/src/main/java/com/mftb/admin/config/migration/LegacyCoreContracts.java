@@ -42,6 +42,10 @@ public class LegacyCoreContracts implements SchemaContractProvider {
         combined.addAll(starPricingTargetContracts());
         // 团购商品星星订单：商品下单写入推广对象与商品快照列，缺列会让商品订单落库直接报错
         combined.addAll(starOrderProductContracts());
+        // 团购商品目录：商品推广售卖资格与归属校验真源，缺表会把商品候选/下单打成 500，并让「目录接入前不得开售」例外无法关闭
+        combined.addAll(groupbuyProductCatalogContracts());
+        // 多商品订单：明细行商品归属列与主表子行数，缺列会把 items 下单/按商品行退款打成 Unknown column
+        combined.addAll(starItemProductColsContracts());
         combined.addAll(com.mftb.admin.config.DocNativeSchema.contracts());
         // 文檔中心 P0 知識庫地基：分類/標籤/資產/主體 ACL/密級/統一檢索
         combined.addAll(com.mftb.admin.config.DocKnowledgeSchema.contracts());
@@ -965,7 +969,71 @@ public class LegacyCoreContracts implements SchemaContractProvider {
                                         + " COMMENT '团购商品编码快照（仅商品订单；真实目录接入后为外部系统ID）'"),
                         new ContractSpec.ColumnSpec("product_name",
                                 "ALTER TABLE biz_ad_order ADD COLUMN product_name VARCHAR(128) DEFAULT NULL"
-                                        + " COMMENT '团购商品名称快照（仅商品订单）'"))));
+                                        + " COMMENT '团购商品名称快照（仅商品订单）'") )));
+    }
+
+    /**
+     * 团购商品目录表契约（DDL 与 sql/351_groupbuy_product_catalog.sql 逐字一致）：
+     * 商品推广售卖资格与归属校验真源；建表自愈不含种子，种子由迁移任务在表空时写入一次。
+     */
+    public static List<ContractSpec> groupbuyProductCatalogContracts() {
+        return List.of(new ContractSpec(
+                "groupbuy-product-catalog",
+                "biz_groupbuy_product",
+                "CREATE TABLE IF NOT EXISTS biz_groupbuy_product ("
+                        + "id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '主键', "
+                        + "product_code VARCHAR(64) NOT NULL COMMENT '团购商品编码（外部目录ID，下单快照锚点）', "
+                        + "product_name VARCHAR(128) NOT NULL COMMENT '商品名称（下单快照真源，服务端覆盖前端传值）', "
+                        + "brand VARCHAR(32) NOT NULL COMMENT '品牌: flashBee/mFood', "
+                        + "group_code VARCHAR(64) NOT NULL COMMENT '归属集团编码（关联推广金账户与屏蔽主体）', "
+                        + "group_name VARCHAR(128) NOT NULL COMMENT '归属集团名称快照', "
+                        + "category_code VARCHAR(32) NOT NULL COMMENT '商品分类编码（pc_set 等目录分类）', "
+                        + "category_name VARCHAR(64) DEFAULT NULL COMMENT '商品分类名称快照', "
+                        + "channel VARCHAR(16) NOT NULL DEFAULT 'groupBuy' COMMENT '目录频道: groupBuy=团购到店', "
+                        + "price DECIMAL(10,2) NOT NULL COMMENT '团购价(MOP)，金额禁用 float', "
+                        + "origin_price DECIMAL(10,2) DEFAULT NULL COMMENT '原价快照', "
+                        + "monthly_sales INT DEFAULT NULL COMMENT '月销量（展示辅助）', "
+                        + "stock INT DEFAULT NULL COMMENT '商品剩余库存（NULL=不限；非广告格子配额）', "
+                        + "image VARCHAR(16) DEFAULT NULL COMMENT '缩略图标（emoji）', "
+                        + "enabled TINYINT NOT NULL DEFAULT 1 COMMENT '1=在售 0=已下架，CHECK 约束兜底', "
+                        + "remark VARCHAR(255) DEFAULT NULL COMMENT '备注', "
+                        + "created_by VARCHAR(64) DEFAULT NULL COMMENT '创建人', "
+                        + "updated_by VARCHAR(64) DEFAULT NULL COMMENT '更新人', "
+                        + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP, "
+                        + "updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, "
+                        + "deleted TINYINT NOT NULL DEFAULT 0, "
+                        + "UNIQUE KEY uk_groupbuy_product_code (product_code), "
+                        + "KEY idx_groupbuy_product_group (group_code, brand, channel), "
+                        + "CONSTRAINT ck_groupbuy_product_enabled CHECK (enabled IN (0, 1))"
+                        + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='团购商品目录（商品推广售卖资格与归属校验真源）'",
+                List.of()));
+    }
+
+    /**
+     * 多商品订单结构契约（DDL 与 sql/352_star_order_multi_product.sql 逐字一致）：
+     * 明细行商品归属列 + 主表商品子行数；存量行保持 NULL，读取时回退主表商品列。
+     * 索引不阻断业务，不入必需列契约，由迁移任务幂等补建。
+     */
+    public static List<ContractSpec> starItemProductColsContracts() {
+        return List.of(
+                new ContractSpec(
+                        "star-item-product-cols",
+                        "biz_ad_order_item_star",
+                        null,
+                        List.of(
+                                new ContractSpec.ColumnSpec("product_id",
+                                        "ALTER TABLE biz_ad_order_item_star ADD COLUMN product_id VARCHAR(64) DEFAULT NULL"
+                                                + " COMMENT '团购商品编码快照（多商品订单按行归属；存量单商品订单为空，读取回退主表）'"),
+                                new ContractSpec.ColumnSpec("product_name",
+                                        "ALTER TABLE biz_ad_order_item_star ADD COLUMN product_name VARCHAR(128) DEFAULT NULL"
+                                                + " COMMENT '团购商品名称快照（服务端从目录表覆盖，不信任前端）'"))),
+                new ContractSpec(
+                        "star-order-product-count-col",
+                        "biz_ad_order",
+                        null,
+                        List.of(new ContractSpec.ColumnSpec("product_count",
+                                "ALTER TABLE biz_ad_order ADD COLUMN product_count SMALLINT DEFAULT NULL"
+                                        + " COMMENT '商品子行数量（多商品订单≥2；单商品/门店订单为 NULL，读取按 1 处理）'"))));
     }
 
     /** V0 AI 治理底座契约（与 {@code AiGovernanceSchemaInitializer} 同构，确保启动自愈）。 */

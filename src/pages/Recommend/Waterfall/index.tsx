@@ -405,7 +405,7 @@ export default function Waterfall() {
       [
         { title: t('waterfall.colConfigId'), dataIndex: 'pricingNo' },
         { title: t('waterfall.colAlgorithmName'), dataIndex: 'algorithmName' },
-        { title: t('recommend.targetObjectLabel'), dataIndex: 'starTargetType', render: (v: unknown) => (v === StarTarget.PRODUCT ? t('algorithm.targetProduct') : t('algorithm.targetStore')) },
+        { title: t('recommend.targetObjectLabel'), dataIndex: 'starTargetType', render: (v: unknown) => (v === StarTarget.PRODUCT ? t('recommend.starPricingProductTab') : t('recommend.starPricingStoreTab')) },
         { title: t('common.colBrand'), dataIndex: 'app', render: (v: AppType) => appLabel.get(v) ?? String(v) },
         { title: t('waterfall.colBizChannel'), dataIndex: 'bizChannel', render: (v: string) => BIZ_CHANNEL_LABEL[v] ?? v },
         { title: t('common.colStatus'), dataIndex: 'status', render: (v: ServiceStatus) => (v === ServiceStatus.ENABLED ? t('common.enable') : t('common.disable')) },
@@ -788,8 +788,8 @@ export default function Waterfall() {
           activeKey={targetTab}
           onChange={handleTargetChange}
           items={[
-            { key: 'store', label: t('algorithm.targetStore') },
-            { key: 'product', label: t('algorithm.targetProduct') },
+            { key: 'store', label: t('recommend.starPricingStoreTab') },
+            { key: 'product', label: t('recommend.starPricingProductTab') },
           ]}
         />
       )}

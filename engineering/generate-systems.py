@@ -96,7 +96,7 @@ BACKEND_PREFIXES = {
            # 不再单列成「计划独立的系统」，否则同一批类被两处声称归属。
            'Payroll', 'Salary'],
     'attendance': ['Attendance', 'Att'],
-    'ads': ['Ad', 'Organic', 'Flash', 'Gift', 'Card', 'Activity'],
+    'ads': ['Ad', 'Organic', 'Flash', 'Gift', 'Card', 'Activity', 'Groupbuy'],
     'finance': ['Fin'],
     'ai': ['Ai', 'Agent', 'Llm', 'Mcp'],
     'meeting': ['Meeting', 'Mt'],

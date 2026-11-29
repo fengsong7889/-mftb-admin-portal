@@ -79,11 +79,11 @@ beforeEach(() => {
 
 describe('团购推广标题与策略命名统一', () => {
   it.each([
-    { query: STORE, title: 'recommend.addAlgo', scope: 'recommend.algoInvincibleStar · 門店推廣' },
-    { query: `${STORE}&id=7`, title: 'recommend.editAlgo', scope: 'recommend.algoInvincibleStar · 門店推廣' },
-    { query: `${STORE}&id=7&mode=detail`, title: 'recommend.algoDetail', scope: 'recommend.algoInvincibleStar · 門店推廣' },
-    { query: PRODUCT, title: 'recommend.addAlgo', scope: 'recommend.algoInvincibleStar · recommend.starProduct.targetProduct' },
-    { query: `${PRODUCT}&id=7&mode=detail`, title: 'recommend.algoDetail', scope: 'recommend.algoInvincibleStar · recommend.starProduct.targetProduct' },
+    { query: STORE, title: 'recommend.addAlgo', scope: 'recommend.algoInvincibleStar · algorithm.targetStoreAlgo' },
+    { query: `${STORE}&id=7`, title: 'recommend.editAlgo', scope: 'recommend.algoInvincibleStar · algorithm.targetStoreAlgo' },
+    { query: `${STORE}&id=7&mode=detail`, title: 'recommend.algoDetail', scope: 'recommend.algoInvincibleStar · algorithm.targetStoreAlgo' },
+    { query: PRODUCT, title: 'recommend.addAlgo', scope: 'recommend.algoInvincibleStar · algorithm.targetProductAlgo' },
+    { query: `${PRODUCT}&id=7&mode=detail`, title: 'recommend.algoDetail', scope: 'recommend.algoInvincibleStar · algorithm.targetProductAlgo' },
   ])('$query 的标题统一为模式、广告类型及推广对象', async ({ query, title, scope }) => {
     await act(async () => { mount(query) })
     const heading = screen.getByRole('heading', { name: title })

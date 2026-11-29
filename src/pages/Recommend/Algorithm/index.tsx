@@ -527,8 +527,8 @@ function LegacyAlgorithm() {
   }
 
   if (invalidTarget) {
-    return <div className="content-area"><Result status="warning" title="不支援此推廣對象"
-      subTitle="商品推廣僅適用於團購到店的無敵星星。"
+    return <div className="content-area"><Result status="warning" title={t('algorithm.invalidTargetTitle')}
+      subTitle={t('algorithm.invalidTargetSub')}
       extra={<Button onClick={() => setSearchParams({ tab: businessType })}>{t('common.back')}</Button>} /></div>
   }
 
@@ -681,11 +681,11 @@ function LegacyAlgorithm() {
         </div>
       </div>
 
-      {/* 门店/商品双对象入口：无敌星星=门店/商品推广，自然流量=门店/商品计分。 */}
+      {/* 门店/商品双对象入口：无敌星星=门店/商品算法，自然流量=门店/商品计分。 */}
       {hasTargetTabs && <Tabs activeKey={targetParam === 'product' ? 'product' : 'store'} onChange={handleTargetChange}
         items={isGroupBuyOrganic
           ? [{ key: 'store', label: t('algorithm.organicScoringStore') }, { key: 'product', label: t('algorithm.organicScoringProduct') }]
-          : [{ key: 'store', label: t('algorithm.targetStore') }, { key: 'product', label: t('algorithm.targetProduct') }]} />}
+          : [{ key: 'store', label: t('algorithm.targetStoreAlgo') }, { key: 'product', label: t('algorithm.targetProductAlgo') }]} />}
 
       {/* 查询区域 */}
       <div className="search-section">
@@ -720,7 +720,7 @@ function LegacyAlgorithm() {
       {/* 功能区域 */}
       <div className="action-section">
         <Space>
-          <Button type="primary" icon={<PlusOutlined />} onClick={handleGoToAdd}>{t('algorithm.addAlgorithm')}</Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={handleGoToAdd}>{isGroupBuyStar ? t(isProductPreview ? 'algorithm.addProductAlgo' : 'algorithm.addStoreAlgo') : t('algorithm.addAlgorithm')}</Button>
         </Space>
         {configComponent}
       </div>
@@ -731,7 +731,7 @@ function LegacyAlgorithm() {
           rowKey="id"
           columns={applyConfig(columns)}
           dataSource={isGroupBuyOrganic ? organicFilteredData : isProductPreview ? productFilteredData : filteredData}
-          locale={isGroupBuyOrganic || isProductPreview ? { emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('algorithm.productEmpty')} /> } : undefined}
+          locale={isGroupBuyStar || isGroupBuyOrganic ? { emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={isGroupBuyStar ? t(isProductPreview ? 'algorithm.productAlgoEmpty' : 'algorithm.storeAlgoEmpty') : t('algorithm.productEmpty')} /> } : undefined}
           scroll={{ x: 'max-content' }}
           pagination={{
             ...pagination,

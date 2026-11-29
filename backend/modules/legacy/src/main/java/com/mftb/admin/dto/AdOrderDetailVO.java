@@ -95,6 +95,10 @@ public class AdOrderDetailVO extends AdOrderVO {
         private BigDecimal originalPrice;
         private BigDecimal salePrice;
         private BigDecimal refundPrice;
+        /** 团购商品编码快照（多商品订单按行归属；存量行空，前端回退主表商品） */
+        private String productId;
+        /** 团购商品名称快照（服务端从目录表覆盖） */
+        private String productName;
         /** 投放状态: 1=待投放 2=已投放 3=已退款 */
         private Integer deliveryStatus;
 
@@ -107,6 +111,8 @@ public class AdOrderDetailVO extends AdOrderVO {
             item.setOriginalPrice(entity.getOriginalPrice());
             item.setSalePrice(entity.getSalePrice());
             item.setRefundPrice(entity.getRefundPrice());
+            item.setProductId(entity.getProductId());
+            item.setProductName(entity.getProductName());
             item.setDeliveryStatus(entity.getDeliveryStatus());
             return item;
         }

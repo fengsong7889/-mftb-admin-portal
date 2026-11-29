@@ -84,8 +84,8 @@ export default function AlgorithmAdd() {
   // 仅拒绝非法对象组合；商品记录的新增/编辑/详情已接入真实读写。
   if (invalidTarget) {
     return <div className="content-area"><Result status="warning"
-      title="不支援此推廣對象"
-      subTitle="商品推廣僅適用於團購到店的無敵星星。"
+      title={t('algorithm.invalidTargetTitle')}
+      subTitle={t('algorithm.invalidTargetSub')}
       extra={<Button onClick={() => navigate('/promotion-algorithm')}>{t('common:back')}</Button>} /></div>
   }
   if (Number(searchParams.get('type')) === SIMILAR_PREVIEW_TYPE) {
@@ -771,7 +771,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
           title={t('recommend.algoDetail')}
           tags={selectedAlgorithmType ? (
             <span style={{ fontSize: 14, color: 'var(--text-2)', whiteSpace: 'nowrap' }}>
-              {TYPE_ICON[selectedAlgorithmType]} {t(TYPE_LABEL_KEY[selectedAlgorithmType])}{isGroupBuyStore ? ' · 門店推廣' : ''}
+              {TYPE_ICON[selectedAlgorithmType]} {t(TYPE_LABEL_KEY[selectedAlgorithmType])}{isGroupBuyStore ? ` · ${t('algorithm.targetStoreAlgo')}` : ''}
             </span>
           ) : undefined}
           onBack={handleBack}
@@ -812,7 +812,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
               </h2>
               {selectedAlgorithmType && (
                 <span style={{ fontSize: 14, color: 'var(--text-2)' }}>
-                  {TYPE_ICON[selectedAlgorithmType]} {t(TYPE_LABEL_KEY[selectedAlgorithmType])}{isGroupBuyStore ? ' · 門店推廣' : ''}
+                  {TYPE_ICON[selectedAlgorithmType]} {t(TYPE_LABEL_KEY[selectedAlgorithmType])}{isGroupBuyStore ? ` · ${t('algorithm.targetStoreAlgo')}` : ''}
                 </span>
               )}
             </div>

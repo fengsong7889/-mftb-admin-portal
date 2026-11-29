@@ -135,7 +135,7 @@ describe('团购到店·无敌星星定价分栏', () => {
     renderList(GROUP_BUY_STAR_ENTRY)
     await waitFor(() => expect(screen.getByText('團購星星門店')).toBeInTheDocument())
 
-    fireEvent.click(screen.getByText('algorithm.targetProduct'))
+    fireEvent.click(screen.getByText('recommend.starPricingProductTab'))
 
     await waitFor(() => expect(screen.getByText('團購星星商品')).toBeInTheDocument())
     expect(screen.queryByText('團購星星門店')).not.toBeInTheDocument()
@@ -181,7 +181,7 @@ describe('团购到店·无敌星星定价分栏', () => {
     renderList('/promotion-waterfall?module=delivery&type=1')
     await waitFor(() => expect(screen.getByText('外賣星星門店')).toBeInTheDocument())
     expect(screen.queryByText('團購星星門店')).not.toBeInTheDocument()
-    expect(screen.queryByText('algorithm.targetProduct')).not.toBeInTheDocument()
+    expect(screen.queryByText('recommend.starPricingProductTab')).not.toBeInTheDocument()
     // 外卖侧不传频道与对象切片，保持原有「一次拉全量 + 前端按频道过滤」口径
     expect(api.starList).toHaveBeenCalledWith(expect.not.objectContaining({ targetType: expect.anything() }))
   })

@@ -11,6 +11,7 @@ import DetailPageHeader from '@/components/DetailPageHeader'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   fetchAdOrderDetail,
+  refundAdOrderProduct,
   fetchAdPricingActive,
   fetchAdRevivePricingActive,
   fetchAdSignboardPricingActive,
@@ -18,6 +19,7 @@ import {
   refundAdOrder,
   cancelAdOrder,
 } from '@/api/adPromotion'
+import type { AdOrderDetail } from '@/api/adPromotion'
 import { AlgorithmType, REGION_LABEL_KEY } from '@mftb/contracts/recommendConstants'
 import { BIZ_CHANNEL } from '@/constants/bizChannel'
 import { type TrafficChannelPricing } from '../AdSales/types'
@@ -139,10 +141,15 @@ export default function OrderDetail() {
   const [loadError, setLoadError] = useState<'not-found' | 'transient' | null>(null)
   /** 重試計數: 臨時失敗時點「重新加載」觸發重新請求 */
   const [retryKey, setRetryKey] = useState(0)
+  /** 多商品訂單：原始詳情（商品子行與按行退款入口需要明细级商品归属，OrderItem 适配层不承载） */
+  const [rawDetail, setRawDetail] = useState<AdOrderDetail | null>(null)
+  const [productRefundPid, setProductRefundPid] = useState<string | null>(null)
+  const [productRefunding, setProductRefunding] = useState(false)
 
   // 从后端加载真实订单详情（id 即订单号），含计价配置中的退款规则与梯度折扣
   const loadApiOrder = async (orderNo: string): Promise<OrderItem> => {
     const detail = await fetchAdOrderDetail(orderNo)
+    setRawDetail(detail)
     let pricing: {
       cancelFeeRules: { maxDays: number; feePercent: number }[]
       refundEnabled: boolean
@@ -742,8 +749,10 @@ export default function OrderDetail() {
           <Descriptions.Item label={order.targetType === 2 ? t('orderDetail.colProduct') : t('orderDetail.colStore')}>
             {order.targetType === 2 ? (
               <>
-                <span>{order.productName ?? '-'}</span>
-                <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('orderDetail.idSuffix', { id: order.productId ?? '-' })}</span>
+                <span>{(rawDetail?.productCount ?? 0) >= 2
+                  ? t('orderDetail.multiProductsLabel', { products: rawDetail?.productCount })
+                  : (order.productName ?? '-')}</span>
+                {(rawDetail?.productCount ?? 0) < 2 && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('orderDetail.idSuffix', { id: order.productId ?? '-' })}</span>}
               </>
             ) : (
               <>
@@ -1973,6 +1982,44 @@ export default function OrderDetail() {
         />
       </div>
 
+      {/* 多商品订单商品子行：按商品行部分退款（后端按剩余格子重算裁决，跌档差额由退款方承担） */}
+      {rawDetail && rawDetail.targetType === 2 && (rawDetail.productCount ?? 0) >= 2 && (() => {
+        const groups = new Map<string, { name: string; cells: number; amount: number; active: number }>()
+        rawDetail.items.forEach(it => {
+          const pid = it.productId ?? rawDetail.productId ?? ''
+          const g = groups.get(pid) ?? { name: it.productName ?? rawDetail.productName ?? pid, cells: 0, amount: 0, active: 0 }
+          g.cells += 1
+          g.amount = Math.round((g.amount + (it.salePrice ?? 0)) * 100) / 100
+          if (it.deliveryStatus !== 3) g.active += 1
+          groups.set(pid, g)
+        })
+        const refundable = (order.status === OrderStatus.PENDING_PROMOTION || order.status === OrderStatus.PROMOTING) && order.refundEnabled !== false
+        return (
+          <div style={{
+            background: 'var(--surface-2)', borderRadius: 12, boxShadow: 'var(--shadow-2)',
+            padding: '20px 24px', marginBottom: 16,
+          }}>
+            <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>{t('orderDetail.productLinesTitle')}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 10 }}>{t('orderDetail.productLinesNote')}</div>
+            {[...groups.entries()].map(([pid, g]) => (
+              <div key={pid} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderTop: '1px solid var(--border-2)' }}>
+                <span style={{ flex: 1, minWidth: 0, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.name}</span>
+                <span style={{ color: 'var(--text-3)', fontSize: 12 }} className="num">{t('orderDetail.lineCellCount', { cells: g.cells })}</span>
+                <span className="num" style={{ fontWeight: 600 }}>MOP {g.amount.toFixed(2)}</span>
+                <span style={{ fontSize: 12, color: g.active > 0 ? 'var(--success)' : 'var(--text-3)' }}>
+                  {g.active > 0 ? t('orderDetail.lineActive') : t('orderDetail.lineRefunded')}
+                </span>
+                {refundable && g.active > 0 && (
+                  <Button size="small" danger icon={<RollbackOutlined />} onClick={() => setProductRefundPid(pid)}>
+                    {t('orderDetail.refundProductBtn')}
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        )
+      })()}
+
       {/* 底部操作栏 */}
       <div className="form-footer">
         <Button onClick={() => navigate(backToListPath)}>
@@ -1986,6 +2033,36 @@ export default function OrderDetail() {
           </Button>
         )}
       </div>
+
+      {/* 按商品行退款确认弹窗 */}
+      <Modal
+        open={!!productRefundPid}
+        title={t('orderDetail.confirmRefundTitle')}
+        onOk={async () => {
+          if (!productRefundPid || !rawDetail) return
+          setProductRefunding(true)
+          try {
+            await refundAdOrderProduct(rawDetail.orderNo, productRefundPid)
+            const fresh = await loadApiOrder(rawDetail.orderNo)
+            setOrder(fresh)
+            setProductRefundPid(null)
+            message.success(t('orderDetail.refundProductSuccess'))
+          } catch (err) {
+            message.error((err as Error).message || t('orderDetail.refundProductFail'))
+          } finally {
+            setProductRefunding(false)
+          }
+        }}
+        onCancel={() => setProductRefundPid(null)}
+        okText={t('orderDetail.okRefund')}
+        cancelText={t('orderDetail.cancel')}
+        confirmLoading={productRefunding}
+        okButtonProps={{ danger: true }}
+      >
+        <div style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.8 }}>
+          {t('orderDetail.refundProductConfirmLine')}
+        </div>
+      </Modal>
 
       {/* 退款/取消推廣确认弹窗 */}
       <Modal

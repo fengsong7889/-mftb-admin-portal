@@ -1,5 +1,6 @@
 package com.mftb.admin.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -43,9 +44,30 @@ public class AdStarOrderRequest {
     /** 备注 */
     private String remark;
 
-    /** 选购的格子列表（组合商圈在前端拆解后传入） */
-    @NotEmpty(message = "請至少選擇一個格子")
+    /** 选购的格子列表（门店/单商品请求必填；items 多商品请求需同时携带扁平化格子，服务层统一校验非空） */
     private List<CellSelection> cells;
+
+    /**
+     * 多商品子行（仅商品星星）：一行 = 一个商品 + 它的格子；一格一商品由服务端跨行互斥裁决。
+     * 与顶层 productId 二选一：items 存在时顶层商品字段禁传；存量单商品请求继续合法。
+     */
+    @Valid
+    private List<ItemSelection> items;
+
+    /** 商品子行选择 */
+    @Data
+    public static class ItemSelection {
+        /** 团购商品编码：服务端按目录表裁决存在/归属/在售，不信任前端 */
+        @NotBlank(message = "商品編碼不能為空")
+        @Size(max = 64, message = "商品編碼過長")
+        private String productId;
+        /** 商品名称快照（仅作占位，服务端一律以目录表覆盖） */
+        @Size(max = 128, message = "商品名稱過長")
+        private String productName;
+        /** 该商品的格子列表 */
+        @NotEmpty(message = "商品行請至少選擇一個格子")
+        private List<CellSelection> cells;
+    }
 
     /** 格子选择 */
     @Data

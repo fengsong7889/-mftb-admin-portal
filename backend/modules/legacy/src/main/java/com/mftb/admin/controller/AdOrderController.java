@@ -69,6 +69,16 @@ public class AdOrderController {
         return Result.success("退款成功", orderService.refund(orderNo));
     }
 
+    /** 按商品行部分退款（多商品订单）：剩余格子重算裁决，跌档差额由退款方承担 */
+    @PostMapping("/{orderNo}/refund-product")
+    @RequirePermission(menu = "promotion-sales-config", action = "edit")
+    public Result<AdOrderDetailVO> refundProduct(@PathVariable String orderNo, @RequestParam String productId) {
+        if (!rateLimiter.tryAcquire("ad:refund", 5, 60_000L)) {
+            throw new BusinessException("退款操作過於頻繁，請稍後再試");
+        }
+        return Result.success("退款成功", orderService.refundProduct(orderNo, productId));
+    }
+
     /** 取消订单 */
     @PostMapping("/{orderNo}/cancel")
     @RequirePermission(menu = "promotion-sales-config", action = "edit")

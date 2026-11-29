@@ -1,0 +1,109 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+/**
+ * 广告销售 —— 团购到店·无敌星星「门店推广 / 商品推广」购买入口契约测试
+ *
+ * 钉住四件事：
+ * 1. 团购 Tab 购买无敌星星后，推广对象子页签与销售定价列表同款（Tabs，algorithm.targetStore/targetProduct）；
+ * 2. 门店与商品购买都复用 DateTimeGrid 格子选购，且锁定团购到店频道（fixedChannel=4）；
+ * 3. 切到商品推广时 DateTimeGrid 进入 productMode（选集团+商品，不选门店）；
+ * 4. 外卖 Tab 的无敌星星购买不受影响：无推广对象子页签、不锁频道。
+ */
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import AdSales from './index'
+import { AlgorithmType } from '@mftb/contracts/recommendConstants'
+import type { RecommendTypeConfig } from './types'
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-TW' } }),
+  initReactI18next: { type: '3rdParty', init: () => {} },
+}))
+vi.mock('antd', async importOriginal => ({
+  ...await importOriginal<typeof import('antd')>(), message: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}))
+// 格子页以探针替代：只断言入口接线（频道锁定 / 商品模式），交互链路由 DateTimeGrid.productMode.test 钉住
+vi.mock('./DateTimeGrid', () => ({
+  default: (props: { fixedChannel?: number; productMode?: boolean }) => (
+    <div data-testid="grid" data-fixed-channel={String(props.fixedChannel)} data-product-mode={String(!!props.productMode)} />
+  ),
+}))
+vi.mock('./DayPicker', () => ({ default: () => null }))
+vi.mock('./NewStoreDayPicker', () => ({ default: () => null }))
+vi.mock('./PopularSkinPicker', () => ({ default: () => null }))
+vi.mock('./GoldenSignboardLabelPicker', () => ({ default: () => null }))
+vi.mock('./TrafficPackagePicker', () => ({ default: () => null }))
+vi.mock('./TimeSlotAdPicker', () => ({ default: () => null }))
+vi.mock('../_shared/ad-promotion/AdPromotionPageHeader', () => ({ AdPromotionPageHeader: () => null }))
+vi.mock('../_shared/ad-promotion/AdPromotionCardList', () => ({
+  AdPromotionCardList: ({ configs, onBuy }: { configs: RecommendTypeConfig[]; onBuy: (c: RecommendTypeConfig) => void }) => (
+    <div>
+      {configs.map(c => (
+        <button key={c.type} type="button" onClick={() => onBuy(c)}>{`buy-${c.type}`}</button>
+      ))}
+    </div>
+  ),
+}))
+vi.mock('@/hooks/useCardOrder', () => ({ useCardOrder: () => ({}) }))
+
+function renderAdSales() {
+  return render(
+    <MemoryRouter initialEntries={['/ad-sales']}>
+      <Routes>
+        <Route path="/ad-sales" element={<AdSales />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+/** 当前激活的业务 Tab 面板（rc-tabs 不销毁已看过的面板，负向断言必须限定在激活面板内） */
+const activePane = () => within(document.querySelector('.ant-tabs-tabpane-active') as HTMLElement)
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
+
+describe('广告销售·团购到店无敌星星购买入口', () => {
+  it('团购 Tab 购买后出现与定价列表同款的推广对象子页签，门店购买锁定团购频道', () => {
+    renderAdSales()
+    fireEvent.click(screen.getByText('groupBuyTab'))
+    fireEvent.click(activePane().getByText(`buy-${AlgorithmType.INVINCIBLE_STAR}`))
+
+    // 子页签文案与销售定价列表一致（algorithm 命名空间）
+    expect(screen.getByText('algorithm:targetStore')).toBeInTheDocument()
+    expect(screen.getByText('algorithm:targetProduct')).toBeInTheDocument()
+
+    const grid = screen.getByTestId('grid')
+    expect(grid.getAttribute('data-fixed-channel')).toBe('4')
+    expect(grid.getAttribute('data-product-mode')).toBe('false')
+  })
+
+  it('切到商品推广：同一格子页进入 productMode，频道仍锁定团购到店', () => {
+    renderAdSales()
+    fireEvent.click(screen.getByText('groupBuyTab'))
+    fireEvent.click(activePane().getByText(`buy-${AlgorithmType.INVINCIBLE_STAR}`))
+
+    fireEvent.click(screen.getByText('algorithm:targetProduct'))
+
+    const grid = screen.getByTestId('grid')
+    expect(grid.getAttribute('data-fixed-channel')).toBe('4')
+    expect(grid.getAttribute('data-product-mode')).toBe('true')
+  })
+
+  it('外卖 Tab 购买无敌星星不受影响：无推广对象子页签、不锁频道', () => {
+    renderAdSales()
+    // 默认停在美食外卖 Tab
+    fireEvent.click(activePane().getByText(`buy-${AlgorithmType.INVINCIBLE_STAR}`))
+
+    const grid = screen.getByTestId('grid')
+    expect(grid.getAttribute('data-fixed-channel')).toBe('undefined')
+    expect(grid.getAttribute('data-product-mode')).toBe('false')
+    expect(screen.queryByText('algorithm:targetProduct')).not.toBeInTheDocument()
+  })
+})

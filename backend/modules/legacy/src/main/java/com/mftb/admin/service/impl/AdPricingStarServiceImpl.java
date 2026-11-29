@@ -196,9 +196,9 @@ public class AdPricingStarServiceImpl extends
         AdAlgorithm algorithm = requireAlgorithm(request.getAlgoId(), request.getChannel());
         int targetType = resolveTargetType(algorithm);
         boolean product = targetType == AdStarAlgorithmParams.PRODUCT;
+        // 可售时段标识合法性（门店/商品同口径）：商品维度已开放按餐段售卖，不再强制全天
+        requireValidSellSlots(request);
         if (product) {
-            // 商品维度全天口径：格子=商圈×日期，无餐段可售时段/餐段折扣/多时段梯度折扣。
-            requireProductAllDay(request);
             // 商品维度屏蔽主体是集团，门店名单在该口径下不可能命中，禁止落库。
             requireProductBlockList(request);
         }
@@ -211,16 +211,14 @@ public class AdPricingStarServiceImpl extends
                 : request.getChannel() != null ? request.getChannel() : algorithm.getChannel());
         entity.setPresaleDays(request.getPresaleDays());
         entity.setRefundEnabled(request.getRefundEnabled() == null ? 1 : request.getRefundEnabled());
-        entity.setDiscountTiers(product || request.getDiscountTiers() == null ? null : JsonUtils.toJson(request.getDiscountTiers()));
+        entity.setDiscountTiers(request.getDiscountTiers() == null ? null : JsonUtils.toJson(request.getDiscountTiers()));
         entity.setCancelFeeTiers(request.getCancelFeeTiers() == null ? null : JsonUtils.toJson(request.getCancelFeeTiers()));
         entity.setBlockMerchant(request.getBlockMerchant() == null ? 2 : request.getBlockMerchant());
         entity.setBlockList(request.getBlockList() == null ? null : JsonUtils.toJson(request.getBlockList()));
-        entity.setSellTimeSlots(product ? JsonUtils.toJson(List.of("fullDay"))
-                : request.getSellTimeSlots() == null ? null : JsonUtils.toJson(request.getSellTimeSlots()));
+        entity.setSellTimeSlots(request.getSellTimeSlots() == null ? null : JsonUtils.toJson(request.getSellTimeSlots()));
         // 清理不在可售时段内的折扣字段，防止脏数据残留
         entity.setSlotDiscounts(request.getSlotDiscounts() == null ? null
-                : JsonUtils.toJson(sanitizeSlotDiscounts(request.getSlotDiscounts(),
-                        product ? List.of("fullDay") : request.getSellTimeSlots())));
+                : JsonUtils.toJson(sanitizeSlotDiscounts(request.getSlotDiscounts(), request.getSellTimeSlots())));
         if (request.getStatus() != null) {
             entity.setStatus(request.getStatus());
         }
@@ -295,23 +293,19 @@ public class AdPricingStarServiceImpl extends
         }
     }
 
-    /** 商品维度全天口径安全校验（前端隐藏只是 UX，服务端必须拒绝餐段配置写入库）。 */
-    private void requireProductAllDay(AdPricingStarRequest request) {
-        if (request.getDiscountTiers() != null && !request.getDiscountTiers().isEmpty()) {
-            throw new BusinessException(422, "商品定價不支持多時段梯度折扣");
-        }
+    /** 合法的可售时段标识：全天 + 5 个餐段（商品与门店同口径，非法标识一律拒绝入库）。 */
+    private static final Set<String> VALID_SELL_SLOTS = Set.of(
+            "fullDay", "breakfast", "lunch", "afternoon", "dinner", "supper");
+
+    /** 可售时段标识校验（前端勾选只是 UX，服务端必须拒绝未知时段写入库）。 */
+    private void requireValidSellSlots(AdPricingStarRequest request) {
         List<String> slots = request.getSellTimeSlots();
-        boolean allDayOnly = slots == null || slots.isEmpty()
-                || (slots.size() == 1 && "fullDay".equals(slots.get(0)));
-        if (!allDayOnly) {
-            throw new BusinessException(422, "商品維度只支持全天售賣，不可指定餐段時段");
+        if (slots == null) {
+            return;
         }
-        if (request.getSlotDiscounts() != null) {
-            for (AdPricingStarRequest.RegionSlotDiscount discount : request.getSlotDiscounts()) {
-                if (discount.getBreakfast() != null || discount.getLunch() != null || discount.getAfternoon() != null
-                        || discount.getDinner() != null || discount.getSupper() != null) {
-                    throw new BusinessException(422, "商品定價不支持餐段折扣，請只使用全時段折扣");
-                }
+        for (String slot : slots) {
+            if (slot == null || !VALID_SELL_SLOTS.contains(slot)) {
+                throw new BusinessException(422, "可售時段標識無效: " + slot);
             }
         }
     }

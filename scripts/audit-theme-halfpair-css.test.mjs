@@ -141,9 +141,9 @@ describe('scan：真实仓库与临时夹具', () => {
   })
 
   // 2026-11-18 重新定性：皮肤/投流 CSS 令牌化使半对由 96 降至 95（真实改进，非判据漂移），文件数仍 16。
-  it('真仓现状：95 处半对分布在 16 个文件（数字变了说明判据或代码动过，必须重新定性）', () => {
+  it('真仓现状：94 处半对分布在 16 个文件（数字变了说明判据或代码动过，必须重新定性；2026-11-30 随 StarProductPurchase.css 并入 DateTimeGrid 重定性 95→94）', () => {
     const r = scan()
-    expect(r.hazards.length).toBe(95)
+    expect(r.hazards.length).toBe(94)
     expect(new Set(r.hazards.map((x) => x.file)).size).toBe(16)
   })
 })

@@ -2,6 +2,7 @@ package com.mftb.admin.util;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -55,5 +56,33 @@ public final class AdCalcUtils {
     /** 金额保留两位小数（四舍五入） */
     public static BigDecimal round2(BigDecimal value) {
         return value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** 解析分商圈时段折扣配置: 商圈 → 折扣条目（售卖下单与退款重算共用口径） */
+    public static Map<Integer, Map<String, Object>> parseSlotDiscounts(String slotDiscountsJson) {
+        Map<Integer, Map<String, Object>> map = new LinkedHashMap<>();
+        for (Map<String, Object> entry : JsonUtils.parseMapList(slotDiscountsJson)) {
+            Object region = entry.get("region");
+            if (region instanceof Number number) {
+                map.put(number.intValue(), entry);
+            }
+        }
+        return map;
+    }
+
+    /**
+     * 时段折扣因子（百分比）:
+     * 集齐当天全部 5 个时段 → 全时段折扣; 否则 → 单独时段折扣; 未配置返回 100（不打折）
+     */
+    public static BigDecimal slotDiscountFactor(Map<String, Object> entry, String slot, boolean fullDayCovered) {
+        if (entry == null) {
+            return BigDecimal.valueOf(100);
+        }
+        String key = fullDayCovered ? "fullDay" : slot;
+        BigDecimal factor = decimalOf(entry, key);
+        if (factor == null || factor.compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.valueOf(100);
+        }
+        return factor;
     }
 }

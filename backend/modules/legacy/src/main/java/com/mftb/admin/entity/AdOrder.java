@@ -62,6 +62,9 @@ public class AdOrder {
     /** 团购商品名称快照（仅商品订单） */
     private String productName;
 
+    /** 商品子行数量（多商品订单≥2；单商品/门店订单为 NULL，读取按 1 处理） */
+    private Integer productCount;
+
     /** 归属BD */
     private String bdEmpId;
 

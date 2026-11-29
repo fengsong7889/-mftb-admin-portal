@@ -37,6 +37,12 @@ public class AdOrderItemStar {
     /** 餐段时段: breakfast/lunch/afternoon/dinner/supper */
     private String mealSlot;
 
+    /** 团购商品编码快照（多商品订单按行归属；存量单商品订单为空，读取回退主表） */
+    private String productId;
+
+    /** 团购商品名称快照（服务端从目录表覆盖，不信任前端） */
+    private String productName;
+
     /** 格子原价（商圈日单价/5） */
     private BigDecimal originalPrice;
 

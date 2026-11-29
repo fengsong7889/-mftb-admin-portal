@@ -83,7 +83,8 @@ export function useDateTimeGridCommon(config: GridCommonConfig) {
   const [selectedDates, setSelectedDates] = useState<Dayjs[]>([])
   const [activeDate, setActiveDate] = useState<Dayjs | null>(null)
   const [hoveredDate, setHoveredDate] = useState<string | null>(null)
-  const [selectedCells, setSelectedCells] = useState<Array<{ date: string; regionKey: Region | string; mealSlotKey: string }>>([])
+  // productId/productName 为商品推广画笔式投放的扩展字段（一格一商品）；门店模式不写入
+  const [selectedCells, setSelectedCells] = useState<Array<{ date: string; regionKey: Region | string; mealSlotKey: string; productId?: string; productName?: string }>>([])
 
   // ─── 购物车 ────────────────────────────────────────────────────────────────
   const [cartItems, setCartItems] = useState<GridCartItem[]>([])

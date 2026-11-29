@@ -14,6 +14,7 @@ import com.mftb.admin.entity.AdOrder;
 import com.mftb.admin.entity.AdOrderItemStar;
 import com.mftb.admin.entity.BizStore;
 import com.mftb.admin.entity.FinAccount;
+import com.mftb.admin.entity.GroupbuyProduct;
 import com.mftb.admin.mapper.AdAlgorithmMapper;
 import com.mftb.admin.mapper.AdCellLockMapper;
 import com.mftb.admin.mapper.AdOrderItemStarMapper;
@@ -23,6 +24,7 @@ import com.mftb.admin.service.AdOrderSupport;
 import com.mftb.admin.service.AdPricingStarService;
 import com.mftb.admin.service.AdSalesStarService;
 import com.mftb.admin.service.FinAccountService;
+import com.mftb.admin.service.GroupbuyCatalogService;
 import com.mftb.admin.service.FinWriteChainService;
 import com.mftb.admin.service.SysConfigService;
 import com.mftb.admin.util.AdAlgoTypeNames;
@@ -53,10 +55,12 @@ import java.util.Set;
 /**
  * 无敌星星广告销售服务实现（库存查询 + 下单扣款）
  * <p>
- * 售卖单位: 门店维度为商圈 x 日期 x 5餐段时段，商品维度为商圈 x 日期全天（meal_slot=fullDay），
+ * 售卖单位: 门店与商品维度均为商圈 x 日期 x 5餐段时段（商品不选门店，适用门店由团购业务系统预配置），
  * 均按商圈每日销售个数(dailySalesLimit)控制库存，默认 1 即独家占；退款/取消后释放可再售。
- * 格子单价: 门店=商圈日单价/5，商品=商圈日单价；多选格子按梯度折扣计价后从推广金账户扣款。
- * 商品星星仅开放团购到店频道；商品归属集团真实校验待团购目录接入，订单归属记集团+商品。
+ * 格子单价: 门店与商品均为商圈日单价/5；多选格子按时段折扣+梯度折扣计价后从推广金账户扣款。
+ * 商品星星仅开放团购到店频道；商品归属/在售由目录表 biz_groupbuy_product 裁决（requireOwned），
+ * 名称快照服务端覆盖不信任前端；items 多商品子行与存量单商品请求经 normalizeItems 归一后同链路处理。
+ * 存量商品订单的 meal_slot=fullDay（改造前全天口径）保留可读，防重校验视其覆盖当日全部餐段。
  */
 @Slf4j
 @Service
@@ -66,7 +70,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
     /** 5 个餐段时段 */
     public static final List<String> MEAL_SLOTS = List.of("breakfast", "lunch", "afternoon", "dinner", "supper");
 
-    /** 商品维度全天售卖格子的时段标识（复用明细表 meal_slot 列，不新建表） */
+    /** 改造前商品维度全天售卖格子的时段标识：仅用于存量订单兼容（防重校验），新订单一律写实际餐段 */
     public static final String ALL_DAY_SLOT = "fullDay";
 
     /** 团购到店业务频道：商品星星唯一开放频道（RecommendChannel.GROUP_BUY=4） */
@@ -91,6 +95,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
     private final FinWriteChainService finWriteChainService;
     private final BizSeqService bizSeqService;
     private final OperatorResolver operatorResolver;
+    private final GroupbuyCatalogService catalogService;
 
     /* ==================== 库存查询 ==================== */
 
@@ -114,9 +119,9 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         LocalDate endDate = today.plusDays(pricing.getPresaleDays() - 1L);
         Map<String, Integer> occupied = occupiedCounts(today, endDate);
         Map<String, Set<String>> lockGroups = activeLockGroups(algoId, today, endDate);
-        Set<String> sellSlots = parseSellSlots(pricing.getSellTimeSlots(), product);
-        List<String> slots = allowedSlots(product);
-        BigDecimal cellDivisor = product ? BigDecimal.ONE : BigDecimal.valueOf(MEAL_SLOTS.size());
+        Set<String> sellSlots = parseSellSlots(pricing.getSellTimeSlots());
+        List<String> slots = MEAL_SLOTS;
+        BigDecimal cellDivisor = BigDecimal.valueOf(MEAL_SLOTS.size());
 
         AdInventoryVO vo = new AdInventoryVO();
         vo.setAlgoId(algoId);
@@ -183,22 +188,21 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
             throw new BusinessException("該算法未配置商圈計價");
         }
         boolean product = isProductStar(algorithm);
-        if (product) {
-            // 商品维度：团购频道＋必带商品＋不选门店＋同商品同格禁重复购买；推广对象由算法协议推导，不信任前端
-            if (!Objects.equals(request.getChannel(), GROUP_BUY_CHANNEL)) {
-                throw new BusinessException(422, "商品無敵星星僅支持團購到店頻道購買");
-            }
-            if (!StringUtils.hasText(request.getProductId())) {
-                throw new BusinessException(422, "商品購買必須指定商品");
-            }
-            if (StringUtils.hasText(request.getStoreCode())) {
-                throw new BusinessException(422, "商品購買不選門店，適用門店由團購業務系統決定");
-            }
-            requireProductNotPurchased(algorithm, request);
-        } else if (StringUtils.hasText(request.getProductId())) {
-            throw new BusinessException(422, "僅商品算法訂單可攜帶商品標識");
-        }
         String brand = algorithm.getBrand();
+        if (product && !Objects.equals(request.getChannel(), GROUP_BUY_CHANNEL)) {
+            throw new BusinessException(422, "商品無敵星星僅支持團購到店頻道購買");
+        }
+        if (product && StringUtils.hasText(request.getStoreCode())) {
+            throw new BusinessException(422, "商品購買不選門店，適用門店由團購業務系統決定");
+        }
+        // 归一化为商品子行：items 多商品或存量单商品请求；归属/在售由目录表裁决，名称快照服务端覆盖
+        List<AdStarOrderRequest.ItemSelection> orderItems = normalizeItems(algorithm, request, brand);
+        List<AdStarOrderRequest.CellSelection> allCells = flattenCells(orderItems);
+        if (product) {
+            for (AdStarOrderRequest.ItemSelection item : orderItems) {
+                requireProductNotPurchased(algorithm, item);
+            }
+        }
         // 屏蔽商家拦截（规则6）
         requireNotBlocked(pricing, request.getStoreCode(), request.getGroupCode());
 
@@ -209,8 +213,8 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         LocalDate today = LocalDate.now();
         LocalDateTime now = LocalDateTime.now();
         LocalDate endDate = today.plusDays(pricing.getPresaleDays() - 1L);
-        Set<String> sellSlots = parseSellSlots(pricing.getSellTimeSlots(), product);
-        List<String> slotsAllowed = allowedSlots(product);
+        Set<String> sellSlots = parseSellSlots(pricing.getSellTimeSlots());
+        List<String> slotsAllowed = MEAL_SLOTS;
         Map<Integer, BigDecimal> regionDailyPrice = new LinkedHashMap<>();
         Map<Integer, Integer> regionSalesLimit = new LinkedHashMap<>();
         for (AdPricingStarVO.RegionPriceItem item : pricing.getRegionPrices()) {
@@ -219,7 +223,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
                     ? 1 : item.getDailySalesLimit());
         }
         Set<String> requestKeys = new HashSet<>();
-        for (AdStarOrderRequest.CellSelection cell : request.getCells()) {
+        for (AdStarOrderRequest.CellSelection cell : allCells) {
             if (cell.getBizDate() == null || cell.getRegion() == null || !StringUtils.hasText(cell.getMealSlot())) {
                 throw new BusinessException("格子信息不完整");
             }
@@ -249,7 +253,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         // 3. 库存校验（仅活跃订单占用格子）+ 规则4 其它商家加购锁校验 + 原子占位（防并发超卖）
         Map<String, Integer> occupied = occupiedCounts(today, endDate);
         Map<String, Set<String>> lockGroups = activeLockGroups(request.getAlgoId(), today, endDate);
-        for (AdStarOrderRequest.CellSelection cell : request.getCells()) {
+        for (AdStarOrderRequest.CellSelection cell : allCells) {
             String key = cellKey(cell.getBizDate(), cell.getRegion(), cell.getMealSlot());
             int taken = takenCount(key, occupied, lockGroups, request.getGroupCode());
             int limit = salesLimitOfKey(key, regionSalesLimit);
@@ -261,37 +265,41 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
                     cell.getBizDate(), cell.getRegion(), cell.getMealSlot(), limit);
         }
 
-        // 4. 计价: 先时段折扣（全时段/单独时段），再按时段个数梯度折上折；商品维度格子价=商圈日单价且只按全时段折扣
-        BigDecimal cellUnitDivisor = product ? BigDecimal.ONE : BigDecimal.valueOf(MEAL_SLOTS.size());
-        Map<Integer, Map<String, Object>> slotDiscountByRegion = parseSlotDiscounts(pricing.getSlotDiscounts());
-        // 同日期同商圈选购的餐段集合：集齐全部 5 段时适用全时段折扣（商品维度天然全天）
-        Map<String, Set<String>> coveredSlotsByDateRegion = new LinkedHashMap<>();
-        for (AdStarOrderRequest.CellSelection cell : request.getCells()) {
-            coveredSlotsByDateRegion
-                    .computeIfAbsent(cell.getBizDate() + "|" + cell.getRegion(), k -> new HashSet<>())
-                    .add(cell.getMealSlot());
+        // 4. 计价: 先时段折扣（全时段/单独时段），再按时段个数梯度折上折；商品与门店同口径（格子价=商圈日单价/5）
+        BigDecimal cellUnitDivisor = BigDecimal.valueOf(MEAL_SLOTS.size());
+        Map<Integer, Map<String, Object>> slotDiscountByRegion = AdCalcUtils.parseSlotDiscounts(pricing.getSlotDiscounts());
+        // 同商品同日期同商圈选购的餐段集合（门店订单无商品，按日期×商圈聚合）：集齐全部 5 段时适用全时段折扣
+        Map<String, Set<String>> coveredSlotsByKey = new LinkedHashMap<>();
+        for (AdStarOrderRequest.ItemSelection item : orderItems) {
+            for (AdStarOrderRequest.CellSelection cell : item.getCells()) {
+                String coverKey = (product ? item.getProductId() + "|" : "") + cell.getBizDate() + "|" + cell.getRegion();
+                coveredSlotsByKey.computeIfAbsent(coverKey, k -> new HashSet<>()).add(cell.getMealSlot());
+            }
         }
         BigDecimal originalTotal = BigDecimal.ZERO;
         BigDecimal slotDiscountedTotal = BigDecimal.ZERO;
         Map<String, BigDecimal> cellPriceMap = new LinkedHashMap<>();
         Map<String, BigDecimal> cellDiscountedMap = new LinkedHashMap<>();
-        for (AdStarOrderRequest.CellSelection cell : request.getCells()) {
-            BigDecimal cellPrice = AdCalcUtils.round2(regionDailyPrice.get(cell.getRegion())
-                    .divide(cellUnitDivisor, RoundingMode.HALF_UP));
-            String key = cellKey(cell.getBizDate(), cell.getRegion(), cell.getMealSlot());
-            cellPriceMap.put(key, cellPrice);
-            originalTotal = originalTotal.add(cellPrice);
-            Set<String> covered = coveredSlotsByDateRegion.get(cell.getBizDate() + "|" + cell.getRegion());
-            BigDecimal factor = slotDiscountFactor(
-                    slotDiscountByRegion.get(cell.getRegion()), cell.getMealSlot(),
-                    product || (covered != null && covered.containsAll(MEAL_SLOTS)));
-            BigDecimal discounted = AdCalcUtils.round2(cellPrice.multiply(factor)
-                    .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
-            cellDiscountedMap.put(key, discounted);
-            slotDiscountedTotal = slotDiscountedTotal.add(discounted);
+        for (AdStarOrderRequest.ItemSelection item : orderItems) {
+            for (AdStarOrderRequest.CellSelection cell : item.getCells()) {
+                BigDecimal cellPrice = AdCalcUtils.round2(regionDailyPrice.get(cell.getRegion())
+                        .divide(cellUnitDivisor, RoundingMode.HALF_UP));
+                String key = cellKey(cell.getBizDate(), cell.getRegion(), cell.getMealSlot());
+                cellPriceMap.put(key, cellPrice);
+                originalTotal = originalTotal.add(cellPrice);
+                String coverKey = (product ? item.getProductId() + "|" : "") + cell.getBizDate() + "|" + cell.getRegion();
+                Set<String> covered = coveredSlotsByKey.get(coverKey);
+                BigDecimal factor = AdCalcUtils.slotDiscountFactor(
+                        slotDiscountByRegion.get(cell.getRegion()), cell.getMealSlot(),
+                        covered != null && covered.containsAll(MEAL_SLOTS));
+                BigDecimal discounted = AdCalcUtils.round2(cellPrice.multiply(factor)
+                        .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
+                cellDiscountedMap.put(key, discounted);
+                slotDiscountedTotal = slotDiscountedTotal.add(discounted);
+            }
         }
         // 时段个数梯度折扣匹配总格子数，对时段折扣后的价格再打折（折上折）
-        BigDecimal discountPercent = AdCalcUtils.matchDiscountTier(pricing.getDiscountTiers(), "minSlots", request.getCells().size());
+        BigDecimal discountPercent = AdCalcUtils.matchDiscountTier(pricing.getDiscountTiers(), "minSlots", allCells.size());
         BigDecimal actualTotal = AdCalcUtils.round2(slotDiscountedTotal.multiply(discountPercent)
                 .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
         BigDecimal discountAmount = originalTotal.subtract(actualTotal);
@@ -322,12 +330,17 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         order.setStoreName(store != null ? store.getStoreName() : null);
         // 推广对象与商品快照：target_type 由算法协议推导；商品名称为客户端快照，真实目录接入后由服务端覆盖
         order.setTargetType(product ? 2 : 1);
-        order.setProductId(product ? request.getProductId().trim() : null);
-        order.setProductName(product ? trimmedOrNull(request.getProductName()) : null);
+        // 单商品订单主表写商品快照（兼容存量列表/筛选）；多商品订单主表商品列置空并记子行数，归属下沉明细
+        if (product && orderItems.size() == 1) {
+            order.setProductId(orderItems.get(0).getProductId());
+            order.setProductName(orderItems.get(0).getProductName());
+        } else if (product) {
+            order.setProductCount(orderItems.size());
+        }
         order.setBdEmpId(request.getBdEmpId());
         // 下单人快照: 当前登录的业务人员
         orderSupport.applyOperatorSnapshot(order);
-        order.setItemCount(request.getCells().size());
+        order.setItemCount(allCells.size());
         order.setOriginalAmount(originalTotal);
         order.setDiscountAmount(discountAmount);
         order.setActualAmount(actualTotal);
@@ -341,24 +354,28 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         order.setDeleted(0);
         orderMapper.insert(order);
 
-        for (AdStarOrderRequest.CellSelection cell : request.getCells()) {
-            String key = cellKey(cell.getBizDate(), cell.getRegion(), cell.getMealSlot());
-            BigDecimal originalPrice = cellPriceMap.get(key);
-            // 明细实付 = 时段折扣后价格 x 梯度折扣（与总价同算法）
-            BigDecimal salePrice = AdCalcUtils.round2(cellDiscountedMap.get(key).multiply(discountPercent)
-                    .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
-            AdOrderItemStar item = new AdOrderItemStar();
-            item.setOrderId(order.getId());
-            item.setOrderNo(orderNo);
-            item.setBizDate(cell.getBizDate());
-            item.setRegion(cell.getRegion());
-            item.setMealSlot(cell.getMealSlot());
-            item.setOriginalPrice(originalPrice);
-            item.setSalePrice(salePrice);
-            item.setRefundPrice(BigDecimal.ZERO);
-            item.setDeliveryStatus(1);
-            item.setDeleted(0);
-            itemMapper.insert(item);
+        for (AdStarOrderRequest.ItemSelection productItem : orderItems) {
+            for (AdStarOrderRequest.CellSelection cell : productItem.getCells()) {
+                String key = cellKey(cell.getBizDate(), cell.getRegion(), cell.getMealSlot());
+                BigDecimal originalPrice = cellPriceMap.get(key);
+                // 明细实付 = 时段折扣后价格 x 梯度折扣（与总价同算法）
+                BigDecimal salePrice = AdCalcUtils.round2(cellDiscountedMap.get(key).multiply(discountPercent)
+                        .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
+                AdOrderItemStar item = new AdOrderItemStar();
+                item.setOrderId(order.getId());
+                item.setOrderNo(orderNo);
+                item.setBizDate(cell.getBizDate());
+                item.setRegion(cell.getRegion());
+                item.setMealSlot(cell.getMealSlot());
+                item.setProductId(product ? productItem.getProductId() : null);
+                item.setProductName(product ? productItem.getProductName() : null);
+                item.setOriginalPrice(originalPrice);
+                item.setSalePrice(salePrice);
+                item.setRefundPrice(BigDecimal.ZERO);
+                item.setDeliveryStatus(1);
+                item.setDeleted(0);
+                itemMapper.insert(item);
+            }
         }
 
         // 7. 扣款 + 写消费明细（财务写入链: 按充值批次 FIFO 拆分挂批次号, 变动类别=广告类型）
@@ -375,7 +392,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         orderMapper.updateById(order);
 
         // 8. 下单成功后释放本商家对这些格子的加购锁（规则4）
-        releaseLocks(request.getAlgoId(), request.getGroupCode(), request.getCells());
+        releaseLocks(request.getAlgoId(), request.getGroupCode(), allCells);
         return AdOrderVO.from(order);
         } catch (BusinessException e) {
             throw e;  // 业务异常直接抛出，由全局处理器处理
@@ -404,16 +421,16 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         if (product && !Objects.equals(request.getChannel(), GROUP_BUY_CHANNEL)) {
             throw new BusinessException(422, "商品無敵星星僅支持團購到店頻道購買");
         }
-        if (product && !StringUtils.hasText(request.getProductId())) {
-            throw new BusinessException(422, "商品購買必須指定商品");
-        }
+        // 与下单同源的商品子行归一：items 多商品或存量单商品请求，归属/互斥一并裁决
+        List<AdStarOrderRequest.ItemSelection> lockItems = normalizeItems(lockAlgorithm, request, lockAlgorithm.getBrand());
+        List<AdStarOrderRequest.CellSelection> lockCells = flattenCells(lockItems);
         requireNotBlocked(pricing, request.getStoreCode(), request.getGroupCode());
 
         LocalDate today = LocalDate.now();
         LocalDateTime now = LocalDateTime.now();
         LocalDate endDate = today.plusDays(pricing.getPresaleDays() - 1L);
-        Set<String> sellSlots = parseSellSlots(pricing.getSellTimeSlots(), product);
-        List<String> slotsAllowed = allowedSlots(product);
+        Set<String> sellSlots = parseSellSlots(pricing.getSellTimeSlots());
+        List<String> slotsAllowed = MEAL_SLOTS;
         Set<Integer> configuredRegions = new HashSet<>();
         Map<Integer, Integer> regionSalesLimit = new LinkedHashMap<>();
         for (AdPricingStarVO.RegionPriceItem item : pricing.getRegionPrices()) {
@@ -424,7 +441,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         Map<String, Integer> occupied = occupiedCounts(today, endDate);
         Map<String, Set<String>> lockGroups = activeLockGroups(request.getAlgoId(), today, endDate);
 
-        for (AdStarOrderRequest.CellSelection cell : request.getCells()) {
+        for (AdStarOrderRequest.CellSelection cell : lockCells) {
             if (cell.getBizDate() == null || cell.getRegion() == null || !StringUtils.hasText(cell.getMealSlot())) {
                 throw new BusinessException("格子信息不完整");
             }
@@ -453,7 +470,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         }
 
         LocalDateTime expireAt = now.plusSeconds(sysConfigService.getAdClickCartLockSeconds());
-        for (AdStarOrderRequest.CellSelection cell : request.getCells()) {
+        for (AdStarOrderRequest.CellSelection cell : lockCells) {
             // 先清理该格子的过期锁与本人旧锁，再写入新锁（续期）
             lockMapper.delete(new LambdaQueryWrapper<AdCellLock>()
                     .eq(AdCellLock::getAlgoId, request.getAlgoId())
@@ -480,7 +497,12 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
 
     @Override
     public void unlockCells(AdStarOrderRequest request) {
-        for (AdStarOrderRequest.CellSelection cell : request.getCells()) {
+        List<AdStarOrderRequest.CellSelection> cells = request.getItems() != null && !request.getItems().isEmpty()
+                ? flattenCells(request.getItems()) : request.getCells();
+        if (cells == null) {
+            return;
+        }
+        for (AdStarOrderRequest.CellSelection cell : cells) {
             if (cell.getBizDate() == null || cell.getRegion() == null || !StringUtils.hasText(cell.getMealSlot())) {
                 continue;
             }
@@ -513,34 +535,129 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         return target != null && target == AdStarAlgorithmParams.PRODUCT;
     }
 
-    /** 可售卖格子时段集合：商品维度全天单格（商圈×日期），门店维度 5 餐段。 */
-    private static List<String> allowedSlots(boolean product) {
-        return product ? List.of(ALL_DAY_SLOT) : MEAL_SLOTS;
+    /**
+     * 请求归一化为商品子行（下单/加锁同源）：
+     * - 门店星星：单行无商品，拒绝任何商品标识；
+     * - 商品星星 items：每行归属（存在/属于该集团+品牌/在售）由目录表裁决，商品名一律以目录快照覆盖（不信任前端）；
+     *   重复商品行拒绝，一格一商品由跨行格子互斥裁决；
+     * - 商品星星存量单商品请求（顶层 productId+cells）：归一为单行走同一归属校验。
+     */
+    private List<AdStarOrderRequest.ItemSelection> normalizeItems(AdAlgorithm algorithm, AdStarOrderRequest request, String brand) {
+        boolean product = isProductStar(algorithm);
+        boolean hasItems = request.getItems() != null && !request.getItems().isEmpty();
+        if (!product) {
+            if (hasItems || StringUtils.hasText(request.getProductId())) {
+                throw new BusinessException(422, "僅商品算法訂單可攜帶商品標識");
+            }
+            requireNotEmptyCells(request.getCells());
+            return List.of(singleItem(null, null, request.getCells()));
+        }
+        if (hasItems) {
+            if (StringUtils.hasText(request.getProductId())) {
+                throw new BusinessException(422, "items 與頂層商品字段二選一");
+            }
+            Set<String> seenCodes = new HashSet<>();
+            List<String> codes = new ArrayList<>();
+            for (AdStarOrderRequest.ItemSelection item : request.getItems()) {
+                String code = item.getProductId().trim();
+                if (!seenCodes.add(code)) {
+                    throw new BusinessException(422, "存在重複商品子行，請合併同商品格子");
+                }
+                codes.add(code);
+            }
+            Map<String, GroupbuyProduct> owned = catalogService.requireOwned(request.getGroupCode(), brand, codes);
+            List<AdStarOrderRequest.ItemSelection> normalized = new ArrayList<>();
+            for (AdStarOrderRequest.ItemSelection item : request.getItems()) {
+                GroupbuyProduct catalog = owned.get(item.getProductId().trim());
+                normalized.add(singleItem(catalog.getProductCode(), catalog.getProductName(), item.getCells()));
+            }
+            requireCrossItemCellExclusion(normalized);
+            return normalized;
+        }
+        if (!StringUtils.hasText(request.getProductId())) {
+            throw new BusinessException(422, "商品購買必須指定商品");
+        }
+        requireNotEmptyCells(request.getCells());
+        String code = request.getProductId().trim();
+        GroupbuyProduct catalog = catalogService.requireOwned(request.getGroupCode(), brand, List.of(code)).get(code);
+        return List.of(singleItem(catalog.getProductCode(), catalog.getProductName(), request.getCells()));
     }
 
-    private static String trimmedOrNull(String value) {
-        return StringUtils.hasText(value) ? value.trim() : null;
+    private static void requireNotEmptyCells(List<AdStarOrderRequest.CellSelection> cells) {
+        if (cells == null || cells.isEmpty()) {
+            throw new BusinessException("請至少選擇一個格子");
+        }
+    }
+
+    private static AdStarOrderRequest.ItemSelection singleItem(String productId, String productName,
+                                                               List<AdStarOrderRequest.CellSelection> cells) {
+        AdStarOrderRequest.ItemSelection item = new AdStarOrderRequest.ItemSelection();
+        item.setProductId(productId);
+        item.setProductName(productName);
+        item.setCells(cells);
+        return item;
+    }
+
+    /** 商品子行格子扁平化：窗口/商圈/时段/配额/释放等格子维度校验统一面向展平后的集合 */
+    private static List<AdStarOrderRequest.CellSelection> flattenCells(List<AdStarOrderRequest.ItemSelection> items) {
+        List<AdStarOrderRequest.CellSelection> cells = new ArrayList<>();
+        items.forEach(item -> cells.addAll(item.getCells()));
+        return cells;
+    }
+
+    /** 一格一商品（D4 服务端边界）：同一「日期×商圈×餐段」跨商品子行出现即拒绝 */
+    private static void requireCrossItemCellExclusion(List<AdStarOrderRequest.ItemSelection> items) {
+        Set<String> seen = new HashSet<>();
+        for (AdStarOrderRequest.ItemSelection item : items) {
+            for (AdStarOrderRequest.CellSelection cell : item.getCells()) {
+                if (cell.getBizDate() == null || cell.getRegion() == null || cell.getMealSlot() == null) {
+                    continue; // 格子信息缺失由后续统一校验拒绝
+                }
+                if (!seen.add(cellKey(cell.getBizDate(), cell.getRegion(), cell.getMealSlot()))) {
+                    throw new BusinessException(422, "同一格子（日期×商圈×時段）只能投放一個商品，請錯開時段");
+                }
+            }
+        }
     }
 
     /**
      * 同商品同格重复购买拦截：同一算法 + 商品在有效订单（待推广/推广中/已推广）中
-     * 已占用任一请求格子时拒绝。商品归属集团的真实校验待团购目录接口接入（例外登记见
-     * docs 方案 P4）；当前校验格式、集团账户授权与订单唯一性，不信任前端归属声明。
+     * 已占用任一请求格子时拒绝。两个锚点：订单主表商品列（存量/单商品订单）
+     * 与明细行商品列（多商品订单主表商品列为空）；存量全天订单（meal_slot=fullDay）
+     * 视其覆盖当日该商圈全部餐段。商品归属已由目录表 requireOwned 裁决，本方法只管防重。
      */
-    private void requireProductNotPurchased(AdAlgorithm algorithm, AdStarOrderRequest request) {
+    private void requireProductNotPurchased(AdAlgorithm algorithm, AdStarOrderRequest.ItemSelection productItem) {
+        String productId = productItem.getProductId();
         List<AdOrder> existing = orderMapper.selectList(new LambdaQueryWrapper<AdOrder>()
                 .eq(AdOrder::getAlgoId, algorithm.getId())
-                .eq(AdOrder::getProductId, request.getProductId().trim())
+                .eq(AdOrder::getProductId, productId)
                 .in(AdOrder::getStatus, 1, 2, 3));
-        if (existing.isEmpty()) {
-            return;
+        long duplicated = 0;
+        if (!existing.isEmpty()) {
+            List<Long> orderIds = existing.stream().map(AdOrder::getId).toList();
+            duplicated += itemMapper.selectCount(new LambdaQueryWrapper<AdOrderItemStar>()
+                    .in(AdOrderItemStar::getOrderId, orderIds)
+                    .in(AdOrderItemStar::getDeliveryStatus, 1, 2)
+                    .and(wrapper -> {
+                        for (AdStarOrderRequest.CellSelection cell : productItem.getCells()) {
+                            wrapper.or(group -> group
+                                    .eq(AdOrderItemStar::getBizDate, cell.getBizDate())
+                                    .eq(AdOrderItemStar::getRegion, cell.getRegion())
+                                    .eq(AdOrderItemStar::getMealSlot, cell.getMealSlot()));
+                            // 存量全天订单兼容：改造前的 fullDay 明细覆盖当日该商圈全部餐段
+                            wrapper.or(group -> group
+                                    .eq(AdOrderItemStar::getBizDate, cell.getBizDate())
+                                    .eq(AdOrderItemStar::getRegion, cell.getRegion())
+                                    .eq(AdOrderItemStar::getMealSlot, ALL_DAY_SLOT));
+                        }
+                    }));
         }
-        List<Long> orderIds = existing.stream().map(AdOrder::getId).toList();
-        long duplicated = itemMapper.selectCount(new LambdaQueryWrapper<AdOrderItemStar>()
-                .in(AdOrderItemStar::getOrderId, orderIds)
+        // 多商品订单主表商品列为空，防重锚点走明细行商品列（仅活跃明细）
+        duplicated += itemMapper.selectCount(new LambdaQueryWrapper<AdOrderItemStar>()
+                .eq(AdOrderItemStar::getProductId, productId)
                 .in(AdOrderItemStar::getDeliveryStatus, 1, 2)
                 .and(wrapper -> {
-                    for (AdStarOrderRequest.CellSelection cell : request.getCells()) {
+                    for (AdStarOrderRequest.CellSelection cell : productItem.getCells()) {
                         wrapper.or(group -> group
                                 .eq(AdOrderItemStar::getBizDate, cell.getBizDate())
                                 .eq(AdOrderItemStar::getRegion, cell.getRegion())
@@ -652,49 +769,13 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         }
     }
 
-    /** 解析可售时段: 商品维度固定全天；门店维度空或含 fullDay 表示全部餐段（规则7） */
-    private static Set<String> parseSellSlots(String sellTimeSlotsJson, boolean product) {
-        if (product) {
-            return Set.of(ALL_DAY_SLOT);
-        }
-        return parseSellSlots(sellTimeSlotsJson);
-    }
-
-    /** 解析可售时段: 空或含 fullDay 表示全部时段（规则7） */
+    /** 解析可售时段: 空或含 fullDay 表示全部餐段（规则7）；商品与门店同口径，读定价 sell_time_slots 配置 */
     private static Set<String> parseSellSlots(String sellTimeSlotsJson) {
         List<String> slots = JsonUtils.parseStringList(sellTimeSlotsJson);
         if (slots.isEmpty() || slots.contains("fullDay")) {
             return new HashSet<>(MEAL_SLOTS);
         }
         return new HashSet<>(slots);
-    }
-
-    /** 解析分商圈时段折扣配置: 商圈 → 折扣条目 */
-    private static Map<Integer, Map<String, Object>> parseSlotDiscounts(String slotDiscountsJson) {
-        Map<Integer, Map<String, Object>> map = new LinkedHashMap<>();
-        for (Map<String, Object> entry : JsonUtils.parseMapList(slotDiscountsJson)) {
-            Object region = entry.get("region");
-            if (region instanceof Number number) {
-                map.put(number.intValue(), entry);
-            }
-        }
-        return map;
-    }
-
-    /**
-     * 时段折扣因子（百分比）:
-     * 集齐当天全部 5 个时段 → 全时段折扣; 否则 → 单独时段折扣; 未配置返回 100（不打折）
-     */
-    private static BigDecimal slotDiscountFactor(Map<String, Object> entry, String slot, boolean fullDayCovered) {
-        if (entry == null) {
-            return BigDecimal.valueOf(100);
-        }
-        String key = fullDayCovered ? "fullDay" : slot;
-        BigDecimal factor = AdCalcUtils.decimalOf(entry, key);
-        if (factor == null || factor.compareTo(BigDecimal.ZERO) <= 0) {
-            return BigDecimal.valueOf(100);
-        }
-        return factor;
     }
 
     /** 格子唯一键: 日期|商圈|餐段 */
