@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next'
 import type { Dayjs } from 'dayjs'
 import { useAuth } from '@/contexts/AuthContext'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
+import HelpPopover from '@/components/HelpPopover'
 import {
   fetchDocSystemPlanSystems, fetchDocSystemPlanTypes, fetchDocSystemPlans,
   scanDocSystemPlans, updateDocSystemPlanStatus,
@@ -214,11 +215,6 @@ export default function DocSystemPlans() {
 
   return (
     <div className="content-area">
-      <Alert type="info" showIcon style={{ marginBottom: 16 }}
-        message={t('docKnowledge.systemPlansTitle')} description={t('docKnowledge.systemPlansHint')} />
-      {/* 同步语义必须在页面上说清：数据源是 git 提交树，未提交的 md 扫不到。 */}
-      <Alert type="warning" showIcon style={{ marginBottom: 16 }}
-        message={t('docKnowledge.systemPlanGitSource')} description={t('docKnowledge.systemPlanGitHint')} />
       {failed && (
         <Alert type="error" showIcon style={{ marginBottom: 16 }} message={failed}
           action={<Button size="small" onClick={() => void load()}>{t('docKnowledge.reload')}</Button>} />
@@ -264,6 +260,16 @@ export default function DocSystemPlans() {
           <Button type="primary" icon={<SyncOutlined />} onClick={handleScan} loading={scanning} disabled={!canEdit}>
             {t('docKnowledge.systemPlanScan')}
           </Button>
+          {/* 原顶部两条横幅的说明收进问号浮层：不占纵向空间，需要时点开 */}
+          <HelpPopover
+            ariaLabel="系統方案庫說明"
+            title={t('docKnowledge.systemPlansTitle')}
+            content={[
+              { label: t('docKnowledge.systemPlansTitle'), body: t('docKnowledge.systemPlansHint'), tone: 'info' },
+              { label: t('docKnowledge.systemPlanGitSource'), body: t('docKnowledge.systemPlanGitHint'), tone: 'warn' },
+            ]}
+            placement="bottomLeft"
+          />
         </div>
         <div className="action-section-right">{configComponent}</div>
       </div>

@@ -47,6 +47,7 @@
     "i18n:gen-preauth": "python3 scripts/i18n-preauth-locale.py",
     "i18n:sync-backend": "node scripts/sync-i18n-to-backend.mjs",
     "i18n:snapshot": "python3 scripts/check-i18n-coverage.py --snapshot-db",
+    "prd:gen-seed": "node scripts/gen-prd-book-seed.mjs",
     "i18n:report": "python3 scripts/check-i18n-coverage.py --report",
     "preview": "vite preview",
     "deploy": "gh-pages -d dist",

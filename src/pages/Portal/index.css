@@ -1,12 +1,11 @@
-/* 企业应用门户：顶部横幅 + 概览指标 + 业务板块筛选 + 分组应用墙 + 指引带。
+/* 企业应用门户：顶部横幅（放大时钟）+ 概览指标 + 左侧业务板块导航 + 我的常用快捷卡 + 分组应用墙。
    色值全部取项目设计令牌（主色 #E8720C 及其明暗变体、语义色），卡片插画与其动画时序不在本次调整范围内。 */
 
 .portal-page {
   width: 100%;
   min-width: 0;
-  /* 不设 max-width：大屏铺满、小屏自适应，左右留白随视口弹性伸缩（24px ~ 64px），
-     避免视口超过原 1920px 上限后两侧出现大片空白 */
-  padding: 24px clamp(24px, 2.5vw, 64px) 0;
+  /* 不设 max-width：大屏铺满、小屏自适应；2026-11-29 二轮收窄两侧留白与顶部间距 */
+  padding: 12px clamp(12px, 1.5vw, 32px) 0;
   box-sizing: border-box;
   animation: pageFadeIn 0.3s ease;
 }
@@ -52,8 +51,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 10px;
-  flex: 1 1 360px;
+  gap: 6px;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
@@ -126,16 +125,18 @@
 
 .portal-hero-datetime {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
 }
 
+/* 时间放大为横幅右侧第一视觉重心，日期下沉第二排（2026-11-29 版式调整） */
 .portal-hero-clock {
-  font-size: 20px;
+  font-size: 34px;
   font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: 1px;
-  color: #fff;
+  line-height: 1.1;
+  letter-spacing: 1.5px;
+  color: var(--on-brand);
   font-variant-numeric: tabular-nums;
   text-shadow: 0 2px 6px rgba(120, 55, 0, 0.25);
 }
@@ -143,18 +144,15 @@
 .portal-hero-date {
   display: inline-flex;
   align-items: center;
-  height: 24px;
-  padding: 0 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  background: rgba(255, 255, 255, 0.18);
-  color: #fff;
-  font-size: 11px;
+  color: color-mix(in srgb, var(--on-brand) 85%, transparent);
+  font-size: 12px;
+  letter-spacing: 0.3px;
 }
 
+/* 搜索移至全部应用标题右侧，宽度收为 320 */
 .portal-search-wrap {
-  width: 100%;
-  max-width: 420px;
+  width: 320px;
+  max-width: 100%;
 }
 
 /* ---------- 概览指标（上提叠在横幅下沿，建立第一层视觉重心） ---------- */
@@ -169,7 +167,7 @@
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 16px;
-  margin: -26px 24px 16px;
+  margin: -26px 24px 12px;
 }
 
 .portal-stat {
@@ -223,7 +221,7 @@
  * 否则两排长相相近的胶囊会被误读成同一组可增删的条目（导航与筛选是两种语义）。
  */
 .portal-favorites {
-  margin-bottom: 18px;
+  margin-bottom: 12px;
   padding: 14px 16px 16px;
   background: var(--surface-2);
   border: 1px solid var(--border-2);
@@ -261,16 +259,9 @@
   white-space: nowrap;
 }
 
-.portal-favorites-count {
-  min-width: 22px;
-  padding: 0 7px;
-  border-radius: 11px;
-  /* 原 #FAAD14 on #FFF7E6 对比度只有 1.78:1，几乎读不出（评审 F3/F6） */
-  background: var(--brand-soft);
-  color: var(--brand);
-  font-size: 11px;
-  line-height: 20px;
-  text-align: center;
+.portal-favorites-sub {
+  font-size: 12px;
+  color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
 
@@ -278,16 +269,36 @@
   flex: 1;
   min-width: 24px;
   height: 1px;
-  background: #f0f0f0;
+  background: var(--border-2);
 }
 
-.portal-favorites-tip {
+.portal-favorites-shown {
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 展开/收起取代旧「查看全部」：收藏上限 12，折叠态只露一排 6 个 */
+.portal-favorites-toggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
   font-size: 12px;
-  /* 原 #BFBFBF 实测对比度 1.84:1（AA 要求 4.5:1），是全屏最淡的字（评审 F1②） */
-  color: var(--text-3);
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.25s;
+}
+
+.portal-favorites-toggle:hover {
+  color: var(--brand-hover);
+}
+
+.portal-favorites-toggle .anticon {
+  font-size: 10px;
 }
 
 /* 空态也把模块渲染出来：新用户只有在这里才知道「常用」存在（评审 F1③） */
@@ -301,27 +312,6 @@
   text-align: center;
 }
 
-/* 单行限高：常用不设上限时 20 个收藏会把卡片墙直接挤出首屏（评审 F7） */
-.portal-favorites-chips.is-clamped {
-  max-height: 38px;
-  overflow: hidden;
-}
-
-.portal-favorites-more {
-  margin-top: 8px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--brand);
-  font-size: 12px;
-  cursor: pointer;
-  transition: color 0.25s;
-}
-
-.portal-favorites-more:hover {
-  color: var(--brand-hover);
-}
-
 .portal-favorites-chips {
   display: flex;
   align-items: center;
@@ -329,8 +319,138 @@
   gap: 8px;
 }
 
-.portal-favorites-recent {
-  margin-top: 8px;
+/* 最近使用行：与我的常用同模块，虚线分隔，仍用标签形态（2026-11-29 用户定版） */
+.portal-favorites-recent-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-2);
+}
+
+/* 常用快捷卡栅格：宽屏恰好一排 6 个，窄屏自动减列（纯 grid 自适应，不用宽度断点）。
+   minmax 下限取 max(176px, 容器六等分宽)，保证宽屏不超 6 列、窄屏不挤爆。 */
+.portal-fav-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(176px, calc((100% - 60px) / 6)), 1fr));
+  gap: 12px;
+}
+
+.portal-fav-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  background: var(--surface-2);
+  border: 1px solid var(--border-3);
+  border-radius: 12px;
+  box-shadow: var(--shadow-card-soft);
+  transition: transform 0.25s, border-color 0.25s, box-shadow 0.25s;
+  animation: portalFavCardIn 0.35s ease;
+}
+
+.portal-fav-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--brand-border);
+  box-shadow: var(--shadow-2);
+}
+
+@keyframes portalFavCardIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.portal-fav-open {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 12px;
+  border: none;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.portal-fav-open:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+  border-radius: 12px;
+}
+
+/* 图标块取业务域淡色；深色下 color-mix 转暗色淡染（与旧 chip 同口径） */
+.portal-fav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  font-size: 17px;
+  color: var(--fav-tone);
+  background: var(--fav-tone-bg);
+}
+
+html[data-theme='dark'] .portal-fav-icon {
+  background: color-mix(in srgb, var(--fav-tone) 16%, var(--surface-2));
+}
+
+.portal-fav-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.portal-fav-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.portal-fav-desc {
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 星标常亮品牌橙；点击即移出常用，toast 带撤销 */
+.portal-fav-star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  margin-right: 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--brand);
+  font-size: 14px;
+  cursor: pointer;
+  transition: transform 0.2s, color 0.2s;
+}
+
+.portal-fav-star:hover {
+  transform: scale(1.15);
+  color: var(--brand-hover);
+}
+
+.portal-fav-star:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
 .portal-favorites-recent-label {
@@ -470,87 +590,194 @@ html[data-theme='dark'] .portal-quick-item:not(.portal-quick-item--recent) {
   outline-offset: -2px;
 }
 
-/* ---------- 业务板块筛选（裸工具条：控件不给卡片底，紧贴其作用的面板） ---------- */
+/* ---------- 左侧业务板块导航 + 右侧内容列（2026-11-29 版式） ---------- */
 
-.portal-filter {
+.portal-body {
   display: flex;
-  align-items: center;
+  /* stretch：左侧导航卡与右侧内容列等高对齐，避免短卡下方露缺口（2026-11-29 二轮） */
+  align-items: stretch;
   flex-wrap: wrap;
-  gap: 10px 12px;
-  margin-bottom: 12px;
+  gap: 12px;
 }
 
-.portal-filter-label {
-  flex-shrink: 0;
-  font-size: 12px;
+/* 分类导航：随右侧内容列拉伸等高；窄屏 flex-wrap 自动落到内容列上方 */
+.portal-side {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 232px;
+  padding: 16px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-2);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card-soft);
+}
+
+.portal-side-head {
+  padding: 0 8px;
+}
+
+.portal-side-title {
+  margin: 0;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: 0.3px;
+  color: var(--text-1);
+}
+
+.portal-side-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
   color: var(--text-3);
 }
 
-.portal-filter-chips {
+.portal-side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.portal-side-divider {
+  height: 1px;
+  margin: 6px 8px;
+  background: var(--border-2);
+}
+
+.portal-side-divider--help {
+  margin: 12px 8px 10px;
+}
+
+/* 导航底部提醒：找不到系统时给搜索与申请两条出路（2026-11-29 二轮新增） */
+.portal-side-help {
+  margin: 0 4px;
+  padding: 12px;
+  background: var(--surface-3);
+  border-radius: 10px;
+}
+
+.portal-side-help-title {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.portal-side-help-body {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-3);
+}
+
+.portal-side-help-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 0.25s;
+}
+
+.portal-side-help-link:hover {
+  color: var(--brand-hover);
+}
+
+.portal-side-item {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-}
-
-.portal-filter-result {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--text-4);
-}
-
-.portal-chip.ant-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 15px;
-  background: var(--surface-2);
-  border-color: var(--border-3);
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
   color: var(--text-2);
-  font-size: 12px;
+  font: inherit;
+  font-size: 13px;
   font-weight: 500;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
 }
 
-.portal-chip.ant-btn:hover {
-  transform: translateY(-1px);
-  border-color: var(--brand);
+.portal-side-item .anticon {
+  flex-shrink: 0;
+  font-size: 15px;
+  color: var(--text-3);
+  transition: color 0.2s;
+}
+
+.portal-side-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.portal-side-item em {
+  min-width: 20px;
+  font-style: normal;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.portal-side-item:hover {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.portal-side-item.is-active {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.portal-side-item.is-active .anticon {
   color: var(--brand);
 }
 
-.portal-chip.ant-btn.ant-btn-primary {
-  background: var(--brand);
-  border-color: var(--brand);
-  box-shadow: var(--shadow-brand);
-}
-
-.portal-chip.ant-btn.ant-btn-primary:hover {
-  background: #F59432;
-  border-color: #F59432;
-  color: #fff;
-}
-
-.portal-chip em {
-  min-width: 18px;
-  padding: 0 5px;
+.portal-side-item.is-active em {
   border-radius: 9px;
-  background: #f0f0f0;
-  color: var(--text-2);
-  font-size: 11px;
-  font-style: normal;
-  line-height: 18px;
-  text-align: center;
+  background: var(--brand);
+  color: var(--on-brand);
 }
 
-.portal-chip.ant-btn-primary em {
-  background: rgba(255, 255, 255, 0.24);
-  color: #fff;
+.portal-side-item:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.portal-main {
+  flex: 1 1 680px;
+  min-width: 0;
+}
+
+/* ---------- 全部应用面板头（标题 + 右侧搜索） ---------- */
+
+.portal-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 14px 0 10px;
+}
+
+.portal-panel-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.portal-panel-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-3);
 }
 
 /* ---------- 应用墙面板 ---------- */
@@ -559,7 +786,7 @@ html[data-theme='dark'] .portal-quick-item:not(.portal-quick-item--recent) {
   background: var(--surface-2);
   border: 1px solid var(--border-2);
   border-radius: 16px;
-  padding: 4px 24px 24px;
+  padding: 0 24px 24px;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
 }
 
@@ -622,43 +849,25 @@ html[data-theme='dark'] .portal-quick-item:not(.portal-quick-item--recent) {
   color: var(--brand);
 }
 
+/* 搜索框落在白色面板上：中性凹陷底 + 输入边框令牌，hover/focus 升品牌橙 */
 .portal-search.ant-input-affix-wrapper {
   width: 100%;
   height: 38px;
   padding: 0 12px;
-  /* 品牌橙实底上的玻璃面板：两侧都走族令牌，浅色值逐个等于原本的字面量（逐像素不变），
-     深色换成黑玻璃。原本这里钉的是 rgba 白玻璃，深色下就是「橙底白块」——用户报的图2。
-     不用 var(--surface-2)：那在深色下是实心近黑，在一整片橙色横幅上会像个洞而不是输入框。 */
-  border-color: var(--brand-glass-border);
+  border-color: var(--border-input);
   border-radius: 8px;
-  background: var(--brand-glass);
-  box-shadow: 0 4px 14px rgba(120, 55, 0, 0.14);
+  background: var(--surface-3);
 }
 
 .portal-search .ant-input-prefix {
   margin-right: 8px;
-  /* 图标必须跟着走：实测 --text-3 在玻璃底上只有 1.6355~2.4360，连非文本 3:1 都不达，
-     只改背景会把图标弄没。浅色值 #8C8C8C 等于原来的 --text-3，所以浅色侧不变。 */
-  color: var(--on-brand-glass);
+  color: var(--text-3);
 }
 
 .portal-search.ant-input-affix-wrapper:hover,
 .portal-search.ant-input-affix-wrapper-focused {
-  /* 原本这里还写 `border-color: #fff`：hover 时背景已是全不透明白，
-     0.4 与 1.0 的白边画在同一块白上结果相同 → 删掉它是浅色零变化，
-     同时消除一个 CSS 侧半对（背景已令牌化而描边钉白，深色下就是黑块配白边）。 */
-  background: var(--brand-glass-hover);
-}
-
-/*
- * 占位文字与清除图标：antd 在深色下用 rgba(255,255,255,0.25)，压在黑玻璃上只有 ~1.2，
- * 等于“搜索框看着是空的”。只卡深色侧（浅色一行不动，保留 antd 现有观感）；
- * 用 color-mix 而不是新令牌：它不表达颜色语义，只是同一个前景的透度调节。
- * 实测白@0.85 压最亮端玻璃底 = 4.4745（非文本控件门槛 3:1，留足余量）。
- */
-html[data-theme='dark'] .portal-search .ant-input::placeholder,
-html[data-theme='dark'] .portal-search .ant-input-clear-icon {
-  color: color-mix(in srgb, var(--on-brand-glass) 85%, transparent);
+  border-color: var(--brand);
+  background: var(--surface-2);
 }
 
 .portal-loading,

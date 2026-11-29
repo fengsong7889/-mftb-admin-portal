@@ -1,0 +1,291 @@
+/*
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+package com.mftb.admin.controller;
+
+import com.mftb.admin.annotation.RequirePermission;
+import com.mftb.admin.dto.DocPrdBookDTO.Annotation;
+import com.mftb.admin.dto.DocPrdBookDTO.AnnotationCreate;
+import com.mftb.admin.dto.DocPrdBookDTO.Asset;
+import com.mftb.admin.dto.DocPrdBookDTO.Category;
+import com.mftb.admin.dto.DocPrdBookDTO.CategorySave;
+import com.mftb.admin.dto.DocPrdBookDTO.DraftSave;
+import com.mftb.admin.dto.DocPrdBookDTO.Product;
+import com.mftb.admin.dto.DocPrdBookDTO.ProductSave;
+import com.mftb.admin.dto.DocPrdBookDTO.Progress;
+import com.mftb.admin.dto.DocPrdBookDTO.ProgressSave;
+import com.mftb.admin.dto.DocPrdBookDTO.ReadingPrefs;
+import com.mftb.admin.dto.DocPrdBookDTO.Reply;
+import com.mftb.admin.dto.DocPrdBookDTO.ReplyCreate;
+import com.mftb.admin.dto.DocPrdBookDTO.StatusChange;
+import com.mftb.admin.dto.DocPrdBookDTO.VersionCreate;
+import com.mftb.admin.dto.DocPrdBookDTO.VersionDetail;
+import com.mftb.admin.dto.DocPrdBookDTO.VersionMeta;
+import com.mftb.admin.common.Result;
+import com.mftb.admin.service.doc.DocPrdAnnotationService;
+import com.mftb.admin.service.doc.DocPrdAssetService;
+import com.mftb.admin.service.doc.DocPrdBookService;
+import com.mftb.admin.service.doc.DocPrdReadingService;
+import io.swagger.v3.oas.annotations.Operation;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 需求文档库（书架式 PRD）接口：分類字典 / 產品線 / 版本正文 / 批注 / 图片资产 / 阅读态。
+ *
+ * <p>注解门禁只是第一层，服务层仍然逐个校验资源归属（版本属于哪条产品线、批注属于谁）——
+ * 持有菜单不等于可以改别人的文档。图片只读通道之一走免 JWT 的 HMAC 签名，
+ * 已在 SecurityConfig 白名单登记，验签失败一律 403。
+ */
+@RestController
+@RequestMapping("/api/doc/v3/prd")
+@RequiredArgsConstructor
+public class DocPrdBookController {
+
+    private final DocPrdBookService book;
+    private final DocPrdAnnotationService annotations;
+    private final DocPrdAssetService assets;
+    private final DocPrdReadingService reading;
+
+    /* ── 分類頁簽字典（書架頁簽與空間管理共用同一字典） ── */
+
+    @GetMapping("/categories")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "分類頁簽字典（含归入产品线数，供删除前占用提示）")
+    public Result<List<Category>> categories() {
+        return Result.success(book.categories());
+    }
+
+    @PostMapping("/categories")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "新增分類頁簽")
+    public Result<Category> createCategory(@Valid @RequestBody CategorySave body) {
+        return Result.success(book.createCategory(body));
+    }
+
+    @PutMapping("/categories/{code}")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "改名分類頁簽")
+    public Result<Category> updateCategory(@PathVariable String code, @Valid @RequestBody CategorySave body) {
+        return Result.success(book.updateCategory(code, body));
+    }
+
+    @DeleteMapping("/categories/{code}")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "刪除分類頁簽（仍有產品線歸屬時 409）")
+    public Result<Map<String, Object>> deleteCategory(@PathVariable String code) {
+        book.deleteCategory(code);
+        return Result.success(Map.of("deleted", true));
+    }
+
+    /* ── 產品線 ── */
+
+    @GetMapping("/products")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "產品線列表（含版本数与最新版的元数据）")
+    public Result<List<Product>> products(@RequestParam(required = false, defaultValue = "false") boolean includeRemoved) {
+        return Result.success(book.products(includeRemoved));
+    }
+
+    @PostMapping("/products")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "上架產品線")
+    public Result<Product> createProduct(@Valid @RequestBody ProductSave body) {
+        return Result.success(book.createProduct(body));
+    }
+
+    @PutMapping("/products/{code}")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "編輯產品線（名稱/描述/歸類/封面色）")
+    public Result<Product> updateProduct(@PathVariable String code, @Valid @RequestBody ProductSave body) {
+        return Result.success(book.updateProduct(code, body));
+    }
+
+    @DeleteMapping("/products/{code}")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "下架產品線（內置可恢復，連帶版本退場）")
+    public Result<Map<String, Object>> deleteProduct(@PathVariable String code) {
+        book.deleteProduct(code);
+        return Result.success(Map.of("removed", true));
+    }
+
+    @PostMapping("/products/{code}/restore")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "恢復內置產品線")
+    public Result<Product> restoreProduct(@PathVariable String code) {
+        return Result.success(book.restoreProduct(code));
+    }
+
+    /* ── 版本 ── */
+
+    @GetMapping("/versions")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "版本列表（只回元数据，不含正文）")
+    public Result<List<VersionMeta>> versions(@RequestParam String product) {
+        return Result.success(book.versions(product));
+    }
+
+    @GetMapping("/versions/{key}")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "版本詳情（章節樹 + 資產引用還原）")
+    public Result<VersionDetail> version(@PathVariable String key) {
+        return Result.success(book.version(key));
+    }
+
+    @PostMapping("/versions")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "新建版本：有基線則繼承章節樹，無基線則採用前端提供的初始骨架")
+    public Result<VersionDetail> createVersion(@Valid @RequestBody VersionCreate body) {
+        return Result.success(book.createVersion(body));
+    }
+
+    @PutMapping("/versions/{key}/draft")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "草稿保存：僅草稿可改，rowVersion 不一致 409")
+    public Result<VersionDetail> saveDraft(@PathVariable String key, @Valid @RequestBody DraftSave body) {
+        return Result.success(book.saveDraft(key, body));
+    }
+
+    @PostMapping("/versions/{key}/status")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "狀態流轉：發布時同產品線其餘已發布版本自動歸檔")
+    public Result<VersionDetail> changeStatus(@PathVariable String key, @Valid @RequestBody StatusChange body) {
+        return Result.success(book.changeStatus(key, body.status()));
+    }
+
+    @DeleteMapping("/versions/{key}")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "刪除版本（連帶批注與閱讀態）")
+    public Result<Map<String, Object>> deleteVersion(@PathVariable String key) {
+        book.deleteVersion(key);
+        return Result.success(Map.of("deleted", true));
+    }
+
+    /* ── 批注 ── */
+
+    @GetMapping("/versions/{key}/annotations")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "版本批注列表（含點讚與回覆）")
+    public Result<List<Annotation>> annotations(@PathVariable String key) {
+        return Result.success(annotations.list(key));
+    }
+
+    @PostMapping("/versions/{key}/annotations")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "新增劃線批注：偏移逐段核對到該版本真實段落")
+    public Result<Annotation> createAnnotation(@PathVariable String key, @Valid @RequestBody AnnotationCreate body) {
+        return Result.success(annotations.create(key, body));
+    }
+
+    @DeleteMapping("/annotations/{id}")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "刪除批注（作者本人或持有編輯權限者）")
+    public Result<Map<String, Object>> deleteAnnotation(@PathVariable long id) {
+        annotations.delete(id);
+        return Result.success(Map.of("deleted", true));
+    }
+
+    @PostMapping("/annotations/{id}/like")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "點讚/取消（服務端 toggle，重複提交冪等）")
+    public Result<Map<String, Object>> toggleLike(@PathVariable long id) {
+        return Result.success(Map.of("liked", annotations.toggleLike(id)));
+    }
+
+    @PostMapping("/annotations/{id}/replies")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "回覆批注（是否文檔作者由服務端判定）")
+    public Result<Reply> reply(@PathVariable long id, @Valid @RequestBody ReplyCreate body) {
+        return Result.success(annotations.reply(id, body));
+    }
+
+    /* ── 圖片資產 ── */
+
+    @PostMapping("/assets")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "上傳快照/配圖（原始位元組體，僅 PNG/JPG/WEBP）")
+    public Result<Asset> upload(@RequestParam(required = false) String fileName,
+                               @RequestParam(required = false, defaultValue = "2") int source,
+                               HttpServletRequest request) throws IOException {
+        return Result.success(assets.upload(fileName, request.getContentType(),
+                request.getContentLengthLong(), request.getInputStream(), source));
+    }
+
+    @GetMapping("/assets/{id}/grant")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "簽發短期唯讀 URL（供 img src 直接引用）")
+    public Result<Map<String, Object>> grant(@PathVariable long id) {
+        return Result.success(Map.of("url", assets.grant(id), "ttl", assets.grantTtlSeconds()));
+    }
+
+    @GetMapping("/assets/{id}/raw")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "圖片位元組流（带 JWT，供前端转 objectURL 与导出场景）")
+    public ResponseEntity<InputStreamResource> raw(@PathVariable long id) {
+        return assets.openAuthenticated(id);
+    }
+
+    /**
+     * 免 JWT 的签名只读通道（{@code <img src>} 无法带 Authorization 头）。
+     * <p>它在 SecurityConfig 白名单里，所以上面没有 {@code @RequirePermission}：
+     * 身分由 HMAC 签名承载，验签不过一律 403，并且签名只绑定「资产 id + 到期时间」。
+     * 与会议免登页、日报开放页同一口径：白名单只解决「没有 JWT 也能到得了」，不等于放行。
+     */
+    @GetMapping("/assets/{id}/signed")
+    @Operation(summary = "圖片位元組流（HMAC 签名验证，免 JWT）")
+    public ResponseEntity<InputStreamResource> signed(@PathVariable long id,
+                                                     @RequestParam long exp,
+                                                     @RequestParam String sig) {
+        return assets.openSigned(id, exp, sig);
+    }
+
+    /* ── 閱讀態 ── */
+
+    @GetMapping("/reading/progress")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "最近閱讀（書架「繼續閱讀」）")
+    public Result<List<Progress>> progress(@RequestParam(required = false, defaultValue = "6") int limit) {
+        return Result.success(reading.recent(limit));
+    }
+
+    @PutMapping("/versions/{key}/progress")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "上報翻頁進度（百分比由服務端按頁序推算）")
+    public Result<Progress> saveProgress(@PathVariable String key, @RequestBody ProgressSave body) {
+        return Result.success(reading.saveProgress(key, body));
+    }
+
+    @GetMapping("/prefs")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "閱讀視圖偏好")
+    public Result<ReadingPrefs> prefs() {
+        return Result.success(reading.prefs());
+    }
+
+    @PutMapping("/prefs")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "保存單頁/雙頁視圖偏好")
+    public Result<ReadingPrefs> savePrefs(@RequestBody Map<String, String> body) {
+        return Result.success(reading.savePrefs(body.get("viewMode")));
+    }
+}

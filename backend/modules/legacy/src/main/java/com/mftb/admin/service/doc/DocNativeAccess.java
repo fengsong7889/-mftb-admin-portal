@@ -37,6 +37,13 @@ public class DocNativeAccess {
     public void menu(String menu, String action) {
         if (!permissions.hasPermission(user(), menu, action)) deny();
     }
+    /**
+     * 判定型权限检查（不拒断）：用于「作者本人或持有 edit 的管理者」这类双轨授权，
+     * 拿布尔值做分支而不是先 deny——deny 之后已无法再给普通作者留通路。
+     */
+    public boolean hasMenu(String menu, String action) {
+        return permissions.hasPermission(user(), menu, action);
+    }
     public void documentMenu(String action) {
         SysUser user = user();
         if (!permissions.hasPermission(user, "doc-plans", action)

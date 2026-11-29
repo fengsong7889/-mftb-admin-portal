@@ -90,6 +90,10 @@ public class SecurityConfig {
             // 服务层仍要查快照表；白名单只解决「没有 JWT 也能访问」，不等于放行
             "/api/public/rdm-daily-view",
             "/api/public/rdm-daily-view/**",
+            // 需求文档库图片的签名只读通道：<img src> 带不了 Authorization 头，所以免 JWT 可达，
+            // 但服务层强制校验绑「资产 id + 到期时间」的 HMAC 签名（不通过即 403）；
+            // 白名单只解决“没有 JWT 也能访问”，不等于放行，与会议免登页、日报开放页同一口径
+            "/api/doc/v3/prd/assets/*/signed",
             "/api/health/live",   // 存活探针（匿名，不依赖数据库）
             "/api/health/ready",  // 就绪探针（匿名，迁移/结构校验未通过时返回 503）
             "/error"

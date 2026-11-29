@@ -1209,7 +1209,7 @@ export const MENU_ACTIONS_MAP: Record<string, Array<{ key: string; label: string
     { key: 'view', label: '查看' },
     { key: 'edit', label: '同步接口清单' },
   ],
-  // 需求文檔庫：edit 覆蓋手動編輯/規則同步/版本回滾/歸檔啟停（後端同一錨點校驗）
+  // 需求文檔庫：edit 覆蓋產品線/分類字典維護、建版/草稿保存/發布歸檔、快照上傳與批注管理（後端同一錨點校驗）
   'doc-prd-library': [
     { key: 'view', label: '查看' },
     { key: 'edit', label: '編輯文檔' },
@@ -2489,10 +2489,12 @@ export const ROUTE_MENU_KEY_MAP: Record<string, string> = {
   '/doc-learning': 'doc-learning',
   '/doc-learning/detail': 'doc-learning',
   '/doc-learning/form': 'doc-learning',
-  // 需求文檔庫（詳情/編輯為非菜單子頁，權限錨點沿用列表菜單）
+  // 需求文檔庫子頁（版本列表/閱讀/新建版本/編輯）：權限錨點沿用列表菜單
   '/doc-prd-library': 'doc-prd-library',
-  '/doc-prd-library/detail': 'doc-prd-library',
-  '/doc-prd-library/edit': 'doc-prd-library',
+  '/doc-prd-library/versions': 'doc-prd-library',
+  '/doc-prd-library/read': 'doc-prd-library',
+  '/doc-prd-library/new-version': 'doc-prd-library',
+  '/doc-prd-library/edit-doc': 'doc-prd-library',
   // 免登签到页（扫码直达）：不是菜单项，归到「我的會議」，没有登录态时由路由本身放行
   '/meeting-checkin': 'meeting-my',
   // 纪要免登查看页（钉钉卡片直达）：与签到页同构，凭签名令牌放行

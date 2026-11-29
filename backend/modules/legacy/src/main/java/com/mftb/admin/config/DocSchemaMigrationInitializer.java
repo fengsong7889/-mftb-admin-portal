@@ -106,8 +106,14 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
      * 不能只靠 applyOnce 的一次性執行。
      */
     static final String VERSION_MENU_V14 = "doc:menu:v1.4";
-    /** 需求文档库（广告 PRD）：doc_ad_prd + doc_ad_prd_version 两表。 */
-    static final String VERSION_AD_PRD = "doc:ad-prd-v1.0";
+    /** 需求文档库（书架式 PRD）十表：分類/產品線/版本正文/批注/資產/閱讀態/審計。 */
+    static final String VERSION_PRD_BOOK = "doc:prd-book-v1.0";
+    /**
+     * 需求文档库建档种子（内置产品线/版本快照/示例批注）。
+     * 只走 applyOnce、不进每启动无条件重验：管理员清空示例数据是合法操作，
+     * 若拿种子数量做启动契约，生产 SCHEMA_STRICT 下会把一次正常清理变成启不来。
+     */
+    static final String VERSION_PRD_SEED = "doc:prd-seed-v1.0";
 
     private static final String SCHEMA_SCRIPT = "233_doc_center_tables.sql";
     private static final String SCHEMA_SCRIPT_LEARNING = "234_doc_learning_path.sql";
@@ -162,8 +168,9 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
         DocArchiveSchema.verify(jdbcTemplate);
         versionTracker.applyOnce(VERSION_SYSTEM_PLAN, () -> DocSystemPlanSchema.migrate(jdbcTemplate), () -> DocSystemPlanSchema.verify(jdbcTemplate));
         DocSystemPlanSchema.verify(jdbcTemplate);
-        versionTracker.applyOnce(VERSION_AD_PRD, () -> DocAdPrdSchema.migrate(jdbcTemplate), () -> DocAdPrdSchema.verify(jdbcTemplate));
-        DocAdPrdSchema.verify(jdbcTemplate);
+        versionTracker.applyOnce(VERSION_PRD_BOOK, () -> DocPrdBookSchema.migrate(jdbcTemplate), () -> DocPrdBookSchema.verify(jdbcTemplate));
+        DocPrdBookSchema.verify(jdbcTemplate);
+        versionTracker.applyOnce(VERSION_PRD_SEED, () -> DocPrdBookSeed.migrate(jdbcTemplate), () -> DocPrdBookSeed.verify(jdbcTemplate));
         versionTracker.applyOnce(VERSION_API_CATALOG, () -> DocApiCatalogSchema.migrate(jdbcTemplate), () -> DocApiCatalogSchema.verify(jdbcTemplate));
         DocApiCatalogSchema.verify(jdbcTemplate);
         versionTracker.applyOnce(VERSION_API_DOC, () -> DocApiCatalogSchema.addDocumentationColumns(jdbcTemplate),

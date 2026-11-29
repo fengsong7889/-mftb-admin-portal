@@ -200,7 +200,7 @@ describe('门户常用入口带（收藏与最近使用）', () => {
     const { container } = mount()
     // 常用带出现即代表加载完成；'revoked-system' 不在接口返回的系统里，必须被过滤掉
     await screen.findByText('我的常用')
-    const chips = container.querySelectorAll('.portal-quick-item')
+    const chips = container.querySelectorAll('.portal-fav-card')
     expect(chips).toHaveLength(1)
     expect(chips[0]).toHaveTextContent('財務結算系統')
     // 已收藏的卡片星标常亮，未授权系统不给收藏入口
@@ -215,7 +215,7 @@ describe('门户常用入口带（收藏与最近使用）', () => {
     expect(JSON.parse(localStorage.getItem('portal_favorites:TEST01')!)).toEqual(['finance'])
     // 本地写成功的同时整份覆盖到云端账号，换设备/清缓存才不会丢
     expect(savePortalFavorites).toHaveBeenCalledWith(['finance'])
-    expect(container.querySelector('.portal-quick-item')).toHaveTextContent('財務結算系統')
+    expect(container.querySelector('.portal-fav-card')).toHaveTextContent('財務結算系統')
     // 星标点击不得冒泡触发整卡进入，仍停留在门户路由
     expect(screen.getByTestId('portal-route')).toHaveTextContent('/portal')
   })
@@ -228,7 +228,7 @@ describe('门户常用入口带（收藏与最近使用）', () => {
     // 云端已清空 → 不再有任何收藏星标；常用模块仍渲染，但展示空态占位（评审 F1③）
     expect(container.querySelector('.portal-card-fav.is-on')).toBeNull()
     expect(container.querySelector('.portal-favorites-empty')).toBeInTheDocument()
-    expect(container.querySelector('.portal-quick-item')).toBeNull()
+    expect(container.querySelector('.portal-fav-card')).toBeNull()
   })
 
   it('云端从未同步（null）时保留本地缓存，不被误判成「用户清空了」', async () => {
@@ -236,18 +236,66 @@ describe('门户常用入口带（收藏与最近使用）', () => {
     vi.mocked(fetchPortalFavorites).mockResolvedValue(null)
     const { container } = mount()
     await screen.findByText('我的常用')
-    expect(container.querySelectorAll('.portal-quick-item')).toHaveLength(1)
+    expect(container.querySelectorAll('.portal-fav-card')).toHaveLength(1)
   })
 
-  it('收藏不设数量上限，已有 12 项时仍能继续加入', async () => {
+  it('收藏达到 12 个上限时阻断新增，本地与云端都不写入', async () => {
     const seeded = Array.from({ length: 12 }, (_, index) => `sys-${index}`)
     localStorage.setItem('portal_favorites:TEST01', JSON.stringify(seeded))
     const { container } = mount()
     const card = await screen.findByRole('button', { name: '財務結算系統 · 進入系統' })
     fireEvent.click(card.closest('.portal-card-shell')!.querySelector('.portal-card-fav')!)
-    expect(JSON.parse(localStorage.getItem('portal_favorites:TEST01')!)).toEqual([...seeded, 'finance'])
-    // 12 个种子编码都不在接口返回的系统里，因此带内只会出现新收藏的这一张
-    expect(container.querySelectorAll('.portal-quick-item')).toHaveLength(1)
+    // 上限 12（两排×6，2026-11-29 定版）：第 13 个收藏被拦下，存量与云端保持不变
+    expect(JSON.parse(localStorage.getItem('portal_favorites:TEST01')!)).toEqual(seeded)
+    expect(savePortalFavorites).not.toHaveBeenCalled()
+    // 种子编码都不在接口返回的系统里，被拦下的 finance 也不会出现在快捷卡带
+    expect(container.querySelectorAll('.portal-fav-card')).toHaveLength(0)
+  })
+
+  it('快捷卡折叠态只露一排 6 个，展开/收起切换可见数量', async () => {
+    const codes = ['finance', 'ads', 'search', 'merchant', 'eam', 'hr', 'oa']
+    vi.mocked(fetchPortalContext).mockResolvedValue({
+      systems: codes.map(code => ({ code, name: `Sys-${code}` })),
+      superAdmin: false,
+    })
+    localStorage.setItem('portal_favorites:TEST01', JSON.stringify(codes))
+    const { container } = mount()
+    await screen.findByText(zh.portal.quickFavorite)
+    expect(container.querySelectorAll('.portal-fav-card')).toHaveLength(6)
+    fireEvent.click(screen.getByRole('button', { name: zh.portal.favoritesExpand }))
+    expect(container.querySelectorAll('.portal-fav-card')).toHaveLength(7)
+    fireEvent.click(screen.getByRole('button', { name: zh.portal.favoritesCollapse }))
+    expect(container.querySelectorAll('.portal-fav-card')).toHaveLength(6)
+  })
+})
+
+describe('门户左侧业务板块导航', () => {
+  const sideItem = (container: HTMLElement, label: string) =>
+    Array.from(container.querySelectorAll('.portal-side-item'))
+      .find(item => (item.textContent ?? '').includes(label))!
+
+  it('板块条目按当前页签计数，点板块只筛该分组，点「全部應用」恢复', async () => {
+    vi.mocked(fetchPortalContext).mockResolvedValue({
+      systems: [finance, { code: 'ads', name: 'Ads' }],
+      superAdmin: false,
+    })
+    const { container } = mount()
+    await screen.findByRole('button', { name: '財務結算系統 · 進入系統' })
+    // finance→经营与资产，ads→营销与商家增长；「全部應用」计数 = 当前页签系统数
+    expect(sideItem(container, zh.portal.allApps)).toHaveTextContent('2')
+    expect(sideItem(container, zh.portal.domain.growth)).toHaveTextContent('1')
+    fireEvent.click(sideItem(container, zh.portal.domain.growth))
+    expect(screen.queryByRole('button', { name: '財務結算系統 · 進入系統' })).toBeNull()
+    expect(screen.getByRole('button', { name: `${zh.portal.systems.ads.name} · ${zh.portal.enter}` })).toBeInTheDocument()
+    fireEvent.click(sideItem(container, zh.portal.allApps))
+    expect(screen.getByRole('button', { name: '財務結算系統 · 進入系統' })).toBeInTheDocument()
+  })
+
+  it('导航底部提醒的「未獲得權限」链接直达未授权页签', async () => {
+    const { container } = mount()
+    await screen.findByRole('button', { name: '財務結算系統 · 進入系統' })
+    fireEvent.click(container.querySelector('.portal-side-help-link')!)
+    await waitFor(() => expect(screen.getByRole('tab', { name: new RegExp(zh.portal.unauthorized) })).toHaveAttribute('aria-selected', 'true'))
   })
 })
 

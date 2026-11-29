@@ -42,6 +42,14 @@ public class DocContentValidation {
         if (SECRET.matcher(markdown).find() || SECRET.matcher(n(title)+n(summary)).find())
             throw new BusinessException(400, "內容疑似包含憑據或私鑰，請移除敏感值後再保存");
     }
+    /**
+     * 凭据外泄扫描（只报类型、不回显命中内容）。
+     * <p>开放为方法给文档域其他正文载体复用：需求文档库的章节树同样是人手写进去的，
+     * 拿同一份正则而不是再抄一份，避免两处规则各自漂移。
+     */
+    public static boolean looksLikeCredential(String text) {
+        return text != null && SECRET.matcher(text).find();
+    }
     public Save content(Save input) {
         validate(input);
         markdown(input.title(), input.summary(), input.markdown());

@@ -12,10 +12,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, Empty, Input, Modal, Spin, Tabs, message } from 'antd'
 import {
-  AccountBookOutlined, AppstoreOutlined, ClockCircleOutlined, CloseOutlined, ControlOutlined,
-  DeploymentUnitOutlined, LockOutlined, PartitionOutlined, RiseOutlined, SafetyCertificateOutlined,
-  ScheduleOutlined, SearchOutlined, MobileOutlined, StarFilled, StarOutlined, TeamOutlined,
-  ThunderboltOutlined,
+  AccountBookOutlined, AimOutlined, ApartmentOutlined, AppstoreOutlined, ClockCircleOutlined, CloseOutlined,
+  CloudOutlined, ControlOutlined, DeploymentUnitOutlined, DownOutlined, InboxOutlined, LockOutlined,
+  MoneyCollectOutlined, PartitionOutlined, ProjectOutlined, RiseOutlined, RobotOutlined, SafetyCertificateOutlined,
+  ScheduleOutlined, SearchOutlined, SettingOutlined, ShopOutlined, SolutionOutlined, MobileOutlined,
+  StarFilled, StarOutlined, TeamOutlined, ThunderboltOutlined, UpOutlined, VideoCameraOutlined,
 } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -195,6 +196,23 @@ function resolveDomain(code: string, name: string): PortalDomain {
   return PORTAL_DOMAINS.find((domain) => domain.key === DOMAIN_BY_SYSTEM_KEY.get(identity)) ?? PORTAL_DOMAIN_OTHER
 }
 
+/**
+ * 常用快捷卡的小图标：取 sys_system.icon 登记的 AntD 图标名，未登记的回落到通用应用图标。
+ * 与卡片墙插画（SystemArtwork）各司其职：插画负责识别场景，小图标负责紧凑入口。
+ */
+const SYSTEM_ICON_MAP: Record<string, ReactNode> = {
+  AimOutlined: <AimOutlined />, ShopOutlined: <ShopOutlined />, SearchOutlined: <SearchOutlined />,
+  AccountBookOutlined: <AccountBookOutlined />, RobotOutlined: <RobotOutlined />, ApartmentOutlined: <ApartmentOutlined />,
+  MoneyCollectOutlined: <MoneyCollectOutlined />, TeamOutlined: <TeamOutlined />, ClockCircleOutlined: <ClockCircleOutlined />,
+  InboxOutlined: <InboxOutlined />, ProjectOutlined: <ProjectOutlined />, SolutionOutlined: <SolutionOutlined />,
+  VideoCameraOutlined: <VideoCameraOutlined />, CloudOutlined: <CloudOutlined />, RiseOutlined: <RiseOutlined />,
+  SafetyCertificateOutlined: <SafetyCertificateOutlined />, SettingOutlined: <SettingOutlined />,
+}
+
+function systemIconOf(sys: PortalSystem): ReactNode {
+  return (sys.icon ? SYSTEM_ICON_MAP[sys.icon] : undefined) ?? <AppstoreOutlined />
+}
+
 /** 问候语取 portal.greeting.* 语言包，按小时分段；默认值仅在语言包缺失时兜底。 */
 function greetingOf(hour: number): { key: string; fallback: string } {
   if (hour < 5) return { key: 'lateNight', fallback: '凌晨好' }
@@ -231,13 +249,16 @@ function nextArtworkStyle(): PortalArtworkStyle {
  */
 const FAVORITES_KEY = (username: string) => `portal_favorites:${username}`
 const RECENT_KEY = (username: string) => `portal_recent:${username}`
-/** 收藏不设上限：常用与否由员工自己判断，系统总量只会越来越多。最近使用是滚动窗口，保留最后访问的若干个。 */
+/** 最近使用是滚动窗口，保留最后访问的若干个。 */
 const MAX_RECENT = 8
 /**
- * 常用带单行可见上限：超过就把容器限高，其余用「+N 展开」折叠（评审 F7）。
- * 不设上限时 20 个收藏约 5 行 ≈ 250px，会把卡片墙直接挤出首屏。
+ * 收藏上限 12 = 每排 6 个 × 最多 2 排（2026-11-29 用户定版）。
+ * 普通员工日常高频系统约 3~6 个，12 已覆盖跨角色兼岗峰值；再多「常用」就失去精选意义，
+ * 展开也会把应用墙挤出首屏。达到上限时阻断新增并提示先移除一个。
  */
-const FAVORITES_CLAMP_THRESHOLD = 4
+const FAVORITES_MAX = 12
+/** 折叠态只展示一排 6 个；展开后最多展示上限 12 个（两排）。 */
+const FAVORITES_ROW_SIZE = 6
 
 /** 入场自动播的卡片数（评审 M3①）：首屏一行 = 5 列，只让「看得见的」动起来。 */
 const AUTOPLAY_CARD_COUNT = 5
@@ -284,6 +305,7 @@ function PortalDateTime() {
 
   return (
     <div className="portal-hero-datetime">
+      {/* 时间放大为横幅右侧第一视觉重心，日期下沉第二排（2026-11-29 版式调整） */}
       <span className="portal-hero-clock">{`${pad(time.getHours())}:${pad(time.getMinutes())}:${pad(time.getSeconds())}`}</span>
       <span className="portal-hero-date">{t('portal.heroToday', '今天是：{{date}}', { date: dateText })}</span>
     </div>
@@ -468,6 +490,11 @@ export default function Portal() {
     const username = user?.username
     if (!username) return
     const adding = !favorites.includes(code)
+    // 上限 12（两排×6）：超出先提示移除，避免「全部收藏=没有收藏」
+    if (adding && favorites.length >= FAVORITES_MAX) {
+      message.warning(t('portal.favCapLimit', { max: FAVORITES_MAX }))
+      return
+    }
     const next = adding ? [...favorites, code] : favorites.filter((item) => item !== code)
     setFavorites(next)
     if (!writeCodeList(FAVORITES_KEY(username), next)) {
@@ -568,6 +595,12 @@ export default function Portal() {
 
   /** 常用带实际渲染的条目数：原口径只取收藏数，下排还有最近使用时数字就对不上（评审 F3）。 */
   const quickItemCount = favoriteSystems.length + recentSystems.length
+
+  /** 快捷卡可见列表：折叠一排 6 个，展开最多 12 个（上限兼作展示上限）。 */
+  const visibleFavorites = useMemo(
+    () => favoriteSystems.slice(0, favoritesExpanded ? FAVORITES_MAX : FAVORITES_ROW_SIZE),
+    [favoriteSystems, favoritesExpanded],
+  )
 
   /** 单卡结构保持原样（整卡即按钮、卡内无独立操作按钮与图标）；收藏按钮挂在卡片外壳上，与卡按钮同级。 */
   const renderCard = (sys: ViewSystem, hasAccess: boolean) => {
@@ -679,6 +712,44 @@ export default function Portal() {
           </button>
         )}
       </span>
+    )
+  }
+
+  /**
+   * 我的常用快捷卡（2026-11-29 卡片化）：业务域淡色图标块 + 名称/板块副标题 + 右侧常亮星标。
+   * 星标点击即移出常用，toast 带撤销（沿用 toggleFavorite 的撤销链路）。
+   * 淡底注入 CSS 变量，深色下由 index.css 用 color-mix 转暗色淡染（与旧 chip 同口径）。
+   */
+  const renderFavCard = (sys: PortalSystem) => {
+    const view = toView(sys)
+    const dom = resolveDomain(view.code, view.artworkName)
+    return (
+      <div
+        key={sys.code}
+        className="portal-fav-card"
+        style={{ '--fav-tone': dom.tone, '--fav-tone-bg': dom.toneBg } as React.CSSProperties}
+      >
+        <button
+          type="button"
+          className="portal-fav-open"
+          onClick={() => handleEnter(sys)}
+          aria-label={`${view.name} · ${t('portal.enter')}`}
+        >
+          <span className="portal-fav-icon" aria-hidden="true">{systemIconOf(sys)}</span>
+          <span className="portal-fav-text">
+            <span className="portal-fav-name">{view.name}</span>
+            <span className="portal-fav-desc">{t(dom.nameKey, dom.nameFallback)}</span>
+          </span>
+        </button>
+        <button
+          type="button"
+          className="portal-fav-star"
+          aria-label={`${t('portal.cardUnfavorite', '取消常用')} · ${view.name}`}
+          onClick={() => toggleFavorite(sys.code, view.name)}
+        >
+          <StarFilled aria-hidden="true" />
+        </button>
+      </div>
     )
   }
 
@@ -822,7 +893,7 @@ export default function Portal() {
 
   return (
     <div className="portal-page">
-      {/* 顶部横幅：左列标题+问候，右列时钟+搜索，两列等高对齐保持低矮 */}
+      {/* 顶部横幅：左列标题+问候，右列放大时钟（日期第二排），搜索已移至全部应用面板头 */}
       <section className="portal-hero">
         <div className="portal-hero-decor" aria-hidden="true" />
         <div className="portal-hero-inner">
@@ -848,17 +919,6 @@ export default function Portal() {
           </div>
           <div className="portal-hero-right">
             <PortalDateTime />
-            <div className="portal-search-wrap">
-              <Input
-                className="portal-search"
-                allowClear
-                prefix={<SearchOutlined />}
-                placeholder={t('portal.search', '搜尋系統')}
-                aria-label={t('portal.search', '搜尋系統')}
-                value={keyword}
-                onChange={(e) => { setKeyword(e.target.value); setHoveredSystem(null) }}
-              />
-            </div>
           </div>
         </div>
       </section>
@@ -884,133 +944,180 @@ export default function Portal() {
         但「没有收藏也没有最近使用」时要照常渲染空态——
         这是新用户唯一知道「常用」存在的时机（评审 F1③）。
       */}
-      {activeTab !== 'app' && !keyword.trim() && !loading && !loadError && (
-        <section className="portal-favorites" aria-label={t('portal.quickFavorite', '我的常用')}>
-          <header className="portal-favorites-head">
-            <span className="portal-favorites-icon" aria-hidden="true"><StarFilled /></span>
-            {/* 一张卡里可能只有最近使用（还没收藏过），标题跟着实际内容走，不挂空名 */}
-            <h2 className="portal-favorites-title">
-              {favoriteSystems.length > 0 ? t('portal.quickFavorite', '我的常用') : t('portal.quickRecent', '最近使用')}
-            </h2>
-            {quickItemCount > 0 && <span className="portal-favorites-count">{quickItemCount}</span>}
-            <span className="portal-favorites-line" aria-hidden="true" />
-            <span className="portal-favorites-tip">
-              <StarOutlined aria-hidden="true" />
-              {t('portal.favoritesTip', '在卡片右上角點 ☆ 即可加入常用')}
-            </span>
-          </header>
-
-          {quickItemCount === 0 && (
-            <p className="portal-favorites-empty">{t('portal.favoritesEmpty', '還沒有常用系統 · 在卡片右上角點 ☆ 添加')}</p>
-          )}
-
-          {favoriteSystems.length > 0 && (
-            <>
-              {/* 单行限高，超出折叠，避免常用带把卡片墙挤下去（评审 F7） */}
-              <div className={`portal-favorites-chips${favoritesExpanded ? '' : ' is-clamped'}`}>
-                {favoriteSystems.map((sys) => renderQuickChip(sys, true))}
-              </div>
-              {favoriteSystems.length > FAVORITES_CLAMP_THRESHOLD && (
-                <button type="button" className="portal-favorites-more" onClick={() => setFavoritesExpanded((value) => !value)}>
-                  {favoritesExpanded
-                    ? t('portal.favoritesCollapse', '收起')
-                    : t('portal.favoritesMore', '+{{count}} 展開', { count: favoriteSystems.length - FAVORITES_CLAMP_THRESHOLD })}
+      {/* 2026-11-29 版式：左侧业务板块分类导航 + 右侧内容列（我的常用 + 全部应用）。
+          导航只做视觉归类筛选，授权判定仍以门户接口返回为唯一依据。 */}
+      <div className="portal-body">
+        {activeTab !== 'app' && (
+          <aside className="portal-side" aria-label={t('portal.filterLabel', '業務板塊')}>
+            <div className="portal-side-head">
+              <h2 className="portal-side-title">{t('portal.filterLabel', '業務板塊')}</h2>
+              <p className="portal-side-sub">{t('portal.sideSub')}</p>
+            </div>
+            <nav className="portal-side-nav">
+              <button
+                type="button"
+                className={`portal-side-item${domain === 'all' ? ' is-active' : ''}`}
+                onClick={() => { setDomain('all'); setHoveredSystem(null) }}
+              >
+                <AppstoreOutlined aria-hidden="true" />
+                <span className="portal-side-name">{t('portal.allApps')}</span>
+                <em>{activeList.length}</em>
+              </button>
+              <span className="portal-side-divider" aria-hidden="true" />
+              {PORTAL_DOMAINS.map((item) => {
+                const count = domainCounts.get(item.key) ?? 0
+                if (!count) return null
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className={`portal-side-item${domain === item.key ? ' is-active' : ''}`}
+                    onClick={() => { setDomain(item.key); setHoveredSystem(null) }}
+                  >
+                    {item.icon}
+                    <span className="portal-side-name">{t(item.nameKey, item.nameFallback)}</span>
+                    <em>{count}</em>
+                  </button>
+                )
+              })}
+              {(domainCounts.get('other') ?? 0) > 0 && (
+                <button
+                  type="button"
+                  className={`portal-side-item${domain === 'other' ? ' is-active' : ''}`}
+                  onClick={() => { setDomain('other'); setHoveredSystem(null) }}
+                >
+                  {PORTAL_DOMAIN_OTHER.icon}
+                  <span className="portal-side-name">{t(PORTAL_DOMAIN_OTHER.nameKey, PORTAL_DOMAIN_OTHER.nameFallback)}</span>
+                  <em>{domainCounts.get('other')}</em>
                 </button>
               )}
-            </>
-          )}
-
-          {recentSystems.length > 0 && (
-            <div className={`portal-favorites-chips${favoriteSystems.length > 0 ? ' portal-favorites-recent' : ''}`}>
-              {favoriteSystems.length > 0 && (
-                <span className="portal-favorites-recent-label">
-                  <ClockCircleOutlined aria-hidden="true" />{t('portal.quickRecent', '最近使用')}
-                </span>
-              )}
-              {recentSystems.map((sys) => renderQuickChip(sys, false))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/*
-        业务板块：筛选工具条，故意不给卡片底 —— 它是控件不是内容，
-        裸行紧贴下方面板，读起来就是「这排胶囊在筛下面这些卡片」。
-        放在 Tabs 外部，不改变卡片自身的可访问性结构。
-      */}
-      {activeTab !== 'app' && (
-        <div className="portal-filter">
-          <span className="portal-filter-label">{t('portal.filterLabel', '業務板塊')}</span>
-          <div className="portal-filter-chips">
-            <Button
-              type={domain === 'all' ? 'primary' : 'default'}
-              className="portal-chip"
-              onClick={() => { setDomain('all'); setHoveredSystem(null) }}
-            >
-              {t('portal.filterAll', '全部')}<em>{activeList.length}</em>
-            </Button>
-            {PORTAL_DOMAINS.map((item) => {
-              const count = domainCounts.get(item.key) ?? 0
-              if (!count) return null
-              return (
-                <Button
-                  key={item.key}
-                  type={domain === item.key ? 'primary' : 'default'}
-                  className="portal-chip"
-                  icon={item.icon}
-                  onClick={() => { setDomain(item.key); setHoveredSystem(null) }}
+            </nav>
+            <span className="portal-side-divider portal-side-divider--help" aria-hidden="true" />
+            <div className="portal-side-help">
+              <p className="portal-side-help-title">{t('portal.helpTitle')}</p>
+              <p className="portal-side-help-body">
+                {t('portal.helpTry')}
+                <button
+                  type="button"
+                  className="portal-side-help-link"
+                  onClick={() => setActiveTab('unauthorized')}
                 >
-                  {t(item.nameKey, item.nameFallback)}<em>{count}</em>
-                </Button>
-              )
-            })}
-          </div>
-          <span className="portal-filter-result">{t('portal.resultCount', '當前共 {{count}} 個系統', { count: activeList.length })}</span>
-        </div>
-      )}
+                  {t('portal.helpUnauth')}
+                </button>
+                {t('portal.helpApply')}
+              </p>
+            </div>
+          </aside>
+        )}
 
-      <div className="portal-panel">
-        <Tabs
-          className="portal-tabs"
-          activeKey={activeTab}
-          onChange={(key) => { setActiveTab(key); setHoveredSystem(null) }}
-          items={[
-            {
-              key: 'authorized',
-              label: (
-                <span className="portal-tab-label">
-                  <AppstoreOutlined aria-hidden="true" />
-                  <span>{t('portal.authorized')}</span>
-                  {/* 加载失败时计数是默认值 0，不是真实结果，显示「—」（评审 P0-7） */}
-                  {!loading && <span className="portal-tab-count">{loadError ? '—' : systems.length}</span>}
-                </span>
-              ),
-              children: renderSystemPanel(systems, true),
-            },
-            {
-              key: 'unauthorized',
-              label: (
-                <span className="portal-tab-label">
-                  <LockOutlined aria-hidden="true" />
-                  <span>{t('portal.unauthorized')}</span>
-                  {!loading && <span className="portal-tab-count">{loadError ? '—' : unauthorizedSystems.length}</span>}
-                </span>
-              ),
-              children: renderSystemPanel(unauthorizedSystems, false),
-            },
-            {
-              key: 'app',
-              label: (
-                <span className="portal-tab-label">
-                  <MobileOutlined aria-hidden="true" />
-                  <span>{t('portal.appTab', '移動 APP')}</span>
-                  <span className="portal-tab-count">2</span>
-                </span>
-              ),
-              children: renderAppPanel(),
-            },
-          ]}
-        />
+        <div className="portal-main">
+          {activeTab !== 'app' && !keyword.trim() && !loading && !loadError && (
+            <section className="portal-favorites" aria-label={t('portal.quickFavorite', '我的常用')}>
+              <header className="portal-favorites-head">
+                <span className="portal-favorites-icon" aria-hidden="true"><StarFilled /></span>
+                <h2 className="portal-favorites-title">{t('portal.quickFavorite', '我的常用')}</h2>
+                <span className="portal-favorites-sub">{t('portal.favCount', { total: favoriteSystems.length })}</span>
+                <span className="portal-favorites-line" aria-hidden="true" />
+                {favoriteSystems.length > FAVORITES_ROW_SIZE && (
+                  <>
+                    <span className="portal-favorites-shown">{t('portal.favShown', { total: visibleFavorites.length })}</span>
+                    <button
+                      type="button"
+                      className="portal-favorites-toggle"
+                      onClick={() => setFavoritesExpanded((value) => !value)}
+                    >
+                      {favoritesExpanded ? <UpOutlined aria-hidden="true" /> : <DownOutlined aria-hidden="true" />}
+                      {favoritesExpanded ? t('portal.favoritesCollapse', '收起') : t('portal.favoritesExpand')}
+                    </button>
+                  </>
+                )}
+              </header>
+
+              {quickItemCount === 0 && (
+                <p className="portal-favorites-empty">{t('portal.favoritesEmpty', '還沒有常用系統 · 在卡片右上角點 ☆ 添加')}</p>
+              )}
+
+              {visibleFavorites.length > 0 && (
+                <div className="portal-fav-grid">
+                  {visibleFavorites.map((sys) => renderFavCard(sys))}
+                </div>
+              )}
+
+              {recentSystems.length > 0 && (
+                <div className="portal-favorites-recent-row">
+                  <span className="portal-favorites-recent-label">
+                    <ClockCircleOutlined aria-hidden="true" />{t('portal.quickRecent', '最近使用')}
+                  </span>
+                  <div className="portal-favorites-chips">
+                    {recentSystems.map((sys) => renderQuickChip(sys, false))}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          <div className="portal-panel">
+            <div className="portal-panel-head">
+              <div className="portal-panel-heading">
+                <h2 className="portal-panel-title">{t('portal.allApps')}</h2>
+                <p className="portal-panel-sub">{t('portal.panelDesc')}</p>
+              </div>
+              {/* 搜索从顶部横幅移至全部应用标题右侧（2026-11-29 版式） */}
+              <div className="portal-search-wrap">
+                <Input
+                  className="portal-search"
+                  allowClear
+                  prefix={<SearchOutlined />}
+                  placeholder={t('portal.search', '搜尋系統')}
+                  aria-label={t('portal.search', '搜尋系統')}
+                  value={keyword}
+                  onChange={(e) => { setKeyword(e.target.value); setHoveredSystem(null) }}
+                />
+              </div>
+            </div>
+            <Tabs
+              className="portal-tabs"
+              activeKey={activeTab}
+              onChange={(key) => { setActiveTab(key); setHoveredSystem(null) }}
+              items={[
+                {
+                  key: 'authorized',
+                  label: (
+                    <span className="portal-tab-label">
+                      <AppstoreOutlined aria-hidden="true" />
+                      <span>{t('portal.authorized')}</span>
+                      {/* 加载失败时计数是默认值 0，不是真实结果，显示「—」（评审 P0-7） */}
+                      {!loading && <span className="portal-tab-count">{loadError ? '—' : systems.length}</span>}
+                    </span>
+                  ),
+                  children: renderSystemPanel(systems, true),
+                },
+                {
+                  key: 'unauthorized',
+                  label: (
+                    <span className="portal-tab-label">
+                      <LockOutlined aria-hidden="true" />
+                      <span>{t('portal.unauthorized')}</span>
+                      {!loading && <span className="portal-tab-count">{loadError ? '—' : unauthorizedSystems.length}</span>}
+                    </span>
+                  ),
+                  children: renderSystemPanel(unauthorizedSystems, false),
+                },
+                {
+                  key: 'app',
+                  label: (
+                    <span className="portal-tab-label">
+                      <MobileOutlined aria-hidden="true" />
+                      <span>{t('portal.appTab', '移動 APP')}</span>
+                      <span className="portal-tab-count">2</span>
+                    </span>
+                  ),
+                  children: renderAppPanel(),
+                },
+              ]}
+            />
+          </div>
+        </div>
       </div>
 
       {/*

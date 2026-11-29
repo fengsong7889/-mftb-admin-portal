@@ -536,9 +536,11 @@ pathToKey['/doc-space/form'] = 'doc-space'
 // 學習路徑子頁（詳情/策展表單）：守衛與頁簽高亮錨點
 pathToKey['/doc-learning/detail'] = 'doc-learning'
 pathToKey['/doc-learning/form'] = 'doc-learning'
-// 需求文檔庫子頁（文檔詳情/編輯）：守衛與頁簽高亮錨點
-pathToKey['/doc-prd-library/detail'] = 'doc-prd-library'
-pathToKey['/doc-prd-library/edit'] = 'doc-prd-library'
+// 需求文檔庫子頁（版本列表/閱讀/新建版本/編輯）：守衛與頁簽高亮錨點
+pathToKey['/doc-prd-library/versions'] = 'doc-prd-library'
+pathToKey['/doc-prd-library/read'] = 'doc-prd-library'
+pathToKey['/doc-prd-library/new-version'] = 'doc-prd-library'
+pathToKey['/doc-prd-library/edit-doc'] = 'doc-prd-library'
 
 /** ────────────────────────────────────────────────────────────
  *  2.1 共用落地頁的來源歸屬（側邊欄高亮跟隨進入的菜單）

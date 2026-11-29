@@ -494,8 +494,8 @@
       "prefixes": [
         "Ad"
       ],
-      "classCount": 140,
-      "forwardClasses": 22,
+      "classCount": 159,
+      "forwardClasses": 24,
       "reverseClasses": 2,
       "reverseFiles": 1,
       "reverseEdges": [
@@ -519,11 +519,19 @@
       "prefixes": [
         "Doc"
       ],
-      "classCount": 63,
+      "classCount": 73,
       "forwardClasses": 3,
-      "reverseClasses": 10,
-      "reverseFiles": 5,
+      "reverseClasses": 11,
+      "reverseFiles": 6,
       "reverseEdges": [
+        {
+          "class": "DocIntegrationGrantService",
+          "referencingFiles": 2,
+          "examples": [
+            "JwtAuthenticationFilter",
+            "SecurityConfig"
+          ]
+        },
         {
           "class": "DocObjectStorage",
           "referencingFiles": 2,
@@ -561,10 +569,10 @@
           ]
         },
         {
-          "class": "DocIntegrationGrantService",
+          "class": "DocIntegrationAuthenticationFilter",
           "referencingFiles": 1,
           "examples": [
-            "JwtAuthenticationFilter"
+            "SecurityConfig"
           ]
         },
         {
@@ -604,11 +612,11 @@
       "classCount": 91,
       "forwardClasses": 21,
       "reverseClasses": 2,
-      "reverseFiles": 12,
+      "reverseFiles": 14,
       "reverseEdges": [
         {
           "class": "MeetingMinutesSchema",
-          "referencingFiles": 11,
+          "referencingFiles": 12,
           "examples": [
             "AiSceneConfigSchemaInitializer",
             "DocAckSchema",
@@ -617,9 +625,10 @@
         },
         {
           "class": "MeetingActionSource",
-          "referencingFiles": 1,
+          "referencingFiles": 2,
           "examples": [
-            "CpmSourceService"
+            "CpmSourceService",
+            "CpmWorklogService"
           ]
         }
       ]
