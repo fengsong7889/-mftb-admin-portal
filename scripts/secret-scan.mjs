@@ -21,11 +21,12 @@ const SRC_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx'])
 // 工程脚本与配置：历史上明文数据库凭据就藏在 backend/*.sh 里
 // 不扫 .sql/.md：迁移脚本里的 user_name 列值等会产生大量误报，文档类敏感信息靠人工审查
 const INFRA_DIRS = ['backend', 'scripts', '.github']
-const INFRA_EXTENSIONS = new Set(['.sh', '.py', '.yml', '.yaml', '.mjs'])
+const INFRA_EXTENSIONS = new Set(['.sh', '.py', '.yml', '.yaml', '.mjs', '.example'])
 
 // 永不需要扫描的目录（本地凭据文件、构建产物、依赖、git 内部）
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'target', '.git', '.local', 'coverage', '.vercel'])
-// 明确跳过的本地/示例文件：.env.local 存放真实凭据（已 gitignore），*.example 只含占位符
+// 明确跳过的本地凭据文件：.env.local 存放真实凭据（已 gitignore）；*.example 必须扫描，
+// 它正是最容易误填真实密钥又会被直接提交的入口，占位符由 isPlaceholder 放行。
 const SKIP_FILE_BASENAMES = new Set(['.env.local', '.backend.pid'])
 
 const PATTERNS = [
@@ -99,8 +100,6 @@ function scanFile(filePath, mode) {
   if (SKIP_FILE_BASENAMES.has(base)) return
   if (mode === 'src' && !SRC_EXTENSIONS.has(ext)) return
   if (mode === 'infra' && !INFRA_EXTENSIONS.has(ext)) return
-  // 示例文件只含占位符，无需扫描
-  if (base.endsWith('.example')) return
 
   // 跳过测试文件与测试资源（测试用的假凭据不属于泄露）
   if (relPath.includes('.test.') || relPath.includes('.spec.') || relPath.includes('test/setup')) return
