@@ -10,6 +10,7 @@ package com.mftb.admin.service.doc;
 import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.dto.DocPrdBookDTO.Asset;
 import com.mftb.admin.entity.SysUser;
+import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -142,7 +143,8 @@ public class DocPrdAssetService {
     /** 签发短期只读 URL（绑 id + 到期，不含身分，因此不可提权也不可控范围）。 */
     public String grant(long assetId) {
         access.menu("doc-prd-library", "view");
-        requireAsset(assetId);
+        Row row = requireAssetRow(assetId);
+        requireReadable(assetId, row.objectKey());
         long exp = Instant.now().getEpochSecond() + Math.max(60, grantTtlSeconds);
         return "/doc/v3/prd/assets/" + assetId + "/signed?exp=" + exp + "&sig=" + sign(assetId, exp);
     }
@@ -187,6 +189,7 @@ public class DocPrdAssetService {
 
     private ResponseEntity<InputStreamResource> stream(long assetId) {
         Row row = requireAssetRow(assetId);
+        requireReadable(assetId, row.objectKey());
         InputStream stream = storage.open(row.objectKey());
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(row.mime()))
@@ -211,8 +214,54 @@ public class DocPrdAssetService {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
-    private void requireAsset(long id) {
-        requireAssetRow(id);
+    /**
+     * 库里有行不代表文件还在：本地对象存储写容器可写层时，镜像滚动/容器重建会洗掉整批图片，
+     * 而 {@code doc_prd_asset} 在外部 RDS 所以引用全部存活。
+     * <p>不在此处拦的话 {@code storage.open} 会抛 IllegalStateException，被全局处理器回成
+     * HTTP 200 + application/json；{@code <img>} 拿到非图片字节只会报 net::ERR_*，
+     * 排查时看不到任何状态码（生产实测如此），阅读者只能看到一张破图。
+     * 因此这里把「文件已丢」和「暂时读不到」分开：前者回 410 并告诉用户重新插入快照，
+     * 后者保留原异常以免误导。
+     */
+    private void requireReadable(long assetId, String objectKey) {
+        try {
+            storage.size(objectKey);
+        } catch (BusinessException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new BusinessException(410, "圖片檔案已遺失（存儲被重建或尚未落盤），請重新插入快照");
+        }
+    }
+
+    /**
+     * 启动巡检：统计「库里有行、盘上无文件」的资产数。
+     * <p>只在启动跑一次且失败不阻断：资产量再大也就一次 size 系统调用，
+     * 而静默丢图只能靠用户一张一张发现，这个 WARN 是把事故变成可观测。
+     * 存储目录不可写时 size 会一律报错，于是全部计入缺失——那也是事实，本实例确实存不了图。
+     */
+    @PostConstruct
+    void auditStorageLoss() {
+        try {
+            List<String> keys = store.jdbc().queryForList(
+                    "SELECT object_key FROM doc_prd_asset WHERE storage_provider='local' ORDER BY id", String.class);
+            if (keys.isEmpty()) return;
+            long missing = keys.stream().filter(k -> {
+                try {
+                    storage.size(k);
+                    return false;
+                } catch (RuntimeException e) {
+                    return true;
+                }
+            }).count();
+            if (missing > 0) {
+                log.warn("需求文档库图片资产缺失 {} / {} 张（库里有行、对象存储里没文件）。"
+                        + "本地存储未挂持久卷时，镜像滚动会洗掉 /app/.local/doc-assets；"
+                        + "请为 DOC_STORAGE_LOCAL_ROOT 挂持久卷或改接共享对象存储，已丢图片无法找回。",
+                        missing, keys.size());
+            }
+        } catch (RuntimeException e) {
+            log.info("需求文档库图片资产巡检跳过（表尚未就绪）: {}", e.toString());
+        }
     }
 
     private Row requireAssetRow(long id) {

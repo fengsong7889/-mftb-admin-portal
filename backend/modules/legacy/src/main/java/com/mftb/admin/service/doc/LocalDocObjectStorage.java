@@ -2,7 +2,6 @@ package com.mftb.admin.service.doc;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -15,10 +14,12 @@ import java.nio.file.StandardCopyOption;
  * 本地磁盘对象存储：开发/测试默认实现。
  *
  * <p>对象键由服务端生成，不接受用户输入；每次解析都做 normalize + startsWith 校验，
- * 防止 {@code ../} 路径穿越。生产多实例部署必须切换到共享对象存储。
+ * 防止 {@code ../} 路径穿越。
+ * <p>由 {@link DocObjectStorageConfiguration} 在没配 S3 兼容存储时创建；配齐 {@code DOC_S3_*}
+ * 后改选 {@link S3DocObjectStorage}。容器可写层随镜像滚动丢失，生产不能靠本类长期跑。
+ * <p>本类不标 {@code @Component}：改由 @Bean 方法创建，两处都标会多出重复 bean。
  */
 @Slf4j
-@Component
 public class LocalDocObjectStorage implements DocObjectStorage {
     private final Path root;
     /** 存储根目录是否可用；不可用时只让文档相关操作失败，不让整个应用启动失败 */

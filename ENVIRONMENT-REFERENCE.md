@@ -124,6 +124,12 @@ cpm.asr.base-url/api-key/model: ${CPM_ASR_*:}    # 录音转写三件套；留�
 cpm.portal-base-url: ${CPM_PORTAL_BASE_URL:}     # 钉钉卡片站内链接前缀；生产必须配公网可达地址
 cpm.enabled: ${CPM_ENABLED:true}                 # 系统级总开关（回滚通道）：false=5 个 cpm 菜单启动置隐 + /api/cpm/** 全量拒绝，只停本系统、不回滚代码
 cpm.rdm-sync-enabled: ${CPM_RDM_SYNC_ENABLED:false}  # 阶段三 RDM 进度回写总闸：默认关（新功能上线即改别人的交付真值是不负责任的）。关掉时条目侧回写照常保存，徽标显示「系統未開啟回寫」并说明原因；打开后回写委派 RDM 的 updateTaskProgress（写 rdm_task_progress_log + 触发交付项阶段重算），受 RDM 全部护栏约束
+
+# 文檔中心对象存储（doc.storage.*）：图片与文件只进对象存储，不入 MySQL
+doc.storage.local-root: ${DOC_STORAGE_LOCAL_ROOT:./.local/doc-assets}   # 容器可写层，仅适用于本地开发
+doc.storage.max-bytes / space-quota-bytes: ${DOC_STORAGE_MAX_BYTES:52428800} / ${DOC_STORAGE_SPACE_QUOTA_BYTES:2147483648}
+doc.storage.s3.endpoint/bucket/access-key/secret-key: ${DOC_S3_ENDPOINT:} / ${DOC_S3_BUCKET:} / ${DOC_S3_ACCESS_KEY:} / ${DOC_S3_SECRET_KEY:}
+doc.storage.s3.region/timeout-seconds: ${DOC_S3_REGION:us-east-1} / ${DOC_S3_TIMEOUT_SECONDS:60}
 ```
 
 > ⚠️ **连接串完全由环境变量决定，仓内不内置任何可用数据库**：
@@ -135,6 +141,15 @@ cpm.rdm-sync-enabled: ${CPM_RDM_SYNC_ENABLED:false}  # 阶段三 RDM 进度回�
 > AI 供应商 API Key 的 AES-256-GCM 加密会回退复用签名密钥，于是每次轮换 `JWT_SECRET`
 > 都会让已入库的 `ai_provider.api_key` 全部解不开（2026-10-31 实测事故）。
 > 启动日志出现「未独立配置…当前复用 JWT_SECRET」即为此状态，见 Q6。
+>
+> ⚠️ **`DOC_S3_*` 四项是生产必配项**（2026-11-30 事故驱动）：只配 `DOC_STORAGE_LOCAL_ROOT` 时，
+> 对象存储落在镜像的 `/app/.local/doc-assets`——那是**容器可写层**，随镜像滚动重建整体丢失，
+> 而 `doc_asset` / `doc_prd_asset` 两张表在外部 RDS 里全部存活，结果就是「库里有行、盘上无文件」的破图；
+> 且 `storage.open` 抛的 `IllegalStateException` 会被全局处理器包成 HTTP 200 + JSON，
+> 前端 `<img>` 只报 `net::ERR_*`，**连状态码都看不到**，极难反推。
+> 装配逻辑在 `DocObjectStorageConfiguration`：`DOC_S3_ENDPOINT` 为空→用本地盘并在启动日志 WARN；
+> 非空但缺 bucket/凭据→**启动即失败**（不静默退回本地盘）。启动时还会巡检存量资产，
+> 发现「库里有行、盘上无文件」会 WARN 计数。凭据值只写 Sealos 环境变量，严禁入库。
 >
 > ⚠️ **`DB_URL` 格式硬约束**：必须已带查询参数（`?useUnicode=true&...`），
 > 因为 yml 是 `${DB_URL}&socketTimeout=...` 字面拼接——末尾无 `?` 参数时会拼出非法连接串。

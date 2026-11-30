@@ -149,12 +149,22 @@ ai:
     worker-delay-ms: ${AI_RUN_WORKER_DELAY_MS:30000}
     worker-initial-delay-ms: ${AI_RUN_WORKER_INITIAL_DELAY_MS:150000}
 
-# 文檔中心 P0 文件載體：二進制只進對象存儲，不入 MySQL；本地開發用磁盤，生產替換 S3 實現
+# 文檔中心 P0 文件載體：二進制只進對象存儲，不入 MySQL
+# ⚠ 本地盘（local-root）写的是容器可写层，镜像滚动重建会洗掉整批文件而 RDS 里的引用仍存活，
+#   结果是「库里有行、盘上无文件」的破图（2026-11-30 生产已踩过）。生产必须配齐 DOC_S3_* 四项。
 doc:
   storage:
     local-root: ${DOC_STORAGE_LOCAL_ROOT:./.local/doc-assets}
     max-bytes: ${DOC_STORAGE_MAX_BYTES:52428800}
     space-quota-bytes: ${DOC_STORAGE_SPACE_QUOTA_BYTES:2147483648}
+    s3:
+      # endpoint 为空时不装配 S3 实现（退回本地盘）；非空但缺 bucket/凭据则启动即失败，不静默兜底
+      endpoint: ${DOC_S3_ENDPOINT:}
+      bucket: ${DOC_S3_BUCKET:}
+      access-key: ${DOC_S3_ACCESS_KEY:}
+      secret-key: ${DOC_S3_SECRET_KEY:}
+      region: ${DOC_S3_REGION:us-east-1}
+      timeout-seconds: ${DOC_S3_TIMEOUT_SECONDS:60}
   office-converter:
     # Gotenberg 内部地址；留空时 Office 预览明确返回未配置，不伪造预览
     url: ${DOC_OFFICE_CONVERTER_URL:}

@@ -101,7 +101,9 @@ BACKEND_PREFIXES = {
     'ai': ['Ai', 'Agent', 'Llm', 'Mcp'],
     'meeting': ['Meeting', 'Mt'],
     'cpm': ['Cpm'],
-    'doc': ['Doc'],
+    # S3* = S3DocObjectStorage（文档中心的 S3 兼容对象存储实现，物理位置 service/doc 包内）：
+    # 名字看着像平台基础设施，但它只服务文档资产（图片/附件）的存取，不接其他域，故归 doc 而非 platform。
+    'doc': ['Doc', 'S3'],
     'oa': ['Oa', 'Workflow', 'Approver'],
     'merchant': ['Merchant', 'Store', 'Biz'],
     'iam': ['Role', 'Permission', 'Authorization', 'Data', 'Menu'],
