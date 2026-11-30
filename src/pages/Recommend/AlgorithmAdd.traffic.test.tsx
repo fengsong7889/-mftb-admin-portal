@@ -283,7 +283,9 @@ describe('团购门店协议与导航兼容', () => {
     expect(payload.params).toMatchObject({ consistencyCheckInterval: 7, statusRest: true, statusOpen: true, merchantExposureStrategy: 'random' })
     expect(payload.params).not.toHaveProperty('minSellableStock')
     expect(payload.params).not.toHaveProperty('redemptionMode')
-    expect(payload).not.toHaveProperty('channel')
+    // 2026-11-30 修复：团购门店扁平协议无业务线字段，channel 是列表划分团购/外卖的唯一过渡标识；
+    // 不携带会让新建记录在团购 Tab 静默消失并泄漏进外卖 Tab。待 storeRules 版本化表单落地后再收回本约定。
+    expect(payload.channel).toBe(4)
     await waitFor(() => expect(screen.getByLabelText('当前路由')).toHaveTextContent('/promotion-algorithm'))
     expect(screen.getByLabelText('当前查询')).toHaveTextContent('tab=groupBuy')
     if (target) expect(screen.getByLabelText('当前查询')).toHaveTextContent('target=store')
