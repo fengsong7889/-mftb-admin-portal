@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import java.net.URI;
+import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -46,7 +48,12 @@ class S3DocObjectStorageTest {
     private static final String CRED_DATE = "20261130";
 
     private S3DocObjectStorage storage(String tempRoot) {
-        return new S3DocObjectStorage(ENDPOINT, BUCKET, ACCESS_KEY, SECRET_KEY, REGION, 60, tempRoot);
+        return storage(tempRoot, true);
+    }
+
+    /** pathStyle=true 为 MinIO/Sealos 默认；false 为阿里云 OSS 必需的 virtual-host */
+    private S3DocObjectStorage storage(String tempRoot, boolean pathStyle) {
+        return new S3DocObjectStorage(ENDPOINT, BUCKET, ACCESS_KEY, SECRET_KEY, REGION, 60, pathStyle, tempRoot);
     }
 
     @Test
@@ -126,6 +133,8 @@ class S3DocObjectStorageTest {
     void buildsPathStyleUriAndRejectsUnsafeObjectKeys() {
         S3DocObjectStorage s = storage("target/s3-test");
         assertEquals(ENDPOINT + "/" + BUCKET + "/prd/a.png", s.uriFor("prd/a.png"));
+        // 规范 URI 与请求路径必须同模式：不一致时服务端按自己的寻址重算，只会得到 SignatureDoesNotMatch
+        assertEquals("/" + BUCKET + "/prd/a.png", s.canonicalUriFor("prd/a.png"));
         // 这些键在拼 URI 阶段就抛，不会发出半个请求
         assertThrows(IllegalArgumentException.class, () -> s.uriFor(null));
         assertThrows(IllegalArgumentException.class, () -> s.uriFor(""));
@@ -141,18 +150,91 @@ class S3DocObjectStorageTest {
         assertThrows(IllegalArgumentException.class, () -> s.uriFor("prd/a b.png"));
     }
 
+    /**
+     * 阿里云 OSS 只收 virtual-host：实测 path-style 请求直接被拒 SecondLevelDomainForbidden，
+     * 所以上 OSS 时必须 DOC_S3_PATH_STYLE=false。本用例钉住关掉后的三个联动点：
+     * 请求 URI 把桶名放到 host、路径不再带桶、规范 URI 与之一致。
+     */
+    @Test
+    @DisplayName("virtual-host 寻址（阿里云 OSS）：桶进 host，路径与规范 URI 都不再带桶名")
+    void virtualHostAddressingMovesBucketIntoHost() {
+        S3DocObjectStorage s = storage("target/s3-test", false);
+        assertEquals("https://" + BUCKET + ".oss.example.com/prd/a.png", s.uriFor("prd/a.png"));
+        assertEquals("/prd/a.png", s.canonicalUriFor("prd/a.png"));
+        // host 头是签名要素：两种寻址必须算出不同的签名，否则会拿 path-style 的签名去发 virtual-host 请求
+        String payloadHash = hex(sha256(new byte[0]));
+        String viaPath = storage("target/s3-test")
+                .authorization("GET", "/" + BUCKET + "/a.png", payloadHash, "oss.example.com", AMZ_DATE, SIGN_TIME);
+        String viaHost = s.authorization("GET", "/a.png", payloadHash, BUCKET + ".oss.example.com", AMZ_DATE, SIGN_TIME);
+        assertNotEquals(viaPath, viaHost);
+    }
+
+    @Test
+    @DisplayName("virtual-host 的配置事故先于请求拦下：endpoint 已含桶名、桶名不是合法 DNS 标签")
+    void virtualHostRejectsMisconfiguredEndpointAndBucket() {
+        // 用户常把「桶域名」整段复制到 endpoint，virtual-host 下会拼成 bucket.bucket.endpoint
+        IllegalStateException dup = assertThrows(IllegalStateException.class,
+                () -> new S3DocObjectStorage("https://" + BUCKET + ".oss.example.com", BUCKET,
+                        ACCESS_KEY, SECRET_KEY, REGION, 60, false, "target/s3-test"));
+        assertTrue(dup.getMessage().contains("已包含桶名"), dup.getMessage());
+        // 大写/非法字符的桶名拼不进 Host
+        assertThrows(IllegalStateException.class,
+                () -> new S3DocObjectStorage(ENDPOINT, "MFTB_Doc", ACCESS_KEY, SECRET_KEY, REGION, 60, false, "target/s3-test"));
+        // path-style 不做 DNS 校验，同一桶名仍可正常装配（不因为新开关打破存量配置）
+        assertEquals("s3", new S3DocObjectStorage(ENDPOINT, "MFTB_Doc", ACCESS_KEY, SECRET_KEY, REGION, 60, true,
+                "target/s3-test").provider());
+    }
+
+    @Test
+    @DisplayName("endpoint 写法容错与拦错：省协议补 https，带路径直接拒")
+    void endpointParsingToleratesSchemeButRejectsPaths() {
+        S3DocObjectStorage bare = new S3DocObjectStorage("oss.example.com", BUCKET, ACCESS_KEY, SECRET_KEY,
+                REGION, 60, true, "target/s3-test");
+        assertEquals("https://oss.example.com/" + BUCKET + "/a.png", bare.uriFor("a.png"));
+        assertThrows(IllegalStateException.class, () -> new S3DocObjectStorage(
+                "https://oss.example.com/some/path", BUCKET, ACCESS_KEY, SECRET_KEY, REGION, 60, true, "target/s3-test"));
+    }
+
     @Test
     @DisplayName("配置不完整时 fail-fast，绝不静默退回本地盘")
     void refusesHalfConfiguredCredentials() {
-        // endpoint 留空由 @ConditionalOnProperty 挡在装配阶段；这里验的是配了 endpoint 却缺其余项
+        // endpoint 留空由装配条件挡在创建之前；这里验的是配了 endpoint 却缺其余项
         assertThrows(IllegalStateException.class,
-                () -> new S3DocObjectStorage(ENDPOINT, "  ", ACCESS_KEY, SECRET_KEY, REGION, 60, "target/s3-test"));
+                () -> new S3DocObjectStorage(ENDPOINT, "  ", ACCESS_KEY, SECRET_KEY, REGION, 60, true, "target/s3-test"));
         assertThrows(IllegalStateException.class,
-                () -> new S3DocObjectStorage(ENDPOINT, BUCKET, "", SECRET_KEY, REGION, 60, "target/s3-test"));
+                () -> new S3DocObjectStorage(ENDPOINT, BUCKET, "", SECRET_KEY, REGION, 60, true, "target/s3-test"));
         assertThrows(IllegalStateException.class,
-                () -> new S3DocObjectStorage(ENDPOINT, BUCKET, ACCESS_KEY, "", REGION, 60, "target/s3-test"));
+                () -> new S3DocObjectStorage(ENDPOINT, BUCKET, ACCESS_KEY, "", REGION, 60, true, "target/s3-test"));
         // provider 必须是 s3：doc_prd_asset.storage_provider 与启动巡检都按这个值区分存量/新数据
         assertEquals("s3", storage("target/s3-test").provider());
+    }
+
+    /**
+     * 请求组装回归（生产实测报过的错）：JDK HttpClient 把 {@code Host} 列为 restricted header，
+     * 显式设置直接抛 IllegalArgumentException: restricted header name: "host"，
+     * 在业务侧表现为「快照上传全量 500 系统繁忙」。只测签名不测组装抓不到。
+     */
+    @Test
+    @DisplayName("请求组装：不显式设 Host（JDK 禁止），但签名仍覆实际 authority")
+    void requestBuilderDoesNotSetRestrictedHostHeader() {
+        S3DocObjectStorage s = storage("target/s3-test", false);
+        byte[] body = {1, 2, 3};
+        HttpRequest req = s.requestFor("PUT", "prd/a.png", body, "application/octet-stream",
+                hex(sha256(body)), AMZ_DATE, SIGN_TIME);
+
+        assertTrue(req.headers().firstValue("host").isEmpty(),
+                "Host 必须由 HttpClient 依 URI 自动带出，不能显式设置");
+        assertEquals("PUT", req.method());
+        assertEquals("https://" + BUCKET + ".oss.example.com/prd/a.png", req.uri().toString());
+        String auth = req.headers().firstValue("authorization").orElse("");
+        assertTrue(auth.startsWith("AWS4-HMAC-SHA256 Credential=" + ACCESS_KEY + "/"), auth);
+        assertTrue(auth.contains("SignedHeaders=host;x-amz-content-sha256;x-amz-date"), auth);
+        // 签的 host 就是请求实际会发的 authority：不一致就是 SignatureDoesNotMatch
+        assertEquals(BUCKET + ".oss.example.com", req.uri().getHost());
+
+        // 把平台约束本身钉住：一旦有人把 host 头加回去，上面那条断言与这条一起报红
+        assertThrows(IllegalArgumentException.class, () -> HttpRequest.newBuilder(URI.create("https://example.com"))
+                .header("host", "example.com"));
     }
 
     @Test
