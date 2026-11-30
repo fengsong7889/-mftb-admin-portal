@@ -375,7 +375,8 @@
   border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 12px 0;
   color: var(--text-2); font-size: 13px; line-height: 1.8;
 }
-.prdr-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 10px 0; }
+/* max-width 不可省：正文容器加了层级缩进后，width:100% 在 border-box 下会多出一个 padding-left 而溢出 */
+.prdr-table { width: 100%; max-width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 10px 0; }
 .prdr-table th { background: var(--surface-3); color: var(--text-2); font-weight: 600; text-align: left; padding: 7px 10px; border: 1px solid var(--border-3); }
 .prdr-table td { padding: 7px 10px; border: 1px solid var(--border-3); color: var(--text-1); line-height: 1.7; }
 /* 快照附图（image 块）：只读展示，不参与划选 */
@@ -419,14 +420,32 @@
   margin-bottom: 12px; line-height: 18px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-/* 阅读排版舒适化：行距/段距适当加大（单页/双页阅读视图）；测量器同规则保证测量与呈现同构 */
-:is(.prdr-single, .prdr-spread, .prdr-measure) .prdr-blocks { font-size: 14.5px; line-height: 2.05; }
+/* 阅读排版舒适化（单页/双页阅读视图）：行距段距适当加大 + 逐层缩进。 */
+:is(.prdr-single, .prdr-spread, .prdr-measure) .prdr-blocks {
+  font-size: 14.5px; line-height: 2.05;
+}
+/* 基准缩进（相对章节标题 28px）。
+ * 只能先给容器加 padding-left：实测 .prdr-blocks 是 flex 列的 stretch 子项，
+ * 子块自己写 padding-left 时宽度不缩，单靠逐块缩进无法把文本推到预期位置。 */
+:is(.prdr-single, .prdr-spread, .prdr-measure) .prdr-blocks { padding-left: 28px; }
 /* 首块上边距归零：页面为 flex（不折叠）而测量器为 block（折叠），归零后两者测量同构 */
 :is(.prdr-single, .prdr-spread, .prdr-measure) .prdr-blocks > *:first-child { margin-top: 0; }
 :is(.prdr-single, .prdr-spread, .prdr-measure) .prdr-blocks p { margin: 0 0 14px; }
 :is(.prdr-single, .prdr-spread, .prdr-measure) .prdr-blocks h3 { margin: 20px 0 10px; }
+/* 子标题不单独加缩进：它只吃容器基准 28px，色块标记落在基准线上；
+ * 文本因 ::before 标记而再往前 14px（computed width 写 6px，探针把 ::before 改成 content:none
+ * 时文本从 +32 回到 +18 得出），正好跟正文落在同一条线上。
+ * 再给它加 padding-left 会把文本推到正文后面（实测又 +14）。 */
 :is(.prdr-single, .prdr-spread, .prdr-measure) .prdr-blocks ul { margin: 0 0 14px; }
 :is(.prdr-single, .prdr-spread, .prdr-measure) .prdr-blocks li { margin-bottom: 6px; }
+/* 第二级：正文内容（段落/引用块/图块）在基准上再退 14px，挂在子标题之下。
+ * 表格不吃这个 padding（table 的 border-box 仍贴父内容宽），但单元格自身 10px 内边距
+ * 已把它放在同样位置上；图块 width 百分比重算于更窄内容宽，不会溢出。 */
+:is(.prdr-single, .prdr-spread, .prdr-measure) .prdr-blocks > :is(p, .prdr-quote, figure) { padding-left: 14px; }
+/* 列表也退 14px（加在 ul 上）：这样圆点落在段落文字同一条线上，两列对齐。
+ * 列表文字因 li 自身 16px 内边距再往后一格——这是列表本来的样式，不是层级。
+ * 注：上面那条不列 li —— li 永远被 ul 包裹，不是 .prdr-blocks 的直接子元素，写上去也不命中。 */
+:is(.prdr-single, .prdr-spread, .prdr-measure) .prdr-blocks > ul { padding-left: 14px; }
 /* 配图页：图片自适应页宽/页高，不溢出（无 padding 的 flex 约束容器，保证 max-height:100% 链精确） */
 .prdr-page-fig-fill {
   flex: 1; min-height: 0; padding: 0; margin: 8px 0;

@@ -123,6 +123,13 @@ const SHAPE_COLORS: { key: SnapShapeColor; label: string }[] = [
 const VIEWPORT_OPTIONS = [1440, 1280, 1024, 768, 390].map(w => ({ value: w, label: `${w}px` }))
 const WIDTH_OPTIONS = [100, 75, 50].map(w => ({ value: w, label: `${w}%` }))
 
+/**
+ * 打开快照弹窗时默认选中的业务系统：廣告推薦系統（`sys_menu.system_code='ads'`）。
+ * 需求文档绝大多数写在广告域，默认落到本域可省掉一次系统切换；
+ * 当前账号没有 ads 菜单权限时（目录里没有该分组）自动回落到分组列表的第一项。
+ */
+const DEFAULT_SYSTEM_CODE = 'ads'
+
 let shapeSeq = 0
 const nextShapeId = () => `sh-${Date.now().toString(36)}-${++shapeSeq}`
 
@@ -229,12 +236,14 @@ export default function PageSnapshotModal({ open, sectionTitle, target, onClose,
     }
   }, [open])
 
-  /* 目录就绪后默认选中第一个系统的第一张菜单页，iframe 立即有真实内容 */
+  /* 目录就绪后默认选中廣告推薦系統的第一张菜单页，iframe 立即有真实内容；
+   * 该系统一个菜单都没授权时（目录里没有该分组）回落到第一个有内容的分组 */
   useEffect(() => {
     if (!open || didInitRouteRef.current || catalog.length === 0) return
     didInitRouteRef.current = true
-    setSysCode(catalog[0].code)
-    setSrcRoute(catalog[0].entries[0].path)
+    const group = catalog.find(g => g.code === DEFAULT_SYSTEM_CODE && g.entries.length > 0) ?? catalog[0]
+    setSysCode(group.code)
+    setSrcRoute(group.entries[0].path)
   }, [open, catalog])
 
   /* 轮询 iframe 实际路由（用户在预览内自由导航时同步地址标签与菜单高亮）。
