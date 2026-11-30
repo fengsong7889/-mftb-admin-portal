@@ -56,7 +56,14 @@ function renderBlockNode(block: PrdBlock, inner: ReactNode, key: string, onImgLo
   switch (block.type) {
     case 'h3': return <h3 key={key} data-block-id={block.id}>{inner}</h3>
     case 'p': return <p key={key} data-block-id={block.id}>{inner}</p>
-    case 'li': return <ul key={key}><li data-block-id={block.id}>{inner}</li></ul>
+    case 'li': {
+      // 列表块标记由 block.listKind 决定（新增时可选有序/无序）；缺省 ul 兼容存量。
+      // 有序编号用 .prdr-blocks 容器级 counter：连续的 ol 块续号，被其他块打断才重新从 1 起。
+      const ordered = block.listKind === 'ol'
+      return ordered
+        ? <ol key={key} className="prdr-list-ol"><li data-block-id={block.id}>{inner}</li></ol>
+        : <ul key={key}><li data-block-id={block.id}>{inner}</li></ul>
+    }
     case 'quote': return <div key={key} className="prdr-quote" data-block-id={block.id}>{inner}</div>
     case 'image': return (
       <figure key={key} className="prdr-block-figure" style={{ width: `${block.width ?? 100}%` }}>
@@ -86,7 +93,8 @@ interface SelectPop {
 function renderMarkedText(block: PrdBlock, anns: PrdAnnotation[], flashMark: string | null, onMark: (annId: string) => void) {
   const segs = anns.flatMap(a => a.segments.filter(s => s.blockId === block.id).map(s => ({ ...s, annId: a.id })))
   const fmts = normalizeFormats(block.formats ?? [], block.text.length)
-  const lists = normalizeLists(block.lists ?? [], block.text.length)
+  // li 块的标记是块级（listKind），行内 lists 不再叠加前缀，否则一个列表项会出现双重标记
+  const lists = block.type === 'li' ? [] : normalizeLists(block.lists ?? [], block.text.length)
   if (segs.length === 0 && fmts.length === 0 && lists.length === 0) return block.text
   const sorted = boundaryPoints(block.text.length, [...segs, ...fmts])
   const lines: { start: number; end: number; nodes: ReactNode[] }[] = []

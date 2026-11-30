@@ -30,6 +30,9 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -56,6 +59,7 @@ class DocPrdBookIntegrationTest {
 
     @Autowired private DocPrdBookService book;
     @Autowired private DocPrdAnnotationService annotations;
+    @Autowired private DocPrdAssetService assets;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private SysUserMapper users;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -63,6 +67,8 @@ class DocPrdBookIntegrationTest {
     private String marker;
     private String productCode;
     private String categoryCode;
+    /** 本用例自己插入的资产行：断言失败也要清，否则测试库会堆垃圾 */
+    private final List<Long> createdAssetIds = new java.util.ArrayList<>();
 
     @BeforeEach void fixture() {
         SysUser admin = users.selectList(null).stream()
@@ -99,6 +105,11 @@ class DocPrdBookIntegrationTest {
             jdbc.update("DELETE FROM doc_prd_product WHERE code=?", productCode);
         }
         jdbc.update("DELETE FROM doc_prd_audit_event WHERE detail LIKE ?", "%" + marker + "%");
+        // 资产行按自增 id 清（original_name 不一定带 marker，断言失败时也必须回收）
+        if (!createdAssetIds.isEmpty()) {
+            jdbc.update("DELETE FROM doc_prd_asset WHERE id IN (" + placeholders(createdAssetIds) + ")",
+                    createdAssetIds.toArray());
+        }
         jdbc.update("DELETE FROM doc_prd_asset WHERE original_name LIKE ?", marker + "%");
         jdbc.update("DELETE FROM doc_prd_category WHERE code=?", categoryCode);
         SecurityContextHolder.clearContext();
@@ -148,6 +159,33 @@ class DocPrdBookIntegrationTest {
     }
 
     /* ────────────────── 并发与状态机 ────────────────── */
+
+    /**
+     * li 块的块级标记（listKind）：ol/ul 必须原样存活过规范化（阅读页据此还原编号/圆点）；
+     * 非法值拒；非 li 块丢弃该字段——标记是块类型属性，不是通用字段。
+     */
+    @Test void listBlockKindSurvivesNormalizationAndRejectsIllegalValues() {
+        VersionDetail v = book.createVersion(new VersionCreate(
+                productCode, "V4.0.0", "列表標記", "", "feature", null, json("""
+                        [{"id":"s","title":"T","caption":"","blocks":[
+                          {"id":"o1","type":"li","text":"甲","listKind":"ol"},
+                          {"id":"o2","type":"li","text":"乙","listKind":"ol"},
+                          {"id":"u1","type":"li","text":"丙"},
+                          {"id":"p1","type":"p","text":"丁","listKind":"ol"}]}]
+                        """)));
+        var blocks = v.sections().get(0).path("blocks");
+        assertEquals("ol", blocks.get(0).path("listKind").asText());
+        assertEquals("ol", blocks.get(1).path("listKind").asText());
+        // 缺省不写字段（阅读页按 ul 渲染）；非 li 块丢弃块级标记
+        assertEquals("", blocks.get(2).path("listKind").asText());
+        assertEquals("", blocks.get(3).path("listKind").asText());
+
+        BusinessException bad = assertThrows(BusinessException.class, () -> book.saveDraft(v.id(),
+                new DraftSave("非法標記", json("""
+                        [{"id":"s","title":"T","caption":"","blocks":[{"id":"o1","type":"li","text":"甲","listKind":"decimal"}]}]
+                        """), v.rowVersion())));
+        assertEquals(400, bad.getCode());
+    }
 
     @Test void draftSaveUsesOptimisticLockAndPublishedSnapshotIsImmutable() {
         VersionDetail v = book.createVersion(new VersionCreate(
@@ -248,7 +286,39 @@ class DocPrdBookIntegrationTest {
                 Integer.class, created.id()));
     }
 
+    /**
+     * 资产「库里有行、盘上无文件」必须被识别为不可恢复（410）。
+     * <p>生产事故形态：本地对象存储落在容器可写层，镜像滚动洗掉文件后，
+     * storage.open 的 IllegalStateException 会被全局处理器包成 HTTP 200 + JSON，
+     * 前端 {@code <img>} 只报 net::ERR_* 看不到任何状态码——本用例钉住不能再退回到那个形态。
+     */
+    @Test void assetWithMissingFileIsReportedAsGoneNotSilentlyBroken() {
+        long uid = ((SysUser) SecurityContextHolder.getContext().getAuthentication().getDetails()).getId();
+        String sha = HexFormat.of().formatHex(sha256("PRDIT-missing-file-" + marker));
+        String objectKey = "prd/" + sha + ".png";
+        // sha256 列有唯一键，所以用内容杂凑回取 id（INSERT ... LAST_INSERT_ID 不能走 queryForObject）
+        jdbc.update("INSERT INTO doc_prd_asset(sha256,object_key,original_name,mime,size_bytes,source,status,storage_provider,uploaded_by) "
+                        + "VALUES(?,?,?,?,?,2,1,'local',?)",
+                sha, objectKey, "missing.png", "image/png", 1234L, uid);
+        Long id = jdbc.queryForObject("SELECT id FROM doc_prd_asset WHERE sha256=?", Long.class, sha);
+        assertNotNull(id);
+        createdAssetIds.add(id);
+
+        BusinessException grant = assertThrows(BusinessException.class, () -> assets.grant(id));
+        assertEquals(410, grant.getCode());
+        assertTrue(grant.getMessage().contains("已遺失"), "文案要能让前端区分「已丢」与「暂时取不到」: " + grant.getMessage());
+        assertThrows(BusinessException.class, () -> assets.openAuthenticated(id));
+    }
+
     /* ────────────────── 内部工具 ────────────────── */
+
+    private static byte[] sha256(String text) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     private java.util.List<String> runConcurrently(int threads, java.util.function.IntFunction<String> task) throws Exception {
         // 工作线程拿不到 ThreadLocal 的登录态，必须显式把当前认证带进去，否则服务层按未认证 401 拒掉

@@ -13,7 +13,7 @@
  * 保证界面全链路仍可操作。旧广告 PRD 库（docPrdLibrary + doc_ad_prd 表）已于 2026-11 整体下线。
  */
 import dayjs from 'dayjs'
-import type { PrdInlineFormat, PrdListLine } from './inlineFormat'
+import type { PrdInlineFormat, PrdListKind, PrdListLine } from './inlineFormat'
 
 /* ── 契约 ── */
 
@@ -39,6 +39,9 @@ export interface PrdBlock {
   formats?: PrdInlineFormat[]
   /** 文本块列表行（有序编号/无序圆点）：行区间旁路存储，阅读页还原编号前缀 */
   lists?: PrdListLine[]
+  /** li 块级标记：有序编号（ol）/ 无序圆点（ul），新增列表块时选定并持久化；
+   *  缺省 ul 兼容存量。与行内 lists 互斥：li 块只认块级标记，避免双重前缀 */
+  listKind?: PrdListKind
 }
 
 export type PrdFigureKind =

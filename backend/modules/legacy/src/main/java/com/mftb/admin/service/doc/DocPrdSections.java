@@ -181,6 +181,15 @@ public final class DocPrdSections {
 
         out.set("formats", normalizeFormats(node.get("formats"), length));
         out.set("lists", normalizeLists(node.get("lists"), length));
+        // li 块的块级标记（新增列表块时选定的有序/无序）：只认 ol/ul；
+        // 其他块类型丢弃该字段，避免残留字段误导阅读页；缺省即 ul（兼容存量）
+        if ("li".equals(type)) {
+            String listKind = optText(node, "listKind", 8);
+            if (listKind != null && !listKind.isEmpty()) {
+                if (!LIST_KINDS.contains(listKind)) throw new BusinessException(400, "列表塊類型僅支援 ol / ul");
+                out.put("listKind", listKind);
+            }
+        }
         return out;
     }
 

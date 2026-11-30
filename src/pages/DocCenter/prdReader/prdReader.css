@@ -363,13 +363,24 @@
   margin: 6px 0 14px; font-size: 20px; font-weight: 700; color: var(--text-1);
   padding-bottom: 12px; border-bottom: 2px solid var(--brand); line-height: 1.4;
 }
-.prdr-blocks { font-size: 14px; line-height: 1.95; color: var(--text-1); }
+.prdr-blocks { font-size: 14px; line-height: 1.95; color: var(--text-1); counter-reset: prdr-blk-ol; }
 .prdr-blocks h3 { font-size: 15px; font-weight: 600; margin: 18px 0 8px; color: var(--text-1); display: flex; align-items: center; gap: 8px; }
 .prdr-blocks h3::before { content: ''; width: 6px; height: 6px; border-radius: 2px; background: var(--brand-hover); flex: none; }
 .prdr-blocks p { margin: 8px 0; }
 .prdr-blocks ul { margin: 8px 0; padding: 0; list-style: none; }
 .prdr-blocks li { margin: 6px 0; padding-left: 16px; position: relative; }
 .prdr-blocks li::before { content: ''; position: absolute; left: 2px; top: 12px; width: 5px; height: 5px; border-radius: 50%; background: var(--brand-hover); }
+/* 有序列表块：编号取代圆点，gutter 与 ul 同宽（段落/列表同列约定）。
+ * counter 挂在 .prdr-blocks 容器：连续 ol 块续号，被其他块打断才重新从 1 起
+ * （counter-reset 写在非 ol 的直接子块上，作用域覆盖其后兄弟）。 */
+.prdr-blocks ol.prdr-list-ol { margin: 8px 0; padding: 0; list-style: none; }
+.prdr-blocks ol.prdr-list-ol > li { counter-increment: prdr-blk-ol; }
+.prdr-blocks ol.prdr-list-ol > li::before {
+  content: counter(prdr-blk-ol) '.'; position: absolute; left: 0; top: 0;
+  width: auto; height: auto; border-radius: 0; background: none;
+  color: var(--text-2); font-size: 12.5px; line-height: inherit; font-variant-numeric: tabular-nums;
+}
+.prdr-blocks > :not(ol.prdr-list-ol) { counter-reset: prdr-blk-ol; }
 .prdr-quote {
   background: var(--warning-soft); border-left: 3px solid var(--warning);
   border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 12px 0;
@@ -446,6 +457,8 @@
  * 列表文字因 li 自身 16px 内边距再往后一格——这是列表本来的样式，不是层级。
  * 注：上面那条不列 li —— li 永远被 ul 包裹，不是 .prdr-blocks 的直接子元素，写上去也不命中。 */
 :is(.prdr-single, .prdr-spread, .prdr-measure) .prdr-blocks > ul { padding-left: 14px; }
+/* 有序列表块与 ul 同一缩进档：编号落在圆点同一条基准线上 */
+:is(.prdr-single, .prdr-spread, .prdr-measure) .prdr-blocks ol.prdr-list-ol { margin: 0 0 14px; padding-left: 14px; }
 /* 配图页：图片自适应页宽/页高，不溢出（无 padding 的 flex 约束容器，保证 max-height:100% 链精确） */
 .prdr-page-fig-fill {
   flex: 1; min-height: 0; padding: 0; margin: 8px 0;
@@ -691,6 +704,55 @@
 .prdr-edit-block-row { display: flex; align-items: flex-start; gap: 6px; }
 .prdr-edit-block-row .ant-input { flex: 1; min-width: 0; }
 .prdr-edit-block-body { flex: 1; min-width: 0; }
+/* 块排序操作簇：拖拽 grip + 上移/下移 + 删除，与章节导航同一套 24px 紧凑图标按钮 */
+.prdr-edit-block-ops { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.prdr-edit-block-ops .ant-btn { width: 24px; height: 24px; padding: 0; }
+.prdr-edit-block-grip {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 24px; border-radius: 6px; cursor: grab; color: var(--text-4);
+}
+.prdr-edit-block-grip:hover { color: var(--brand); background: var(--surface-hover); }
+.prdr-edit-block-grip:active { cursor: grabbing; }
+/* 拖拽反馈：被拖块半透明，落点以品牌色横线指示（上缘=插到前，下缘=插到后） */
+.prdr-edit-block-row.is-dragging, .prdr-edit-img-block.is-dragging, .prdr-edit-img-row.is-dragging { opacity: .45; }
+.prdr-edit-block-row.is-drop-before, .prdr-edit-img-block.is-drop-before, .prdr-edit-img-row.is-drop-before { box-shadow: 0 -2px 0 0 var(--brand); }
+.prdr-edit-block-row.is-drop-after, .prdr-edit-img-block.is-drop-after, .prdr-edit-img-row.is-drop-after { box-shadow: 0 2px 0 0 var(--brand); }
+.prdr-add-caret { font-size: 10px; color: var(--text-3); }
+/* 表格块编辑态：矩形网格 + 行/列手柄（上限与后端 DocPrdSections 校验同源） */
+.prdr-edit-table-block {
+  display: flex; flex-direction: column; gap: 6px;
+  border: 1px dashed var(--border-1); border-radius: 8px; padding: 8px;
+}
+.prdr-edit-table-foot { display: flex; align-items: center; gap: 6px; }
+.prdr-edit-table-foot .prdr-edit-table-note { flex: 1; }
+.prdr-te { display: flex; flex-direction: column; gap: 4px; }
+.prdr-te-row { display: grid; gap: 4px; align-items: stretch; }
+.prdr-te-gutter { display: inline-flex; align-items: center; gap: 2px; }
+.prdr-te-btn {
+  width: 19px; height: 22px; padding: 0; border: 0; border-radius: 5px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; color: var(--text-4); font-size: 12px; line-height: 1;
+}
+.prdr-te-btn:hover:not(:disabled) { background: var(--surface-hover); color: var(--brand); }
+.prdr-te-btn:disabled { opacity: .35; cursor: not-allowed; }
+.prdr-te-cell {
+  width: 100%; min-width: 0; box-sizing: border-box;
+  border: 1px solid var(--border-3); border-radius: 6px; background: var(--surface-2);
+  color: var(--text-1); padding: 5px 8px; font-size: 12.5px; line-height: 1.6; outline: none;
+}
+.prdr-te-cell:focus { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
+.prdr-te-head .prdr-te-cell { background: var(--surface-3); color: var(--text-2); font-weight: 600; }
+.prdr-te-empty-tip { font-size: 12px; color: var(--text-3); }
+/* 表格尺寸浮层：hover 网格快选（8×8 内）+ 行列 stepper（上限对齐后端 50 行 / 20 列） */
+.prdr-tsp { display: flex; flex-direction: column; gap: 10px; width: 208px; }
+.prdr-tsp-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+.prdr-tsp-cell {
+  height: 17px; padding: 0; border: 1px solid var(--border-3); border-radius: 3px;
+  background: var(--surface-2); cursor: pointer;
+}
+.prdr-tsp-cell.is-on { background: var(--brand-soft); border-color: var(--brand); }
+.prdr-tsp-label { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.prdr-tsp-rows { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); }
 
 /* 段落轻量富文本：紧凑工具栏 + 自适应高度编辑区（无上限、无内部滚动） */
 .prdr-rte {
@@ -750,6 +812,16 @@
 }
 .prdr-rte-input > div[data-list='ul'] { padding-left: 24px; position: relative; }
 .prdr-rte-input > div[data-list='ul']::before { content: '•'; position: absolute; left: 8px; top: 0; color: var(--brand); }
+/* 块级列表（li 块）：首行一个标记、续行仅缩进——与阅读页「一个 li 块 = 一个列表项」同语义；
+ * 几何参数与上面行级标记完全一致，p↔li 切换时视觉不跳 */
+.prdr-rte-input[data-blocklist] > div { position: relative; }
+.prdr-rte-input[data-blocklist='ol'] > div { padding-left: 28px; }
+.prdr-rte-input[data-blocklist='ul'] > div { padding-left: 24px; }
+.prdr-rte-input[data-blocklist='ol'] > div:first-child::before {
+  content: '1.'; position: absolute; left: 6px; top: 0;
+  color: var(--text-2); font-variant-numeric: tabular-nums;
+}
+.prdr-rte-input[data-blocklist='ul'] > div:first-child::before { content: '•'; position: absolute; left: 8px; top: 0; color: var(--brand); }
 /* 阅读页行内字号档位（颜色/加粗/下划线走内联令牌样式） */
 .prdr-fs-sm { font-size: 0.85em; }
 .prdr-fs-lg { font-size: 1.18em; }

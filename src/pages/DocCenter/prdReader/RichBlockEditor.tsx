@@ -18,10 +18,12 @@
  * - 高度随内容自适应（无上限、无内部滚动条），长段落完整展开。
  */
 import { useEffect, useRef, useState } from 'react'
-import { Tooltip } from 'antd'
+import { Popover, Tooltip } from 'antd'
 import {
-  BoldOutlined, OrderedListOutlined, UnderlineOutlined, UnorderedListOutlined,
+  BoldOutlined, OrderedListOutlined, TableOutlined, UnderlineOutlined, UnorderedListOutlined,
 } from '@ant-design/icons'
+import { TableSizePicker } from './PrdTableEditor'
+import type { TableSize } from './prdTable'
 import {
   INLINE_COLOR_META, INLINE_SIZE_META,
   activeLineList, activeMark, applyMark, buildEditableFragment, pasteLines, serializeEditable, splitLine, toggleLineList,
@@ -34,6 +36,13 @@ interface RichBlockEditorProps {
   lists?: PrdListLine[]
   onChange: (text: string, formats: PrdInlineFormat[], lists: PrdListLine[]) => void
   placeholder?: string
+  /** 块级列表模式（li 块）：整块一个标记，工具栏 ol/ul 变为「块类型」单选；
+   *  行内 lists 不再生效（DOM 不写 data-list，序列化自然为空） */
+  blockListKind?: PrdListKind
+  onBlockListKind?: (kind: PrdListKind) => void
+  /** 传入时工具栏尾部出现「插入表格」：在本块正下方新增空表格块（不转换当前块，
+   *  批注偏移与行内区间因此零感知）；仅段落/列表传 */
+  onInsertTable?: (size: TableSize) => void
 }
 
 interface ActiveState {
@@ -46,10 +55,12 @@ interface ActiveState {
 
 const EMPTY_ACTIVE: ActiveState = { b: false, u: false, color: null, size: null, list: null }
 
-export default function RichBlockEditor({ value, formats, lists, onChange, placeholder }: RichBlockEditorProps) {
+export default function RichBlockEditor({ value, formats, lists, onChange, placeholder, blockListKind, onBlockListKind, onInsertTable }: RichBlockEditorProps) {
   const editRef = useRef<HTMLDivElement | null>(null)
   const lastTextRef = useRef<string | null>(null)
   const [active, setActive] = useState<ActiveState>(EMPTY_ACTIVE)
+  const [tablePickerOpen, setTablePickerOpen] = useState(false)
+  const blockMode = blockListKind != null
 
   const emit = () => {
     const el = editRef.current
@@ -73,7 +84,7 @@ export default function RichBlockEditor({ value, formats, lists, onChange, place
       u: activeMark(el, 'u') === '1',
       color: activeMark(el, 'color'),
       size: activeMark(el, 'size'),
-      list: activeLineList(el),
+      list: blockMode ? blockListKind : activeLineList(el),
     })
   }
 
@@ -83,9 +94,18 @@ export default function RichBlockEditor({ value, formats, lists, onChange, place
     if (!el) return
     if (lastTextRef.current === value) return
     lastTextRef.current = value
-    el.replaceChildren(buildEditableFragment(value, formats ?? [], lists ?? []))
+    el.replaceChildren(buildEditableFragment(value, formats ?? [], blockMode ? [] : (lists ?? [])))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value])
+  }, [value, blockMode])
+
+  /* 块级列表标记只写在根节点 data-blocklist：首行一个标记、续行仅缩进，
+   * 与阅读页「一个 li 块 = 一个列表项」同语义；切换类型无需重建 DOM（保光标） */
+  useEffect(() => {
+    const el = editRef.current
+    if (!el) return
+    if (blockMode) el.dataset.blocklist = blockListKind
+    else delete el.dataset.blocklist
+  }, [blockMode, blockListKind])
 
   /* 选区变化 → 工具栏高亮跟随 */
   useEffect(() => {
@@ -102,6 +122,12 @@ export default function RichBlockEditor({ value, formats, lists, onChange, place
     refreshActive()
   }
   const applyList = (kind: PrdListKind) => {
+    if (blockMode) {
+      onBlockListKind?.(kind)
+      // 块级类型即权威值：prop 回流是异步的，高亮必须立即跟随，否则选中态停在旧类型
+      setActive(a => ({ ...a, list: kind }))
+      return
+    }
     const el = editRef.current
     if (!el) return
     if (toggleLineList(el, kind)) emit()
@@ -121,12 +147,12 @@ export default function RichBlockEditor({ value, formats, lists, onChange, place
             <UnderlineOutlined />
           </button>
         </Tooltip>
-        <Tooltip title="有序編號（1. 2. 3.）：按行編號，回車自動續號">
+        <Tooltip title={blockMode ? '整塊設為有序編號列表（1.）' : '有序編號（1. 2. 3.）：按行編號，回車自動續號'}>
           <button type="button" aria-label="有序編號" className={`prdr-rte-btn${active.list === 'ol' ? ' is-on' : ''}`} onClick={() => applyList('ol')}>
             <OrderedListOutlined />
           </button>
         </Tooltip>
-        <Tooltip title="無序圓點（•）：按行加圓點前綴">
+        <Tooltip title={blockMode ? '整塊設為無序圓點列表（•）' : '無序圓點（•）：按行加圓點前綴'}>
           <button type="button" aria-label="無序圓點" className={`prdr-rte-btn${active.list === 'ul' ? ' is-on' : ''}`} onClick={() => applyList('ul')}>
             <UnorderedListOutlined />
           </button>
@@ -158,6 +184,28 @@ export default function RichBlockEditor({ value, formats, lists, onChange, place
             </Tooltip>
           ))}
         </span>
+        {onInsertTable && (
+          <>
+            <span className="prdr-rte-sep" />
+            {/* 浮层渲染在 portal 里，不受工具栏 mousedown preventDefault 影响；
+                必须 destroyOnHidden：否则关闭后内容仍挂在 DOM，其 onOk 闭包带着旧块 id，
+                隐藏实例与可见实例同时存在时插入会落错位置（实测过） */}
+            <Popover
+              open={tablePickerOpen}
+              onOpenChange={setTablePickerOpen}
+              trigger="click"
+              placement="bottomRight"
+              destroyOnHidden
+              content={<TableSizePicker onOk={size => { setTablePickerOpen(false); onInsertTable(size) }} />}
+            >
+              <Tooltip title="在此塊下方插入表格">
+                <button type="button" aria-label="插入表格" className="prdr-rte-btn">
+                  <TableOutlined />
+                </button>
+              </Tooltip>
+            </Popover>
+          </>
+        )}
       </div>
       <div
         ref={editRef}
