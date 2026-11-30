@@ -452,7 +452,7 @@ public class AdAlgorithmServiceImpl implements AdAlgorithmService {
         entity.setAlgoName(request.getAlgoName());
         entity.setAlgoType(request.getAlgoType());
         entity.setBrand(request.getBrand());
-        entity.setChannel(request.getChannel());
+        entity.setChannel(resolveLegacyChannel(request.getChannel(), params));
         entity.setPlacementInterface(request.getPlacementInterface());
         entity.setSlotCount(request.getSlotCount());
         entity.setParams(params == null ? null : AdStarAlgorithmParams.encode(params));
@@ -460,6 +460,21 @@ public class AdAlgorithmServiceImpl implements AdAlgorithmService {
             entity.setStatus(request.getStatus());
         }
         entity.setRemark(request.getRemark());
+    }
+
+    private static final int LEGACY_GROUP_BUY_CHANNEL = 4;
+    private static final int LEGACY_DELIVERY_CHANNEL = 1;
+
+    /** 版本化 params 声明业务线时，channel 遗留列镜像该真值（团购=4，外卖=1）：
+     *  算法库团购/外卖 Tab 的存量列表仍按 channel 划分，不镜像会让新建记录在团购 Tab 静默消失、
+     *  并泄漏进外卖 Tab；未声明业务线的扁平记录保持前端传值。 */
+    static Integer resolveLegacyChannel(Integer requested, Map<String, Object> params) {
+        if (params != null && params.get("applicableBusinessTypes") instanceof java.util.Collection<?> businesses
+                && !businesses.isEmpty()) {
+            if (businesses.contains(2)) return LEGACY_GROUP_BUY_CHANNEL;
+            if (businesses.contains(1)) return LEGACY_DELIVERY_CHANNEL;
+        }
+        return requested;
     }
 
     /**

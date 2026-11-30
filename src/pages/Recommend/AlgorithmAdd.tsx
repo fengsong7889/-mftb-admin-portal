@@ -6,7 +6,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeftOutlined, SaveOutlined, AppstoreOutlined, PlusOutlined, DeleteOutlined, QuestionCircleOutlined, ShopOutlined } from '@ant-design/icons'
 import AlgorithmSection from './AlgorithmForm/AlgorithmSection'
 import MerchantStatusFields, { ConsistencyCheckField } from './AlgorithmForm/MerchantStatusFields'
-import { AlgorithmType, AppType, APP_OPTIONS } from '@mftb/contracts/recommendConstants'
+import { AlgorithmType, AppType, RecommendChannel, APP_OPTIONS } from '@mftb/contracts/recommendConstants'
 import dayjs from 'dayjs'
 import { fetchAdAlgorithmDetail, createAdAlgorithm, updateAdAlgorithm, appTypeToBrand, brandToAppType, type AdAlgorithmRequest } from '@/api/adPromotion'
 import OrganicTrafficScoreConfig from './OrganicTrafficScoreConfig'
@@ -695,6 +695,8 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
         algoName: values.name,
         algoType: Number(algorithmTypeParam),
         brand: appTypeToBrand(values.brand),
+        // 团购星星门店算法仍是旧扁平表单（params 无业务线协议字段），显式携带遗留频道避免在团购 Tab 静默丢失
+        ...(selectedAlgorithmType === AlgorithmType.INVINCIBLE_STAR && searchParams.get('tab') === 'groupBuy' ? { channel: RecommendChannel.GROUP_BUY } : {}),
         params: {
           presaleMode,
           continuousPurchase,
