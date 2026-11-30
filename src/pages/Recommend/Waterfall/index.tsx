@@ -27,6 +27,7 @@ import { useColumnConfig } from '@/hooks/useColumnConfig'
 import { useCardOrder } from '@/hooks/useCardOrder'
 import { HERO_CARD_STYLES, renderHeroMark, AD_TYPE_ICON } from '../../_shared/ad-promotion/heroCardStyles'
 import AdPromotionDescription from '../../_shared/ad-promotion/AdPromotionDescription'
+import { TIME_SLOT_AD_LABEL_KEY } from '../../_shared/ad-promotion/types'
 
 /** 投流廣告：後端業務頻道碼(1/2/3) → 列表行業務頻道值 */
 const TRAFFIC_CODE_TO_BIZ: Record<number, string> = {
@@ -224,7 +225,7 @@ export default function Waterfall() {
     [AlgorithmType.GOLD_AD]: t('algorithm.typeGoldAd'),
     [AlgorithmType.GOLDEN_SIGNBOARD]: t('algorithm.typeGoldenSignboard'),
     [AlgorithmType.PRODUCT_PROMO]: t('algorithm.typeProductPromo'),
-    [AlgorithmType.TIME_SLOT_AD]: t('algorithm.typeTimeSlotAd'),
+    [AlgorithmType.TIME_SLOT_AD]: t(TIME_SLOT_AD_LABEL_KEY),
   }
 
   /** 展示頁面映射（依赖 t，定义在组件内以便响应语言切换） */

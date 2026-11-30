@@ -20,6 +20,14 @@ import {
 import { DELIVERY_CARD_TYPES, GROUP_BUY_CARD_TYPES } from '../_shared/ad-promotion/adPromotionConstants'
 import { AdPromotionCardList } from '../_shared/ad-promotion/AdPromotionCardList'
 import { AdPromotionPageHeader } from '../_shared/ad-promotion/AdPromotionPageHeader'
+import { TIME_SLOT_AD_LABEL_KEY } from '../_shared/ad-promotion/types'
+
+// 仅覆盖广告销售菜单的展示名，name 继续用于路由参数与订单筛选。
+const AD_SALES_TYPE_CONFIGS = RECOMMEND_TYPE_CONFIGS.map(config => (
+  config.type === AlgorithmType.TIME_SLOT_AD
+    ? { ...config, labelKey: TIME_SLOT_AD_LABEL_KEY }
+    : config
+))
 
 // 根据URL参数计算初始状态
 const getInitialState = (searchParams: URLSearchParams) => {
@@ -125,6 +133,7 @@ export default function AdSales() {
       <AdPromotionPageHeader
         currentStep={currentStep}
         selectedAlgorithmType={selectedAlgorithmType}
+        selectedLabelKey={AD_SALES_TYPE_CONFIGS.find(c => c.type === selectedAlgorithmType)?.labelKey}
         onGoBack={handleGoBack}
         onViewOrders={() => {
           const typeName = RECOMMEND_TYPE_CONFIGS.find(c => c.type === selectedAlgorithmType)?.name || ''
@@ -145,7 +154,7 @@ export default function AdSales() {
                 label: t('deliveryTab'),
                 children: (
                   <AdPromotionCardList
-                    configs={RECOMMEND_TYPE_CONFIGS.filter(config => DELIVERY_CARD_TYPES.includes(config.type))}
+                    configs={AD_SALES_TYPE_CONFIGS.filter(config => DELIVERY_CARD_TYPES.includes(config.type))}
                     cardOrder={deliveryCardOrder}
                     selectedAlgorithmType={selectedAlgorithmType}
                     onCardClick={(config) => navigate(buildCardUrl(config.name))}
@@ -160,7 +169,7 @@ export default function AdSales() {
                 label: t('groupBuyTab'),
                 children: (
                   <AdPromotionCardList
-                    configs={RECOMMEND_TYPE_CONFIGS.filter(config => GROUP_BUY_CARD_TYPES.includes(config.type))}
+                    configs={AD_SALES_TYPE_CONFIGS.filter(config => GROUP_BUY_CARD_TYPES.includes(config.type))}
                     cardOrder={groupBuyCardOrder}
                     selectedAlgorithmType={selectedAlgorithmType}
                     onCardClick={(config) => navigate(buildCardUrl(config.name))}

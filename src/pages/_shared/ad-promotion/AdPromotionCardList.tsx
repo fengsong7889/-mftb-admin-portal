@@ -53,7 +53,7 @@ export function AdPromotionCardList({
         >
           <div className="algo-card-inner" style={hero ? { background: hero.gradient } : undefined}>
             <div className="algo-card-icon">{hero ? renderHeroMark(config.type) : config.icon}</div>
-            <h3 className="algo-card-title">{config.name}</h3>
+            <h3 className="algo-card-title">{config.labelKey ? t(config.labelKey) : config.name}</h3>
             <AdPromotionDescription type={config.type} />
             <div className="algo-card-tag">
               {!config.enabled && (

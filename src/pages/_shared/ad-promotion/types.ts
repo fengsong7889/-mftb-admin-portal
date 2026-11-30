@@ -52,6 +52,7 @@ export interface InventoryItem {
 export interface RecommendTypeConfig {
   type: AlgorithmType
   name: string
+  labelKey?: string           // 卡片展示名翻译键；name 继续用于路由参数与订单筛选
   icon: string
   enabled: boolean                // 是否已开放购买
 }
@@ -82,6 +83,9 @@ export function generateTimeSlotDefs(slotStatuses: TimeSlotStatus[]): TimeSlotDe
   }
   return defs
 }
+
+/** 时段推荐在广告销售与销售定价中的展示名翻译键；业务 name 保持不变 */
+export const TIME_SLOT_AD_LABEL_KEY = 'recommend:timeSlotAdName'
 
 /** 推荐类型卡片配置（全集，各页面按需过滤） */
 export const RECOMMEND_TYPE_CONFIGS: RecommendTypeConfig[] = [

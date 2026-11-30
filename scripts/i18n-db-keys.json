@@ -16423,6 +16423,7 @@
 "recommend.tagDecay.userGroup",
 "recommend.targetObjectLabel",
 "recommend.thenAfterInterval",
+"recommend.timeSlotAdName",
 "recommend.timerLabel",
 "recommend.trafficBoostTimesUnit",
 "recommend.trafficCfg.addRow",

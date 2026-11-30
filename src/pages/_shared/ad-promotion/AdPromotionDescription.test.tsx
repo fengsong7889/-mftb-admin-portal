@@ -14,6 +14,9 @@ import zhTW from '@/i18n/locales/zh-TW.json'
 import zhCN from '@/i18n/locales/zh-CN.json'
 import en from '@/i18n/locales/en.json'
 import AdPromotionDescription from './AdPromotionDescription'
+import { AdPromotionCardList } from './AdPromotionCardList'
+import { TIME_SLOT_AD_LABEL_KEY, type RecommendTypeConfig } from './types'
+import type { useCardOrder } from '@/hooks/useCardOrder'
 
 const CASES = [
   [AlgorithmType.INVINCIBLE_STAR, 'descInvincibleStar'],
@@ -28,7 +31,11 @@ const CASES = [
   [AlgorithmType.POPULAR_MERCHANT_KA, 'descPopularMerchant'],
   [AlgorithmType.TIME_SLOT_AD, 'descTimeSlotAd'],
 ] as const
-const resources = { 'zh-TW': { translation: zhTW }, 'zh-CN': { translation: zhCN }, en: { translation: en } }
+const resources = {
+  'zh-TW': { translation: zhTW, recommend: zhTW.recommend },
+  'zh-CN': { translation: zhCN, recommend: zhCN.recommend },
+  en: { translation: en, recommend: en.recommend },
+}
 
 describe('广告卡片共用双行文案', () => {
   it.each(CASES)('广告 %s 使用既有键 %s，真实切换三语仍保持两段完整文案', async (type, key) => {
@@ -50,5 +57,42 @@ describe('广告卡片共用双行文案', () => {
     expect(zhCN.algorithm.descTimeSlotAd).toBe('覆盖五个餐饮时段\n按时段触达用餐客群')
     const copy = CASES.map(([, key]) => zhCN.algorithm[key]).join('\n')
     expect(copy).not.toMatch(/无视区域|品质认证|免费高曝光|拉满|老客流/)
+  })
+})
+
+describe('广告销售卡片展示名', () => {
+  it('时段推荐使用专用短名称键并随语言切换', async () => {
+    const i18n = createInstance()
+    await i18n.use(initReactI18next).init({ lng: 'zh-TW', resources, fallbackLng: 'en', interpolation: { escapeValue: false } })
+    const config: RecommendTypeConfig = {
+      type: AlgorithmType.TIME_SLOT_AD,
+      name: '時段推薦廣告',
+      labelKey: TIME_SLOT_AD_LABEL_KEY,
+      icon: '',
+      enabled: true,
+    }
+    const cardOrder = {
+      sortCards: (items: unknown[]) => items,
+      getDragProps: () => ({}),
+    } as unknown as ReturnType<typeof useCardOrder>
+    const renderCard = () => (
+      <I18nextProvider i18n={i18n}>
+        <AdPromotionCardList
+          configs={[config]}
+          cardOrder={cardOrder}
+          selectedAlgorithmType={null}
+          onCardClick={() => {}}
+          onViewOrders={() => {}}
+          onBuy={() => {}}
+          t={(key) => i18n.t(key)}
+        />
+      </I18nextProvider>
+    )
+    const { getByRole, rerender } = render(renderCard())
+    for (const language of ['zh-TW', 'zh-CN', 'en'] as const) {
+      await act(async () => { await i18n.changeLanguage(language) })
+      rerender(renderCard())
+      expect(getByRole('heading', { name: resources[language].translation.recommend.timeSlotAdName })).toBeInTheDocument()
+    }
   })
 })

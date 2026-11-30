@@ -11,12 +11,14 @@ import { RECOMMEND_TYPE_CONFIGS } from './types'
 export function AdPromotionPageHeader({
   currentStep,
   selectedAlgorithmType,
+  selectedLabelKey,
   onGoBack,
   onViewOrders,
   t,
 }: {
   currentStep: number
   selectedAlgorithmType: number | null
+  selectedLabelKey?: string
   onGoBack: () => void
   onViewOrders: () => void
   t: (key: string, opts?: Record<string, unknown>) => string
@@ -64,7 +66,7 @@ export function AdPromotionPageHeader({
                 fontSize: 13, color: 'var(--brand)', fontWeight: 500,
               }}>
                 <span style={{ fontSize: 14 }}>{RECOMMEND_TYPE_CONFIGS.find(c => c.type === selectedAlgorithmType)?.icon}</span>
-                {RECOMMEND_TYPE_CONFIGS.find(c => c.type === selectedAlgorithmType)?.name}
+                {selectedLabelKey ? t(selectedLabelKey) : RECOMMEND_TYPE_CONFIGS.find(c => c.type === selectedAlgorithmType)?.name}
               </div>
             )}
           </div>
