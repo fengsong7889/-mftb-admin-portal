@@ -37,12 +37,14 @@ public class DocObjectStorageConfiguration {
             @Value("${doc.storage.s3.timeout-seconds:60}") long s3TimeoutSeconds,
             // 默认 path-style（MinIO/Sealos 可用）；阿里云 OSS 不收 path-style，必须置 false
             @Value("${doc.storage.s3.path-style:true}") boolean s3PathStyle,
+            // 签名方案：aws4（S3 原生）/ ossv1（阿里云 OSS 实测其 AWS4 兼容层拒签，V1 才通）
+            @Value("${doc.storage.s3.signature-version:aws4}") String s3SignatureVersion,
             @Value("${doc.storage.local-root:./.local/doc-assets}") String localRoot) {
         if (s3Endpoint != null && !s3Endpoint.isBlank()) {
-            log.info("文档对象存储选用 S3 兼容实现（bucket={}, 寻址={}）", s3Bucket,
-                    s3PathStyle ? "path-style" : "virtual-host");
+            log.info("文档对象存储选用 S3 兼容实现（bucket={}, 寻址={}, 签名={}）", s3Bucket,
+                    s3PathStyle ? "path-style" : "virtual-host", s3SignatureVersion);
             return new S3DocObjectStorage(s3Endpoint, s3Bucket, s3AccessKey, s3SecretKey,
-                    s3Region, s3TimeoutSeconds, s3PathStyle, localRoot);
+                    s3Region, s3TimeoutSeconds, s3PathStyle, s3SignatureVersion, localRoot);
         }
         log.warn("文档对象存储使用本地磁盘: {}。该目录在容器内属可写层，镜像滚动重建会丢失全部文件，"
                 + "只可用于本地开发；生产请配齐 DOC_S3_ENDPOINT / BUCKET / ACCESS_KEY / SECRET_KEY。", localRoot);

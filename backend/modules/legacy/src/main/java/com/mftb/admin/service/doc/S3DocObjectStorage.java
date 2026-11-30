@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
 import javax.crypto.Mac;
@@ -63,6 +64,9 @@ class S3DocObjectStorage implements DocObjectStorage {
             DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'", Locale.ROOT).withZone(ZoneOffset.UTC);
     private static final DateTimeFormatter CRED_DATE =
             DateTimeFormatter.ofPattern("yyyyMMdd", Locale.ROOT).withZone(ZoneOffset.UTC);
+    /** OSS V1 签名的 Date 头格式（RFC1123 / GMT） */
+    private static final DateTimeFormatter HTTP_DATE =
+            DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US).withZone(ZoneOffset.UTC);
 
     private final String scheme;
     private final String endpointHost;
@@ -73,6 +77,7 @@ class S3DocObjectStorage implements DocObjectStorage {
     private final String region;
     private final long timeoutSeconds;
     private final boolean pathStyle;
+    private final String signatureVersion;
     private final Path tempDir;
     private final HttpClient client;
 
@@ -84,6 +89,7 @@ class S3DocObjectStorage implements DocObjectStorage {
             @Value("${doc.storage.s3.region:us-east-1}") String region,
             @Value("${doc.storage.s3.timeout-seconds:60}") long timeoutSeconds,
             @Value("${doc.storage.s3.path-style:true}") boolean pathStyle,
+            @Value("${doc.storage.s3.signature-version:aws4}") String signatureVersion,
             @Value("${doc.storage.local-root:./.local/doc-assets}") String tempRoot) {
         // endpoint 为空时条件不成立、本类不装配；真走到这里就是配了 endpoint 但值不对
         if (endpoint.isBlank()) {
@@ -102,17 +108,25 @@ class S3DocObjectStorage implements DocObjectStorage {
         this.accessKey = accessKey.trim();
         this.secretKey = secretKey.trim();
         this.region = region.trim();
+        if (!"aws4".equals(signatureVersion) && !"ossv1".equals(signatureVersion)) {
+            throw new IllegalStateException("doc.storage.s3.signature-version 只支持 aws4 / ossv1，实际为: " + signatureVersion);
+        }
+        this.signatureVersion = signatureVersion;
         this.timeoutSeconds = Math.max(5, timeoutSeconds);
-        this.client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
+        // 必须 HTTP/1.1：JDK 在 h2 下不发 Host 头（改用 :authority），而 OSS 的 SigV4 校验按 Host 头
+        // 重算规范请求——实测 h2 下每次 PUT 都 SignatureDoesNotMatch，同参数 urllib(HTTP/1.1) 则 200。
+        this.client = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofSeconds(15)).build();
         // 上传仍要先落一个临时文件（接口按 Path 交付），借用本地根目录下的 tmp 子目录
         Path dir = Paths.get(tempRoot).toAbsolutePath().normalize().resolve("tmp");
         Path probe = Paths.get(tempRoot).toAbsolutePath().normalize();
         this.tempDir = dir;
         try {
             Files.createDirectories(dir);
-            log.info("文档对象存储：S3 兼容（endpoint={}, bucket={}, region={}, 寻址={}, 临时目录={}）",
+            log.info("文档对象存储：S3 兼容（endpoint={}, bucket={}, region={}, 寻址={}, 签名={}, 临时目录={}）",
                     this.scheme + "://" + this.endpointHost, this.bucket, this.region,
-                    this.pathStyle ? "path-style" : "virtual-host", dir);
+                    this.pathStyle ? "path-style" : "virtual-host", this.signatureVersion, dir);
         } catch (IOException e) {
             // 临时目录建不出来时上传必然失败；这里只降级为「写不了」而不是拖垮启动，与本地实现同一口径
             log.error("文档对象存储临时目录不可用: {}（原因: {}）。文档上传将失败；"
@@ -236,6 +250,9 @@ class S3DocObjectStorage implements DocObjectStorage {
     HttpRequest requestFor(String method, String objectKey, byte[] body, String contentType,
                            String payloadHash, String amzDate, Instant signingTime) {
         String uri = uriFor(objectKey);
+        if ("ossv1".equals(signatureVersion)) {
+            return requestForV1(method, objectKey, uri, body, contentType);
+        }
         String host = URI.create(uri).getHost();
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(uri))
                 .timeout(Duration.ofSeconds(timeoutSeconds))
@@ -248,6 +265,37 @@ class S3DocObjectStorage implements DocObjectStorage {
                 ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofByteArray(body));
         return builder.build();
+    }
+
+    /**
+     * OSS V1 签名（{@code Authorization: OSS AK:base64(HMAC-SHA1(sk, sts))}）。
+     * <p>为什么需要它：阿里云 OSS 的 AWS-SigV4 兼容层对本桶实测拒签（四种 SigV4 变体全
+     * SignatureDoesNotMatch，而同一密钥 STS 与 V1 均 200）；V1 是 OSS 原生且仍在文档内的签名方式。
+     * <p>完整性：PUT 带 Content-MD5（参与签名，OSS 会校验）；传输完整性另由 HTTPS 保证。
+     * CanonicalizedOSSHeaders 为空——我们不发任何 x-oss-* 头。
+     */
+    private HttpRequest requestForV1(String method, String objectKey, String uri, byte[] body, String contentType) {
+        String date = HTTP_DATE.format(Instant.now());
+        String md5 = body == null ? "" : Base64.getEncoder().encodeToString(md5(body));
+        String ct = contentType == null ? "" : contentType;
+        // V1 的 CanonicalizedResource 恒含桶名（与寻址方式无关，OSS 文档口径）
+        String canonicalResource = "/" + bucket + "/" + encodeKey(requireKey(objectKey));
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(uri))
+                .timeout(Duration.ofSeconds(timeoutSeconds))
+                .header("Date", date)
+                .setHeader("authorization", authorizationV1(method, canonicalResource, md5, ct, date));
+        if (!md5.isEmpty()) builder.header("Content-MD5", md5);
+        if (!ct.isEmpty()) builder.header("content-type", ct);
+        builder.method(method, body == null
+                ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofByteArray(body));
+        return builder.build();
+    }
+
+    /** 包内可见：单测用独立重算的 HMAC-SHA1 链对拍。 */
+    String authorizationV1(String method, String canonicalResource, String contentMd5, String contentType, String date) {
+        String stringToSign = method + "\n" + contentMd5 + "\n" + contentType + "\n" + date + "\n" + canonicalResource;
+        return "OSS " + accessKey + ":" + Base64.getEncoder().encodeToString(hmacSha1Raw(stringToSign));
     }
 
     /* ────────────────── SigV4 ────────────────── */
@@ -402,6 +450,25 @@ class S3DocObjectStorage implements DocObjectStorage {
             return mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
             throw new IllegalStateException("HmacSHA256 不可用", e);
+        }
+    }
+
+    private byte[] hmacSha1Raw(String data) {
+        // V1 的 HMAC 钥就是 Secret 本身（不像 SigV4 还有派生链）
+        try {
+            Mac mac = Mac.getInstance("HmacSHA1");
+            mac.init(new SecretKeySpec(secretKey.getBytes(StandardCharsets.UTF_8), "HmacSHA1"));
+            return mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new IllegalStateException("HmacSHA1 不可用", e);
+        }
+    }
+
+    private static byte[] md5(byte[] data) {
+        try {
+            return MessageDigest.getInstance("MD5").digest(data);
+        } catch (Exception e) {
+            throw new IllegalStateException("MD5 不可用", e);
         }
     }
 

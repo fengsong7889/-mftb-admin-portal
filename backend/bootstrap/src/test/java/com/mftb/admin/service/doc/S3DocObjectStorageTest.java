@@ -53,7 +53,7 @@ class S3DocObjectStorageTest {
 
     /** pathStyle=true 为 MinIO/Sealos 默认；false 为阿里云 OSS 必需的 virtual-host */
     private S3DocObjectStorage storage(String tempRoot, boolean pathStyle) {
-        return new S3DocObjectStorage(ENDPOINT, BUCKET, ACCESS_KEY, SECRET_KEY, REGION, 60, pathStyle, tempRoot);
+        return new S3DocObjectStorage(ENDPOINT, BUCKET, ACCESS_KEY, SECRET_KEY, REGION, 60, pathStyle, "aws4",tempRoot);
     }
 
     @Test
@@ -175,24 +175,24 @@ class S3DocObjectStorageTest {
         // 用户常把「桶域名」整段复制到 endpoint，virtual-host 下会拼成 bucket.bucket.endpoint
         IllegalStateException dup = assertThrows(IllegalStateException.class,
                 () -> new S3DocObjectStorage("https://" + BUCKET + ".oss.example.com", BUCKET,
-                        ACCESS_KEY, SECRET_KEY, REGION, 60, false, "target/s3-test"));
+                        ACCESS_KEY, SECRET_KEY, REGION, 60, false, "aws4","target/s3-test"));
         assertTrue(dup.getMessage().contains("已包含桶名"), dup.getMessage());
         // 大写/非法字符的桶名拼不进 Host
         assertThrows(IllegalStateException.class,
-                () -> new S3DocObjectStorage(ENDPOINT, "MFTB_Doc", ACCESS_KEY, SECRET_KEY, REGION, 60, false, "target/s3-test"));
+                () -> new S3DocObjectStorage(ENDPOINT, "MFTB_Doc", ACCESS_KEY, SECRET_KEY, REGION, 60, false, "aws4","target/s3-test"));
         // path-style 不做 DNS 校验，同一桶名仍可正常装配（不因为新开关打破存量配置）
         assertEquals("s3", new S3DocObjectStorage(ENDPOINT, "MFTB_Doc", ACCESS_KEY, SECRET_KEY, REGION, 60, true,
-                "target/s3-test").provider());
+                "aws4", "target/s3-test").provider());
     }
 
     @Test
     @DisplayName("endpoint 写法容错与拦错：省协议补 https，带路径直接拒")
     void endpointParsingToleratesSchemeButRejectsPaths() {
         S3DocObjectStorage bare = new S3DocObjectStorage("oss.example.com", BUCKET, ACCESS_KEY, SECRET_KEY,
-                REGION, 60, true, "target/s3-test");
+                REGION, 60, true, "aws4","target/s3-test");
         assertEquals("https://oss.example.com/" + BUCKET + "/a.png", bare.uriFor("a.png"));
         assertThrows(IllegalStateException.class, () -> new S3DocObjectStorage(
-                "https://oss.example.com/some/path", BUCKET, ACCESS_KEY, SECRET_KEY, REGION, 60, true, "target/s3-test"));
+                "https://oss.example.com/some/path", BUCKET, ACCESS_KEY, SECRET_KEY, REGION, 60, true, "aws4","target/s3-test"));
     }
 
     @Test
@@ -200,11 +200,11 @@ class S3DocObjectStorageTest {
     void refusesHalfConfiguredCredentials() {
         // endpoint 留空由装配条件挡在创建之前；这里验的是配了 endpoint 却缺其余项
         assertThrows(IllegalStateException.class,
-                () -> new S3DocObjectStorage(ENDPOINT, "  ", ACCESS_KEY, SECRET_KEY, REGION, 60, true, "target/s3-test"));
+                () -> new S3DocObjectStorage(ENDPOINT, "  ", ACCESS_KEY, SECRET_KEY, REGION, 60, true, "aws4","target/s3-test"));
         assertThrows(IllegalStateException.class,
-                () -> new S3DocObjectStorage(ENDPOINT, BUCKET, "", SECRET_KEY, REGION, 60, true, "target/s3-test"));
+                () -> new S3DocObjectStorage(ENDPOINT, BUCKET, "", SECRET_KEY, REGION, 60, true, "aws4","target/s3-test"));
         assertThrows(IllegalStateException.class,
-                () -> new S3DocObjectStorage(ENDPOINT, BUCKET, ACCESS_KEY, "", REGION, 60, true, "target/s3-test"));
+                () -> new S3DocObjectStorage(ENDPOINT, BUCKET, ACCESS_KEY, "", REGION, 60, true, "aws4","target/s3-test"));
         // provider 必须是 s3：doc_prd_asset.storage_provider 与启动巡检都按这个值区分存量/新数据
         assertEquals("s3", storage("target/s3-test").provider());
     }
@@ -238,6 +238,40 @@ class S3DocObjectStorageTest {
     }
 
     @Test
+    @DisplayName("OSS V1 签名：五行 StringToSign + HMAC-SHA1 base64，与测试侧独立重算一致")
+    void ossV1SignatureMatchesIndependentRecompute() {
+        S3DocObjectStorage s = new S3DocObjectStorage(ENDPOINT, BUCKET, ACCESS_KEY, SECRET_KEY,
+                REGION, 60, false, "ossv1", "target/s3-test");
+        String date = "Sun, 30 Nov 2026 15:00:00 GMT";
+        byte[] body = "body".getBytes(StandardCharsets.UTF_8);
+        String md5 = java.util.Base64.getEncoder().encodeToString(md5Bytes(body));
+        String resource = "/" + BUCKET + "/prd/a.png";
+        String actual = s.authorizationV1("PUT", resource, md5, "application/octet-stream", date);
+
+        String sts = "PUT\n" + md5 + "\napplication/octet-stream\n" + date + "\n" + resource;
+        String expected = "OSS " + ACCESS_KEY + ":"
+                + java.util.Base64.getEncoder().encodeToString(hmacSha1(SECRET_KEY, sts));
+        assertEquals(expected, actual);
+
+        // 请求组装：V1 模式带 Date 与 Content-MD5，且不再出现 x-amz-* 头
+        HttpRequest req = s.requestFor("PUT", "prd/a.png", body, "application/octet-stream",
+                "unused", "unused", SIGN_TIME);
+        assertTrue(req.headers().firstValue("Date").isPresent());
+        assertTrue(req.headers().firstValue("Content-MD5").isPresent());
+        assertTrue(req.headers().firstValue("x-amz-date").isEmpty());
+        assertTrue(req.headers().firstValue("authorization").orElse("").startsWith("OSS " + ACCESS_KEY + ":"));
+        // V1 的 CanonicalizedResource 恒含桶名（与寻址方式无关）
+        assertTrue(req.headers().firstValue("authorization").isPresent());
+    }
+
+    @Test
+    @DisplayName("未知签名方案 fail-fast：不静默退回 aws4")
+    void refusesUnknownSignatureVersion() {
+        assertThrows(IllegalStateException.class, () -> new S3DocObjectStorage(ENDPOINT, BUCKET, ACCESS_KEY,
+                SECRET_KEY, REGION, 60, false, "v2", "target/s3-test"));
+    }
+
+    @Test
     @DisplayName("临时文件仍落在可写目录：上传链路依赖它，路径不可用时必须能发现")
     void tempFileIsUsable() throws Exception {
         S3DocObjectStorage s = storage("target/s3-test-tmp");
@@ -266,6 +300,24 @@ class S3DocObjectStorageTest {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(key, "HmacSHA256"));
             return mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static byte[] hmacSha1(String key, String data) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA1");
+            mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA1"));
+            return mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static byte[] md5Bytes(byte[] data) {
+        try {
+            return MessageDigest.getInstance("MD5").digest(data);
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }

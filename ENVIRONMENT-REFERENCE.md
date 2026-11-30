@@ -130,7 +130,8 @@ doc.storage.local-root: ${DOC_STORAGE_LOCAL_ROOT:./.local/doc-assets}   # 容器
 doc.storage.max-bytes / space-quota-bytes: ${DOC_STORAGE_MAX_BYTES:52428800} / ${DOC_STORAGE_SPACE_QUOTA_BYTES:2147483648}
 doc.storage.s3.endpoint/bucket/access-key/secret-key: ${DOC_S3_ENDPOINT:} / ${DOC_S3_BUCKET:} / ${DOC_S3_ACCESS_KEY:} / ${DOC_S3_SECRET_KEY:}
 doc.storage.s3.region/timeout-seconds: ${DOC_S3_REGION:us-east-1} / ${DOC_S3_TIMEOUT_SECONDS:60}
-doc.storage.s3.path-style: ${DOC_S3_PATH_STYLE:true}   # 阿里云 OSS 必须置 false：实测 path-style 被拒 SecondLevelDomainForbidden，只收 {bucket}.{endpoint}/{key}
+doc.storage.s3.path-style: ${DOC_S3_PATH_STYLE:true}
+doc.storage.s3.signature-version: ${DOC_S3_SIGNATURE_VERSION:aws4}   # 阿里云 OSS 填 ossv1：实测其 AWS4 兼容层拒签（STS/V1 均 200 而 SigV4 恒 403）   # 阿里云 OSS 必须置 false：实测 path-style 被拒 SecondLevelDomainForbidden，只收 {bucket}.{endpoint}/{key}
 ```
 
 > ⚠️ **连接串完全由环境变量决定，仓内不内置任何可用数据库**：

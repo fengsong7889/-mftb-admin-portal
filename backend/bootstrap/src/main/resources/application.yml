@@ -168,6 +168,9 @@ doc:
       # 寻址方式：true = {endpoint}/{bucket}/{key}（MinIO / Sealos 默认）；
       # 阿里云 OSS 只收 virtual-host，必须置 false（实测 path-style 直接 SecondLevelDomainForbidden）
       path-style: ${DOC_S3_PATH_STYLE:true}
+      # 签名方案：aws4 = AWS SigV4（MinIO / Sealos / 多数 S3 兼容）；
+      # ossv1 = 阿里云 OSS 原生 V1（实测本桶的 AWS4 兼容层拒签：同密钥 STS/V1 均 200 而 SigV4 恒 403）
+      signature-version: ${DOC_S3_SIGNATURE_VERSION:aws4}
   office-converter:
     # Gotenberg 内部地址；留空时 Office 预览明确返回未配置，不伪造预览
     url: ${DOC_OFFICE_CONVERTER_URL:}
