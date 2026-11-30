@@ -176,12 +176,13 @@ function PromotionSlotConfigForm() {
     setAlgorithmOptions([])
     const query: Parameters<typeof fetchAdAlgorithms>[0] = { page: 1, size: 200, status: 1 }
     if (supportsContentConfig && brand) query.brand = brand
-    if (isProductDimension) {
-      // 商品维度只列商品型无敌星星：后端对不传 targetType 的旧消费者默认隐藏商品记录，必须显式声明；
-      // 业务线也要显式带上，否则超市百货的商品维度会列到团购到店建的商品算法。
+    if (supportsContentConfig) {
+      // 内容型频道（团购到店/超市百货）的坑位只挂无敌星星：门店维度只列门店算法、商品维度只列商品算法。
+      // 业务线必须显式带上，否则超市百货会列到团购到店建的算法、团购门店维度会混进美食外卖各类型（复苏/投流/独家商家等）；
+      // 商品记录必须显式声明对象（不传 targetType 的旧口径后端默认不返回商品）。
       query.algoType = AlgorithmType.INVINCIBLE_STAR
       query.businessType = contentBusinessType
-      query.targetType = StarTarget.PRODUCT
+      query.targetType = isProductDimension ? StarTarget.PRODUCT : StarTarget.STORE
     }
     fetchAdAlgorithms(query)
       .then(res => {

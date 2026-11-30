@@ -137,16 +137,16 @@ export default function PromotionSlotConfigSlots() {
 
   /** 加载可选算法（delivery：排除自然流量/人气商家/金字招牌）
    * 只按品牌匹配，不按算法自身的 channel 过滤：頻道归属在本條瀑布流决定，算法库不收录頻道。
-   * 团购商品维度显式传 targetType=2（不传 target 的旧口径后端默认不返回商品）；
-   * 门店维度沿用旧查询，后端默认排除商品星星，其余门店型算法（投流等）照旧可选。 */
+   * 2026-11-30 用户口径：内容型频道（团购/超市）只列无敌星星对应业务线+推广对象的算法，
+   * 不得混入美食外卖各类型（复苏/投流/独家商家等）；门店维度同样显式传 targetType=1。 */
   useEffect(() => {
     if (isContentMode) return
     let active = true
     const query: Parameters<typeof fetchAdAlgorithms>[0] = { page: 1, size: 200, status: 1, ...(supportsContentConfig ? { brand } : {}) }
-    if (isProductDimension) {
+    if (supportsContentConfig) {
       query.algoType = AlgorithmType.INVINCIBLE_STAR
-      query.businessType = AdBusinessType.GROUP_BUY
-      query.targetType = StarTarget.PRODUCT
+      query.businessType = isGroupBuy ? AdBusinessType.GROUP_BUY : AdBusinessType.DELIVERY
+      query.targetType = isProductDimension ? StarTarget.PRODUCT : StarTarget.STORE
     }
     fetchAdAlgorithms(query)
       .then(res => {
@@ -160,7 +160,7 @@ export default function PromotionSlotConfigSlots() {
       })
       .catch(() => { /* 保留空选项 */ })
     return () => { active = false }
-  }, [isContentMode, supportsContentConfig, brand, isProductDimension])
+  }, [isContentMode, supportsContentConfig, brand, isGroupBuy, isProductDimension])
 
   /** 搜索团购资源（groupBuy，防抖） */
   const doSearchResource = useCallback((keyword?: string) => {

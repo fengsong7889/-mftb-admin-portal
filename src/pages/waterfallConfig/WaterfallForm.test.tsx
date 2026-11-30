@@ -344,4 +344,16 @@ describe('团购商品维度算法提供模式', () => {
     expect(screen.getByRole('combobox', { name: zh.promotionSlotConfig.naturalFallback })).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: zh.promotionSlotConfig.productCategoryFallback })).not.toBeInTheDocument()
   }, 60000)
+
+  it('团购门店维度主候选不得裸拉全量：只列团购无敌星星门店算法', async () => {
+    const draft = { ...emptyDraft('groupBuy', 'flashBee'), key: 'new_groupBuy_main_algo', strategyName: '驗證主候選', displayCategoryMode: 'algorithm' as const }
+    writeDraft(draft)
+    renderForm('/promotion-slot-config-add?biz=groupBuy&draftKey=new_groupBuy_main_algo')
+    await screen.findByDisplayValue('驗證主候選')
+    await waitFor(() => expect(fetchAdAlgorithms).toHaveBeenCalled())
+    const starCall = vi.mocked(fetchAdAlgorithms).mock.calls.find(([q]) => q.algoType === AlgorithmType.INVINCIBLE_STAR)
+    // 旧缺陷：门店维度主候选不带任何类型/业务线条件全量拉取，混进复苏/投流/独家商家等外卖算法
+    expect(starCall?.[0]).toMatchObject({ businessType: 2, targetType: 1, status: 1 })
+    expect(vi.mocked(fetchAdAlgorithms).mock.calls.some(([q]) => !q.algoType)).toBe(false)
+  }, 60000)
 })
