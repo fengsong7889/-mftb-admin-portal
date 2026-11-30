@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { ConfigProvider, Modal } from 'antd'
+import { ConfigProvider, Modal, message, notification } from 'antd'
 import { I18nextProvider } from 'react-i18next'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import i18n from '@/i18n'
@@ -61,7 +61,15 @@ beforeEach(async () => {
   vi.spyOn(window, 'getComputedStyle').mockImplementation(element => computedStyle(element))
   vi.spyOn(Modal, 'confirm').mockImplementation(options => realConfirm({ ...options, transitionName: '', maskTransitionName: '' }))
 })
-afterEach(() => { Modal.destroyAll(); vi.restoreAllMocks() })
+afterEach(() => {
+  // antd 静态 message/notification 的关闭定时器若活到 jsdom 拆除之后，会在环境外回调
+  // （rc-notification onNoticeClose → ReferenceError: window is not defined），
+  // 整轮 vitest 会被记成 1 个 unhandled error 而 exit 1（CI 实测踩过，2636 用例全绿也救不回）
+  message.destroy()
+  notification.destroy()
+  Modal.destroyAll()
+  vi.restoreAllMocks()
+})
 
 describe('原生方案写操作页面', () => {
   it('编辑页回填草稿并按固定版本提交，携带幂等键', async () => {
