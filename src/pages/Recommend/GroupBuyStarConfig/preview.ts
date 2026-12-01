@@ -21,3 +21,23 @@ export const PRODUCT_STAR_PREVIEW_DEFAULTS: ProductStarPreviewValues = {
   consistencyCheckInterval: STAR_INTERVAL.default,
   exposureStrategy: StarExposureStrategy.ROUND_ROBIN,
 }
+
+/** 门店版本化表单：statusOpen 合同锁定 true，曝光策略固定 random，与后端 AdStarAlgorithmParams 校验一致。 */
+export interface StoreStarPreviewValues {
+  name?: string
+  brand?: AppType
+  consistencyCheckInterval?: number | null
+  statusOpen: true
+  statusRest: boolean
+  statusOverwhelmed: boolean
+  statusClosed: boolean
+  merchantExposureStrategy: 'random'
+}
+export const STORE_STAR_PREVIEW_DEFAULTS: StoreStarPreviewValues = {
+  consistencyCheckInterval: STAR_INTERVAL.default,
+  statusOpen: true,
+  statusRest: false,
+  statusOverwhelmed: false,
+  statusClosed: false,
+  merchantExposureStrategy: 'random',
+}

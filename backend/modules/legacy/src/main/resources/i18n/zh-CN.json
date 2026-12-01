@@ -9140,6 +9140,15 @@
     "selectedMerchants": "已选择 {{count}} 个商家",
     "algoUpdateSuccess": "算法更新成功",
     "algoAddSuccess": "算法新增成功",
+    "starStore": {
+      "statusTitle": "商家营业状态",
+      "statusHelpTitle": "营业状态说明",
+      "statusHelp": "「营业中」为必选投放对象；休息中／爆单中／已结业开关决定该状态的商家是否参与无敌星星曝光。",
+      "checkTitle": "数据一致性校验",
+      "strategyTitle": "商家曝光策略",
+      "strategyLabel": "分配方式",
+      "strategyNote": "门店型曝光固定随机分配（合同口径），后续如支持轮播将在此开放选择。"
+    },
     "starProduct": {
       "targetProduct": "商品推广",
       "preview": "查看只读预览",

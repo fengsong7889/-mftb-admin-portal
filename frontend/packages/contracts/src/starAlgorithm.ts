@@ -76,3 +76,8 @@ export function isStarParams(value: unknown): value is StarParams {
 export function makeStarProductParams(rules: StarProductRules, revision: number): StarProductParams {
   return { schemaVersion: STAR_SCHEMA_VERSION, applicableBusinessTypes: [AdBusinessType.GROUP_BUY], targetType: StarTarget.PRODUCT, revision, productRules: rules }
 }
+
+/** 门店版本化参数：存量扁平记录升级时原对象整体存入 legacyParams，不丢历史字段。 */
+export function makeStarStoreParams(rules: StarStoreRules, revision: number, legacyParams?: Record<string, unknown>): StarStoreParams {
+  return { schemaVersion: STAR_SCHEMA_VERSION, applicableBusinessTypes: [AdBusinessType.GROUP_BUY], targetType: StarTarget.STORE, revision, storeRules: rules, ...(legacyParams ? { legacyParams } : {}) }
+}

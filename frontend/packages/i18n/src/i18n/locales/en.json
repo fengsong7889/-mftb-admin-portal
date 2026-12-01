@@ -9260,6 +9260,15 @@
     "selectedMerchants": "Selected {{count}} merchants",
     "algoUpdateSuccess": "Algorithm updated successfully",
     "algoAddSuccess": "Algorithm added successfully",
+    "starStore": {
+      "statusTitle": "Merchant status",
+      "statusHelpTitle": "Merchant status help",
+      "statusHelp": "Open is always eligible; the Rest / Busy / Closed switches decide whether merchants in those states join Invincible Star exposure.",
+      "checkTitle": "Data consistency check",
+      "strategyTitle": "Merchant exposure strategy",
+      "strategyLabel": "Allocation",
+      "strategyNote": "Store exposure is fixed to random allocation (contract); round-robin may be enabled later."
+    },
     "starProduct": {
       "targetProduct": "Product Promotion",
       "preview": "View read-only preview",

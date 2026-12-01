@@ -270,25 +270,27 @@ describe('算法页签切换状态隔离', () => {
 })
 
 describe('团购门店协议与导航兼容', () => {
-  it.each(['', '&target=store'])('旧链接与显式门店链接 %s 保存仍走原协议并返回团购', async target => {
+  it.each(['', '&target=store'])('旧链接与显式门店链接 %s 保存走版本化门店协议并返回团购', async target => {
     api.fetch.mockResolvedValueOnce({ id: 7, algoName: '团购门店旧配置', algoType: AlgorithmType.INVINCIBLE_STAR, brand: 'flashBee',
       params: JSON.stringify({ consistencyCheckInterval: 7, statusRest: true }),
     })
     mountPage(`type=${AlgorithmType.INVINCIBLE_STAR}&tab=groupBuy&id=7${target}`)
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'recommend.algoName' })).toHaveValue('团购门店旧配置'))
     expect(screen.getByTestId('algorithm-merchant-status')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /common:save/ }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /common:save/ })) })
     await waitFor(() => expect(api.update).toHaveBeenCalledTimes(1))
     const payload = api.update.mock.calls[0][1]
-    expect(payload.params).toMatchObject({ consistencyCheckInterval: 7, statusRest: true, statusOpen: true, merchantExposureStrategy: 'random' })
-    expect(payload.params).not.toHaveProperty('minSellableStock')
-    expect(payload.params).not.toHaveProperty('redemptionMode')
-    // 2026-11-30 修复：团购门店扁平协议无业务线字段，channel 是列表划分团购/外卖的唯一过渡标识；
-    // 不携带会让新建记录在团购 Tab 静默消失并泄漏进外卖 Tab。待 storeRules 版本化表单落地后再收回本约定。
-    expect(payload.channel).toBe(4)
+    // 2026-11-30 门店算法版本化：扁平存量升级写 storeRules 协议，原字段 stash 进 legacyParams；
+    // 业务线归属由协议声明、后端镜像 channel，前端不再提交 channel（过渡契约已收回）。
+    expect(payload).not.toHaveProperty('channel')
+    expect(payload.params).toEqual({
+      schemaVersion: 1, applicableBusinessTypes: [2], targetType: 1, revision: 0,
+      storeRules: { consistencyCheckInterval: 7, merchantExposureStrategy: 'random', statusOpen: true, statusRest: true, statusOverwhelmed: false, statusClosed: false },
+      legacyParams: { consistencyCheckInterval: 7, statusRest: true },
+    })
     await waitFor(() => expect(screen.getByLabelText('当前路由')).toHaveTextContent('/promotion-algorithm'))
     expect(screen.getByLabelText('当前查询')).toHaveTextContent('tab=groupBuy')
-    if (target) expect(screen.getByLabelText('当前查询')).toHaveTextContent('target=store')
+    expect(screen.getByLabelText('当前查询')).toHaveTextContent('target=store')
   })
 
   it('只切换业务 Tab 也隔离同类型未保存的表单', async () => {

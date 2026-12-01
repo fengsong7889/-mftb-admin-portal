@@ -6,12 +6,13 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeftOutlined, SaveOutlined, AppstoreOutlined, PlusOutlined, DeleteOutlined, QuestionCircleOutlined, ShopOutlined } from '@ant-design/icons'
 import AlgorithmSection from './AlgorithmForm/AlgorithmSection'
 import MerchantStatusFields, { ConsistencyCheckField } from './AlgorithmForm/MerchantStatusFields'
-import { AlgorithmType, AppType, RecommendChannel, APP_OPTIONS } from '@mftb/contracts/recommendConstants'
+import { AlgorithmType, AppType, APP_OPTIONS } from '@mftb/contracts/recommendConstants'
 import dayjs from 'dayjs'
 import { fetchAdAlgorithmDetail, createAdAlgorithm, updateAdAlgorithm, appTypeToBrand, brandToAppType, type AdAlgorithmRequest } from '@/api/adPromotion'
 import OrganicTrafficScoreConfig from './OrganicTrafficScoreConfig'
 import TrafficAlgorithmConfig from './TrafficAlgorithmConfig'
 import GroupBuyStarConfig from './GroupBuyStarConfig'
+import GroupBuyStarStoreConfig from './GroupBuyStarConfig/StoreConfig'
 import SimilarRecommendationConfig from './SimilarRecommendationConfig'
 import { SIMILAR_PREVIEW_TYPE } from './SimilarRecommendationConfig/prototype'
 import useTrafficAlgorithmForm from './TrafficAlgorithmConfig/useTrafficAlgorithmForm'
@@ -99,6 +100,18 @@ export default function AlgorithmAdd() {
       onBack={() => navigate(productListPath)} onSaved={() => navigate(productListPath)}
       onEdit={() => navigate(`/promotion-algorithm-add?${editParams.toString()}`)} />
   }
+  // 2026-11-30 门店算法版本化：团购星星门店（含无 target 旧链接）统一走 storeRules 表单；
+  // 业务线归属由 params 协议声明，后端镜像遗留 channel 列，前端不再提交 channel。
+  if (isGroupBuyStar) {
+    const storeListPath = `/promotion-algorithm?type=${AlgorithmType.INVINCIBLE_STAR}&tab=groupBuy&target=store`
+    const editParams = new URLSearchParams(searchParams)
+    editParams.delete('mode')
+    editParams.set('target', 'store')
+    return <GroupBuyStarStoreConfig key={pageKey} algorithmId={searchParams.get('id') || ''}
+      initialReadOnly={searchParams.get('mode') === 'detail'}
+      onBack={() => navigate(storeListPath)} onSaved={() => navigate(storeListPath)}
+      onEdit={() => navigate(`/promotion-algorithm-add?${editParams.toString()}`)} />
+  }
   return <AlgorithmAddForm key={pageKey} searchParams={searchParams} />
 }
 
@@ -115,7 +128,6 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
   const modeParam = searchParams.get('mode') || ''
   const isDetailMode = modeParam === 'detail' // 只读详情模式
   const selectedAlgorithmType = algorithmTypeParam ? Number(algorithmTypeParam) as AlgorithmType : null
-  const isGroupBuyStore = selectedAlgorithmType === AlgorithmType.INVINCIBLE_STAR && searchParams.get('tab') === 'groupBuy'
   const isEditMode = !!algorithmIdParam && !isDetailMode // 有 id 参数且非详情模式则为编辑模式
   const [form] = Form.useForm()
   const merchantExposureStrategy = Form.useWatch('merchantExposureStrategy', form) // 监听曝光策略选择
@@ -695,8 +707,6 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
         algoName: values.name,
         algoType: Number(algorithmTypeParam),
         brand: appTypeToBrand(values.brand),
-        // 团购星星门店算法仍是旧扁平表单（params 无业务线协议字段），显式携带遗留频道避免在团购 Tab 静默丢失
-        ...(selectedAlgorithmType === AlgorithmType.INVINCIBLE_STAR && searchParams.get('tab') === 'groupBuy' ? { channel: RecommendChannel.GROUP_BUY } : {}),
         params: {
           presaleMode,
           continuousPurchase,
@@ -773,7 +783,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
           title={t('recommend.algoDetail')}
           tags={selectedAlgorithmType ? (
             <span style={{ fontSize: 14, color: 'var(--text-2)', whiteSpace: 'nowrap' }}>
-              {TYPE_ICON[selectedAlgorithmType]} {t(TYPE_LABEL_KEY[selectedAlgorithmType])}{isGroupBuyStore ? ` · ${t('algorithm.targetStoreAlgo')}` : ''}
+              {TYPE_ICON[selectedAlgorithmType]} {t(TYPE_LABEL_KEY[selectedAlgorithmType])}
             </span>
           ) : undefined}
           onBack={handleBack}
@@ -814,7 +824,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
               </h2>
               {selectedAlgorithmType && (
                 <span style={{ fontSize: 14, color: 'var(--text-2)' }}>
-                  {TYPE_ICON[selectedAlgorithmType]} {t(TYPE_LABEL_KEY[selectedAlgorithmType])}{isGroupBuyStore ? ` · ${t('algorithm.targetStoreAlgo')}` : ''}
+                  {TYPE_ICON[selectedAlgorithmType]} {t(TYPE_LABEL_KEY[selectedAlgorithmType])}
                 </span>
               )}
             </div>
