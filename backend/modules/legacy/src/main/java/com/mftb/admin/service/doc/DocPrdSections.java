@@ -253,24 +253,28 @@ public final class DocPrdSections {
      * 显式 {@code assetId} 数值，或本地降级层遗留的 dataURL/外链（拒绝）。
      */
     private static Long resolveAsset(JsonNode node, String textField, String idField) {
+        // 展示字段是前端唯一真值；内部数字字段只兼容「只传数字」的老客户端。
+        // 两者同时存在时必须认展示字段，否则前端换图/清图后会被旧数字覆盖。
+        JsonNode text = node.get(textField);
+        if (text != null && !text.isNull()) {
+            if (!text.isTextual()) throw new BusinessException(400, "圖片引用格式錯誤");
+            String value = text.asText("").trim();
+            if (value.isEmpty()) return null;
+            if (value.startsWith("asset:")) {
+                String raw = value.substring("asset:".length());
+                if (!raw.matches("\\d{1,18}")) throw new BusinessException(400, "圖片資產編號不合法");
+                long parsed = Long.parseLong(raw);
+                if (parsed <= 0) throw new BusinessException(400, "圖片資產編號不合法");
+                return parsed;
+            }
+            if (value.startsWith("data:")) {
+                throw new BusinessException(400, "圖片請先上傳再保存，不接受 base64 內聯");
+            }
+            throw new BusinessException(400, "圖片僅能引用本站資產，不支持外部連結");
+        }
         JsonNode idNode = node.get(idField);
         if (idNode != null && idNode.isNumber() && idNode.longValue() > 0) return idNode.longValue();
-        JsonNode text = node.get(textField);
-        if (text == null || text.isNull()) return null;
-        if (!text.isTextual()) throw new BusinessException(400, "圖片引用格式錯誤");
-        String value = text.asText("").trim();
-        if (value.isEmpty()) return null;
-        if (value.startsWith("asset:")) {
-            String raw = value.substring("asset:".length());
-            if (!raw.matches("\\d{1,18}")) throw new BusinessException(400, "圖片資產編號不合法");
-            long parsed = Long.parseLong(raw);
-            if (parsed <= 0) throw new BusinessException(400, "圖片資產編號不合法");
-            return parsed;
-        }
-        if (value.startsWith("data:")) {
-            throw new BusinessException(400, "圖片請先上傳再保存，不接受 base64 內聯");
-        }
-        throw new BusinessException(400, "圖片僅能引用本站資產，不支持外部連結");
+        return null;
     }
 
     private static void requireRange(int start, int end, int textLength, String label) {

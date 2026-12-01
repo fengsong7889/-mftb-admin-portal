@@ -37,6 +37,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -342,6 +343,52 @@ class DocPrdBookIntegrationTest {
         } finally {
             storage.delete(objectKey);
         }
+    }
+
+    @Test void canonicalAssetFieldsOverrideStaleLegacyNumbersAndAllowClear() {
+        var normalized = DocPrdSections.normalize(json("""
+                [{"id":"s","title":"T","caption":"","figureImage":"asset:6","figureAsset":2,
+                  "blocks":[{"id":"b","type":"image","text":"asset:7","assetId":3,"width":100}]}]
+                """), true);
+        var stored = json(normalized.json());
+        assertEquals(6, stored.get(0).path("figureAsset").asLong(), "新配图必须压过残留的旧数字");
+        assertEquals(7, stored.get(0).path("blocks").get(0).path("assetId").asLong(),
+                "新正文配图必须压过残留的旧数字");
+        assertEquals(Set.of(6L, 7L), normalized.assetIds());
+
+        var cleared = DocPrdSections.normalize(json("""
+                [{"id":"s","title":"T","caption":"","figureImage":"","figureAsset":2,"blocks":[]}]
+                """), true);
+        assertFalse(json(cleared.json()).get(0).has("figureAsset"), "清空展示字段不能被旧数字复活");
+    }
+
+    @Test void apiDecorationDoesNotLeakLegacyNumericAssetFields() {
+        long figureId = insertAssetRow("figure.png");
+        long blockId = insertAssetRow("block.png");
+        VersionDetail created = book.createVersion(new VersionCreate(
+                productCode, "V7.0.0", "资产字段契约", "", "feature", null,
+                json("""
+                        [{"id":"s","title":"T","caption":"","figureImage":"asset:%d",
+                          "blocks":[{"id":"b","type":"image","text":"asset:%d","width":100}]}]
+                        """.formatted(figureId, blockId))));
+        var section = book.version(created.id()).sections().get(0);
+        assertEquals("asset:" + figureId, section.path("figureImage").asText());
+        assertFalse(section.has("figureAsset"), "API 不应把内部 figureAsset 混回前端状态");
+        var block = section.path("blocks").get(0);
+        assertEquals("asset:" + blockId, block.path("text").asText());
+        assertFalse(block.has("assetId"), "API 不应把内部 assetId 混回前端状态");
+    }
+
+    private long insertAssetRow(String fileName) {
+        long uid = ((SysUser) SecurityContextHolder.getContext().getAuthentication().getDetails()).getId();
+        String sha = HexFormat.of().formatHex(sha256(marker + fileName + System.nanoTime()));
+        String objectKey = "prd/" + sha + ".png";
+        jdbc.update("INSERT INTO doc_prd_asset(sha256,object_key,original_name,mime,size_bytes,source,status,storage_provider,uploaded_by) "
+                        + "VALUES(?,?,?,?,?,2,1,'local',?)",
+                sha, objectKey, marker + "-" + fileName, "image/png", 1234L, uid);
+        long id = jdbc.queryForObject("SELECT id FROM doc_prd_asset WHERE sha256=?", Long.class, sha);
+        createdAssetIds.add(id);
+        return id;
     }
 
     /* ────────────────── 内部工具 ────────────────── */

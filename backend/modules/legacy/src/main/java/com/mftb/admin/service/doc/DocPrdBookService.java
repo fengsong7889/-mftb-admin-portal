@@ -414,12 +414,16 @@ public class DocPrdBookService {
         for (JsonNode section : sections) {
             if (section instanceof ObjectNode object && object.hasNonNull("figureAsset")) {
                 object.put("figureImage", "asset:" + object.get("figureAsset").asLong());
+                // figureAsset 是入库内部字段；不能再和展示字段一起回传，否则前端更新 figureImage 后
+                // 会把旧数字原样存回来，保存时覆盖新图（经典双字段真值冲突）。
+                object.remove("figureAsset");
             }
             JsonNode blocks = section.get("blocks");
             if (blocks == null || !blocks.isArray()) continue;
             for (JsonNode block : blocks) {
                 if (block instanceof ObjectNode object && object.hasNonNull("assetId")) {
                     object.put("text", "asset:" + object.get("assetId").asLong());
+                    object.remove("assetId");
                 }
             }
         }
