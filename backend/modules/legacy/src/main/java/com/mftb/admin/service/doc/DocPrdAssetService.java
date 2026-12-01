@@ -99,30 +99,42 @@ public class DocPrdAssetService {
         if (magicError != null) throw new BusinessException(400, magicError);
 
         String sha = sha256(bytes);
-        Asset existing = findExisting(sha, bytes.length);
-        if (existing != null) return existing;
-
-        int[] dims = readDimensions(bytes);
-        String objectKey = "prd/" + sha + "." + extension;
+        ExistingAsset existing = findExisting(sha, bytes.length);
+        int[] dims = existing == null ? readDimensions(bytes) : null;
+        String objectKey = existing == null || existing.objectKey() == null || existing.objectKey().isBlank()
+                ? "prd/" + sha + "." + extension : existing.objectKey();
         Path temp = storage.newTempFile();
         try {
             Files.write(temp, bytes);
-            storage.put(objectKey, temp);
+            // 内容寻址去重不能只看数据库：切存储/容器重建后，旧行可能还在而对象已丢。
+            // 此时必须用本次上传的字节把对象补回当前存储，并把行上的 provider 纠正过来；
+            // 否则同一张图会永远 dedupe 回遗失资产，用户「重新上传成功」也救不活正文里的旧引用。
+            boolean repaired = existing != null && !objectMatches(objectKey, bytes.length);
+            if (existing == null || repaired) storage.put(objectKey, temp);
+            if (existing != null) {
+                if (repaired || !storage.provider().equals(existing.storageProvider())) {
+                    store.jdbc().update("UPDATE doc_prd_asset SET storage_provider=?,object_key=? WHERE id=?",
+                            storage.provider(), objectKey, existing.asset().id());
+                    store.audit("asset", existing.asset().id(), user, "REPAIR",
+                            "restored object on upload, provider=" + storage.provider());
+                }
+                return existing.asset();
+            }
+            long id = store.insert("INSERT INTO doc_prd_asset(sha256,object_key,original_name,mime,size_bytes,"
+                            + "pixel_width,pixel_height,source,status,storage_provider,uploaded_by) "
+                            + "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    sha, objectKey, safeName(fileName), mime, bytes.length, dims[0], dims[1],
+                    source == 1 || source == 3 ? source : 2, 1, storage.provider(), user.getId());
+            store.audit("asset", id, user, "UPLOAD", mime + "," + bytes.length + "B");
+            return new Asset(id, urlOf(id), mime, bytes.length, dims[0] == 0 ? null : dims[0],
+                    dims[1] == 0 ? null : dims[1], source);
         } catch (RuntimeException e) {
-            deleteQuietly(temp);
             throw e;
         } catch (IOException e) {
-            deleteQuietly(temp);
             throw new BusinessException(500, "圖片儲存失敗");
+        } finally {
+            deleteQuietly(temp);
         }
-        long id = store.insert("INSERT INTO doc_prd_asset(sha256,object_key,original_name,mime,size_bytes,"
-                        + "pixel_width,pixel_height,source,status,storage_provider,uploaded_by) "
-                        + "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                sha, objectKey, safeName(fileName), mime, bytes.length, dims[0], dims[1],
-                source == 1 || source == 3 ? source : 2, 1, storage.provider(), user.getId());
-        store.audit("asset", id, user, "UPLOAD", mime + "," + bytes.length + "B");
-        return new Asset(id, urlOf(id), mime, bytes.length, dims[0] == 0 ? null : dims[0],
-                dims[1] == 0 ? null : dims[1], source);
     }
 
     /* ────────────────── 读取 ────────────────── */
@@ -202,16 +214,27 @@ public class DocPrdAssetService {
                 .body(new InputStreamResource(stream));
     }
 
-    private Asset findExisting(String sha, long size) {
-        List<Asset> rows = store.jdbc().query(
-                "SELECT id,mime,size_bytes,pixel_width,pixel_height,source FROM doc_prd_asset WHERE sha256=? AND size_bytes=?",
-                (rs, i) -> new Asset(rs.getLong("id"), urlOf(rs.getLong("id")), rs.getString("mime"),
-                        rs.getLong("size_bytes"),
-                        rs.getObject("pixel_width") == null ? null : rs.getInt("pixel_width"),
-                        rs.getObject("pixel_height") == null ? null : rs.getInt("pixel_height"),
-                        rs.getInt("source")),
+    private ExistingAsset findExisting(String sha, long size) {
+        List<ExistingAsset> rows = store.jdbc().query(
+                "SELECT id,object_key,storage_provider,mime,size_bytes,pixel_width,pixel_height,source "
+                        + "FROM doc_prd_asset WHERE sha256=? AND size_bytes=?",
+                (rs, i) -> new ExistingAsset(
+                        new Asset(rs.getLong("id"), urlOf(rs.getLong("id")), rs.getString("mime"),
+                                rs.getLong("size_bytes"),
+                                rs.getObject("pixel_width") == null ? null : rs.getInt("pixel_width"),
+                                rs.getObject("pixel_height") == null ? null : rs.getInt("pixel_height"),
+                                rs.getInt("source")),
+                        rs.getString("object_key"), rs.getString("storage_provider")),
                 sha, size);
         return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private boolean objectMatches(String objectKey, long expectedSize) {
+        try {
+            return storage.size(objectKey) == expectedSize;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     /**
@@ -393,4 +416,5 @@ public class DocPrdAssetService {
     }
 
     private record Row(long id, String objectKey, String mime, String originalName) {}
+    private record ExistingAsset(Asset asset, String objectKey, String storageProvider) {}
 }

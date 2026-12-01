@@ -30,6 +30,9 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
@@ -38,6 +41,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import javax.imageio.ImageIO;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -60,6 +64,7 @@ class DocPrdBookIntegrationTest {
     @Autowired private DocPrdBookService book;
     @Autowired private DocPrdAnnotationService annotations;
     @Autowired private DocPrdAssetService assets;
+    @Autowired private DocObjectStorage storage;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private SysUserMapper users;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -310,11 +315,51 @@ class DocPrdBookIntegrationTest {
         assertThrows(BusinessException.class, () -> assets.openAuthenticated(id));
     }
 
+    @Test void reuploadOfMissingDeduplicatedAssetRestoresObjectAndProvider() throws Exception {
+        byte[] bytes = pngBytes();
+        String sha = HexFormat.of().formatHex(sha256(bytes));
+        String objectKey = "prd/" + sha + ".png";
+        long uid = ((SysUser) SecurityContextHolder.getContext().getAuthentication().getDetails()).getId();
+        // 模拟切 OSS 前的历史行：数据库还在，但当前存储里没有对象，provider 也仍是旧值。
+        jdbc.update("INSERT INTO doc_prd_asset(sha256,object_key,original_name,mime,size_bytes,source,status,storage_provider,uploaded_by) "
+                        + "VALUES(?,?,?,?,?,2,1,'s3',?)",
+                sha, objectKey, marker + "-missing.png", "image/png", bytes.length, uid);
+        Long id = jdbc.queryForObject("SELECT id FROM doc_prd_asset WHERE sha256=?", Long.class, sha);
+        assertNotNull(id);
+        createdAssetIds.add(id);
+        assertThrows(BusinessException.class, () -> assets.grant(id));
+
+        try {
+            var uploaded = assets.upload(marker + "-missing.png", "image/png", bytes.length,
+                    new ByteArrayInputStream(bytes), 2);
+            assertEquals(id, uploaded.id(), "重传同一张图必须复用原 id，正文引用才不会断");
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM doc_prd_asset WHERE sha256=?", Integer.class, sha));
+            assertEquals(bytes.length, storage.size(objectKey), "重传必须把遗失对象补回当前存储");
+            assertEquals(storage.provider(), jdbc.queryForObject(
+                    "SELECT storage_provider FROM doc_prd_asset WHERE id=?", String.class, id),
+                    "旧 provider 行必须纠正为当前存储");
+            assertDoesNotThrow(() -> assets.grant(id));
+        } finally {
+            storage.delete(objectKey);
+        }
+    }
+
     /* ────────────────── 内部工具 ────────────────── */
 
+    private static byte[] pngBytes() throws Exception {
+        var image = new BufferedImage(2, 3, BufferedImage.TYPE_INT_RGB);
+        var out = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(image, "png", out));
+        return out.toByteArray();
+    }
+
     private static byte[] sha256(String text) {
+        return sha256(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static byte[] sha256(byte[] bytes) {
         try {
-            return MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+            return MessageDigest.getInstance("SHA-256").digest(bytes);
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
