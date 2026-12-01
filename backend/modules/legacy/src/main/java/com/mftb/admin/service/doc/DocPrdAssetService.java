@@ -7,6 +7,8 @@
  */
 package com.mftb.admin.service.doc;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.dto.DocPrdBookDTO.Asset;
 import com.mftb.admin.entity.SysUser;
@@ -39,7 +41,9 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -69,6 +73,7 @@ public class DocPrdAssetService {
     private final DocPrdBookStore store;
     private final DocNativeAccess access;
     private final DocObjectStorage storage;
+    private final ObjectMapper mapper;
 
     @Value("${doc.prd.max-image-bytes:5242880}")
     private long maxBytes;
@@ -172,16 +177,64 @@ public class DocPrdAssetService {
     public void assertExist(Set<Long> assetIds) {
         if (assetIds == null || assetIds.isEmpty()) return;
         if (assetIds.size() > 200) throw new BusinessException(400, "單份正文引用的圖片過多（上限 200 張）");
-        String placeholders = String.join(",", assetIds.stream().map(id -> "?").toList());
-        Integer found = store.jdbc().queryForObject(
-                "SELECT COUNT(*) FROM doc_prd_asset WHERE id IN (" + placeholders + ")",
-                Integer.class, assetIds.toArray());
-        if (found == null || found != assetIds.size()) {
+        List<Long> ids = assetIds.stream().filter(Objects::nonNull).distinct().sorted().toList();
+        String placeholders = String.join(",", ids.stream().map(id -> "?").toList());
+        // 与删除共用同一把行锁：要么保存先锁住资产、删除看到新引用后跳过；要么删除先提交、
+        // 保存随后拿不到行并明确拒绝，避免并发下「引用刚保存就被清掉」。
+        List<Long> found = store.jdbc().queryForList(
+                "SELECT id FROM doc_prd_asset WHERE id IN (" + placeholders + ") ORDER BY id FOR UPDATE",
+                Long.class, ids.toArray());
+        if (found.size() != ids.size()) {
             throw new BusinessException(400, "正文含不存在的圖片引用，請重新插入快照後再保存");
         }
     }
 
-    /** 把正文引用到的资产从「暂存」置为「已挂载」——只有已挂载的资产不会被清理巡检回收。 */
+    /**
+     * 删除已无任何版本引用的资产：文档 JSON 只保存引用，真正字节在对象存储里。
+     * <p>引用检查覆盖所有未软删版本（含已发布/归档）；资产按内容哈希去重，跨版本共享时
+     * 必须等最后一个引用消失才能删。调用方必须在同一事务内先完成文档更新。
+     */
+    @Transactional
+    public void deleteUnreferenced(Set<Long> assetIds, SysUser user) {
+        if (assetIds == null || assetIds.isEmpty()) return;
+        List<Long> ids = assetIds.stream().filter(Objects::nonNull).distinct().sorted().toList();
+        if (ids.isEmpty()) return;
+        String placeholders = String.join(",", ids.stream().map(id -> "?").toList());
+        List<AssetObject> rows = store.jdbc().query(
+                "SELECT id,object_key FROM doc_prd_asset WHERE id IN (" + placeholders + ") ORDER BY id FOR UPDATE",
+                (rs, i) -> new AssetObject(rs.getLong("id"), rs.getString("object_key")), ids.toArray());
+        if (rows.isEmpty()) return;
+
+        Set<Long> referenced;
+        try {
+            referenced = new LinkedHashSet<>();
+            List<String> contents = store.jdbc().queryForList(
+                    "SELECT content_json FROM doc_prd_version WHERE deleted_at=" + DocPrdBookStore.NOT_DELETED,
+                    String.class);
+            for (String content : contents) {
+                referenced.addAll(DocPrdSections.collectAssetIds(mapper.readTree(content)));
+            }
+        } catch (JsonProcessingException | IllegalArgumentException e) {
+            // 历史正文无法解析时不能猜「还有没有引用」，保守保留资产，绝不误删。
+            log.warn("需求文檔庫資產清理跳过：版本正文解析失败，保留候选资产 {} 条", rows.size(), e);
+            return;
+        }
+
+        for (AssetObject row : rows) {
+            if (referenced.contains(row.id())) continue;
+            try {
+                storage.delete(row.objectKey());
+            } catch (RuntimeException e) {
+                // 对象删除失败时保留数据库行，后续保存可重试；不制造「行还在但字节已被删」的中间态。
+                log.warn("需求文檔庫資產对象删除失败，保留资产行待重试: id={}, key={}", row.id(), row.objectKey(), e);
+                continue;
+            }
+            store.jdbc().update("DELETE FROM doc_prd_asset WHERE id=?", row.id());
+            store.audit("asset", row.id(), user, "DELETE", "no remaining document references");
+        }
+    }
+
+    /** 把正文引用到的资产从「暂存」置为「已挂载」。 */
     @Transactional
     public void attach(Set<Long> assetIds, SysUser user) {
         if (assetIds == null || assetIds.isEmpty()) return;
@@ -417,4 +470,5 @@ public class DocPrdAssetService {
 
     private record Row(long id, String objectKey, String mime, String originalName) {}
     private record ExistingAsset(Asset asset, String objectKey, String storageProvider) {}
+    private record AssetObject(long id, String objectKey) {}
 }

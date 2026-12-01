@@ -29,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -291,6 +292,7 @@ public class DocPrdBookService {
         DocPrdSections.Normalized normalized = DocPrdSections.normalize(read(sectionsJson), false);
         String title = body.title().trim();
         guardSecrets(normalized.json(), title, body.summary());
+        assets.assertExist(normalized.assetIds());
         try {
             long id = store.insert("INSERT INTO doc_prd_version(product_id,version,title,summary,change_kind,status,"
                             + "base_version_id,author_user_id,author_name,content_json,created_by,updated_by) "
@@ -315,6 +317,7 @@ public class DocPrdBookService {
         if (body.rowVersion() != null && body.rowVersion() != row.rowVersion()) {
             throw new BusinessException(409, "草稿已被他人修改，請重新載入後再保存");
         }
+        Set<Long> previousAssets = DocPrdSections.collectAssetIds(read(row.contentJson()));
         DocPrdSections.Normalized normalized = DocPrdSections.normalize(body.sections(), true);
         guardSecrets(normalized.json(), body.title(), row.summary());
         // 正文里引用的资产必须真实存在：拒凭空编造的 assetId（否则阅读侧出现破图且无从追溯）
@@ -325,6 +328,9 @@ public class DocPrdBookService {
                 body.rowVersion() == null ? row.rowVersion() : body.rowVersion());
         if (updated == 0) throw new BusinessException(409, "草稿已被他人修改，請重新載入後再保存");
         assets.attach(normalized.assetIds(), user);
+        Set<Long> removedAssets = new LinkedHashSet<>(previousAssets);
+        removedAssets.removeAll(normalized.assetIds());
+        assets.deleteUnreferenced(removedAssets, user);
         store.audit("version", row.id(), user, "SAVE_DRAFT",
                 "章節 " + normalized.sectionCount() + " 節, 資產 " + normalized.assetIds().size() + " 張");
         return detail(store.versionById(row.id()));
@@ -363,9 +369,11 @@ public class DocPrdBookService {
     public void deleteVersion(String key) {
         SysUser user = writable();
         VersionRow row = store.versionByKey(key);
+        Set<Long> assetIds = DocPrdSections.collectAssetIds(read(row.contentJson()));
         purgeVersions(List.of(row.id()), userOf(user));
         store.jdbc().update("UPDATE doc_prd_version SET deleted_at=CURRENT_TIMESTAMP,updated_by=? WHERE id=?",
                 userOf(user), row.id());
+        assets.deleteUnreferenced(assetIds, user);
         store.audit("version", row.id(), user, "DELETE", row.productCode() + " " + row.version());
     }
 

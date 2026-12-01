@@ -75,6 +75,8 @@ class DocPrdBookIntegrationTest {
     private String categoryCode;
     /** 本用例自己插入的资产行：断言失败也要清，否则测试库会堆垃圾 */
     private final List<Long> createdAssetIds = new java.util.ArrayList<>();
+    /** 本用例真实上传的对象键：清理时同步删本地/对象存储文件 */
+    private final List<String> createdAssetObjectKeys = new java.util.ArrayList<>();
 
     @BeforeEach void fixture() {
         SysUser admin = users.selectList(null).stream()
@@ -112,6 +114,9 @@ class DocPrdBookIntegrationTest {
         }
         jdbc.update("DELETE FROM doc_prd_audit_event WHERE detail LIKE ?", "%" + marker + "%");
         // 资产行按自增 id 清（original_name 不一定带 marker，断言失败时也必须回收）
+        for (String key : createdAssetObjectKeys) {
+            try { storage.delete(key); } catch (RuntimeException ignored) { /* 已随引用删除则幂等忽略 */ }
+        }
         if (!createdAssetIds.isEmpty()) {
             jdbc.update("DELETE FROM doc_prd_asset WHERE id IN (" + placeholders(createdAssetIds) + ")",
                     createdAssetIds.toArray());
@@ -391,10 +396,82 @@ class DocPrdBookIntegrationTest {
         return id;
     }
 
+    @Test void deletingOnlyReferenceRemovesAssetRowAndObject() throws Exception {
+        TestAsset asset = uploadAsset("delete-only.png");
+        VersionDetail created = book.createVersion(new VersionCreate(
+                productCode, "V8.0.0", "删除唯一引用", "", "feature", null,
+                figureSections(asset.id())));
+        book.saveDraft(created.id(), new DraftSave("删除唯一引用",
+                json("[{\"id\":\"s\",\"title\":\"T\",\"caption\":\"\",\"blocks\":[]}]"), created.rowVersion()));
+        assertAssetGone(asset);
+    }
+
+    @Test void replacingImageKeepsOldAssetReferencedByAnotherVersion() throws Exception {
+        TestAsset oldAsset = uploadAsset("old-shared.png");
+        TestAsset replacement = uploadAsset("replacement.png");
+        VersionDetail base = book.createVersion(new VersionCreate(
+                productCode, "V8.1.0", "共享旧图", "", "feature", null, figureSections(oldAsset.id())));
+        VersionDetail draft = book.createVersion(new VersionCreate(
+                productCode, "V8.2.0", "替换草稿", "", "patch", base.id(), sections("x")));
+        book.saveDraft(draft.id(), new DraftSave("替换草稿", figureSections(replacement.id()), draft.rowVersion()));
+        assertAssetPresent(oldAsset);
+        assertAssetPresent(replacement);
+    }
+
+    @Test void sharedAssetDeletedOnlyAfterLastVersionReferenceRemoved() throws Exception {
+        TestAsset shared = uploadAsset("shared-last-ref.png");
+        VersionDetail first = book.createVersion(new VersionCreate(
+                productCode, "V8.3.0", "共享一", "", "feature", null, figureSections(shared.id())));
+        VersionDetail second = book.createVersion(new VersionCreate(
+                productCode, "V8.4.0", "共享二", "", "feature", null, figureSections(shared.id())));
+        book.deleteVersion(first.id());
+        assertAssetPresent(shared);
+        book.deleteVersion(second.id());
+        assertAssetGone(shared);
+    }
+
+    @Test void createVersionRejectsMissingAssetReference() {
+        BusinessException error = assertThrows(BusinessException.class, () -> book.createVersion(new VersionCreate(
+                productCode, "V8.5.0", "伪造引用", "", "feature", null, figureSections(999999999L))));
+        assertEquals(400, error.getCode());
+    }
+
+    private TestAsset uploadAsset(String fileName) throws Exception {
+        byte[] bytes = pngBytes(fileName.hashCode());
+        var uploaded = assets.upload(fileName, "image/png", bytes.length, new ByteArrayInputStream(bytes), 2);
+        String objectKey = "prd/" + HexFormat.of().formatHex(sha256(bytes)) + ".png";
+        createdAssetIds.add(uploaded.id());
+        createdAssetObjectKeys.add(objectKey);
+        return new TestAsset(uploaded.id(), objectKey, bytes);
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode figureSections(long assetId) {
+        return json("""
+                [{"id":"s","title":"T","caption":"","figureImage":"asset:%d","blocks":[]}]
+                """.formatted(assetId));
+    }
+
+    private void assertAssetPresent(TestAsset asset) {
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM doc_prd_asset WHERE id=?", Integer.class, asset.id()));
+        assertEquals(asset.bytes().length, storage.size(asset.objectKey()));
+    }
+
+    private void assertAssetGone(TestAsset asset) {
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM doc_prd_asset WHERE id=?", Integer.class, asset.id()));
+        assertThrows(RuntimeException.class, () -> storage.size(asset.objectKey()));
+    }
+
+    private record TestAsset(long id, String objectKey, byte[] bytes) {}
+
     /* ────────────────── 内部工具 ────────────────── */
 
     private static byte[] pngBytes() throws Exception {
+        return pngBytes(0);
+    }
+
+    private static byte[] pngBytes(int rgb) throws Exception {
         var image = new BufferedImage(2, 3, BufferedImage.TYPE_INT_RGB);
+        image.setRGB(0, 0, rgb);
         var out = new ByteArrayOutputStream();
         assertTrue(ImageIO.write(image, "png", out));
         return out.toByteArray();
