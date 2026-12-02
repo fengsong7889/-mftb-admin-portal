@@ -72,6 +72,61 @@ export function taskRowH(title: string, badgeRows = 0): number {
   return Math.max(44, lines * TASK_TITLE_LINE_H + 10 + badgeRows * TAG_LINE_H)
 }
 
+/* ---- 冻结左栏分档：列宽真值在 worklogGantt.css 的 .wg-sheet 变量块，这里只存求和 ---- */
+
+/** 基准档求和：148+240+116+116+88+128+84+208+124 */
+export const LEFT_W = 1252
+/** --fit 档求和：120+200+116+116+80+112+76+160+124 */
+export const LEFT_W_FIT = 1104
+/** --fit-sm 档求和：84+156+116+116+80+96+68+96+124 */
+export const LEFT_W_FIT_SM = 936
+/** --fit-xs 档求和：上一档让出备註列（-96） */
+export const LEFT_W_FIT_XS = 840
+/** 收窄左栏时给时间轴预留的最小宽度：一整周的标准密度已经不够窄了，再小就只剩两三列、不成甘特了 */
+export const GANTT_FIT_MIN_W = 240
+/** 日列硬下限：与功能区密度档的「緊湊」26px 同一个值。空间不够时允许从基准密度降到这里，
+ * 仍属于用户可选档位；再低就不是在两种密度之间选择，而是把周列压到看不住日期了 */
+export const GANTT_DAY_MIN_W = 26
+
+/**
+ * 窄容器分档：返回挂在 `.wg-sheet` 上的修饰类（含前导空格，'' = 基准档）。
+ *
+ * <p>为什么需要它：冻结左栏基准宽 1252px，而 1472px 窗口扣掉侧边栏与页面内边距后
+ * `.wg-scroll` 只剩 1164px——左栏自己就铺满了可视区，甘特区（7×34=238px）整个落在横向
+ * 滚动条外面。开关是开的、色条也渲染了，用户看到的就是「甘特开关打开却没有甘特图」。
+ * `dayW` 那段「聚焦区间铺满可用宽度」依赖 paneAvail = clientWidth - 左栏宽，左栏超宽时
+ * 它恒为 0，于是退回基准密度，反而把时间轴顶得更远。
+ *
+ * <p>判定输入是滚动容器实测宽度，不是视口宽度：旧写法用 @media (max-width:1100px) 按视口
+ * 判窄，两者差 300px 以上，1100~1600px 视口整段漏判（也违反样式架构约束 §K.2「不用 @media
+ * 做布局响应式」）。
+ *
+ * <p>日期列不参与收窄（YYYY-MM-DD 实测要 111px，收窄就会截成「2026-11-」）；任务子项列最低
+ * 156px，扣掉内边距与拖拽手柄后必须≥ taskRowH 的估算宽 110px，否则实际折行数会超过预留行高、
+ * 内容顶出单元格边框。真正能让位的是备註列：同一份内容在色条详情卡里完整可读。
+ *
+ * <p>dayFloorW 取日列硬下限而不是用户选的基准密度：预留整天基准宽会把降级阈值顶高 56px，
+ * 1164~1173px 这一段本来能保住备註列的容器会被推到最窄档；改成按 26px 预留后，空间不够时
+ * 由 dayW 自己从基准密度滑向緊湊档，而不是让数据列替密度档买单。
+ */
+export function leftFitClass(input: {
+  viewMode: 'gantt' | 'list'
+  collapsed: boolean
+  paneClientW: number
+  dayCount: number
+  dayFloorW: number
+}): string {
+  // 列表态左栏本来就 width:100% 且没有甘特区；收合态只剩两列（340px），不存在挤压问题
+  if (input.viewMode !== 'gantt' || input.collapsed || input.paneClientW <= 0) return ''
+  const need = Math.min(input.dayCount * input.dayFloorW, GANTT_FIT_MIN_W)
+  if (input.paneClientW >= LEFT_W + need) return ''
+  if (input.paneClientW >= LEFT_W_FIT + need) return ' wg-sheet--fit'
+  if (input.paneClientW >= LEFT_W_FIT_SM + need) return ' wg-sheet--fit-sm'
+  if (input.paneClientW >= LEFT_W_FIT_XS + need) return ' wg-sheet--fit-xs'
+  // 连最窄一档都塞不下：放弃左栏冻结，整体横滚，至少时间轴够得着
+  return ' wg-sheet--fit-xs wg-sheet--left-scroll'
+}
+
 export interface GanttTask {
   id: string
   title: string

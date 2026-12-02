@@ -217,7 +217,7 @@ class CpmWorklogMarksTest {
             when(periods.today()).thenReturn(MON);
             when(workdays.load(anyLong(), any(), any())).thenReturn(new CpmWorkdays.Ledger(Map.of()));
             service = new CpmWorklogService(mock(CpmWorklogGroupMapper.class), itemMapper, updateMapper, calendarMapper,
-                    workdays, guard, periods, meetingActions);
+                    workdays, guard, periods, meetingActions, mock(CpmEmployeeDirectory.class));
         }
 
         CpmItem item() {

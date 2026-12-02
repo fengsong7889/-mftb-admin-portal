@@ -6,6 +6,37 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 
+/* 管理者台账员工选择：只强化必选视觉，不改变查询字段的位置与尺寸 */
+.search-section.wg-search .cpm-team-worklog__employee-filter .ant-form-item-label > label {
+  color: var(--brand);
+  font-weight: 700;
+}
+.cpm-team-worklog__required-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--brand-border);
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.search-section.wg-search .cpm-team-worklog__employee-filter .ant-select-selector {
+  border-color: var(--brand-border) !important;
+  box-shadow: 0 0 0 2px var(--brand-soft);
+}
+
+/* 管理者台账未选员工时的引导空态 */
+.cpm-team-worklog__empty {
+  min-height: 320px;
+  border: 1px dashed var(--border-2);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
 /* ==================== 操作區：功能全左、新增右 ==================== */
 
 .wg-actions {
@@ -36,10 +67,9 @@
   flex-wrap: wrap;
 }
 
-/* 工作週期字段獨佔一整行：內部單行，查詢/重置緊隨其後——
-   條件短則貼近、條件長（自定義區間）則自然後移；其餘字段保持全局四列 grid */
+/* 工作週期与工作項同排：工作項占一列，周期控件使用剩余三列 */
 .search-section.wg-search .wg-item-cycle {
-  grid-column: 1 / -1;
+  grid-column: span 3;
   padding-top: 0;
 }
 .wg-cycle-row {
@@ -66,9 +96,19 @@
   padding: 2px 8px;
   font-size: 11px;
 }
+@media (max-width: 1199.98px) {
+  .search-section.wg-search .wg-item-cycle {
+    grid-column: span 2;
+  }
+}
+@media (max-width: 991.98px) {
+  .search-section.wg-search .wg-item-cycle {
+    grid-column: 1 / -1;
+  }
+}
 @media (max-width: 767.98px) {
   .search-section.wg-search .wg-item-cycle {
-    grid-column: auto;
+    grid-column: 1 / -1;
   }
   .search-section.wg-search .wg-time-field {
     flex-wrap: wrap;
@@ -273,6 +313,24 @@
   overflow: hidden;
   background: var(--surface-2);
   box-shadow: var(--shadow-card-soft), var(--card-outline);
+}
+/* 管理者只读台账：移除操作列与所有拖拽/添加入口，冻结左栏同步收窄 */
+.wg-sheet--readonly {
+  --wg-ops: 0px;
+}
+.wg-sheet--readonly .wg-h--ops,
+.wg-sheet--readonly .wg-c--ops,
+.wg-sheet--readonly .wg-task__grip,
+.wg-sheet--readonly .wg-resize,
+.wg-sheet--readonly .wg-addrow,
+.wg-sheet--readonly .wg-addrow-r {
+  display: none;
+}
+.wg-sheet--readonly .wg-c--task {
+  padding-left: 10px;
+}
+.wg-sheet--readonly .wg-bar {
+  cursor: pointer;
 }
 .wg-scroll {
   overflow: auto;
@@ -1748,6 +1806,48 @@
   display: none;
 }
 
+/* ---- 窄容器分档：冻结左栏按实测宽度让位，保证时间轴不被顶出可视区 ----
+ * 判据、降级顺序、各档求和真值均在 worklogGanttModel.ts 的 leftFitClass / LEFT_W_FIT*，
+ * 由 worklogGanttFit.test.ts 逐列比对文本与常量，改任一列宽忘改常量会直接报红。
+ * 三条不可收窄的下限：
+ *   日期列 116px——YYYY-MM-DD 在 12px 等宽数字下实测占 82px，叠加单元格与 picker 内边距要 111px，
+ *     100px 档实测会把 input 的 scrollWidth 82 裁到 71，开始/结束日只能看到「2026-11-」。
+ *   任务子项列 156px——扣掉 16px 内边距与拖拽手柄后要≥ taskRowH 的估算宽 110px，否则实际
+ *     折行数超过预留行高，内容顶出单元格边框（2026-11-26 生产截图实锤过同类缺陷）。
+ *   操作列 124px——五颗标记类图标按钮已经贴边，再窄就会换行撑高行。
+ * 真正能让位的是备註列：同一份内容在色条详情卡里完整可读。 */
+.wg-sheet--fit {
+  --wg-req: 120px;
+  --wg-task: 200px;
+  --wg-hours: 80px;
+  --wg-prog: 112px;
+  --wg-status: 76px;
+  --wg-note: 160px;
+}
+.wg-sheet--fit-sm,
+.wg-sheet--fit-xs {
+  --wg-req: 84px;
+  --wg-task: 156px;
+  --wg-hours: 80px;
+  --wg-prog: 96px;
+  --wg-status: 68px;
+  --wg-note: 96px;
+}
+/* 最窄一档连备註列也让位 */
+.wg-sheet--fit-xs {
+  --wg-note: 0px;
+}
+.wg-sheet--fit-xs .wg-h--note,
+.wg-sheet--fit-xs .wg-c--note {
+  display: none;
+}
+/* 连最窄一档都塞不下：左栏放弃冻结，整体横滚，至少时间轴够得着 */
+.wg-sheet--left-scroll .wg-left {
+  position: static;
+  box-shadow: none;
+  border-right: 1px solid var(--border-1);
+}
+
 /* ---- 離屏截圖宿主：展開滾動區截整張台账，不影響真實 DOM ---- */
 
 .wg-capture-host {
@@ -1886,24 +1986,6 @@
   color: var(--text-3);
   border-top: 1px dashed var(--border-1);
   padding-top: 8px;
-}
-
-@media (max-width: 1100px) {
-  .wg-sheet {
-    --wg-req: 110px;
-    --wg-task: 150px;
-    --wg-date: 92px;
-    --wg-hours: 84px;
-    --wg-prog: 96px;
-    --wg-status: 70px;
-    --wg-note: 140px;
-  }
-  /* 窄視口左欄不再冻结：整體橫滾，保證甘特可達 */
-  .wg-left {
-    position: static;
-    box-shadow: none;
-    border-right: 1px solid var(--border-1);
-  }
 }
 
 @media (max-width: 900px) {

@@ -33,6 +33,14 @@ public final class CpmWorklogDto {
 
     /* ==================== 读取 ==================== */
 
+    /** 管理者台账员工候选：只暴露选择所需的最小字段。 */
+    @Data
+    public static class EmployeeOptionVO {
+        private long id;
+        private String name;
+        private String empId;
+    }
+
     /** 进度流水：汇报「期初/期末」快照的唯一来源，界面不重算。 */
     @Data
     public static class HistoryVO {

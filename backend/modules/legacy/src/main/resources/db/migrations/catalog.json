@@ -4752,6 +4752,21 @@
       "comment": "v1.0/v1.1 已落库且为全平级形态，按「不修改已应用迁移」的规矩另开版本位，新鲜库与存量库走同一条路径。分组维度沿用代码既有口径：我的工作=使用侧（cpm-my/cpm-report）、團隊治理=主管侧（cpm-team）、系統配置=管理侧（cpm-template/cpm-rule/cpm-holiday）。不包同名总根：cpm 已是独立系统入口，侧栏本就只展 cpm 上下文，再套一层属冗余第 4 级（finance/AI 在 v45 已主动退役同类包装目录），分组目录直接平铺为顶级与 finance/attendance 一致。目录用 ensureCpmDirectory 创建（非 ensureMenu，不进 check-menu-consistency 校验8 的路径要求），type=1 不要求自身授权、不下发 path，filterNavigation 有可见子菜单即保留。图标 SolutionOutlined/ApartmentOutlined/SlidersOutlined 在 cpm 系统内未占用且已在 MenuIcon 注册。后置校验钉两件事：三个目录 type=1/顶级/归属 cpm 就位、六张叶子 parent_id 均非 NULL。参考 DocSchemaMigrationInitializer.doPrdMenuAndRegroup 同构实现。"
     },
     {
+      "versionKey": "cpm:menu:v1.3",
+      "module": "cpm",
+      "phase": "MENU_SEED",
+      "executionType": "JAVA",
+      "executor": "cpmSchemaMigrationInitializer",
+      "status": "ACTIVE",
+      "dependencies": [
+        "cpm:menu:v1.2"
+      ],
+      "intent": "團隊治理新增「員工工作台帳」（cpm-team-worklog，/cpm-team-worklog，TeamWorklog，ProfileOutlined），仅 view 动作",
+      "author": "Qoder",
+      "ticket": "cpm-team-worklog",
+      "comment": "与團隊匯報同级但权限独立：能看汇报不等于能看任一在职员工的实时台账，因此不自动授给全员或主管角色，只给 admin 补基线，其他角色由授权中心显式授予。菜单种子字面量调用 ensureMenu，保证 check-menu-consistency 可解析；后置校验钉父級=cpm-team-group、type=2、path、actions=[\"view\"]、system_code=cpm 与启用态。接口 /api/cpm/worklog/employee-ledger 与 /employees 均按 cpm-team-worklog:view 鉴权，服务层再验目标员工在职。回滚只回代码并停用菜单，不删除授权审计行。"
+    },
+    {
       "versionKey": "ads:group-purchase-product-menu-rename-v1",
       "module": "ads",
       "phase": "MENU_SEED",

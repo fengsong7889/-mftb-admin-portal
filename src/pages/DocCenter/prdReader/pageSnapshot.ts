@@ -195,3 +195,57 @@ export async function flattenSnapshot(
   ctx.drawImage(svgImg, 0, 0, canvas.width, canvas.height)
   return canvas.toDataURL('image/png')
 }
+
+/** 快照单张体积上限（3MB）：低于本地上传路径 2.5MB 的收敛口径之上留一档，
+ *  既贴住服务端 5MB 硬顶的一半，又给整页长图留出可压缩的空间。 */
+export const SNAPSHOT_MAX_BYTES = 3 * 1024 * 1024
+
+/** dataURL base64 主体的精确字节数（标准 base64：len×3/4 再减去 padding 字符数）。 */
+function dataUrlByteLength(dataUrl: string): number {
+  const comma = dataUrl.indexOf(',')
+  if (comma < 0) return dataUrl.length
+  const body = dataUrl.slice(comma + 1)
+  const pad = body.endsWith('==') ? 2 : body.endsWith('=') ? 1 : 0
+  return Math.floor((body.length * 3) / 4) - pad
+}
+
+/**
+ * 快照产物收敛到预算内。快照默认 pixelRatio=2 无损 PNG，单屏动辄数 MB、整页长图更是顶到
+ * 服务端 5MB 上限；后端不可达时 persistImage 又会把 dataURL 落进 localStorage（配额仅 ~5MB），
+ * 不压很快就把存储写满——这正是本函数要挡住的场景。
+ *
+ * 策略：文字/UI 截图退 JPEG 掉体积最快，故先原尺寸试质量梯度，仍超预算再逐级降采样；
+ * 取第一个 ≤maxBytes 的结果。全程记录最小的一版作为兜底，保证即便所有档都超也返回比原图更小的结果。
+ * JPEG 无 alpha，画前铺白底，避免截图里的透明像素被渲染成黑块。
+ */
+export async function compressSnapshotToBudget(
+  dataUrl: string,
+  maxBytes = SNAPSHOT_MAX_BYTES,
+): Promise<string> {
+  if (dataUrlByteLength(dataUrl) <= maxBytes) return dataUrl
+  const img = await loadImage(dataUrl)
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return dataUrl
+  let best = dataUrl
+  let bestLen = dataUrlByteLength(dataUrl)
+  const scales = [1, 0.85, 0.7, 0.55, 0.45]
+  const qualities = [0.92, 0.85, 0.78, 0.7]
+  for (const scale of scales) {
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    for (const quality of qualities) {
+      const out = canvas.toDataURL('image/jpeg', quality)
+      const len = dataUrlByteLength(out)
+      if (len < bestLen) {
+        best = out
+        bestLen = len
+      }
+      if (len <= maxBytes) return out
+    }
+  }
+  return best
+}

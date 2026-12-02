@@ -60,6 +60,18 @@
         </dependency>
 
         <!--
+          文档图片服务端压缩的 WebP 解码器（JDK 内置 ImageIO 不支持 WebP）。
+          依赖评估：BSD-3-Clause，与仓库专有许可兼容；仅引入 reader，不改变前端或 API；
+          3.15.3 为当前已修复已知 CVE 的版本，6 个传递 jar 合计约 600KB，不含原生库。
+          解码仍受上传 5MB、原始 40MP 与 subsampling 三重边界约束，异常由调用方回退原字节。
+        -->
+        <dependency>
+            <groupId>com.twelvemonkeys.imageio</groupId>
+            <artifactId>imageio-webp</artifactId>
+            <version>3.15.3</version>
+        </dependency>
+
+        <!--
           汇报 Word 导出（阶段三，cpm 域唯一使用者）。依赖评估：
 
           1) 许可证：Apache-2.0，与本仓库的专有许可兼容；候选里 **排除 iText**（AGPL-3.0，

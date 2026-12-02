@@ -5,8 +5,11 @@
  * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
-import { describe, expect, it } from 'vitest'
-import { toWorkReport, type ReportDTO } from './worklogApi'
+import { describe, expect, it, vi } from 'vitest'
+import request from '@/api/request'
+import { fetchCpmEmployeeOptions, fetchEmployeeLedger, toWorkReport, type ReportDTO } from './worklogApi'
+
+vi.mock('@/api/request', () => ({ default: { get: vi.fn() } }))
 
 describe('服务端汇报 DTO 适配', () => {
   it('兼容 Jackson 输出的 pstart/pend，避免进度与跟进均进变 NaN', () => {
@@ -26,5 +29,28 @@ describe('服务端汇报 DTO 适配', () => {
     expect(report.followUps?.[0].pStart).toBe(0)
     expect(report.followUps?.[0].pEnd).toBe(25)
     expect(report.groups[0].rows[0].pEnd).toBe(25)
+  })
+
+  it('管理者台账携带 userId，并复用同一套查询参数', async () => {
+    vi.mocked(request.get).mockResolvedValueOnce({
+      groups: [], holidays: [], makeups: [], compOffs: [], leaves: [],
+      loadedTaskCount: 0, matchingTaskCount: 0, truncated: false,
+      hasEarlierArchive: false, earlierArchiveCount: 0,
+    })
+
+    await fetchEmployeeLedger(7, { keyword: '巡檢', status: 'doing' })
+
+    expect(request.get).toHaveBeenCalledWith('/cpm/worklog/employee-ledger', {
+      params: { keyword: '巡檢', status: 'doing', userId: 7 },
+    })
+  })
+
+  it('CPM 员工候选只传关键词，不依赖通用人事列表权限', async () => {
+    vi.mocked(request.get).mockResolvedValueOnce([{ id: 7, name: '張三', empId: 'MF00007' }])
+
+    const rows = await fetchCpmEmployeeOptions('張三')
+
+    expect(request.get).toHaveBeenCalledWith('/cpm/worklog/employees', { params: { keyword: '張三' } })
+    expect(rows).toEqual([{ id: 7, name: '張三', empId: 'MF00007' }])
   })
 })

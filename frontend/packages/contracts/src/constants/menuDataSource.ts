@@ -345,11 +345,12 @@ export const keyToPath: Record<string, string> = {
   // 行政側紀要檢索（會議治理 › 會議紀要）
   'meeting-minutes-list':  '/meeting-minutes-list',
   // 持續績效系統（cpm）—— 獨立入口，菜单真值由 CpmSchemaMigrationInitializer 写入 sys_menu。
-  // 使用侧两张（全员基线）+ 工时口径一张 + 治理侧三张（显式授权），对应后端 cpm:menu:v1.0 / v1.1。
+  // 使用侧两张（全员基线）+ 工时口径一张 + 治理侧四张（显式授权），对应后端 cpm:menu:v1.0 / v1.1 / v1.3。
   'cpm-my':                '/cpm-my',
   'cpm-holiday':           '/cpm-holiday',
   'cpm-report':            '/cpm-report',
   'cpm-team':              '/cpm-team',
+  'cpm-team-worklog':      '/cpm-team-worklog',
   'cpm-template':          '/cpm-template',
   'cpm-rule':              '/cpm-rule',
   // 通知模板 / 推送開關：緊鄰「通知渠道配置」
@@ -732,8 +733,8 @@ export const BACKEND_CONNECTED_KEYS: Set<string> = new Set([
   'attendance-monthly', 'attendance-setting',
   // 会议管理：四个菜单及其详情页全部走真实 /api/meeting/*，无前端 mock 回退
   'meeting-my', 'meeting-booking', 'meeting-room', 'meeting-record', 'meeting-config', 'meeting-blacklist', 'meeting-minutes-list',
-  // 持續績效：六個菜單全部走真實 /api/cpm/*（阶段二接通；域种子菜单必须登记，否则离线路由无法阻断）
-  'cpm-my', 'cpm-holiday', 'cpm-report', 'cpm-team', 'cpm-template', 'cpm-rule',
+  // 持續績效：七個菜單全部走真實 /api/cpm/*（阶段二接通；域种子菜单必须登记，否则离线路由无法阻断）
+  'cpm-my', 'cpm-holiday', 'cpm-report', 'cpm-team', 'cpm-team-worklog', 'cpm-template', 'cpm-rule',
   'notification-template', 'notification-switch',
   // 文檔中心：四個菜單及子頁全部走真實 /api/doc/*，無前端 mock 回退
   'doc-library', 'doc-space', 'doc-stats', 'doc-learning',

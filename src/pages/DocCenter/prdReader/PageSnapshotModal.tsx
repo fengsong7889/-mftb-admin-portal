@@ -35,7 +35,7 @@ import { OFFLINE_MENUS, type OfflineMenuNode } from '@/constants/offlineMenus'
 import type { MenuVO } from '@/api/menu'
 import { readCurrentSystemCode, writeCurrentSystemCode } from '@/utils/currentSystemStorage'
 import {
-  captureFramePage, dataUrlToBlob, flattenSnapshot, resolveSnapColor,
+  captureFramePage, compressSnapshotToBudget, dataUrlToBlob, flattenSnapshot, resolveSnapColor,
   type FrameCapture, type FrameScope, type SnapShape, type SnapShapeColor,
 } from './pageSnapshot'
 import { persistImage } from './api'
@@ -454,9 +454,13 @@ export default function PageSnapshotModal({ open, sectionTitle, target, onClose,
     setInserting(true)
     try {
       const dataUrl = await flattenSnapshot(capture, overlayRef.current, shapes.length > 0)
+      // 先压到 3MB 预算内再上传：快照 pixelRatio=2 无损 PNG 动辄数 MB，不压很快顶满
+      // 服务端存储（后端不可达时还会落 localStorage ~5MB 配额）。download 不压，保留原图。
+      const capped = await compressSnapshotToBudget(dataUrl)
       // 先上传换本站资产引用：正文里不再塞 base64（后端不可达时 persistImage 自己退回 dataURL）
-      const name = `${capture.label.replace(/[\\/:*?"<>|]/g, '_') || '頁面快照'}.png`
-      const ref = await persistImage(dataUrlToBlob(dataUrl), name, 1)
+      const label = capture.label.replace(/[\\/:*?"<>|]/g, '_') || '頁面快照'
+      const name = `${label}.${capped.startsWith('data:image/jpeg') ? 'jpg' : 'png'}`
+      const ref = await persistImage(dataUrlToBlob(capped), name, 1)
       onInsert({ ref, caption: caption.trim(), width: widthPct })
     } catch (err) {
       message.error(err instanceof Error && err.message ? err.message : '快照處理失敗，請重試')

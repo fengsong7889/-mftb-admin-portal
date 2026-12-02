@@ -11,6 +11,7 @@ import com.mftb.admin.annotation.RequirePermission;
 import com.mftb.admin.common.Result;
 import com.mftb.admin.constant.CpmConstants;
 import com.mftb.admin.dto.CpmWorklogDto;
+import com.mftb.admin.service.cpm.CpmEmployeeDirectory;
 import com.mftb.admin.service.cpm.CpmWorklogReportService;
 import com.mftb.admin.service.cpm.CpmWorklogService;
 import jakarta.servlet.http.HttpServletResponse;
@@ -33,6 +34,7 @@ import java.util.List;
  *
  * <p>控制器只做「菜单入口 + 动作」门禁，归属与取值校验全在服务层：
  * 台账正文是本人工作内容，读走 cpm-my:view、写走 cpm-my:edit；
+ * 管理者查看员工台账走 cpm-team-worklog:view，服务层再验目标员工在职；
  * 日历改的是全局工时口径，单独挂在 cpm-holiday 菜单上，能与记录权限分开收回。
  *
  * <p>响应统一 no-store：台账与汇报正文是个人工作事实，不能被共享缓存或代理留副本。
@@ -45,11 +47,13 @@ public class CpmWorklogController {
     private static final String MY = CpmConstants.MENU_MY;
     private static final String HOLIDAY = CpmConstants.MENU_HOLIDAY;
     private static final String REPORT = CpmConstants.MENU_REPORT;
+    private static final String TEAM_WORKLOG = CpmConstants.MENU_TEAM_WORKLOG;
     private static final String VIEW = CpmConstants.ACTION_VIEW;
     private static final String EDIT = CpmConstants.ACTION_EDIT;
 
     private final CpmWorklogService worklogService;
     private final CpmWorklogReportService reportService;
+    private final CpmEmployeeDirectory employeeDirectory;
 
     /* ==================== 台账 ==================== */
 
@@ -64,6 +68,30 @@ public class CpmWorklogController {
                                                  HttpServletResponse response) {
         noStore(response);
         return Result.success(worklogService.ledger(start, end, keyword, status, planType, groupId));
+    }
+
+    /** 管理者只读台账：权限动作只有 view，目标员工与在职状态在服务层复核。 */
+    @GetMapping("/employee-ledger")
+    @RequirePermission(menu = TEAM_WORKLOG, action = VIEW)
+    public Result<CpmWorklogDto.LedgerVO> employeeLedger(@RequestParam long userId,
+                                                         @RequestParam(required = false) String start,
+                                                         @RequestParam(required = false) String end,
+                                                         @RequestParam(required = false) String keyword,
+                                                         @RequestParam(required = false) String status,
+                                                         @RequestParam(required = false) String planType,
+                                                         @RequestParam(required = false) Long groupId,
+                                                         HttpServletResponse response) {
+        noStore(response);
+        return Result.success(worklogService.employeeLedger(userId, start, end, keyword, status, planType, groupId));
+    }
+
+    /** CPM 专用在职员工候选：不要求 employee-management，只返回选择所需的最小字段。 */
+    @GetMapping("/employees")
+    @RequirePermission(menu = TEAM_WORKLOG, action = VIEW)
+    public Result<List<CpmWorklogDto.EmployeeOptionVO>> employees(@RequestParam(required = false) String keyword,
+                                                                 HttpServletResponse response) {
+        noStore(response);
+        return Result.success(employeeDirectory.search(keyword));
     }
 
     @GetMapping("/ledger/archive")

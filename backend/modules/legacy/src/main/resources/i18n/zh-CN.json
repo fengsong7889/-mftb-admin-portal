@@ -17985,6 +17985,31 @@
     }
   },
   "cpm": {
+    "teamWorklog": {
+      "employeeLabel": "员工选择",
+      "requiredBadge": "必选",
+      "placeholder": "请选择员工",
+      "emptyTitle": "请先选择员工",
+      "emptyDesc": "选定在职员工后，将以只读方式展示其工作项、子任务、时间条与备注。",
+      "empty": {
+        "title": "该员工暂无工作记录",
+        "desc": "目前没有可查看的工作项与子任务。"
+      },
+      "caliber": {
+        "readonly": "只读查看：可切换周期与筛选、点击色条查看详情；不可新增、编辑、删除或调整排期。",
+        "marks": "临时、跟进、阻塞、取消等均为既有记录标记；只读查看不可切换。"
+      },
+      "progress": {
+        "readonlyTip": "显示该查询周期期末的落定进度；只读查看，不可修改。"
+      },
+      "note": {
+        "empty": "尚无备注"
+      },
+      "pop": {
+        "readonly": "只读查看 · 不可修改或调整排期"
+      },
+      "exportFileBase": "员工工作台帐_{{date}}"
+    },
     "sourceImport": {
       "title": "关联业务对象导入",
       "button": "关联导入",

@@ -17985,6 +17985,31 @@
     }
   },
   "cpm": {
+    "teamWorklog": {
+      "employeeLabel": "員工選擇",
+      "requiredBadge": "必選",
+      "placeholder": "請選擇員工",
+      "emptyTitle": "請先選擇員工",
+      "emptyDesc": "選定在職員工後，將以只讀方式展示其工作項、子任務、時間條與備註。",
+      "empty": {
+        "title": "該員工暫無工作記錄",
+        "desc": "目前沒有可查看的工作項與子任務。"
+      },
+      "caliber": {
+        "readonly": "只讀查看：可切換週期與篩選、點擊色條查看詳情；不可新增、編輯、刪除或調整排期。",
+        "marks": "臨時、跟進、阻塞、取消等均為既有記錄標記；只讀查看不可切換。"
+      },
+      "progress": {
+        "readonlyTip": "顯示該查詢周期期末的落定進度；只讀查看，不可修改。"
+      },
+      "note": {
+        "empty": "尚無備註"
+      },
+      "pop": {
+        "readonly": "只讀查看 · 不可修改或調整排期"
+      },
+      "exportFileBase": "員工工作台帳_{{date}}"
+    },
     "sourceImport": {
       "title": "關聯業務對象導入",
       "button": "關聯導入",

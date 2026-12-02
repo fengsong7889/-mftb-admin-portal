@@ -1167,6 +1167,10 @@ export const MENU_ACTIONS_MAP: Record<string, Array<{ key: string; label: string
     // 评论/点赞/成果认定都是写操作；范围=推导下属+显式授权，服务层硬判定
     { key: 'edit', label: '反饋/成果認定' },
   ],
+  // 員工工作台帳：管理者只讀查看任一在職員工的實時台账，僅授予 view
+  'cpm-team-worklog': [
+    { key: 'view', label: '查看員工工作台帳' },
+  ],
   'cpm-template': [
     { key: 'view', label: '查看' },
     { key: 'edit', label: '維護詞表' },
@@ -2028,6 +2032,7 @@ export const CONTROLLED_MENU_KEYS: string[] = [
   'cpm-holiday',
   'cpm-report',
   'cpm-team',
+  'cpm-team-worklog',
   'cpm-template',
   'cpm-rule',
   // 通知模板/推送开关：后端 MeetingNotifyConfigController 按这两个菜单 key 做 @RequirePermission，
@@ -2457,6 +2462,7 @@ export const ROUTE_MENU_KEY_MAP: Record<string, string> = {
   '/cpm-report': 'cpm-report',
   '/cpm-report-detail': 'cpm-report',
   '/cpm-team': 'cpm-team',
+  '/cpm-team-worklog': 'cpm-team-worklog',
   '/cpm-template': 'cpm-template',
   '/cpm-template-form': 'cpm-template',
   '/cpm-rule': 'cpm-rule',

@@ -273,6 +273,23 @@ describe('统一工作记录视图', () => {
     }
   })
 
+  it('只读台账截断时保留提示，但不展示无法打开的归档入口', async () => {
+    const loadLedger = vi.fn(async () => ({
+      data: FIXTURE, rangeStart: null, rangeEnd: null, hasUngrouped: true,
+      loadedTaskCount: 6, matchingTaskCount: 2500, truncated: true,
+      hasEarlierArchive: true, earlierArchiveCount: 500,
+    }))
+    render(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter><WorklogGantt readOnly loadLedger={loadLedger} /></MemoryRouter>
+      </I18nextProvider>,
+    )
+
+    expect(await screen.findByText(/目前載入 6 條，當前查詢共 2500 條/)).toBeTruthy()
+    expect(screen.getAllByText(/另有 500 筆更早歸檔/).length).toBeGreaterThan(0)
+    expect(screen.queryAllByRole('button', { name: /查看更早歸檔/ })).toHaveLength(0)
+  })
+
   it('进度历史只在首次打开弹层时懒加载一次', async () => {
     const user = userEvent.setup()
     const ledgerApi = await import('./worklogApi')

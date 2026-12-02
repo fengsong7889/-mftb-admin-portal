@@ -257,6 +257,7 @@ const CpmItemForm = lazy(() => import('@/pages/Cpm/WorklogItemForm'))
 const CpmMyReport = lazy(() => import('@/pages/Cpm/MyReport'))
 const CpmReportDetail = lazy(() => import('@/pages/Cpm/ReportDetail'))
 const CpmTeamReport = lazy(() => import('@/pages/Cpm/TeamReport'))
+const CpmTeamWorklog = lazy(() => import('@/pages/Cpm/TeamWorklog'))
 const CpmReportRule = lazy(() => import('@/pages/Cpm/ReportRule'))
 const CpmTemplateList = lazy(() => import('@/pages/Cpm/TemplateList'))
 const CpmTemplateForm = lazy(() => import('@/pages/Cpm/TemplateForm'))
@@ -685,14 +686,15 @@ function AuthenticatedLayout() {
               <Route path="/meeting-minutes" element={<MeetingMinutesView />} />
               {/* 行政侧纪要检索（會議治理 › 會議紀要）：菜单 key meeting-minutes-list */}
               <Route path="/meeting-minutes-list" element={<MeetingMinutesAdmin />} />
-              {/* 持續績效（CPM）：五个菜单页 + 三个非菜单子页，路由与 sys_menu 种子成对交付，
-                  受控登记见 CONTROLLED_MENU_KEYS / ROUTE_MENU_KEY_MAP（阶段一预览注释已随接线完成移除） */}
+              {/* 持續績效（CPM）：菜单页 + 非菜单子页，路由与 sys_menu 种子成对交付；
+                  cpm-team-worklog 为 cpm:menu:v1.3 新增的管理者只读台账 */}
               <Route path="/cpm-my" element={<CpmMyWorklog />} />
               <Route path="/cpm-holiday" element={<CpmHolidayConfig />} />
               <Route path="/cpm-item-form" element={<CpmItemForm />} />
               <Route path="/cpm-report" element={<CpmMyReport />} />
               <Route path="/cpm-report-detail" element={<CpmReportDetail />} />
               <Route path="/cpm-team" element={<CpmTeamReport />} />
+              <Route path="/cpm-team-worklog" element={<CpmTeamWorklog />} />
               <Route path="/cpm-rule" element={<CpmReportRule />} />
               <Route path="/cpm-template" element={<CpmTemplateList />} />
               <Route path="/cpm-template-form" element={<CpmTemplateForm />} />

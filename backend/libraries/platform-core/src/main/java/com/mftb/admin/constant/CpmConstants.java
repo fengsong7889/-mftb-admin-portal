@@ -30,6 +30,8 @@ public final class CpmConstants {
     public static final String MENU_REPORT = "cpm-report";
     /** 團隊匯報：治理侧，可见范围查阅 + CFR 反馈/成果认定 */
     public static final String MENU_TEAM = "cpm-team";
+    /** 員工工作台帳：治理侧，授权管理者只读查看任一在职员工的台账 */
+    public static final String MENU_TEAM_WORKLOG = "cpm-team-worklog";
     /** 模板管理：治理侧，岗位词表维护 */
     public static final String MENU_TEMPLATE = "cpm-template";
     /** 匯報規則：治理侧，周期/提醒/接收人/推送配置 */
@@ -59,6 +61,8 @@ public final class CpmConstants {
     public static final String ACTIONS_USAGE = "[\"view\",\"edit\",\"ai_cpm\"]";
     /** 治理侧只读+反馈动作集：view,edit（评论/点赞/认定都是 edit 语义） */
     public static final String ACTIONS_VIEW_EDIT = "[\"view\",\"edit\"]";
+    /** 治理侧纯只读动作集：管理者台账不开放任何写动作 */
+    public static final String ACTIONS_VIEW = "[\"view\"]";
     /** 匯報規則动作集：view,edit,push,trigger */
     public static final String ACTIONS_RULE = "[\"view\",\"edit\",\"push\",\"trigger\"]";
 

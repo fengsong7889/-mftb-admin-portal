@@ -36,6 +36,9 @@ import java.util.List;
  * <ul>
  *   <li>{@code cpm:schema:v1.0}：建表 + 后置校验（表/唯一键/实体依赖列就位）；</li>
  *   <li>{@code cpm:menu:v1.0}：5 个一级菜单 + admin 授权 + 系统准入反推；</li>
+ *   <li>{@code cpm:menu:v1.1}：節假日配置一级菜单；</li>
+ *   <li>{@code cpm:menu:v1.2}：把 6 张一级菜单归入我的工作/團隊治理/系統配置 三个分组目录（type=1）；</li>
+ *   <li>{@code cpm:menu:v1.3}：團隊治理新增「員工工作台帳」只读菜单；</li>
  *   <li>{@code cpm:template-seed:v1.0}：内置 5 套岗位模板词表（INSERT 只补不覆 盖，管理员改过不顶）；</li>
  *   <li>{@code cpm:rule-seed:v1.0}：汇报规则单行（config_slot=default）；</li>
  *   <li>{@code cpm:schema:v1.1}：阶段三投入时段表 + 条目侧时间/回写列（337 脚本 + 逐列判定 ALTER）；</li>
@@ -63,6 +66,10 @@ public class CpmSchemaMigrationInitializer implements CommandLineRunner {
     static final String VERSION_MENU = "cpm:menu:v1.0";
     /** 節假日配置菜单（v1.0 已落库，按不修改已应用迁移的规矩另开一位） */
     static final String VERSION_MENU_HOLIDAY = "cpm:menu:v1.1";
+    /** 菜单归类：6 张散落一级菜单收进三个分组目录（v1.0/v1.1 已落库，同样只增不改另开一位） */
+    static final String VERSION_MENU_GROUP = "cpm:menu:v1.2";
+    /** 團隊治理新增员工工作台帳：独立只读菜单，授权与 cpm-team 分开收回 */
+    static final String VERSION_MENU_TEAM_WORKLOG = "cpm:menu:v1.3";
     static final String VERSION_TEMPLATE = "cpm:template-seed:v1.0";
     static final String VERSION_RULE = "cpm:rule-seed:v1.0";
     /* 阶段三：新增量一律另开键——已记录 v1.0 的环境不会回头重跑旧 task（沿用 meeting 域口径） */
@@ -95,6 +102,8 @@ public class CpmSchemaMigrationInitializer implements CommandLineRunner {
     private static final String SYSTEM_CODE = SystemCode.CPM.code();
     private static final String ADMIN_ROLE_CODE = "admin";
     private static final int MENU_TYPE_LEAF = 2;
+    /** 分组目录类型：与 DocSchemaMigrationInitializer 同口径，type=1 不要求自身授权、不下发 path */
+    private static final int MENU_TYPE_DIRECTORY = 1;
 
     private static final String[] TABLES = {
             "biz_cpm_item", "biz_cpm_item_update", "biz_cpm_report", "biz_cpm_report_read",
@@ -168,6 +177,8 @@ public class CpmSchemaMigrationInitializer implements CommandLineRunner {
         versionTracker.applyOnce(VERSION_SCHEMA, this::doSchemaMigrate, this::verifySchema);
         versionTracker.applyOnce(VERSION_MENU, this::doMenuMigrate, this::verifyMenus);
         versionTracker.applyOnce(VERSION_MENU_HOLIDAY, this::doHolidayMenuMigrate, this::verifyHolidayMenu);
+        versionTracker.applyOnce(VERSION_MENU_GROUP, this::doMenuGroupMigrate, this::verifyMenuGroup);
+        versionTracker.applyOnce(VERSION_MENU_TEAM_WORKLOG, this::doTeamWorklogMenuMigrate, this::verifyTeamWorklogMenu);
         versionTracker.applyOnce(VERSION_TEMPLATE, this::doTemplateSeed, this::verifyTemplates);
         versionTracker.applyOnce(VERSION_RULE, this::doRuleSeed, this::verifyRule);
         versionTracker.applyOnce(VERSION_TIME_SCHEMA, this::doTimeSchema, this::verifyTimeSchema);
@@ -192,7 +203,8 @@ public class CpmSchemaMigrationInitializer implements CommandLineRunner {
     private void syncMenuVisibility() {
         int status = cpmEnabled ? 1 : 0;
         int changed = jdbcTemplate.update(
-                "UPDATE sys_menu SET status = ? WHERE menu_key IN ('cpm-my','cpm-holiday','cpm-report','cpm-team','cpm-template','cpm-rule') "
+                "UPDATE sys_menu SET status = ? WHERE menu_key IN ('cpm-my','cpm-holiday','cpm-report','cpm-team','cpm-template','cpm-rule',"
+                        + "'cpm-work-group','cpm-team-group','cpm-config-group','cpm-team-worklog') "
                         + " AND deleted = 0 AND status <> ?", status, status);
         if (changed > 0) {
             log.info("持續績效選單可見性已按總開關同步: enabled={}, 更新 {} 個菜單", cpmEnabled, changed);
@@ -277,6 +289,119 @@ public class CpmSchemaMigrationInitializer implements CommandLineRunner {
                 Integer.class, CpmConstants.MENU_HOLIDAY, SYSTEM_CODE);
         if (ok == null || ok == 0) {
             throw new IllegalStateException("CPM 菜單 " + CpmConstants.MENU_HOLIDAY + " 未就緒（缺失/归属/启用态不符）");
+        }
+    }
+
+    /**
+     * cpm:menu:v1.2——把 6 张散落的一级菜单归入三个分组目录（我的工作 / 團隊治理 / 系統配置）。
+     *
+     * <p>为什么现在才分组而不是 v1.0 一次到位：v1.0/v1.1 已在开发库/生产库落过且是「全部平级」形态，
+     * 按「不修改已应用迁移」的铁律只增不改；单独开 v1.2 版本位，新鲜库与存量库走同一条路径。
+     *
+     * <p>分组维度沿用代码既有口径（使用侧两张 + 治理侧一张 + 治理/配置侧三张）：
+     * 我的工作=使用侧（cpm-my/cpm-report，全员基线）、團隊治理=主管侧（cpm-team）、
+     * 系統配置=管理侧（cpm-template/cpm-rule/cpm-holiday）。
+     *
+     * <p>为什么不包一个同名总根：cpm 已是独立系统入口（system_code=cpm），侧栏本就只展 cpm 上下文，
+     * 再套一层「持续绩效」属于冗余的第 4 级，正是 finance/AI 在 v45 主动退役的包装目录形态；
+     * 分组目录直接平铺为顶级，与 finance/attendance 一致。叶子 menu_key/路由/授权Lock 全不变。
+     */
+    private void doMenuGroupMigrate() {
+        Long work = ensureCpmDirectory("cpm-work-group", "我的工作", "SolutionOutlined", 1, "My Work");
+        Long team = ensureCpmDirectory("cpm-team-group", "團隊治理", "ApartmentOutlined", 2, "Team Governance");
+        Long config = ensureCpmDirectory("cpm-config-group", "系統配置", "SlidersOutlined", 3, "System Configuration");
+        regroupCpmLeaf(CpmConstants.MENU_MY, work, 1);
+        regroupCpmLeaf(CpmConstants.MENU_REPORT, work, 2);
+        regroupCpmLeaf(CpmConstants.MENU_TEAM, team, 1);
+        regroupCpmLeaf(CpmConstants.MENU_TEMPLATE, config, 1);
+        regroupCpmLeaf(CpmConstants.MENU_RULE, config, 2);
+        regroupCpmLeaf(CpmConstants.MENU_HOLIDAY, config, 3);
+        deriveSystemAccess();
+        permissionService.evictAll();
+        log.info("持續績效菜單已歸類：我的工作/團隊治理/系統配置 三個分組目錄（type=1）");
+    }
+
+    /** 分组目录型菜单（type=1、无 path）：存在则对齐图标/排序/启用态，不存在则创建。与 DocSchemaMigrationInitializer 同口径 */
+    private Long ensureCpmDirectory(String menuKey, String name, String icon, int sortOrder, String nameEn) {
+        Long id = queryMenuId(menuKey);
+        if (id != null) {
+            jdbcTemplate.update(
+                    "UPDATE sys_menu SET parent_id = NULL, icon = ?, type = ?, sort_order = ?, status = 1, "
+                            + "deleted = 0, system_code = ?, updated_by = 'system' WHERE id = ?",
+                    icon, MENU_TYPE_DIRECTORY, sortOrder, SYSTEM_CODE, id);
+            jdbcTemplate.update("UPDATE sys_menu SET name_en = ? WHERE id = ? AND (name_en IS NULL OR name_en = '')",
+                    nameEn, id);
+            return id;
+        }
+        jdbcTemplate.update("DELETE FROM sys_menu WHERE menu_key = ? AND deleted = 1", menuKey);
+        jdbcTemplate.update(
+                "INSERT INTO sys_menu (parent_id, menu_key, name, name_en, icon, type, sort_order, status, system_code, updated_by, deleted) "
+                        + "VALUES (NULL, ?, ?, ?, ?, ?, ?, 1, ?, 'system', 0)",
+                menuKey, name, nameEn, icon, MENU_TYPE_DIRECTORY, sortOrder, SYSTEM_CODE);
+        return queryMenuId(menuKey);
+    }
+
+    /** 叶子挂分组目录并定组内排序；旧 task 重放拍平后由本方法每次启动重新对齐 */
+    private void regroupCpmLeaf(String menuKey, Long parentId, int sortOrder) {
+        if (parentId == null) {
+            throw new IllegalStateException("分組目錄未就緒，無法掛載葉子 menu_key=" + menuKey);
+        }
+        jdbcTemplate.update(
+                "UPDATE sys_menu SET parent_id = ?, sort_order = ?, updated_by = 'system' WHERE menu_key = ? AND deleted = 0",
+                parentId, sortOrder, menuKey);
+    }
+
+    private void verifyMenuGroup() {
+        for (String dir : List.of("cpm-work-group", "cpm-team-group", "cpm-config-group")) {
+            Integer ok = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM sys_menu WHERE menu_key = ? AND deleted = 0 AND status = 1 "
+                            + "AND system_code = ? AND parent_id IS NULL AND type = ?",
+                    Integer.class, dir, SYSTEM_CODE, MENU_TYPE_DIRECTORY);
+            if (ok == null || ok == 0) {
+                throw new IllegalStateException("CPM 分組目錄未就緒: " + dir);
+            }
+        }
+        // 六张叶子必须收进分组目录，不得再有散落顶级（旧 task 重放拍平后本步未对齐时在这里拦下）
+        Integer flat = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu WHERE menu_key IN ('cpm-my','cpm-holiday','cpm-report','cpm-team','cpm-template','cpm-rule') "
+                        + "AND deleted = 0 AND parent_id IS NULL",
+                Integer.class);
+        if (flat != null && flat > 0) {
+            throw new IllegalStateException("CPM 葉子菜單未收進分組目錄（仍有 " + flat + " 個頂級散落葉子）");
+        }
+    }
+
+    /**
+     * cpm:menu:v1.3——團隊治理新增「員工工作台帳」，与團隊匯報同级但只授予 view。
+     *
+     * <p>不自动授给全员或主管角色：能看他人实时台账是跨人读取能力，必须由管理员在授权中心
+     * 按角色显式授予；admin 角色随种子补齐，普通角色仍默认拒绝。
+     */
+    private void doTeamWorklogMenuMigrate() {
+        Long teamGroupId = queryMenuId("cpm-team-group");
+        if (teamGroupId == null) {
+            throw new IllegalStateException("團隊治理分組未就緒，無法新增員工工作台帳");
+        }
+        ensureMenu(teamGroupId, "cpm-team-worklog", "員工工作台帳", "/cpm-team-worklog",
+                "TeamWorklog", "ProfileOutlined", 2, CpmConstants.ACTIONS_VIEW, "Employee Work Logs");
+        Long adminRoleId = queryAdminRoleId();
+        if (adminRoleId != null) {
+            upsertRoleGrant(adminRoleId, "cpm-team-worklog", CpmConstants.ACTIONS_VIEW);
+        }
+        deriveSystemAccess();
+        permissionService.evictAll();
+        log.info("持續績效菜單已補齊：員工工作台帳（cpm-team-worklog，只讀）");
+    }
+
+    private void verifyTeamWorklogMenu() {
+        Long teamGroupId = queryMenuId("cpm-team-group");
+        Integer ok = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu WHERE menu_key = ? AND deleted = 0 AND status = 1 "
+                        + "AND system_code = ? AND parent_id = ? AND type = ? AND path = ? AND actions = ?",
+                Integer.class, CpmConstants.MENU_TEAM_WORKLOG, SYSTEM_CODE, teamGroupId,
+                MENU_TYPE_LEAF, "/cpm-team-worklog", CpmConstants.ACTIONS_VIEW);
+        if (teamGroupId == null || ok == null || ok == 0) {
+            throw new IllegalStateException("CPM 員工工作台帳菜單未就緒（缺失/父級/只讀動作/啟用態不符）");
         }
     }
 

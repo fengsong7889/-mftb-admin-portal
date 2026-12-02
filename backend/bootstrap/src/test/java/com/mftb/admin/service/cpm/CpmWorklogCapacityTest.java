@@ -224,7 +224,7 @@ class CpmWorklogCapacityTest {
             when(itemMapper.listBySource(7L, CpmConstants.SOURCE_MEETING)).thenReturn(List.of());
             when(groupMapper.listMine(7L)).thenReturn(List.<CpmWorklogGroup>of());
             service = new CpmWorklogService(groupMapper, itemMapper, updateMapper, calendarMapper,
-                    workdays, guard, periods, meetingActions);
+                    workdays, guard, periods, meetingActions, mock(CpmEmployeeDirectory.class));
         }
     }
 

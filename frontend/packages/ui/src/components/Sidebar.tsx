@@ -698,6 +698,7 @@ const keyToIcon: Record<string, ReactNode> = {
   'cpm-holiday':         <CalendarOutlined />,
   'cpm-report':          <FileDoneOutlined />,
   'cpm-team':            <TeamOutlined />,
+  'cpm-team-worklog':    <ProfileOutlined />,
   'cpm-template':        <AppstoreOutlined />,
   'cpm-rule':            <ControlOutlined />,
   // 持續績效分組目錄（cpm:menu:v1.2）：type=1 顶级分组，图标与后端 ensureCpmDirectory 种子逐字一致
@@ -905,7 +906,10 @@ export default function Sidebar({ collapsed }: SidebarProps) {
     if (menuStatus === 'error') return withSystemHome([])
     // 阶段 B 已完成（v3.13 落库），DB 直接返回正确结构，不再需要展示层重排。
     if (menuStatus !== 'offline' && currentSystemCode && systemNavigation.loaded) {
-      const serverItems = buildMenuItemsFromVO(scopeMenusToSystem(systemNavigation.tree, currentSystemCode, currentSystemCode))
+      const serverItems = attachOfflineMenus(
+        buildMenuItemsFromVO(scopeMenusToSystem(systemNavigation.tree, currentSystemCode, currentSystemCode)),
+        collectMenuTreeKeys(systemNavigation.tree),
+      )
       return withSystemHome(filterMenusByPermission(serverItems, hasMenuPermission))
     }
     const scopedTree = menuTree && currentSystemCode ? scopeMenusToSystem(menuTree, currentSystemCode) : menuTree

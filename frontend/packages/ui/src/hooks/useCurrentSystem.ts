@@ -96,6 +96,8 @@ const PATH_TO_SYSTEM_OVERRIDE: Record<string, string> = {
   // 授權，因此刻意不掛菜單）；不鎖定歸屬時側欄會退化成全量菜單樹。
   '/my-assets': 'eam', // 我的資產 → 物資管理系統
   '/my-claims': 'eam', // 我的領用（含簽署）→ 物資管理系統
+  // 管理者員工工作台帳：直达时锁定持续绩效系统
+  '/cpm-team-worklog': 'cpm',
 }
 
 /**

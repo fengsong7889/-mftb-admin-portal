@@ -25,12 +25,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import javax.imageio.ImageIO;
-import javax.imageio.ImageReader;
-import javax.imageio.stream.ImageInputStream;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -40,7 +36,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.HexFormat;
-import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -77,6 +72,9 @@ public class DocPrdAssetService {
 
     @Value("${doc.prd.max-image-bytes:5242880}")
     private long maxBytes;
+    /** 服务端压缩目标体积（3MB）：把 (target, maxBytes] 区间的图片重编码到 ≤target 再落盘。 */
+    @Value("${doc.prd.compress-target-bytes:3145728}")
+    private long compressTargetBytes;
     @Value("${doc.prd.grant-ttl-seconds:900}")
     private long grantTtlSeconds;
     @Value("${jwt.secret}")
@@ -103,9 +101,29 @@ public class DocPrdAssetService {
         String magicError = validateMagic(extension, bytes);
         if (magicError != null) throw new BusinessException(400, magicError);
 
+        // 必须先按原图校验像素上限：压缩会降采样，事后再量看到的是缩小后的尺寸，
+        // 会让原本超限的图片绕过 40MP 防线。头部读取失败仍沿用原先的 0×0 宽容策略。
+        int[] inputDimensions = DocPrdImageCompressor.readDimensions(bytes);
+        if ((long) inputDimensions[0] * inputDimensions[1] > MAX_PIXELS) {
+            throw new BusinessException(400, "圖片像素過大");
+        }
+
+        // 服务端压缩双保险：前端 UI 已把快照/上传收敛到 ≤3MB，但这里挡不住其他入口或历史客户端
+        // 推来的 3–5MB PNG/WEBP。覆盖全部图片来源，把超预算的图重编码到 ≤target 再落盘，避免大图
+        // 迅速占满对象存储（后端不可达时前端还会把它退化成 dataURL 落 localStorage）。解码失败原样保留。
+        // 压缩会改变字节/mime/扩展名，故必须放在 sha256 去重之前；原图像素上限已在上面校验。
+        long target = Math.min(compressTargetBytes > 0 ? compressTargetBytes : DocPrdImageCompressor.DEFAULT_TARGET_BYTES, maxBytes);
+        DocPrdImageCompressor.Result compressed = DocPrdImageCompressor.compressIfNeeded(bytes, mime, extension, target);
+        if (compressed.changed()) {
+            log.info("需求文檔庫圖片服務端壓縮: {}→{} ({}B→{}B)", mime, compressed.mime(), bytes.length, compressed.bytes().length);
+            bytes = compressed.bytes();
+            mime = compressed.mime();
+            extension = compressed.extension();
+        }
+
         String sha = sha256(bytes);
         ExistingAsset existing = findExisting(sha, bytes.length);
-        int[] dims = existing == null ? readDimensions(bytes) : null;
+        int[] dims = existing == null ? DocPrdImageCompressor.readDimensions(bytes) : null;
         String objectKey = existing == null || existing.objectKey() == null || existing.objectKey().isBlank()
                 ? "prd/" + sha + "." + extension : existing.objectKey();
         Path temp = storage.newTempFile();
@@ -401,28 +419,6 @@ public class DocPrdAssetService {
             if ((bytes[i] & 0xFF) != (prefix[i] & 0xFF)) return false;
         }
         return true;
-    }
-
-    /** 只解头部取宽高（不解全图），避免大图在上传线程里做一次完整解码。 */
-    private static int[] readDimensions(byte[] bytes) {
-        try (ImageInputStream stream = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
-            Iterator<ImageReader> readers = ImageIO.getImageReaders(stream);
-            if (!readers.hasNext()) return new int[]{0, 0};
-            ImageReader reader = readers.next();
-            try {
-                reader.setInput(stream);
-                int width = reader.getWidth(0);
-                int height = reader.getHeight(0);
-                if ((long) width * height > MAX_PIXELS) throw new BusinessException(400, "圖片像素過大");
-                return new int[]{width, height};
-            } finally {
-                reader.dispose();
-            }
-        } catch (BusinessException e) {
-            throw e;
-        } catch (Exception e) {
-            return new int[]{0, 0};
-        }
     }
 
     private static String safeName(String fileName) {

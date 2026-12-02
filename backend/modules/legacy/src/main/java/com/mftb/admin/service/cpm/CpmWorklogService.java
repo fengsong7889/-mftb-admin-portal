@@ -44,8 +44,9 @@ import java.util.Set;
  * 工作台账服务：工作項 × 子任務（= biz_cpm_item）× 计划排期 × 进度流水 × 工时口径日历。
  *
  * <p>三条硬口径：
- * 1) 归属人一律取登录人，表单没有身份字段位置；未分组条目汇进虚拟分组展示，
- *    不让「昨天记的一行」在页面上凭空消失；
+ * 1) 写操作归属人一律取登录人，表单没有身份字段位置；未分组条目汇进虚拟分组展示，
+ *    不让「昨天记的一行」在页面上凭空消失。管理者只读台账走独立菜单权限与在职目标校验，
+ *    不借用本人写入口径；
  * 2) 子任务就是条目：台账不再另立任务表，日报/汇报/认定继续读同一张 biz_cpm_item，
  *    两处事实必然分叉是本域反复验证过的教训；
  * 3) 工时由服务端按日历算：耗时决定汇报数字与推送内容，「页面算一套、通知算一套」
@@ -79,6 +80,7 @@ public class CpmWorklogService {
      * 台账会静默错判哪些会已取消（同 CpmSourceService 走端口的理由）。
      */
     private final MeetingActionSource meetingActions;
+    private final CpmEmployeeDirectory employeeDirectory;
 
     /* ==================== 读取 ==================== */
 
@@ -95,7 +97,26 @@ public class CpmWorklogService {
     /** 台账读取：默认只返回活动任务与最近 12 个月关闭任务，更早记录走归档游标。 */
     public CpmWorklogDto.LedgerVO ledger(String startStr, String endStr, String keyword,
                                          String status, String planType, Long groupId) {
-        SysUser current = guard.currentUser();
+        return ledgerForUser(guard.currentUser(), startStr, endStr, keyword, status, planType, groupId, true);
+    }
+
+    /**
+     * 管理者只读台账：菜单权限由控制器注解守住，这里再校验目标确为在职员工。
+     *
+     * <p>与本人台账共用同一套读取与统计口径，但不在管理者的读取路径上触发会议取消对账写库，
+     * 保证“只看”不会顺带改动被查看员工的数据。
+     */
+    public CpmWorklogDto.LedgerVO employeeLedger(long userId, String startStr, String endStr, String keyword,
+                                                 String status, String planType, Long groupId) {
+        SysUser viewer = guard.currentUser();
+        SysUser owner = employeeDirectory.requireActive(userId);
+        log.info("CPM 管理者台賬查看: viewer={}, target={}", viewer.getId(), owner.getId());
+        return ledgerForUser(owner, startStr, endStr, keyword, status, planType, groupId, false);
+    }
+
+    private CpmWorklogDto.LedgerVO ledgerForUser(SysUser owner, String startStr, String endStr, String keyword,
+                                                 String status, String planType, Long groupId,
+                                                 boolean reconcileMeetings) {
         LocalDate from = parseDate(startStr);
         LocalDate to = parseDate(endStr);
         if (from != null && to != null && to.isBefore(from)) {
@@ -106,16 +127,18 @@ public class CpmWorklogService {
         String safePlanType = ledgerPlanTypeOrThrow(planType);
         Long safeGroupId = groupIdOrThrow(groupId);
         LocalDate windowStart = currentPeriodAnchor().minusMonths(CpmConstants.WORKLOG_ARCHIVE_MONTHS);
-        // 导入后会议被取消的对账必须先于窗口查询：否则刚取消的会还会以活动状态占住默认台账。
-        reconcileCancelledMeetings(current);
+        // 本人读取保留既有对账；管理者只读路径不写库，避免查看动作修改目标员工数据。
+        if (reconcileMeetings) {
+            reconcileCancelledMeetings(owner);
+        }
 
         LocalDate readFrom = from != null ? from : currentPeriodAnchor().minusDays(READ_BACK_DAYS);
         LocalDate readTo = to != null ? to : currentPeriodAnchor();
-        CpmWorkdays.Ledger calendar = workdays.load(current.getId(), readFrom, readTo);
+        CpmWorkdays.Ledger calendar = workdays.load(owner.getId(), readFrom, readTo);
 
-        List<CpmItem> items = new ArrayList<>(itemMapper.listLedgerWindow(current.getId(), windowStart, from, to,
+        List<CpmItem> items = new ArrayList<>(itemMapper.listLedgerWindow(owner.getId(), windowStart, from, to,
                 safeKeyword, safeStatus, safePlanType, safeGroupId, CpmConstants.WORKLOG_LEDGER_MAX + 1));
-        int matching = itemMapper.countLedgerWindow(current.getId(), windowStart, from, to,
+        int matching = itemMapper.countLedgerWindow(owner.getId(), windowStart, from, to,
                 safeKeyword, safeStatus, safePlanType, safeGroupId);
         if (items.size() > CpmConstants.WORKLOG_LEDGER_MAX) {
             items = new ArrayList<>(items.subList(0, CpmConstants.WORKLOG_LEDGER_MAX));
@@ -132,11 +155,11 @@ public class CpmWorklogService {
                 byGroup.computeIfAbsent(item.getGroupId(), k -> new ArrayList<>()).add(item);
             }
         }
-        Map<Long, List<CpmWorklogDto.HistoryVO>> trails = snapshotTrails(current.getId(), items, from, to);
+        Map<Long, List<CpmWorklogDto.HistoryVO>> trails = snapshotTrails(owner.getId(), items, from, to);
         CpmWorklogDto.LedgerVO vo = new CpmWorklogDto.LedgerVO();
         vo.setRangeStart(from == null ? null : from.toString());
         vo.setRangeEnd(to == null ? null : to.toString());
-        for (CpmWorklogGroup group : groupMapper.listMine(current.getId())) {
+        for (CpmWorklogGroup group : groupMapper.listMine(owner.getId())) {
             vo.getGroups().add(toGroupVO(group, byGroup.getOrDefault(group.getId(), List.of()),
                     calendar, from, to, trails, false));
         }
@@ -158,7 +181,7 @@ public class CpmWorklogService {
         vo.setMatchingTaskCount(matching);
         vo.setTruncated(matching > CpmConstants.WORKLOG_LEDGER_MAX);
         if (from == null && to == null) {
-            int archiveCount = itemMapper.countLedgerArchive(current.getId(), windowStart,
+            int archiveCount = itemMapper.countLedgerArchive(owner.getId(), windowStart,
                     safeKeyword, safeStatus, safePlanType, safeGroupId);
             vo.setEarlierArchiveCount(archiveCount);
             vo.setHasEarlierArchive(archiveCount > 0);

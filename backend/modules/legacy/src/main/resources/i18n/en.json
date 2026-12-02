@@ -18013,6 +18013,31 @@
     }
   },
   "cpm": {
+    "teamWorklog": {
+      "employeeLabel": "Employee",
+      "requiredBadge": "Required",
+      "placeholder": "Select an employee",
+      "emptyTitle": "Select an employee first",
+      "emptyDesc": "After selecting an active employee, their work items, sub-tasks, timeline bars and notes are shown read-only.",
+      "empty": {
+        "title": "This employee has no work records yet",
+        "desc": "No work items or sub-tasks are available to view."
+      },
+      "caliber": {
+        "readonly": "Read-only: switch periods and filters, or click a bar for details; you cannot add, edit, delete or reschedule.",
+        "marks": "Temporary, follow-up, blocked and cancelled are existing markers; they cannot be changed in read-only mode."
+      },
+      "progress": {
+        "readonlyTip": "Shows the settled progress at the end of the selected period; read-only and cannot be changed."
+      },
+      "note": {
+        "empty": "No notes yet"
+      },
+      "pop": {
+        "readonly": "Read-only · cannot modify or reschedule"
+      },
+      "exportFileBase": "Employee_Work_Log_{{date}}"
+    },
     "sourceImport": {
       "title": "Import From Business Objects",
       "button": "Link Import",

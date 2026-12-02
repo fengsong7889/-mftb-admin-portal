@@ -145,6 +145,12 @@ export interface LedgerQuery {
   groupId?: string | null
 }
 
+export interface CpmEmployeeOption {
+  id: number
+  name: string
+  empId?: string | null
+}
+
 export interface LedgerCapacityMeta {
   loadedTaskCount: number
   matchingTaskCount: number
@@ -180,9 +186,7 @@ function ledgerCapacity(dto: LedgerDTO, groups: GanttGroup[]): LedgerCapacityMet
   }
 }
 
-export async function fetchLedger(query: LedgerQuery = {}): Promise<LedgerResult> {
-  const params = Object.fromEntries(Object.entries(query).filter(([, v]) => v != null && v !== ''))
-  const dto = await request.get<unknown, LedgerDTO>('/cpm/worklog/ledger', { params })
+function toLedgerResult(dto: LedgerDTO): LedgerResult {
   const groups = (dto.groups ?? []).map(g => ({ ...toGroup(g), virtual: isVirtualGroup(g.id) }))
   const data: GanttData = {
     // 虚拟分组的标题留空，由界面按当前语言渲染「未分組記錄」，避免服务端回传中文；
@@ -200,6 +204,26 @@ export async function fetchLedger(query: LedgerQuery = {}): Promise<LedgerResult
     rangeEnd: dto.rangeEnd ?? null,
     hasUngrouped: groups.some(g => g.virtual),
   }
+}
+
+export async function fetchLedger(query: LedgerQuery = {}): Promise<LedgerResult> {
+  const params = Object.fromEntries(Object.entries(query).filter(([, v]) => v != null && v !== ''))
+  const dto = await request.get<unknown, LedgerDTO>('/cpm/worklog/ledger', { params })
+  return toLedgerResult(dto)
+}
+
+/** 管理者只读台账：userId 由服务端按 cpm-team-worklog:view 与在职状态复核。 */
+export async function fetchEmployeeLedger(userId: number, query: LedgerQuery = {}): Promise<LedgerResult> {
+  const params = Object.fromEntries(Object.entries({ ...query, userId }).filter(([, v]) => v != null && v !== ''))
+  const dto = await request.get<unknown, LedgerDTO>('/cpm/worklog/employee-ledger', { params })
+  return toLedgerResult(dto)
+}
+
+/** CPM 专用在职员工候选：不依赖 employee-management 权限，只返回最小字段。 */
+export async function fetchCpmEmployeeOptions(keyword = ''): Promise<CpmEmployeeOption[]> {
+  return request.get<unknown, CpmEmployeeOption[]>('/cpm/worklog/employees', {
+    params: keyword ? { keyword } : {},
+  })
 }
 
 export async function fetchLedgerArchive(query: LedgerQuery, cursorDate?: string, cursorId?: number): Promise<ArchiveResult> {
