@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>背景：AGENTS.md「菜单图标唯一性规范」要求同一业务系统内所有菜单图标（一级分组、二级目录、叶子）
  * 互不重复，但此前只有 AI 系统有静态断言，ads 系统靠人工核对，已经攒下两组重复
- * （{@code FileTextOutlined} = 秒殺商品登記 + 消費明細；{@code ShoppingFilled} = 廣告銷售 + 團購管理）。
+ * （{@code FileTextOutlined} = 商品管理 + 消費明細；{@code ShoppingFilled} = 廣告銷售 + 到店業務(團購)）。
  * 本用例先把门禁立起来，历史重复以「例外登记」形式挂账（含原因/风险/补偿/负责人/到期），
  * 之后任何新增或改动的图标只要在本系统内撞色就直接红，杜绝继续无声累积。
  *
@@ -78,7 +78,7 @@ class AdsMenuIconUniquenessTest {
                     "下一批次按本门禁换掉 gift-consume-detail 的图标（同步 MenuIcon.tsx 注册表与 inventory.md）",
                     "fengsong7889", "2026-12-31"),
             new IconException("ShoppingFilled", "ad-sales", "group-purchase",
-                    "團購管理沿用廣告銷售的购物车图标，当时无查重门禁",
+                    "到店業務(團購)沿用廣告銷售的购物车图标，当时无查重门禁",
                     "两个不同业务域同图标，跨域浏览时易点错",
                     "下一批次把 group-purchase 改为 ShoppingCartOutlined 之类的未占用图标",
                     "fengsong7889", "2026-12-31"));

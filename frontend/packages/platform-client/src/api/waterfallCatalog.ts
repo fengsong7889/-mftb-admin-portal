@@ -2,7 +2,7 @@
  * 瀑布流团购目录适配层
  *
  * 商品分支（团购到店商品推广购买链路）已接真实后端 biz_groupbuy_catalog 接口：
- * 集团/商品候选与归属校验真源为 biz_groupbuy_product 表（服务端下单时再次裁决）。
+ * 集团候选真源为集团管理 biz_merchant_group，商品候选与归属校验真源为 biz_groupbuy_product 表（服务端下单时再次裁决）。
  * 门店分支与预览候选仍委托 Mock（瀑布流预览未接入，签名保持不变，接入时只替换实现）。
  */
 import request, { SILENT_HEADER } from './request'
@@ -17,7 +17,11 @@ import {
   type MockCatalogItem,
 } from './mock/waterfallCatalogMock'
 
-export type { MockCategory as WaterfallCategory, MockCatalogItem as WaterfallCatalogItem }
+export type { MockCategory as WaterfallCategory }
+export type WaterfallCatalogItem = MockCatalogItem & {
+  /** 商品级适用门店（第二阶段目录接入）；未配置时购买页按所选集团门店展示 */
+  applicableStores?: Array<{ id: string; name: string }>
+}
 
 const delay = (ms = 200) => new Promise(resolve => setTimeout(resolve, ms))
 

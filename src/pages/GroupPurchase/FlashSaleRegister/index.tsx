@@ -1,360 +1,516 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
-import { Table, Button, Input, Select, Form, Space, Tag, Modal, InputNumber, AutoComplete, message } from 'antd'
-import type { TableColumnsType } from 'antd'
-import { SearchOutlined, ReloadOutlined, ExportOutlined, ImportOutlined, PlusOutlined } from '@ant-design/icons'
+/**
+ * 到店業務(團購) - 商品管理
+ * <p>
+ * 团购商品主数据真源（biz_groupbuy_product）：商品ID由服务端发号（TG+日期+流水），
+ * 集团/品牌归属由「適用門店」绑定在服务端反推；商品推广（无敌星星-商品推广）读同一张表。
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Button, Cascader, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, Typography, message } from 'antd'
+import type { TableColumnsType, TableProps } from 'antd'
+import { ExportOutlined, ImportOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, ShoppingOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
+import dayjs from 'dayjs'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
-import FlashSaleTierCell from '@/components/FlashSaleTierCell'
-import FlashSaleImportModal from '@/components/FlashSaleImportModal'
 import {
-  fetchFlashSalePeriods,
-  fetchFlashSaleRegisters,
-  importFlashSaleRegisters,
-} from '@/api/flashSale'
-import type { FlashSalePeriod, FlashSaleRegisterVO, FlashSaleTier } from '@/api/flashSale'
-import { fetchStoreOptions } from '@/api/store'
-import type { ParsedFlashSaleExcel } from '@/utils/flashSaleImport'
-import {
-  SUBSIDY_TYPE_LABEL,
-  SUBSIDY_TYPE_TAG_COLOR,
-  SUBSIDY_TYPE_OPTIONS,
-  FLASH_PRODUCT_TYPE_LABEL,
-  FLASH_PRODUCT_TYPE_OPTIONS,
-  FLASH_PRICE_TYPE,
-  MAX_PURCHASE_PRESETS,
-} from '@/constants/flashSale'
-import { useFlashSalePage, flashSalePaginationConfig } from '../components/shared'
+  createProduct,
+  fetchProductCategories,
+  fetchProducts,
+  updateProduct,
+  updateProductStores,
+  type GroupbuyCategoryVO,
+  type ProductAdminRequest,
+  type ProductAdminVO,
+} from '@/api/productAdmin'
+import { fetchAllMerchantGroups } from '@/api/merchantGroup'
+import { fetchStores } from '@/api/store'
+import { FLASH_PRODUCT_TYPE_LABEL, FLASH_PRODUCT_TYPE_OPTIONS } from '@/constants/flashSale'
+import StorePickerModal from './StorePickerModal'
 
-/** 编辑/新增弹窗的阶梯行 */
-interface TierFormRow {
-  key: number
-  tierPrice?: number
-  tierStock?: number
-  tierSubsidy?: number
+const LISTED_STATUS_OPTIONS = [
+  { label: '上架', value: 'listed' },
+  { label: '下架', value: 'unlisted' },
+]
+
+const SALE_STATUS_OPTIONS = [
+  { label: '未開售', value: 'not_started' },
+  { label: '銷售中', value: 'on' },
+  { label: '已停售', value: 'off' },
+]
+
+const SALE_STATUS_LABEL: Record<string, string> = {
+  not_started: '未開售',
+  on: '銷售中',
+  off: '已停售',
 }
 
-let tierRowSeed = 1
+const USER_SELLABLE_OPTIONS = [
+  { label: '可購買', value: 'yes' },
+  { label: '不可購買', value: 'no' },
+]
 
-/** 团购管理 - 秒杀商品登记 */
+/** 类目级联选项（真源 biz_groupbuy_category，按 parentId 建树，最多三级） */
+interface CategoryOption { value: string; label: string; children?: CategoryOption[] }
+
+const buildCategoryOptions = (flat: GroupbuyCategoryVO[]): CategoryOption[] => {
+  const byParent = new Map<number, GroupbuyCategoryVO[]>()
+  flat.forEach(c => byParent.set(c.parentId, [...(byParent.get(c.parentId) ?? []), c]))
+  const toNodes = (parentId: number): CategoryOption[] => (byParent.get(parentId) ?? []).map(c => {
+    const children = c.level < 3 ? toNodes(c.id) : []
+    return { value: c.categoryCode, label: c.categoryName, ...(children.length > 0 ? { children } : {}) }
+  })
+  return toNodes(0)
+}
+
+const FORM_SECTION_STYLE = {
+  background: 'var(--surface-2)', border: '1px solid var(--border-3)',
+  borderRadius: 8, padding: '16px 20px', marginBottom: 16,
+}
+
+const FORM_SECTION_TITLE_STYLE = {
+  fontSize: 15, fontWeight: 600, color: 'var(--text-1)', marginBottom: 16,
+}
+
+const unitSuffix = (unit: string) => <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{unit}</span>
+
+const matchesIdOrName = (input: string, option?: { label?: unknown; value?: unknown }) => {
+  const keyword = input.toLowerCase()
+  return String(option?.label ?? '').toLowerCase().includes(keyword)
+    || String(option?.value ?? '').toLowerCase().includes(keyword)
+}
+
+const formatPrice = (value?: number | null) => value == null
+  ? '-'
+  : Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 })
+
+const storeNamesOf = (record: ProductAdminVO) => (record.stores ?? []).map(s => s.storeName).join('、')
+
+const getSortValue = (record: ProductAdminVO, key: string): string | number => {
+  switch (key) {
+    case 'productType': return FLASH_PRODUCT_TYPE_LABEL[record.productType ?? ''] ?? ''
+    case 'category': return record.categoryName ?? ''
+    case 'listedStatus': return record.enabled ?? -1
+    case 'saleTime': return record.saleStartDate ?? ''
+    case 'spec': return record.specCount ?? 0
+    case 'stockSummary': return record.totalStock ?? -1
+    case 'dailyStockSummary': return record.dailyStock ?? -1
+    case 'userSellable': return record.userSellable ?? -1
+    case 'saleStatus': return record.saleStatus ?? ''
+    case 'originalPrice': return record.originPrice ?? -1
+    case 'costPrice': return record.costPrice ?? -1
+    case 'salePrice': return record.price ?? -1
+    case 'pointsConfig': return record.pointsConfig ?? ''
+    case 'commissionConfig': return record.commissionConfig ?? ''
+    case 'groupName': return record.groupName ?? ''
+    case 'storeNames': return storeNamesOf(record)
+    default: return ''
+  }
+}
+
+/** 查询表单值 → 列表接口参数（销售日期按区间重叠过滤，类目取叶子编码） */
+const toQueryParams = (values: Record<string, unknown>, page: number, pageSize: number) => {
+  const range = values.saleDateRange as [dayjs.Dayjs, dayjs.Dayjs] | undefined
+  const categoryIds = values.categoryIds as string[] | undefined
+  return {
+    groupCode: (values.groupCode as string) || undefined,
+    storeCode: (values.storeCode as string) || undefined,
+    keyword: (values.productKeyword as string) || undefined,
+    categoryCode: categoryIds?.length ? categoryIds[categoryIds.length - 1] : undefined,
+    listed: values.listedStatus === 'listed' ? 1 : values.listedStatus === 'unlisted' ? 0 : undefined,
+    saleStatus: (values.saleStatus as string) || undefined,
+    saleDateFrom: range?.[0] ? range[0].format('YYYY-MM-DD') : undefined,
+    saleDateTo: range?.[1] ? range[1].format('YYYY-MM-DD') : undefined,
+    page,
+    size: pageSize,
+  }
+}
+
 export default function FlashSaleRegister() {
   const { t } = useTranslation()
   const [form] = Form.useForm()
   const [editForm] = Form.useForm()
   const [loading, setLoading] = useState(false)
-  const [dataSource, setDataSource] = useState<FlashSaleRegisterVO[]>([])
-  const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([])
-  const [importVisible, setImportVisible] = useState(false)
+  const [dataSource, setDataSource] = useState<ProductAdminVO[]>([])
+  const [sortState, setSortState] = useState<{ columnKey?: string; order?: 'ascend' | 'descend' | null }>({})
+  const [pagination, setPagination] = useState({ current: 1, pageSize: 10, total: 0 })
   const [editVisible, setEditVisible] = useState(false)
-  const [editing, setEditing] = useState<FlashSaleRegisterVO | null>(null)
+  const [editing, setEditing] = useState<ProductAdminVO | null>(null)
   const [saving, setSaving] = useState(false)
+  const [groupOptions, setGroupOptions] = useState<Array<{ label: string; value: string }>>([])
   const [storeOptions, setStoreOptions] = useState<Array<{ label: string; value: string }>>([])
-  const [tierRows, setTierRows] = useState<TierFormRow[]>([])
-
-  const {
-    periods, periodNo, pagination, setPagination,
-    initPeriods, handlePeriodChange, handleTableChange, handleExport, showImportResult,
-  } = useFlashSalePage()
+  const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>([])
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [pickerProduct, setPickerProduct] = useState<ProductAdminVO | null>(null)
 
   /** 加载列表 */
-  const fetchList = useCallback(async (page = 1, pageSize = 10, overridePeriod?: number) => {
+  const fetchList = useCallback(async (page = 1, pageSize = 10) => {
     setLoading(true)
     try {
-      const values = form.getFieldsValue()
-      const res = await fetchFlashSaleRegisters({
-        periodNo: overridePeriod ?? periodNo,
-        subsidyType: values.subsidyType,
-        productType: values.productType,
-        bd: values.bd,
-        keyword: values.keyword,
-        page,
-        size: pageSize,
-      })
-      setDataSource(res.records)
-      setPagination({ current: page, pageSize, total: res.total })
+      const res = await fetchProducts(toQueryParams(form.getFieldsValue(), page, pageSize))
+      setDataSource(res.records ?? [])
+      setPagination({ current: page, pageSize, total: res.total ?? 0 })
     } catch (err) {
       message.error(err instanceof Error && err.message ? err.message : t('common.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [form, periodNo, t])
+  }, [form, t])
 
+  // 集团/门店/类目候选接真实主数据（与商品推广、门店管理同口径）
   useEffect(() => {
-    initPeriods((latest) => fetchList(1, 10, latest))
+    fetchList(1, pagination.pageSize)
+    fetchAllMerchantGroups()
+      .then(list => setGroupOptions((list ?? []).map(g => ({ label: `${g.groupName}（${g.groupCode}）`, value: g.groupCode }))))
+      .catch(() => setGroupOptions([]))
+    fetchStores({ page: 1, size: 500 })
+      .then(res => setStoreOptions((res.records ?? []).map(s => ({ label: `${s.storeName}（${s.storeCode}）`, value: s.storeCode }))))
+      .catch(() => setStoreOptions([]))
+    fetchProductCategories()
+      .then(list => setCategoryOptions(buildCategoryOptions(list)))
+      .catch(() => setCategoryOptions([]))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  /** 期数切换 */
-  const onPeriodChange = (value: number) => {
-    handlePeriodChange(value, fetchList, pagination.pageSize)
+  /** 表格分頁 / 當前頁排序變化 */
+  const onTableChange: TableProps<ProductAdminVO>['onChange'] = (pag, _filters, sorter) => {
+    const nextSorter = Array.isArray(sorter) ? sorter[0] : sorter
+    setSortState({
+      columnKey: nextSorter?.columnKey == null ? undefined : String(nextSorter.columnKey),
+      order: nextSorter?.order,
+    })
+    if (pag.current !== pagination.current || pag.pageSize !== pagination.pageSize) {
+      fetchList(pag.current ?? 1, pag.pageSize ?? 10)
+    }
   }
 
-  /** 表格分頁變化 */
-  const onTableChange = (pag: { current?: number; pageSize?: number }) => {
-    handleTableChange(pag, fetchList)
-  }
+  const sortedData = useMemo(() => {
+    const { columnKey, order } = sortState
+    if (!columnKey || !order) return dataSource
+    const sorted = [...dataSource].sort((a, b) => {
+      const av = getSortValue(a, columnKey)
+      const bv = getSortValue(b, columnKey)
+      if (typeof av === 'number' && typeof bv === 'number') return av - bv
+      return String(av).localeCompare(String(bv), 'zh-Hant')
+    })
+    return order === 'descend' ? sorted.reverse() : sorted
+  }, [dataSource, sortState])
 
   /** 查询 */
   const handleSearch = () => {
     fetchList(1, pagination.pageSize)
   }
 
-  /** 搜索门店下拉 */
-  const handleSearchStores = async (keyword: string) => {
-    try {
-      const opts = await fetchStoreOptions(keyword)
-      setStoreOptions(opts.map(o => ({ label: String(o.label), value: String(o.label) })))
-    } catch {
-      setStoreOptions([])
-    }
-  }
-
-  /** 打开新增弹窗 */
+  /** 打开新增弹窗：商品ID由服务端发号，表单只留占位 */
   const handleOpenCreate = () => {
     setEditing(null)
     editForm.resetFields()
-    setTierRows([])
     setEditVisible(true)
   }
 
-  /** 打开编辑弹窗 */
-  const handleOpenEdit = (record: FlashSaleRegisterVO) => {
+  /** 打开编辑弹窗：回显全部主数据字段，商品ID只读 */
+  const handleOpenEdit = (record: ProductAdminVO) => {
     setEditing(record)
     editForm.setFieldsValue({
-      subsidyType: record.subsidyType,
-      storeNames: record.storeNames ? record.storeNames.split(',') : [],
-      productId: record.productId,
+      productCode: record.productCode,
       productName: record.productName,
-      productType: record.productType,
-      maxPurchase: record.maxPurchase,
-      priceType: record.priceType,
-      originalPrice: record.originalPrice,
-      groupPrice: record.groupPrice,
-      flashSalePrice: record.flashSalePrice,
-      flashSaleStock: record.flashSaleStock,
+      image: record.image ?? undefined,
+      productType: record.productType ?? undefined,
+      listedStatus: record.enabled === 1 ? 'listed' : 'unlisted',
+      saleStatus: record.saleStatus ?? undefined,
+      userSellable: record.userSellable === 0 ? 'no' : 'yes',
+      saleDateRange: record.saleStartDate && record.saleEndDate
+        ? [dayjs(record.saleStartDate), dayjs(record.saleEndDate)] : undefined,
+      specCount: record.specCount ?? undefined,
+      totalStock: record.totalStock ?? undefined,
+      remainingStock: record.remainingStock ?? undefined,
+      dailyStock: record.dailyStock ?? undefined,
+      remainingDailyStock: record.remainingDailyStock ?? undefined,
+      originPrice: record.originPrice ?? undefined,
+      costPrice: record.costPrice ?? undefined,
+      price: record.price ?? undefined,
+      pointsConfig: record.pointsConfig ?? undefined,
+      commissionConfig: record.commissionConfig ?? undefined,
     })
-    setTierRows(record.tiers.map(tier => ({
-      key: tierRowSeed++,
-      tierPrice: tier.tierPrice,
-      tierStock: tier.tierStock,
-      tierSubsidy: tier.tierSubsidy ?? undefined,
-    })))
     setEditVisible(true)
   }
 
-  /** 保存（新增/编辑统一走导入 upsert） */
+  /** 保存：请求体不带 productCode/集团/品牌，归属由服务端裁决 */
   const handleSave = async () => {
-    if (!periodNo) {
-      message.warning('請先選擇期數')
+    let values: Record<string, unknown>
+    try {
+      values = await editForm.validateFields()
+    } catch {
       return
     }
+    const range = values.saleDateRange as [dayjs.Dayjs, dayjs.Dayjs] | undefined
+    const categoryIds = values.categoryIds as string[] | undefined
+    const req: ProductAdminRequest = {
+      productName: values.productName as string,
+      image: (values.image as string) || null,
+      productType: (values.productType as string) || null,
+      categoryCode: categoryIds?.length ? categoryIds[categoryIds.length - 1] : (editing?.categoryCode ?? null),
+      categoryName: categoryIds?.length ? ((editForm.getFieldValue('categoryName') as string) ?? null) : (editing?.categoryName ?? null),
+      enabled: values.listedStatus === 'unlisted' ? 0 : 1,
+      saleStartDate: range?.[0] ? range[0].format('YYYY-MM-DD') : null,
+      saleEndDate: range?.[1] ? range[1].format('YYYY-MM-DD') : null,
+      specCount: (values.specCount as number) ?? 1,
+      totalStock: (values.totalStock as number) ?? null,
+      remainingStock: (values.remainingStock as number) ?? null,
+      dailyStock: (values.dailyStock as number) ?? null,
+      remainingDailyStock: (values.remainingDailyStock as number) ?? null,
+      userSellable: values.userSellable === 'no' ? 0 : 1,
+      saleStatus: (values.saleStatus as string) || 'on',
+      originPrice: (values.originPrice as number) ?? null,
+      costPrice: (values.costPrice as number) ?? null,
+      price: values.price as number,
+      pointsConfig: (values.pointsConfig as string) || null,
+      commissionConfig: (values.commissionConfig as string) || null,
+    }
+    setSaving(true)
     try {
-      const values = await editForm.validateFields()
-      const priceType: string = values.priceType
-      const tiers: FlashSaleTier[] = priceType === FLASH_PRICE_TYPE.TIER
-        ? tierRows
-          .filter(r => r.tierPrice !== undefined)
-          .map((r, idx) => ({
-            tierNo: idx + 1,
-            tierPrice: r.tierPrice ?? 0,
-            tierStock: r.tierStock ?? 0,
-            tierSubsidy: r.tierSubsidy ?? 0,
-          }))
-        : []
-      if (priceType === FLASH_PRICE_TYPE.TIER && tiers.length === 0) {
-        message.warning('階梯價格至少需要一個階梯')
-        return
-      }
-      setSaving(true)
-      const result = await importFlashSaleRegisters(periodNo, [{
-        seqNo: editing?.seqNo ?? null,
-        subsidyType: values.subsidyType,
-        storeNames: (values.storeNames || []).join(','),
-        productId: values.productId,
-        productName: values.productName,
-        productType: values.productType,
-        maxPurchase: values.maxPurchase,
-        priceType,
-        originalPrice: values.originalPrice ?? null,
-        groupPrice: values.groupPrice ?? null,
-        flashSalePrice: priceType === FLASH_PRICE_TYPE.SINGLE ? (values.flashSalePrice ?? null) : null,
-        flashSaleStock: priceType === FLASH_PRICE_TYPE.SINGLE ? (values.flashSaleStock ?? null) : null,
-        currentSales: editing?.currentSales ?? null,
-        tiers,
-      }])
-      if (result.errors.length > 0) {
-        message.error(result.errors[0].reason)
+      if (editing) {
+        await updateProduct(editing.id, req)
+        message.success('已更新')
       } else {
-        message.success(editing ? '已更新' : '新增成功')
-        setEditVisible(false)
-        fetchList(1, pagination.pageSize)
+        const created = await createProduct(req)
+        message.success(`新增成功，商品ID：${created.productCode}`)
       }
-    } catch {
-      // 表单校验失败不提示
+      setEditVisible(false)
+      fetchList(pagination.current, pagination.pageSize)
+    } catch (err) {
+      message.error(err instanceof Error && err.message ? err.message : '保存失敗')
     } finally {
       setSaving(false)
     }
   }
 
-  /** 导入解析完成 */
-  const handleImportParsed = async (parsed: ParsedFlashSaleExcel) => {
-    if (!periodNo) {
-      message.warning('請先選擇期數')
-      return
+  /** 适用门店确认：整批替换绑定，集团/品牌由服务端反推 */
+  const handlePickerConfirm = async (storeIds: number[]) => {
+    if (!pickerProduct) return
+    try {
+      await updateProductStores(pickerProduct.id, storeIds)
+      message.success(storeIds.length > 0 ? `可售門店已更新（${storeIds.length} 家）` : '可售門店已清空')
+      setPickerOpen(false)
+      fetchList(pagination.current, pagination.pageSize)
+    } catch (err) {
+      message.error(err instanceof Error && err.message ? err.message : '可售門店更新失敗')
     }
-    if (parsed.registerRows.length === 0) {
-      message.warning('文件中未解析到登記數據（sheet 名需包含「登記」）')
-      return
-    }
-    const result = await importFlashSaleRegisters(periodNo, parsed.registerRows)
-    if (result.errors.length > 0) {
-      showImportResult(result.successCount, result.errors.length, result.errors[0].reason)
-    } else {
-      showImportResult(result.successCount, 0)
-    }
-    fetchList(1, pagination.pageSize)
   }
 
   /** 列配置元数据 */
   const columnMeta = useMemo(() => [
-    { key: 'subsidyType', title: '補貼類型' },
-    { key: 'bdNames', title: 'BD' },
-    { key: 'storeNames', title: '門店名稱' },
-    { key: 'productName', title: '商品名稱' },
+    { key: 'rank', title: '序號' },
+    { key: 'productInfo', title: '商品信息' },
     { key: 'productType', title: '商品類型' },
-    { key: 'productId', title: '商品ID' },
-    { key: 'maxPurchase', title: '每人最多購買' },
-    { key: 'flashSaleStock', title: '秒殺庫存' },
-    { key: 'priceTiers', title: '秒殺價階梯' },
-    { key: 'originalPrice', title: '原價' },
-    { key: 'groupPrice', title: '團購價' },
-    { key: 'flashSalePrice', title: '秒殺價' },
-    { key: 'currentSales', title: '本期秒殺銷量' },
+    { key: 'category', title: '商品類目' },
+    { key: 'listedStatus', title: '上架狀態' },
+    { key: 'saleTime', title: '銷售時間' },
+    { key: 'spec', title: '規格標籤' },
+    { key: 'stockSummary', title: '總庫存/剩餘庫存(份)' },
+    { key: 'dailyStockSummary', title: '每日庫存/剩餘每日庫存(份)' },
+    { key: 'userSellable', title: '用戶側可售狀態' },
+    { key: 'saleStatus', title: '銷售狀態' },
+    { key: 'originalPrice', title: '原價($)' },
+    { key: 'costPrice', title: '供貨成本價($)' },
+    { key: 'salePrice', title: '銷售價($)' },
+    { key: 'pointsConfig', title: '積分抵扣配置' },
+    { key: 'commissionConfig', title: '商品佣金配置' },
+    { key: 'groupName', title: '可售集團' },
+    { key: 'storeNames', title: '適用門店' },
+    { key: 'action', title: '操作' },
   ], [])
 
-  const { configComponent, applyConfig } = useColumnConfig('flash-sale-register', columnMeta)
+  const { configComponent, applyConfig } = useColumnConfig('flash-sale-register', columnMeta, [
+    { key: 'rank', visible: true, locked: 'head' as const },
+    { key: 'productInfo', visible: true, locked: 'head' as const },
+    { key: 'action', visible: true, locked: 'tail' as const },
+  ])
 
   /** 表格列定义 */
-  const columns: TableColumnsType<FlashSaleRegisterVO> = [
+  const columns: TableColumnsType<ProductAdminVO> = [
     {
-      title: '補貼類型',
-      dataIndex: 'subsidyType',
-      key: 'subsidyType',
-      width: 100,
+      title: '序號',
+      key: 'rank',
+      width: 60,
       fixed: 'left',
-      render: (val: string) => <Tag color={SUBSIDY_TYPE_TAG_COLOR[val]}>{SUBSIDY_TYPE_LABEL[val] ?? val}</Tag>,
+      render: (_: unknown, __: ProductAdminVO, index: number) =>
+        ((pagination.current ?? 1) - 1) * pagination.pageSize + index + 1,
     },
-    { title: 'BD', dataIndex: 'bdNames', key: 'bdNames', width: 90 },
-    { title: '門店名稱', dataIndex: 'storeNames', key: 'storeNames', width: 180, ellipsis: true },
     {
-      title: '商品名稱',
+      title: '商品信息',
       dataIndex: 'productName',
-      key: 'productName',
-      width: 200,
-      ellipsis: true,
-      render: (val: string, record) => (
-        <span>
-          {record.blacklist && (
-            <Tag color="error" style={{ marginRight: 4 }}>近3期黑榜</Tag>
+      key: 'productInfo',
+      width: 280,
+      fixed: 'left',
+      render: (_: unknown, record: ProductAdminVO) => (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {record.image ? (
+            <img src={record.image} alt={record.productName ?? ''}
+              style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }} />
+          ) : (
+            <div style={{ width: 48, height: 48, borderRadius: 6, flexShrink: 0, display: 'flex',
+              alignItems: 'center', justifyContent: 'center', background: 'var(--surface-2)', color: 'var(--text-3)' }}>
+              <ShoppingOutlined />
+            </div>
           )}
-          {val}
-        </span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 500, color: 'var(--text-1)', marginBottom: 2,
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {record.productName || '-'}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--text-3)', fontSize: 12 }}>
+              <span>ID: {record.productCode}</span>
+              <Typography.Text copyable={{ text: record.productCode, tooltips: ['複製', '已複製'] }} style={{ fontSize: 12 }} />
+            </div>
+          </div>
+        </div>
       ),
     },
     {
-      title: '商品類型',
-      dataIndex: 'productType',
-      key: 'productType',
-      width: 90,
-      render: (val: string) => FLASH_PRODUCT_TYPE_LABEL[val] ?? val,
-    },
-    { title: '商品ID', dataIndex: 'productId', key: 'productId', width: 150 },
-    { title: '每人最多購買', dataIndex: 'maxPurchase', key: 'maxPurchase', width: 110 },
-    {
-      title: '秒殺庫存',
-      dataIndex: 'flashSaleStock',
-      key: 'flashSaleStock',
-      width: 90,
-      align: 'right',
-      render: (val: number | null, record) =>
-        record.priceType === FLASH_PRICE_TYPE.TIER
-          ? <span style={{ color: '#8C8C8C' }}>{record.tiers.reduce((s, tier) => s + (tier.tierStock || 0), 0)}</span>
-          : (val ?? '-'),
+      title: '商品類型', dataIndex: 'productType', key: 'productType', width: 110, sorter: true,
+      render: (val?: string | null) => val ? (FLASH_PRODUCT_TYPE_LABEL[val] ?? val) : '-',
     },
     {
-      title: '秒殺價階梯（價/庫存/補貼）',
-      dataIndex: 'tiers',
-      key: 'priceTiers',
-      width: 220,
-      render: (_: unknown, record) => <FlashSaleTierCell tiers={record.tiers} showSubsidy />,
+      title: '商品類目', dataIndex: 'categoryName', key: 'category', width: 180, sorter: true, ellipsis: true,
+      render: (val?: string | null) => val || '-',
     },
     {
-      title: '原價',
-      dataIndex: 'originalPrice',
-      key: 'originalPrice',
-      width: 90,
-      align: 'right',
-      render: (val: number | null) => val !== null && val !== undefined ? `MOP ${Number(val).toFixed(2)}` : '-',
+      title: '上架狀態', dataIndex: 'enabled', key: 'listedStatus', width: 100, sorter: true,
+      render: (val?: number | null) => val === 1
+        ? <Tag color="green">已上架</Tag>
+        : val === 0 ? <Tag>已下架</Tag> : '-',
     },
     {
-      title: '團購價',
-      dataIndex: 'groupPrice',
-      key: 'groupPrice',
-      width: 90,
-      align: 'right',
-      render: (val: number | null) => val !== null && val !== undefined ? `MOP ${Number(val).toFixed(2)}` : '-',
+      title: '銷售時間', dataIndex: 'saleStartDate', key: 'saleTime', width: 180, sorter: true,
+      render: (_: unknown, record: ProductAdminVO) => {
+        if (!record.saleStartDate && !record.saleEndDate) return '-'
+        return `${record.saleStartDate ?? ''}~${record.saleEndDate || '長期有效'}`
+      },
     },
     {
-      title: '秒殺價',
-      dataIndex: 'flashSalePrice',
-      key: 'flashSalePrice',
-      width: 90,
-      align: 'right',
-      render: (val: number | null, record) =>
-        record.priceType === FLASH_PRICE_TYPE.SINGLE && val !== null && val !== undefined
-          ? <span style={{ color: '#E8720C', fontWeight: 600 }}>MOP {Number(val).toFixed(2)}</span>
-          : <span style={{ color: '#8C8C8C' }}>階梯</span>,
+      title: '規格標籤', dataIndex: 'specCount', key: 'spec', width: 150, sorter: true,
+      render: (val?: number | null) => {
+        if (val == null) return '-'
+        if (val <= 1) return <Tag>【單規格】</Tag>
+        return <Tag color="orange">【多規格（{val}個）】</Tag>
+      },
     },
-    { title: '本期秒殺銷量', dataIndex: 'currentSales', key: 'currentSales', width: 110, align: 'right' },
     {
-      title: '操作',
-      key: 'action',
-      width: 70,
-      fixed: 'right',
-      render: (_: unknown, record) => (
-        <Button type="link" style={{ padding: '0 4px', fontSize: 13 }} onClick={() => handleOpenEdit(record)}>
-          編輯
-        </Button>
+      title: '總庫存/剩餘庫存(份)', key: 'stockSummary', width: 150, sorter: true, align: 'right',
+      render: (_: unknown, record: ProductAdminVO) => {
+        if (record.totalStock == null && record.remainingStock == null) return '-'
+        return (
+          <div>
+            <div>{record.totalStock ?? '-'}/{record.remainingStock ?? '-'}</div>
+            {(record.specCount ?? 0) > 1 && <div style={{ fontSize: 12, color: 'var(--text-3)' }}>所有規格合計</div>}
+          </div>
+        )
+      },
+    },
+    {
+      title: '每日庫存/剩餘每日庫存(份)', key: 'dailyStockSummary', width: 170, sorter: true, align: 'right',
+      render: (_: unknown, record: ProductAdminVO) => {
+        if (record.dailyStock == null && record.remainingDailyStock == null) return '-'
+        return (
+          <div>
+            <div>{record.dailyStock ?? '-'}/{record.remainingDailyStock ?? '-'}</div>
+            {(record.specCount ?? 0) > 1 && <div style={{ fontSize: 12, color: 'var(--text-3)' }}>所有規格合計</div>}
+          </div>
+        )
+      },
+    },
+    {
+      title: '用戶側可售狀態', dataIndex: 'userSellable', key: 'userSellable', width: 130, sorter: true,
+      render: (val?: number | null) => val == null ? '-' : val === 1 ? <Tag color="green">可購買</Tag> : <Tag>不可購買</Tag>,
+    },
+    {
+      title: '銷售狀態', dataIndex: 'saleStatus', key: 'saleStatus', width: 100, sorter: true,
+      render: (val?: string | null) => {
+        if (!val) return '-'
+        const color = val === 'on' ? 'green' : val === 'not_started' ? 'blue' : 'default'
+        return <Tag color={color}>{SALE_STATUS_LABEL[val] ?? val}</Tag>
+      },
+    },
+    {
+      title: '原價($)', dataIndex: 'originPrice', key: 'originalPrice', width: 100, sorter: true, align: 'right',
+      render: (val?: number | null) => formatPrice(val),
+    },
+    {
+      title: '供貨成本價($)', dataIndex: 'costPrice', key: 'costPrice', width: 130, sorter: true, align: 'right',
+      render: (val?: number | null) => formatPrice(val),
+    },
+    {
+      title: '銷售價($)', dataIndex: 'price', key: 'salePrice', width: 120, sorter: true, align: 'right',
+      render: (val?: number | null) => <span style={{ color: 'var(--brand)', fontWeight: 600 }}>{formatPrice(val)}</span>,
+    },
+    {
+      title: '積分抵扣配置', dataIndex: 'pointsConfig', key: 'pointsConfig', width: 140, sorter: true,
+      render: (val?: string | null) => val || '-',
+    },
+    {
+      title: '商品佣金配置', dataIndex: 'commissionConfig', key: 'commissionConfig', width: 140, sorter: true,
+      render: (val?: string | null) => val || '-',
+    },
+    {
+      title: '可售集團', dataIndex: 'groupName', key: 'groupName', width: 180, sorter: true, ellipsis: true,
+      render: (val?: string | null) => val || '-',
+    },
+    {
+      title: '適用門店', key: 'storeNames', width: 220, sorter: true, ellipsis: true,
+      render: (_: unknown, record: ProductAdminVO) => {
+        const names = storeNamesOf(record)
+        return (
+          <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={names}>
+            {names || '-'}
+          </span>
+        )
+      },
+    },
+    {
+      title: '操作', key: 'action', width: 170, fixed: 'right',
+      render: (_: unknown, record: ProductAdminVO) => (
+        <Space size={0} split={<span className="action-split">|</span>}>
+          <Button type="link" size="small" onClick={() => handleOpenEdit(record)}>編輯</Button>
+          <Button type="link" size="small" onClick={() => { setPickerProduct(record); setPickerOpen(true) }}>
+            適用門店{record.stores?.length ? `（${record.stores.length}）` : ''}
+          </Button>
+        </Space>
       ),
     },
   ]
 
-  const priceTypeWatch = Form.useWatch('priceType', editForm)
-
   return (
     <div className="content-area">
-      {/* 搜索区域 */}
+      {/* 查询区域 */}
       <div className="search-section">
-        <Form form={form} layout="inline" onFinish={handleSearch}>
-          <Form.Item name="periodNo" label="期數">
-            <Select
-              value={periodNo}
-              onChange={onPeriodChange}
-              options={periods.map(p => ({ label: `第${p.periodNo}期`, value: p.periodNo }))}
-            />
+        <Form form={form} layout="vertical" onFinish={handleSearch}
+          style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px 12px' }}>
+          <Form.Item name="groupCode" label="適用集團ID/名稱" style={{ width: '100%' }}>
+            <Select placeholder="請選擇集團ID/名稱" allowClear showSearch
+              filterOption={(input, option) => matchesIdOrName(input, option)}
+              options={groupOptions} style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="subsidyType" label="補貼類型">
-            <Select placeholder="全部" allowClear options={SUBSIDY_TYPE_OPTIONS} />
+          <Form.Item name="storeCode" label="適用門店ID/名稱" style={{ width: '100%' }}>
+            <Select placeholder="請選擇門店ID/名稱" allowClear showSearch
+              filterOption={(input, option) => matchesIdOrName(input, option)}
+              options={storeOptions} style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="productType" label="商品類型">
-            <Select placeholder="全部" allowClear options={FLASH_PRODUCT_TYPE_OPTIONS} />
-          </Form.Item>
-          <Form.Item name="bd" label="BD">
-            <Input placeholder="請輸入BD姓名" allowClear />
-          </Form.Item>
-          <Form.Item name="keyword" label="商品ID/名稱">
+          <Form.Item name="productKeyword" label="商品ID/名稱" style={{ width: '100%' }}>
             <Input placeholder="請輸入商品ID或名稱" allowClear />
           </Form.Item>
-          <Form.Item className="search-actions">
+          <Form.Item name="categoryIds" label="商品類目" style={{ width: '100%' }}>
+            <Cascader placeholder="請選擇類目" allowClear changeOnSelect
+              options={categoryOptions} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="listedStatus" label="上架狀態" style={{ width: '100%' }}>
+            <Select placeholder="請選擇狀態" allowClear options={LISTED_STATUS_OPTIONS} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="saleStatus" label="銷售狀態" style={{ width: '100%' }}>
+            <Select placeholder="請選擇狀態" allowClear options={SALE_STATUS_OPTIONS} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="saleDateRange" label="銷售日期" style={{ width: '100%' }}>
+            <DatePicker.RangePicker style={{ width: '100%' }} placeholder={['開始日期', '結束日期']} />
+          </Form.Item>
+          <Form.Item className="search-actions" style={{ width: '100%' }}>
             <Space>
               <Button type="primary" icon={<SearchOutlined />} htmlType="submit">{t('common.search')}</Button>
               <Button icon={<ReloadOutlined />} onClick={() => { form.resetFields(); fetchList(1, pagination.pageSize) }}>重置</Button>
@@ -366,10 +522,12 @@ export default function FlashSaleRegister() {
       {/* 操作按钮区域 */}
       <div className="action-section">
         <div className="action-section-left">
-          <Button className="btn-import" icon={<ImportOutlined />} onClick={() => setImportVisible(true)}>
+          <Button className="btn-import" icon={<ImportOutlined />}
+            onClick={() => message.info('商品批量導入模板與發號對接待下一批開放')}>
             批量導入
           </Button>
-          <Button className="btn-export" icon={<ExportOutlined />} onClick={handleExport}>
+          <Button className="btn-export" icon={<ExportOutlined />}
+            onClick={() => message.info('導出功能開發中...')}>
             導出
           </Button>
         </div>
@@ -382,113 +540,136 @@ export default function FlashSaleRegister() {
       {/* 表格区域 */}
       <Table
         columns={applyConfig(columns)}
-        dataSource={dataSource}
+        dataSource={sortedData}
         rowKey="id"
-        rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys }}
+        rowSelection={{ fixed: true, onChange: () => undefined }}
         loading={loading}
-        pagination={flashSalePaginationConfig(pagination)}
+        pagination={{
+          ...pagination,
+          showSizeChanger: true,
+          showQuickJumper: true,
+          showTotal: (count: number) => `共 ${count} 條`,
+        }}
         onChange={onTableChange}
-        scroll={{ x: 1700 }}
+        scroll={{ x: 3000 }}
         size="middle"
       />
 
-      {/* 批量导入弹窗 */}
-      <FlashSaleImportModal
-        open={importVisible}
-        onClose={() => setImportVisible(false)}
-        hint="支持秒殺數據分析 Excel（.xlsx / .xls），自動解析「登記」sheet 的階梯價/庫存/補貼"
-        onParsed={handleImportParsed}
+      {/* 适用门店选择弹窗（整批替换绑定） */}
+      <StorePickerModal
+        open={pickerOpen}
+        product={pickerProduct}
+        onCancel={() => setPickerOpen(false)}
+        onConfirm={handlePickerConfirm}
       />
 
       {/* 新增/编辑弹窗 */}
       <Modal
-        title={editing ? '編輯秒殺商品登記' : `新增秒殺商品登記（第${periodNo ?? '-'}期）`}
+        title={editing ? '編輯商品' : '新增商品'}
         open={editVisible}
         onOk={handleSave}
         confirmLoading={saving}
         onCancel={() => setEditVisible(false)}
         okText="保存"
         cancelText="取消"
-        width={720}
+        width={960}
         destroyOnClose
       >
-        <Form form={editForm} layout="vertical" initialValues={{ priceType: FLASH_PRICE_TYPE.SINGLE }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 16px' }}>
-            <Form.Item name="subsidyType" label="補貼類型" rules={[{ required: true, message: '請選擇補貼類型' }]}>
-              <Select placeholder="請選擇" options={SUBSIDY_TYPE_OPTIONS} />
-            </Form.Item>
-            <Form.Item name="productType" label="商品類型">
-              <Select placeholder="請選擇" allowClear options={FLASH_PRODUCT_TYPE_OPTIONS} />
-            </Form.Item>
-            <Form.Item name="storeNames" label="門店（引用門店管理，BD 保存時自動帶出）" style={{ gridColumn: '1 / -1' }}>
-              <Select
-                mode="multiple"
-                placeholder="請搜索門店名稱"
-                showSearch
-                filterOption={false}
-                onSearch={handleSearchStores}
-                options={storeOptions}
-              />
-            </Form.Item>
-            <Form.Item name="productId" label="商品ID" rules={[{ required: true, message: '請輸入商品ID' }]}>
-              <Input placeholder="請輸入商品ID" allowClear />
-            </Form.Item>
-            <Form.Item name="productName" label="商品名稱">
-              <Input placeholder="請輸入商品名稱" allowClear />
-            </Form.Item>
-            <Form.Item name="maxPurchase" label="每人最多購買">
-              <AutoComplete placeholder="不限購" options={MAX_PURCHASE_PRESETS.map(v => ({ value: v }))} allowClear />
-            </Form.Item>
-            <Form.Item name="priceType" label="價格類型">
-              <Select
-                options={[
-                  { label: '單一價格', value: FLASH_PRICE_TYPE.SINGLE },
-                  { label: '階梯價格', value: FLASH_PRICE_TYPE.TIER },
-                ]}
-              />
-            </Form.Item>
-            <Form.Item name="originalPrice" label="原價">
-              <InputNumber min={0} style={{ width: '100%' }} placeholder="原價" addonAfter="MOP" />
-            </Form.Item>
-            <Form.Item name="groupPrice" label="團購價">
-              <InputNumber min={0} style={{ width: '100%' }} placeholder="團購價" addonAfter="MOP" />
-            </Form.Item>
-            {priceTypeWatch === FLASH_PRICE_TYPE.SINGLE && (
-              <>
-                <Form.Item name="flashSalePrice" label="秒殺價">
-                  <InputNumber min={0} style={{ width: '100%' }} placeholder="秒殺價" addonAfter="MOP" />
+        <Form form={editForm} layout="vertical">
+          <div style={{ maxHeight: '70vh', overflowY: 'auto', paddingRight: 4 }}>
+            {/* 基础信息 */}
+            <div style={FORM_SECTION_STYLE}>
+              <div style={FORM_SECTION_TITLE_STYLE}>基础信息</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0 16px' }}>
+                <Form.Item name="productCode" label="商品ID" extra="系統自動生成，不可修改">
+                  <Input placeholder="系統自動生成" disabled />
                 </Form.Item>
-                <Form.Item name="flashSaleStock" label="秒殺庫存">
-                  <InputNumber min={0} style={{ width: '100%' }} placeholder="庫存" addonAfter="份" />
+                <Form.Item name="productName" label="商品名稱" rules={[{ required: true, message: '請輸入商品名稱' }]}>
+                  <Input placeholder="請輸入商品名稱" allowClear />
                 </Form.Item>
-              </>
-            )}
-          </div>
-          {priceTypeWatch === FLASH_PRICE_TYPE.TIER && (
-            <div style={{ marginBottom: 16 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>秒殺價階梯（階梯價 / 庫存 / 補貼）</div>
-              {tierRows.map((row, idx) => (
-                <div key={row.key} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
-                  <span style={{ fontSize: 12, color: '#8C8C8C', minWidth: 46 }}>階梯{idx + 1}</span>
-                  <InputNumber min={0} placeholder="價格" addonAfter="MOP" style={{ width: 150 }}
-                    value={row.tierPrice} onChange={v => setTierRows(list => list.map(r => r.key === row.key ? { ...r, tierPrice: v ?? undefined } : r))} />
-                  <InputNumber min={0} placeholder="庫存" addonAfter="份" style={{ width: 130 }}
-                    value={row.tierStock} onChange={v => setTierRows(list => list.map(r => r.key === row.key ? { ...r, tierStock: v ?? undefined } : r))} />
-                  <InputNumber min={0} placeholder="補貼" addonAfter="MOP" style={{ width: 140 }}
-                    value={row.tierSubsidy} onChange={v => setTierRows(list => list.map(r => r.key === row.key ? { ...r, tierSubsidy: v ?? undefined } : r))} />
-                  <Button type="link" danger size="small" style={{ padding: '0 4px' }}
-                    disabled={tierRows.length <= 1}
-                    onClick={() => setTierRows(list => list.length <= 1 ? list : list.filter(r => r.key !== row.key))}>
-                    刪除
-                  </Button>
-                </div>
-              ))}
-              <Button type="dashed" icon={<PlusOutlined />} style={{ width: '100%', color: '#E8720C', borderColor: '#E8720C' }}
-                onClick={() => setTierRows(list => [...list, { key: tierRowSeed++ }])}>
-                添加階梯
-              </Button>
+                <Form.Item name="image" label="商品圖片">
+                  <Input placeholder="請輸入商品圖片地址" allowClear />
+                </Form.Item>
+                <Form.Item name="productType" label="商品類型">
+                  <Select placeholder="請選擇" allowClear options={FLASH_PRODUCT_TYPE_OPTIONS} style={{ width: '100%' }} />
+                </Form.Item>
+                <Form.Item name="categoryIds" label="商品類目" extra="可選擇任一級類目">
+                  <Cascader placeholder="請選擇類目" allowClear changeOnSelect
+                    options={categoryOptions} style={{ width: '100%' }}
+                    onChange={(_value, opts) => editForm.setFieldValue('categoryName',
+                      (opts as Array<{ label?: unknown }>).map(o => o?.label).filter(Boolean).join('/'))} />
+                </Form.Item>
+                <Form.Item name="listedStatus" label="上架狀態">
+                  <Select placeholder="請選擇狀態" allowClear options={LISTED_STATUS_OPTIONS} style={{ width: '100%' }} />
+                </Form.Item>
+                <Form.Item name="saleStatus" label="銷售狀態">
+                  <Select placeholder="請選擇狀態" allowClear options={SALE_STATUS_OPTIONS} style={{ width: '100%' }} />
+                </Form.Item>
+                <Form.Item name="userSellable" label="用戶側可售狀態">
+                  <Select placeholder="請選擇狀態" allowClear options={USER_SELLABLE_OPTIONS} style={{ width: '100%' }} />
+                </Form.Item>
+              </div>
             </div>
-          )}
+
+            {/* 销售与库存 */}
+            <div style={FORM_SECTION_STYLE}>
+              <div style={FORM_SECTION_TITLE_STYLE}>销售与库存</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0 16px' }}>
+                <Form.Item name="saleDateRange" label="銷售日期" style={{ gridColumn: 'span 2' }}>
+                  <DatePicker.RangePicker style={{ width: '100%' }} placeholder={['開始日期', '結束日期']} />
+                </Form.Item>
+                <Form.Item label="規格標籤" style={{ gridColumn: 'span 2' }}>
+                  <Space>
+                    <Form.Item name="specCount" noStyle>
+                      <InputNumber min={1} precision={0} placeholder="規格數量" style={{ width: 120 }} />
+                    </Form.Item>
+                    <Form.Item noStyle shouldUpdate>
+                      {({ getFieldValue }) => {
+                        const count = Number(getFieldValue('specCount') || 1)
+                        return count > 1
+                          ? <Tag color="orange">【多規格（{count}個）】</Tag>
+                          : <Tag>【單規格】</Tag>
+                      }}
+                    </Form.Item>
+                  </Space>
+                </Form.Item>
+                <Form.Item name="totalStock" label="總庫存">
+                  <InputNumber min={0} precision={0} style={{ width: '100%' }} placeholder="總庫存" suffix={unitSuffix('份')} />
+                </Form.Item>
+                <Form.Item name="remainingStock" label="剩餘庫存">
+                  <InputNumber min={0} precision={0} style={{ width: '100%' }} placeholder="剩餘庫存" suffix={unitSuffix('份')} />
+                </Form.Item>
+                <Form.Item name="dailyStock" label="每日庫存">
+                  <InputNumber min={0} precision={0} style={{ width: '100%' }} placeholder="每日庫存" suffix={unitSuffix('份')} />
+                </Form.Item>
+                <Form.Item name="remainingDailyStock" label="剩餘每日庫存">
+                  <InputNumber min={0} precision={0} style={{ width: '100%' }} placeholder="剩餘每日庫存" suffix={unitSuffix('份')} />
+                </Form.Item>
+              </div>
+            </div>
+
+            {/* 价格与配置 */}
+            <div style={FORM_SECTION_STYLE}>
+              <div style={FORM_SECTION_TITLE_STYLE}>价格与配置</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0 16px' }}>
+                <Form.Item name="originPrice" label="原價">
+                  <InputNumber min={0} style={{ width: '100%' }} placeholder="原價" suffix={unitSuffix('MOP')} />
+                </Form.Item>
+                <Form.Item name="costPrice" label="供貨成本價">
+                  <InputNumber min={0} style={{ width: '100%' }} placeholder="供貨成本價" suffix={unitSuffix('MOP')} />
+                </Form.Item>
+                <Form.Item name="price" label="銷售價" rules={[{ required: true, message: '請輸入銷售價' }]}>
+                  <InputNumber min={0} style={{ width: '100%' }} placeholder="銷售價" suffix={unitSuffix('MOP')} />
+                </Form.Item>
+                <Form.Item name="pointsConfig" label="積分抵扣配置" style={{ gridColumn: 'span 2' }}>
+                  <Input placeholder="請輸入積分抵扣配置" allowClear />
+                </Form.Item>
+                <Form.Item name="commissionConfig" label="商品佣金配置">
+                  <Input placeholder="請輸入商品佣金配置" allowClear />
+                </Form.Item>
+              </div>
+            </div>
+          </div>
         </Form>
       </Modal>
     </div>

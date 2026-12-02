@@ -17,6 +17,7 @@ import java.io.InputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -98,6 +99,22 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
         // 多商品订单结构（参考 SQL: 352_star_order_multi_product.sql）：items 下单明细归属列与主表子行数
         runVerified("星星訂單明細商品列補齊", "adpromo:star_item_product_cols:v1",
                 this::ensureStarItemProductColumns, this::verifyStarItemProductColumns);
+        // 团购商品主数据（参考 SQL: 355_groupbuy_product_master.sql）：商品管理菜单把目录表升为一品一条主数据，
+        // 扩列 + 可售门店绑定表 + 归属列改可空 + TG 商品ID发号规则种子
+        runVerified("团购商品主数据扩列与门店绑定", "adpromo:groupbuy_product_master:v1",
+                this::ensureGroupbuyProductMaster, this::verifyGroupbuyProductMaster);
+        // 可售门店允许跨集团（参考 SQL: 358_groupbuy_product_multi_group.sql）：
+        // group_code/group_name 改为逗号多值快照，列宽同步扩容
+        runVerified("团购商品多集团归属扩容", "adpromo:groupbuy_product_multi_group:v1",
+                this::ensureGroupbuyProductMultiGroup, this::verifyGroupbuyProductMultiGroup);
+        // 商品类目树真源（参考 SQL: 359_groupbuy_category_tree.sql）：建表 + 从现存商品类目编码派生种子，
+        // 商品管理级联改读真实类目；类目维护界面属下一批
+        runVerified("团购商品类目树建表与种子", "adpromo:groupbuy_category_tree:v1",
+                this::ensureGroupbuyCategoryTree, this::verifyGroupbuyCategoryTree);
+        // 商品类目参数值定版（参考 SQL: 360_groupbuy_category_taxonomy.sql）：用户 2026-12-02 给出截图口径，
+        // 10 个一级 + 70 个二级（暂无三级），并停用 359 从存量商品派生的 4 个旧种子类目
+        runVerified("团购商品类目参数值定版", "adpromo:groupbuy_category_taxonomy:v1",
+                this::ensureGroupbuyCategoryTaxonomy, this::verifyGroupbuyCategoryTaxonomy);
         String schema = jdbcTemplate.queryForObject("SELECT DATABASE()", String.class);
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce("adpromo:hot-skin-discount-v1.0",
@@ -813,6 +830,109 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
         log.info("团购商品目录表就绪");
     }
 
+    /**
+     * 355: 团购商品主数据（商品管理菜单）：目录表扩列 + 可售门店绑定表 + 归属列改可空 + TG 商品ID发号规则种子。
+     * <p>未绑定可售门店的新商品尚无集团/品牌/类目归属，对应列改为可空；
+     * 商品ID由服务端走 BizSeqService 发号，不信任前端传值。
+     */
+    private void ensureGroupbuyProductMaster() {
+        for (ContractSpec contract : LegacyCoreContracts.groupbuyProductMasterContracts()) {
+            if (contract.createTableIfMissing() != null) {
+                jdbcTemplate.execute(contract.createTableIfMissing());
+            }
+            for (ContractSpec.ColumnSpec column : contract.requiredColumns()) {
+                addColumnIfAbsent(contract.table(), column.column(), column.addColumnDdl());
+            }
+        }
+        // 归属列改可空（幂等：先查 IS_NULLABLE）：新商品在绑定可售门店前允许无集团/品牌/类目
+        modifyColumnNullableIfNotNull("biz_groupbuy_product", "group_code",
+                "VARCHAR(64) NULL COMMENT '归属集团编码（可售门店绑定后由门店主数据反推；未绑定为 NULL）'" );
+        modifyColumnNullableIfNotNull("biz_groupbuy_product", "group_name",
+                "VARCHAR(128) NULL COMMENT '归属集团名称快照（服务端从集团主数据覆盖）'");
+        modifyColumnNullableIfNotNull("biz_groupbuy_product", "brand",
+                "VARCHAR(32) NULL COMMENT '品牌: flashBee/mFood/flashBee,mFood（可售门店绑定后由门店品牌反推，逗号分隔）'");
+        modifyColumnNullableIfNotNull("biz_groupbuy_product", "category_code",
+                "VARCHAR(32) NULL COMMENT '商品分类编码（未配置为 NULL）'");
+        // 商品图片列扩容：原 emoji 16 字符→URL 255 字符（幂等：先查 CHARACTER_MAXIMUM_LENGTH）
+        Integer imageLen = jdbcTemplate.queryForObject(
+                "SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.columns"
+                        + " WHERE table_schema = DATABASE() AND table_name = 'biz_groupbuy_product' AND column_name = 'image'",
+                Integer.class);
+        if (imageLen != null && imageLen < 255) {
+            jdbcTemplate.execute("ALTER TABLE biz_groupbuy_product MODIFY COLUMN image VARCHAR(255) DEFAULT NULL"
+                    + " COMMENT '商品图片（URL 或 emoji）'");
+            log.info("已将 biz_groupbuy_product.image 扩容至 VARCHAR(255)");
+        }
+        seedGroupbuyProductSeqRule();
+    }
+
+    /** 列当前为 NOT NULL 时才执行 MODIFY 改可空；已可空则跳过，不重复审表 */
+    private void modifyColumnNullableIfNotNull(String table, String column, String definition) {
+        Integer nullable = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()"
+                        + " AND table_name = ? AND column_name = ? AND is_nullable = 'YES'",
+                Integer.class, table, column);
+        if (nullable != null && nullable > 0) {
+            return;
+        }
+        jdbcTemplate.execute("ALTER TABLE " + table + " MODIFY COLUMN " + column + " " + definition);
+        log.info("已将 {}.{} 改为可空（商品未绑定可售门店前允许无归属）", table, column);
+    }
+
+    /** 商品ID发号规则种子（TG + YYYYMMDD + 8位）：只刷规则元数据，不动 sys_biz_seq 流水水位 */
+    private void seedGroupbuyProductSeqRule() {
+        jdbcTemplate.update(
+                "INSERT INTO sys_biz_seq_rule "
+                        + "(rule_key, rule_name, biz_menu, prefix, date_format, seq_length, seq_start, status, remark) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                        + "ON DUPLICATE KEY UPDATE "
+                        + "rule_name = VALUES(rule_name), biz_menu = VALUES(biz_menu), "
+                        + "prefix = VALUES(prefix), date_format = VALUES(date_format), "
+                        + "seq_length = VALUES(seq_length), seq_start = VALUES(seq_start), "
+                        + "remark = VALUES(remark), status = VALUES(status)",
+                BizSeqService.RULE_GROUPBUY_PRODUCT, "團購商品ID", "到店業務(團購)-商品管理",
+                "TG", "YYYYMMDD", 8, 1, 1,
+                "{prefix} + YYYYMMDD + {n}位自增序號（服务端发号，不可手填）");
+        bizSeqService.refreshRules();
+    }
+
+    /** 355 后置校验：扩列/绑定表/归属列可空/发号规则就绪，否则抛异常使 applyOnce 不记版本、下次启动重试 */
+    private void verifyGroupbuyProductMaster() {
+        for (ContractSpec contract : LegacyCoreContracts.groupbuyProductMasterContracts()) {
+            if (!tableExists(contract.table())) {
+                throw new IllegalStateException("团购商品主数据表未就緒: " + contract.table());
+            }
+            for (ContractSpec.ColumnSpec column : contract.requiredColumns()) {
+                if (!columnExists(contract.table(), column.column())) {
+                    throw new IllegalStateException("团购商品主数据列未就緒: " + contract.table() + "." + column.column());
+                }
+            }
+        }
+        for (String column : List.of("group_code", "group_name", "brand", "category_code")) {
+            Integer nullable = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()"
+                            + " AND table_name = 'biz_groupbuy_product' AND column_name = ? AND is_nullable = 'YES'",
+                    Integer.class, column);
+            if (nullable == null || nullable == 0) {
+                throw new IllegalStateException("团购商品归属列未改可空: biz_groupbuy_product." + column);
+            }
+        }
+        Integer imageLen = jdbcTemplate.queryForObject(
+                "SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.columns"
+                        + " WHERE table_schema = DATABASE() AND table_name = 'biz_groupbuy_product' AND column_name = 'image'",
+                Integer.class);
+        if (imageLen == null || imageLen < 255) {
+            throw new IllegalStateException("商品图片列未扩容: biz_groupbuy_product.image 应至少 VARCHAR(255)");
+        }
+        Integer rule = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_biz_seq_rule WHERE rule_key = ? AND status = 1",
+                Integer.class, BizSeqService.RULE_GROUPBUY_PRODUCT);
+        if (rule == null || rule == 0) {
+            throw new IllegalStateException("商品ID发号规则未就绪: " + BizSeqService.RULE_GROUPBUY_PRODUCT);
+        }
+        log.info("团购商品主数据结构与发号规则就绪");
+    }
+
     /** 352: 多商品订单结构：明细行商品归属列 + 主表子行数 + 明细商品索引（幂等补建）。 */
     private void ensureStarItemProductColumns() {
         for (ContractSpec contract : LegacyCoreContracts.starItemProductColsContracts()) {
@@ -849,5 +969,166 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
                         + " AND table_name = ? AND column_name = ?",
                 Integer.class, table, column);
         return count != null && count > 0;
+    }
+
+    /**
+     * 358: 可售门店跨集团——group_code/group_name 改为逗号多值快照（与 brand 同口径），列宽扩容。
+     * 参考 SQL: sql/358_groupbuy_product_multi_group.sql
+     */
+    private void ensureGroupbuyProductMultiGroup() {
+        widenColumnIfNarrower("biz_groupbuy_product", "group_code", 255,
+                "ALTER TABLE biz_groupbuy_product MODIFY COLUMN group_code VARCHAR(255) NULL"
+                        + " COMMENT '归属集团编码（可售门店反推，多集团逗号分隔；未绑定为 NULL）'");
+        widenColumnIfNarrower("biz_groupbuy_product", "group_name", 512,
+                "ALTER TABLE biz_groupbuy_product MODIFY COLUMN group_name VARCHAR(512) NULL"
+                        + " COMMENT '归属集团名称快照（多集团逗号分隔，服务端从集团主数据覆盖）'");
+    }
+
+    /** 列宽不足目标值时才 MODIFY 扩宽（幂等：先查 CHARACTER_MAXIMUM_LENGTH，失败不吞异常） */
+    private void widenColumnIfNarrower(String table, String column, int minLength, String ddl) {
+        Integer length = jdbcTemplate.queryForObject(
+                "SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.columns"
+                        + " WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?",
+                Integer.class, table, column);
+        if (length != null && length < minLength) {
+            jdbcTemplate.execute(ddl);
+            log.info("已扩容 {}.{} 至至少 {} 字符", table, column, minLength);
+        }
+    }
+
+    /** 358 后置校验：两列宽度就绪，否则抛异常使 applyOnce 不记版本、下次启动重试 */
+    private void verifyGroupbuyProductMultiGroup() {
+        String[][] targets = {{"group_code", "255"}, {"group_name", "512"}};
+        for (String[] target : targets) {
+            Integer length = jdbcTemplate.queryForObject(
+                    "SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.columns"
+                            + " WHERE table_schema = DATABASE() AND table_name = 'biz_groupbuy_product' AND column_name = ?",
+                    Integer.class, target[0]);
+            if (length == null || length < Integer.parseInt(target[1])) {
+                throw new IllegalStateException("团购商品归属列未扩容: biz_groupbuy_product." + target[0]);
+            }
+        }
+        log.info("团购商品多集团归属列扩容就绪");
+    }
+
+    /**
+     * 359: 商品类目树建表 + 数据驱动种子：从 biz_groupbuy_product 现存非空 category_code/name 去重派生顶层类目。
+     * 不虚构业务分类：种子只覆盖库里已经存在并被商品引用的类目；INSERT IGNORE 幂等且后续启动不重播。
+     * 参考 SQL: sql/359_groupbuy_category_tree.sql
+     */
+    private void ensureGroupbuyCategoryTree() {
+        for (ContractSpec contract : LegacyCoreContracts.groupbuyCategoryTreeContracts()) {
+            if (contract.createTableIfMissing() != null) {
+                jdbcTemplate.execute(contract.createTableIfMissing());
+            }
+        }
+        int seeded = jdbcTemplate.update(
+                "INSERT IGNORE INTO biz_groupbuy_category "
+                        + "(category_code, category_name, parent_id, level, sort_order, status, created_by, updated_by) "
+                        + "SELECT DISTINCT p.category_code, p.category_name, 0, 1, 1, 1, '系统', '系统' "
+                        + "FROM biz_groupbuy_product p "
+                        + "WHERE p.deleted = 0 AND p.category_code IS NOT NULL AND p.category_name IS NOT NULL");
+        log.info("商品类目树种子完成（从现存商品类目编码派生，新增 {} 行）", seeded);
+    }
+
+    /** 359 后置校验：表就绪且商品引用的每个类目编码都能在类目树找到（引用完整性） */
+    private void verifyGroupbuyCategoryTree() {
+        if (!tableExists("biz_groupbuy_category")) {
+            throw new IllegalStateException("商品类目树表未就绪: biz_groupbuy_category");
+        }
+        Integer orphan = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_groupbuy_product p "
+                        + "WHERE p.deleted = 0 AND p.category_code IS NOT NULL "
+                        + "AND NOT EXISTS (SELECT 1 FROM biz_groupbuy_category c "
+                        + "WHERE c.category_code = p.category_code AND c.deleted = 0)",
+                Integer.class);
+        if (orphan != null && orphan > 0) {
+            throw new IllegalStateException("商品类目编码未全部落入类目树，孤儿数: " + orphan);
+        }
+        log.info("商品类目树与引用完整性就绪");
+    }
+
+    /**
+     * 商品类目参数值定版（用户 2026-12-02 截图口径）：[0] 一级类目名，[1] 二级类目名单（顿号分隔）。
+     * 编码规则 gcNN / gcNNnn，顺序与截图一致；三级暂无，后续由类目维护或数据变更追加。
+     */
+    private static final String[][] GROUPBUY_CATEGORY_TAXONOMY = {
+        {"火鍋烤肉", "川渝火鍋、潮汕牛肉火鍋、椰子雞火鍋、海鮮火鍋、燒烤、烤魚、烤肉"},
+        {"甜品飲品", "咖啡奶茶、檸檬茶果汁、糖水甜品、涼茶、冰激淋、果汁、麵包蛋糕"},
+        {"地方菜系", "粵菜、潮汕菜、川湘菜、東北菜、台灣/客家菜、上海菜、雲南菜、私房菜、北京菜"},
+        {"異國料理", "葡國菜、日本料理、韓國料理、泰國菜、越南菜、印度菜、西餐、披薩意麵、沙律輕食"},
+        {"快餐小食", "漢堡薯條、炸雞炸串、包子粥點、麻辣燙、螺螄粉、煲仔飯、海南雞飯、燒味滷味、街頭小食"},
+        {"粥粉麵飯", "潮式粉麵、過橋米線、酸辣粉、粉麵、飯類、粥品、餃子餛飩"},
+        {"自助餐", "海鮮自助、火鍋自助、烤肉自助、自助餐"},
+        {"生活服務", "超市便利、手信零食、寵物寄養、醫藥健康、家政服務、乾洗服務、維修服務、DIY、鮮花禮品"},
+        {"休閒娛樂", "親子娛樂、酒吧KTV、旅遊門票、文化藝術"},
+        {"美容美髮", "美髮造型、美睫美甲、養生護理、醫美整形、瑜伽舞蹈"},
+    };
+
+    /**
+     * 360: 按用户截图参数值重建类目树：10 个一级 + 70 个二级，INSERT IGNORE 幂等可重跑；
+     * 同时停用 359 派生的 4 个旧种子（pc_set/pc_voucher/pc_drink/pc_buffet，status=0 保留行：
+     * 存量商品列表展示走行内名称快照，不受影响），级联选项与截图口径一致。
+     */
+    private void ensureGroupbuyCategoryTaxonomy() {
+        for (int i = 0; i < GROUPBUY_CATEGORY_TAXONOMY.length; i++) {
+            String parentCode = String.format("gc%02d", i + 1);
+            jdbcTemplate.update(
+                    "INSERT IGNORE INTO biz_groupbuy_category "
+                            + "(category_code, category_name, parent_id, level, sort_order, status, created_by, updated_by) "
+                            + "VALUES (?, ?, 0, 1, ?, 1, '系统', '系统')",
+                    parentCode, GROUPBUY_CATEGORY_TAXONOMY[i][0], i + 1);
+            Long parentId = jdbcTemplate.queryForObject(
+                    "SELECT id FROM biz_groupbuy_category WHERE category_code = ? AND deleted = 0",
+                    Long.class, parentCode);
+            String[] children = GROUPBUY_CATEGORY_TAXONOMY[i][1].split("、");
+            for (int j = 0; j < children.length; j++) {
+                jdbcTemplate.update(
+                        "INSERT IGNORE INTO biz_groupbuy_category "
+                                + "(category_code, category_name, parent_id, level, sort_order, status, created_by, updated_by) "
+                                + "VALUES (?, ?, ?, 2, ?, 1, '系统', '系统')",
+                        parentCode + String.format("%02d", j + 1), children[j].trim(), parentId, j + 1);
+            }
+        }
+        int retired = jdbcTemplate.update(
+                "UPDATE biz_groupbuy_category SET status = 0 "
+                        + "WHERE category_code IN ('pc_set', 'pc_voucher', 'pc_drink', 'pc_buffet') "
+                        + "AND deleted = 0 AND status = 1");
+        log.info("商品类目参数值定版完成：一级 {} 个，旧种子停用 {} 行", GROUPBUY_CATEGORY_TAXONOMY.length, retired);
+    }
+
+    /** 360 后置校验：启用中的一级/二级数量与截图一致，旧种子已全部停用，无挂在停用/缺失父级下的启用子节点 */
+    private void verifyGroupbuyCategoryTaxonomy() {
+        Integer level1 = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_groupbuy_category WHERE level = 1 AND status = 1 AND deleted = 0",
+                Integer.class);
+        Integer level2 = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_groupbuy_category WHERE level = 2 AND status = 1 AND deleted = 0",
+                Integer.class);
+        if (level1 == null || level1 != GROUPBUY_CATEGORY_TAXONOMY.length) {
+            throw new IllegalStateException("启用一级类目数应为 " + GROUPBUY_CATEGORY_TAXONOMY.length + "，实际: " + level1);
+        }
+        int expectedLevel2 = Arrays.stream(GROUPBUY_CATEGORY_TAXONOMY)
+                .mapToInt(row -> row[1].split("、").length).sum();
+        if (level2 == null || level2 != expectedLevel2) {
+            throw new IllegalStateException("启用二级类目数应为 " + expectedLevel2 + "，实际: " + level2);
+        }
+        Integer retiredActive = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_groupbuy_category WHERE category_code IN ('pc_set', 'pc_voucher', 'pc_drink', 'pc_buffet') "
+                        + "AND deleted = 0 AND status = 1",
+                Integer.class);
+        if (retiredActive != null && retiredActive > 0) {
+            throw new IllegalStateException("旧种子类目未全部停用，仍在启用数: " + retiredActive);
+        }
+        Integer orphanChild = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_groupbuy_category c "
+                        + "WHERE c.level = 2 AND c.status = 1 AND c.deleted = 0 "
+                        + "AND NOT EXISTS (SELECT 1 FROM biz_groupbuy_category p "
+                        + "WHERE p.id = c.parent_id AND p.status = 1 AND p.deleted = 0)",
+                Integer.class);
+        if (orphanChild != null && orphanChild > 0) {
+            throw new IllegalStateException("存在挂在停用/缺失父级下的启用子类目，数: " + orphanChild);
+        }
+        log.info("商品类目参数值定版就绪：一级 {}，二级 {}", level1, level2);
     }
 }

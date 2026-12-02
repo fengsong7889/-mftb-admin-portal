@@ -103,10 +103,10 @@ export const MENU_NAME_EN: Record<string, string> = {
   'org-structure': 'Department Structure',
   'position-management': 'Position',
   'login-log': 'Employee Activity',
-  // 團購管理
-  'group-purchase': 'Group Purchase',
+  // 到店業務(團購)
+  'group-purchase': 'In-Store Business (Group Buy)',
   'group-purchase-dashboard': 'Flash Sale Overview',
-  'flash-sale-register': 'Flash Sale Register',
+  'flash-sale-register': 'Product Management',
   'flash-sale-stats': 'Flash Sale Stats',
   'flash-sale-price': 'Macau Flash Sale Price',
   // 權限管理（功能授權/系統授權已合并為授權中心，旧 key 保留至菜單物理清理）

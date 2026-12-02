@@ -146,6 +146,25 @@ node scripts/check-gitignore-shadow.mjs --json    # 机器可读输出
    - 修改既有文件时**不得删除**已有版权注释；存量文件的批量补头按模块分批推进，不夹带在业务提交里。
    - 任何对外交付（演示、尽调、客户部署）必须走线下书面协议；**不得**为了方便把
      `backend/.env.local`、真实库结构 dump、密钥等运行资产提交进仓库来「方便对方跑起来」。
+7. **Java 编辑器与 Maven 产物必须隔离**：后端是 Maven 多模块项目，JDT LS 与 Maven 默认共用各模块的
+   `target/classes` / `target/test-classes`。曾出现 JDT 全量构建删除 Maven 刚生成的内部类，而 Maven 增量编译
+   仍判定“无需编译”，最终导致 `bootstrap` 测试出现 7K+ 条 `cannot be resolved` 假错；同一份源码用 JDK 17
+   执行 `mvn -B -DskipTests clean test-compile` 可正常编译。
+   - 本机工作区 `.vscode/settings.json` 必须保持：
+     ```json
+     {
+       "java.autobuild.enabled": false,
+       "java.import.maven.disableTestClasspathFlag": true
+     }
+     ```
+   - `java.autobuild.enabled=false` 防止 JDT 自动/全量构建覆盖 Maven 产物；
+     `java.import.maven.disableTestClasspathFlag=true` 用于关闭 JDT 的 test classpath 隔离，避免多模块测试源码
+     看不到 test-scoped 依赖和内部模块类。该文件被 `.gitignore` 忽略，换电脑或重建工作区后需手动补上。
+   - 出现大规模 Java 解析错误时，先用 JDK 17 执行 `mvn -B -DskipTests clean test-compile` 区分真实编译错误与
+     JDT classpath 缓存；Maven 通过后，再执行 `Java: Reload Projects` 或重启 Java Language Server。
+     禁止通过删源码、改包名、加通配符 import 或关闭校验来“消除”这类错误。
+   - 不要在 Maven `clean`/`compile` 尚未结束时执行 JDT 全量构建；需要编辑器重新解析时优先 Reload Projects，
+     而不是 Force Java Compilation。
 
 ## 项目结构
 

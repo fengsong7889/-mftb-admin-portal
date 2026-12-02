@@ -1,6 +1,6 @@
 /**
  * 秒杀模块常量（登记/统计/总览共用）
- * 补贴类型/商品类型与后端 biz_flash_sale_* 表枚举一致
+ * 补贴类型与后端 biz_flash_sale_* 表枚举一致；商品类型为商品管理主数据枚举（第二阶段同步后端）
  */
 
 /** 补贴类型（Excel 实际 5 类） */
@@ -43,18 +43,28 @@ export const SUBSIDY_NONE = 'none'
 /** 上期有无补贴: 无上期数据 */
 export const LAST_PERIOD_NONE_DATA = 'none_data'
 
-/** 商品类型 */
+/** 商品类型（商品管理主数据） */
 export const FLASH_PRODUCT_TYPE = {
-  TUAN_DAN: 'tuan_dan',
+  MEAL: 'meal',
+  PHYSICAL: 'physical',
+  TIMES_CARD: 'times_card',
   VOUCHER: 'voucher',
+  RESERVATION: 'reservation',
 } as const
 
 export const FLASH_PRODUCT_TYPE_LABEL: Record<string, string> = {
-  [FLASH_PRODUCT_TYPE.TUAN_DAN]: '團單',
-  [FLASH_PRODUCT_TYPE.VOUCHER]: '代金券',
+  [FLASH_PRODUCT_TYPE.MEAL]: '團餐商品',
+  [FLASH_PRODUCT_TYPE.PHYSICAL]: '實物商品',
+  [FLASH_PRODUCT_TYPE.TIMES_CARD]: '次數卡',
+  [FLASH_PRODUCT_TYPE.VOUCHER]: '團購代金券',
+  [FLASH_PRODUCT_TYPE.RESERVATION]: '預約商品',
+  // 歷史值相容：舊登記數據仍按團餐商品展示
+  tuan_dan: '團餐商品',
 }
 
-export const FLASH_PRODUCT_TYPE_OPTIONS = Object.entries(FLASH_PRODUCT_TYPE_LABEL).map(([value, label]) => ({ value, label }))
+export const FLASH_PRODUCT_TYPE_OPTIONS = Object.entries(FLASH_PRODUCT_TYPE_LABEL)
+  .filter(([value]) => value !== 'tuan_dan')
+  .map(([value, label]) => ({ value, label }))
 
 /** 价格类型（复用 PRICE_FLAG 语义: single/tier） */
 export const FLASH_PRICE_TYPE = {
@@ -77,11 +87,21 @@ export const SUBSIDY_TYPE_LABEL_REVERSE: Record<string, string> = Object.entries
     return acc
   }, {})
 
-/** 商品类型中文 -> 枚举（导入解析用，兼容简体「团单」） */
+/** 商品类型中文 -> 枚举（导入解析用，兼容简体与历史「团单/代金券」） */
 export const FLASH_PRODUCT_TYPE_LABEL_REVERSE: Record<string, string> = {
-  團單: FLASH_PRODUCT_TYPE.TUAN_DAN,
-  团单: FLASH_PRODUCT_TYPE.TUAN_DAN,
+  團餐商品: FLASH_PRODUCT_TYPE.MEAL,
+  团餐商品: FLASH_PRODUCT_TYPE.MEAL,
+  團單: FLASH_PRODUCT_TYPE.MEAL,
+  团单: FLASH_PRODUCT_TYPE.MEAL,
+  實物商品: FLASH_PRODUCT_TYPE.PHYSICAL,
+  实物商品: FLASH_PRODUCT_TYPE.PHYSICAL,
+  次數卡: FLASH_PRODUCT_TYPE.TIMES_CARD,
+  次数卡: FLASH_PRODUCT_TYPE.TIMES_CARD,
+  團購代金券: FLASH_PRODUCT_TYPE.VOUCHER,
+  团购代金券: FLASH_PRODUCT_TYPE.VOUCHER,
   代金券: FLASH_PRODUCT_TYPE.VOUCHER,
+  預約商品: FLASH_PRODUCT_TYPE.RESERVATION,
+  预约商品: FLASH_PRODUCT_TYPE.RESERVATION,
 }
 
 /** 价格类型中文 -> 枚举（导入解析用） */

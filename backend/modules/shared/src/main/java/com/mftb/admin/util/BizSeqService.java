@@ -37,6 +37,8 @@ public class BizSeqService {
     public static final String RULE_WATERFALL = "config_waterfall";
     /** 无敌星星订单 */
     public static final String RULE_AD_ORDER_STAR = "ad_order_star";
+    /** 团购商品ID（TG + YYYYMMDD + 8位日流水；商品管理菜单新增时服务端发号，不可手填） */
+    public static final String RULE_GROUPBUY_PRODUCT = "groupbuy_product";
     /** 新店广告订单 */
     public static final String RULE_AD_ORDER_NEW_STORE = "ad_order_new_store";
     /** 盘活复苏订单 */

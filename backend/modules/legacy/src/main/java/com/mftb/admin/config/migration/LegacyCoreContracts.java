@@ -44,6 +44,10 @@ public class LegacyCoreContracts implements SchemaContractProvider {
         combined.addAll(starOrderProductContracts());
         // 团购商品目录：商品推广售卖资格与归属校验真源，缺表会把商品候选/下单打成 500，并让「目录接入前不得开售」例外无法关闭
         combined.addAll(groupbuyProductCatalogContracts());
+        // 团购商品主数据扩列（商品管理菜单）+ 可售门店绑定表：缺列/缺表会把商品管理 CRUD 与推广归属反推打成 Unknown column
+        combined.addAll(groupbuyProductMasterContracts());
+        // 团购商品类目树：商品管理级联选择真源，缺表会把类目接口/子树过滤打成 500
+        combined.addAll(groupbuyCategoryTreeContracts());
         // 多商品订单：明细行商品归属列与主表子行数，缺列会把 items 下单/按商品行退款打成 Unknown column
         combined.addAll(starItemProductColsContracts());
         combined.addAll(com.mftb.admin.config.DocNativeSchema.contracts());
@@ -1006,6 +1010,95 @@ public class LegacyCoreContracts implements SchemaContractProvider {
                         + "KEY idx_groupbuy_product_group (group_code, brand, channel), "
                         + "CONSTRAINT ck_groupbuy_product_enabled CHECK (enabled IN (0, 1))"
                         + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='团购商品目录（商品推广售卖资格与归属校验真源）'",
+                List.of()));
+    }
+
+    /**
+     * 团购商品主数据扩列契约（DDL 与 sql/355_groupbuy_product_master.sql 逐字一致）：
+     * 商品管理菜单把目录表升为一品一条的商品主数据，新增类型/销售时间/规格/四类库存/成本价/积分/佣金/可售状态/销售状态列；
+     * 枚举类列附 CHECK 兜底，库存类非负。可售门店绑定表另建。
+     */
+    public static List<ContractSpec> groupbuyProductMasterContracts() {
+        return List.of(
+                new ContractSpec(
+                        "groupbuy-product-master-cols",
+                        "biz_groupbuy_product",
+                        null,
+                        List.of(
+                                new ContractSpec.ColumnSpec("product_type",
+                                        "ALTER TABLE biz_groupbuy_product ADD COLUMN product_type VARCHAR(20) DEFAULT NULL"
+                                                + " CHECK (product_type IS NULL OR product_type IN ('meal', 'physical', 'times_card', 'voucher', 'reservation'))"
+                                                + " COMMENT '商品類型: meal=團餐商品 physical=實物商品 times_card=次數卡 voucher=團購代金券 reservation=預約商品'"),
+                                new ContractSpec.ColumnSpec("sale_start_date",
+                                        "ALTER TABLE biz_groupbuy_product ADD COLUMN sale_start_date DATE DEFAULT NULL COMMENT '銷售開始日期'"),
+                                new ContractSpec.ColumnSpec("sale_end_date",
+                                        "ALTER TABLE biz_groupbuy_product ADD COLUMN sale_end_date DATE DEFAULT NULL COMMENT '銷售結束日期（NULL=長期有效）'"),
+                                new ContractSpec.ColumnSpec("spec_count",
+                                        "ALTER TABLE biz_groupbuy_product ADD COLUMN spec_count INT NOT NULL DEFAULT 1"
+                                                + " CHECK (spec_count >= 1) COMMENT '規格數量（1=單規格）'"),
+                                new ContractSpec.ColumnSpec("total_stock",
+                                        "ALTER TABLE biz_groupbuy_product ADD COLUMN total_stock INT DEFAULT NULL"
+                                                + " CHECK (total_stock IS NULL OR total_stock >= 0) COMMENT '總庫存（NULL=不限）'"),
+                                new ContractSpec.ColumnSpec("daily_stock",
+                                        "ALTER TABLE biz_groupbuy_product ADD COLUMN daily_stock INT DEFAULT NULL"
+                                                + " CHECK (daily_stock IS NULL OR daily_stock >= 0) COMMENT '每日庫存（NULL=不限）'"),
+                                new ContractSpec.ColumnSpec("remaining_daily_stock",
+                                        "ALTER TABLE biz_groupbuy_product ADD COLUMN remaining_daily_stock INT DEFAULT NULL"
+                                                + " CHECK (remaining_daily_stock IS NULL OR remaining_daily_stock >= 0) COMMENT '剩餘每日庫存（NULL=不限）'"),
+                                new ContractSpec.ColumnSpec("cost_price",
+                                        "ALTER TABLE biz_groupbuy_product ADD COLUMN cost_price DECIMAL(10,2) DEFAULT NULL"
+                                                + " CHECK (cost_price IS NULL OR cost_price >= 0) COMMENT '供貨成本價(MOP)，金額禁用 float'"),
+                                new ContractSpec.ColumnSpec("points_config",
+                                        "ALTER TABLE biz_groupbuy_product ADD COLUMN points_config VARCHAR(255) DEFAULT NULL COMMENT '積分抵扣配置'"),
+                                new ContractSpec.ColumnSpec("commission_config",
+                                        "ALTER TABLE biz_groupbuy_product ADD COLUMN commission_config VARCHAR(255) DEFAULT NULL COMMENT '商品傭金配置'"),
+                                new ContractSpec.ColumnSpec("user_sellable",
+                                        "ALTER TABLE biz_groupbuy_product ADD COLUMN user_sellable TINYINT NOT NULL DEFAULT 1"
+                                                + " CHECK (user_sellable IN (0, 1)) COMMENT '用戶側可賣狀態: 1=可購買 0=不可購買'"),
+                                new ContractSpec.ColumnSpec("sale_status",
+                                        "ALTER TABLE biz_groupbuy_product ADD COLUMN sale_status VARCHAR(20) NOT NULL DEFAULT 'on'"
+                                                + " CHECK (sale_status IN ('not_started', 'on', 'off')) COMMENT '銷售狀態: not_started=未開售 on=銷售中 off=已停售'"))),
+                new ContractSpec(
+                        "groupbuy-product-store",
+                        "biz_groupbuy_product_store",
+                        "CREATE TABLE IF NOT EXISTS biz_groupbuy_product_store ("
+                                + "id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '主鍵', "
+                                + "product_id BIGINT NOT NULL COMMENT '商品主鍵（biz_groupbuy_product.id）', "
+                                + "store_id BIGINT NOT NULL COMMENT '門店主鍵（biz_store.id）', "
+                                + "created_by VARCHAR(64) DEFAULT NULL COMMENT '創建人', "
+                                + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '創建時間', "
+                                + "UNIQUE KEY uk_groupbuy_product_store (product_id, store_id), "
+                                + "KEY idx_groupbuy_product_store_store (store_id)"
+                                + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='團購商品可售門店綁定'",
+                        List.of()));
+    }
+
+    /**
+     * 团购商品类目树契约（DDL 与 sql/359_groupbuy_category_tree.sql 逐字一致）：
+     * 商品管理级联选择真源，最多三级；种子由迁移任务从现存商品类目编码派生，不在此重播。
+     */
+    public static List<ContractSpec> groupbuyCategoryTreeContracts() {
+        return List.of(new ContractSpec(
+                "groupbuy-category-tree",
+                "biz_groupbuy_category",
+                "CREATE TABLE IF NOT EXISTS biz_groupbuy_category ("
+                        + "id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '主鍵', "
+                        + "category_code VARCHAR(64) NOT NULL COMMENT '類目編碼（商品 category_code 参照本碼）', "
+                        + "category_name VARCHAR(128) NOT NULL COMMENT '類目名稱', "
+                        + "parent_id BIGINT NOT NULL DEFAULT 0 COMMENT '父類目ID（0=頂層）', "
+                        + "level TINYINT NOT NULL DEFAULT 1 COMMENT '層級，最多三級' "
+                        + "CHECK (level IN (1, 2, 3)), "
+                        + "sort_order INT NOT NULL DEFAULT 1 COMMENT '同層排序', "
+                        + "status TINYINT NOT NULL DEFAULT 1 COMMENT '1=啟用 0=停用' CHECK (status IN (0, 1)), "
+                        + "remark VARCHAR(255) DEFAULT NULL COMMENT '備註', "
+                        + "created_by VARCHAR(64) DEFAULT NULL COMMENT '創建人', "
+                        + "updated_by VARCHAR(64) DEFAULT NULL COMMENT '更新人', "
+                        + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP, "
+                        + "updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, "
+                        + "deleted TINYINT NOT NULL DEFAULT 0, "
+                        + "UNIQUE KEY uk_groupbuy_category_code (category_code), "
+                        + "KEY idx_groupbuy_category_parent (parent_id)"
+                        + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='團購商品類目樹（最多三級，商品管理級聯真源）'",
                 List.of()));
     }
 

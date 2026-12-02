@@ -20,7 +20,7 @@ import {
 } from '@/constants/flashSale'
 import { useFlashSalePage, flashSalePaginationConfig } from '../components/shared'
 
-/** 团购管理 - 秒杀商品统计 */
+/** 到店业务(团购) - 秒杀商品统计 */
 export default function FlashSaleStats() {
   const { t } = useTranslation()
   const [form] = Form.useForm()

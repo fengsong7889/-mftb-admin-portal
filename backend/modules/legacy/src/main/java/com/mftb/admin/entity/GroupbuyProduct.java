@@ -15,6 +15,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -50,6 +51,42 @@ public class GroupbuyProduct {
 
     /** 商品分类名称快照 */
     private String categoryName;
+
+    /** 商品类型: meal/physical/times_card/voucher/reservation（未配置为 NULL） */
+    private String productType;
+
+    /** 销售开始日期 */
+    private LocalDate saleStartDate;
+
+    /** 销售结束日期（NULL=长期有效） */
+    private LocalDate saleEndDate;
+
+    /** 规格数量（1=单规格） */
+    private Integer specCount;
+
+    /** 总库存（NULL=不限） */
+    private Integer totalStock;
+
+    /** 每日库存（NULL=不限） */
+    private Integer dailyStock;
+
+    /** 剩余每日库存（NULL=不限） */
+    private Integer remainingDailyStock;
+
+    /** 供货成本价(MOP) */
+    private BigDecimal costPrice;
+
+    /** 积分抵扣配置 */
+    private String pointsConfig;
+
+    /** 商品佣金配置 */
+    private String commissionConfig;
+
+    /** 用户侧可售状态: 1=可购买 0=不可购买 */
+    private Integer userSellable;
+
+    /** 销售状态: not_started/on/off */
+    private String saleStatus;
 
     /** 目录频道: groupBuy=团购到店 */
     private String channel;

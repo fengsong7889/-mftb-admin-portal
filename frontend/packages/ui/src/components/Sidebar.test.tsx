@@ -762,9 +762,9 @@ describe('Sidebar 菜单真值来源', () => {
     renderSidebar()
 
     await waitFor(() => expect(screen.getByText('搜索管理')).toBeInTheDocument())
-    // 「商戶集團管理」「團購管理」等已对接后端的菜单在 DB 未返回时不得由本地副本冒出
+    // 「商戶集團管理」「到店業務(團購)」等已对接后端的菜单在 DB 未返回时不得由本地副本冒出
     expect(screen.queryByText('商戶集團管理')).not.toBeInTheDocument()
-    expect(screen.queryByText('團購管理')).not.toBeInTheDocument()
+    expect(screen.queryByText('到店業務(團購)')).not.toBeInTheDocument()
     expect(screen.queryByText('流量沙盤')).not.toBeInTheDocument()
     expect(screen.queryByText('實驗沙盤')).not.toBeInTheDocument()
   })
@@ -814,7 +814,7 @@ describe('Sidebar 菜单真值来源', () => {
     expect(screen.queryByText('實驗沙盤')).not.toBeInTheDocument()
     // 已对接后端的模块不展示
     expect(screen.queryByText('商戶集團管理')).not.toBeInTheDocument()
-    expect(screen.queryByText('團購管理')).not.toBeInTheDocument()
+    expect(screen.queryByText('到店業務(團購)')).not.toBeInTheDocument()
     expect(screen.queryByText('物資管理')).not.toBeInTheDocument()
     expect(screen.queryByText('財務管理')).not.toBeInTheDocument()
     expect(container.querySelector('.sidebar-offline-tip')).toBeInTheDocument()

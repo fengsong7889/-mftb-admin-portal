@@ -19,7 +19,7 @@ import java.util.Map;
  */
 public interface GroupbuyCatalogService {
 
-    /** 集团候选：按品牌聚合有在售商品的归属集团并去重 */
+    /** 集团候选：集团管理真实数据（biz_merchant_group）；传品牌时按有该品牌门店的集团过滤 */
     List<Map<String, String>> groups(String brand, String channel);
 
     /** 商品分页搜索：按品牌/集团/关键词过滤；返回含下架项（enabled 标记），由购买链路拒绝下架商品 */

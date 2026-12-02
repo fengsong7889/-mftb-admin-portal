@@ -889,24 +889,24 @@ export const MENU_ACTIONS_MAP: Record<string, Array<{ key: string; label: string
     { key: 'edit', label: '編輯' },
     { key: 'delete', label: '刪除' },
   ],
-  // 團購管理 - 秒殺數據總覽
+  // 到店業務(團購) - 秒殺數據總覽
   'group-purchase-dashboard': [
     { key: 'view', label: '查看' },
     { key: 'create', label: '批量導入' },
   ],
-  // 團購管理 - 秒殺商品登記
+  // 到店業務(團購) - 商品管理
   'flash-sale-register': [
     { key: 'view', label: '查看' },
     { key: 'create', label: '批量導入' },
     { key: 'export', label: '導出' },
   ],
-  // 團購管理 - 秒殺商品統計
+  // 到店業務(團購) - 秒殺商品統計
   'flash-sale-stats': [
     { key: 'view', label: '查看' },
     { key: 'create', label: '批量導入' },
     { key: 'export', label: '導出' },
   ],
-  // 團購管理 - 澳覓秒殺價
+  // 到店業務(團購) - 澳覓秒殺價
   'flash-sale-price': [
     { key: 'view', label: '查看' },
     { key: 'export', label: '導出' },
@@ -1849,7 +1849,7 @@ export const CONTROLLED_MENU_KEYS: string[] = [
   'writeoff-reconcile',
   'debt-reconcile',
   'approval-center',
-  // 團購管理
+  // 到店業務(團購)
   'group-purchase-dashboard',
   'flash-sale-register',
   'flash-sale-stats',

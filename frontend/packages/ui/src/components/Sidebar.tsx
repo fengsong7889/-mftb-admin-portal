@@ -258,7 +258,7 @@ const _OLD_KEY_TO_PATH_REMOVED = {
   'promotion-report-overview': '/promotion-report-overview',
   'promotion-report-order': '/promotion-report-order',
   'promotion-report-compare': '/promotion-report-compare',
-  // 團購管理
+  // 到店業務(團購)
   'group-purchase-dashboard': '/group-purchase-dashboard',
   'flash-sale-register': '/flash-sale-register',
   'flash-sale-stats': '/flash-sale-stats',
@@ -528,7 +528,7 @@ const keyToIcon: Record<string, ReactNode> = {
   'oa-center': <SolutionOutlined />,
   'oa-requests': <FileTextOutlined />,
   'process-center': <AppstoreOutlined />,
-  // 團購管理
+  // 到店業務(團購)
   'group-purchase': <ShoppingFilled />,
   'group-purchase-dashboard': <DashboardOutlined />,
   'flash-sale-register': <FileTextOutlined />,
@@ -700,6 +700,10 @@ const keyToIcon: Record<string, ReactNode> = {
   'cpm-team':            <TeamOutlined />,
   'cpm-template':        <AppstoreOutlined />,
   'cpm-rule':            <ControlOutlined />,
+  // 持續績效分組目錄（cpm:menu:v1.2）：type=1 顶级分组，图标与后端 ensureCpmDirectory 种子逐字一致
+  'cpm-work-group':      <SolutionOutlined />,
+  'cpm-team-group':      <ApartmentOutlined />,
+  'cpm-config-group':    <SlidersOutlined />,
   'meeting-booking':     <PlusSquareOutlined />,
   'meeting-room':        <LayoutOutlined />,
   'meeting-record':      <BookOutlined />,

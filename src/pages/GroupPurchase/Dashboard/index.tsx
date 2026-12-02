@@ -43,7 +43,7 @@ const fmtMoney = (v: number | null | undefined) =>
 const fmtPct = (v: number | null | undefined) =>
   v === null || v === undefined ? '-' : `${(Number(v) * 100).toFixed(1)}%`
 
-/** 团购管理 - 秒杀数据总览 */
+/** 到店业务(团购) - 秒杀数据总览 */
 export default function GroupPurchaseDashboard() {
   const { t } = useTranslation()
   const [periods, setPeriods] = useState<FlashSalePeriod[]>([])

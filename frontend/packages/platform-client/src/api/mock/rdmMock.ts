@@ -421,7 +421,7 @@ const MENU_TREE: RdmMenuTreeNode[] = [
       { key: 'promotion-order-manage', title: '訂單管理' },
       { key: 'promotion-sales-config', title: '購買入口' },
       { key: 'gift-detail', title: '贈送管理' },
-      { key: 'group-purchase-dashboard', title: '團購管理' },
+      { key: 'group-purchase-dashboard', title: '到店業務(團購)' },
     ],
   },
   {

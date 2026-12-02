@@ -539,6 +539,22 @@
       "comment": "多商品订单结构：biz_ad_order_item_star 补 product_id/product_name 明细归属列与索引，biz_ad_order 补 product_count 子行数；存量单商品订单明细商品列为空读取回退主表，无需回填。items[] 下单与按商品行部分退款的前置结构。参考 SQL: sql/352_star_order_multi_product.sql；契约每次启动自愈。"
     },
     {
+      "versionKey": "adpromo:groupbuy_product_master:v1",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adPromotionDataInitializer",
+      "dependencies": [
+        "adpromo:star_item_product_cols:v1"
+      ],
+      "status": "ACTIVE",
+      "selfHealContract": "groupbuy-product-master-cols",
+      "scriptFiles": [
+        "355_groupbuy_product_master.sql"
+      ],
+      "comment": "团购商品主数据（商品管理菜单）：biz_groupbuy_product 扩列（类型/销售时间/规格/四类库存/成本价/积分/佣金/可售状态/销售状态，枚举列附 CHECK）+ 新建 biz_groupbuy_product_store 可售门店绑定表（uk product_id+store_id）+ 集团/品牌/类目列改可空（未绑定门店前无归属）+ sys_biz_seq_rule 种子 groupbuy_product（TG+YYYYMMDD+8位，服务端发号不可手填，存量 GD9001 旧码作 legacy 保留）。商品推广后续从商品管理菜单读同一张表。参考 SQL: sql/355_groupbuy_product_master.sql；契约 groupbuy-product-master-cols / groupbuy-product-store 每次启动自愈。"
+    },
+    {
       "versionKey": "core:drop-ai-access-request-v1",
       "module": "core",
       "phase": "MODULE_STRUCTURE",
@@ -4718,6 +4734,127 @@
       "author": "Qoder",
       "ticket": "cpm-worklog-capacity",
       "comment": "默认全部档改为活动任务 + 最近 12 个月关闭任务，显式时间档按区间过滤；两条索引分别覆盖状态/更新时间窗口与日期游标排序。347 SQL 仅参考，幂等由 addIndexIfAbsent + 后置校验保证。索引为附加对象，回滚只回代码不删除结构。"
+    },
+    {
+      "versionKey": "cpm:menu:v1.2",
+      "module": "cpm",
+      "phase": "MENU_SEED",
+      "executionType": "JAVA",
+      "executor": "cpmSchemaMigrationInitializer",
+      "status": "ACTIVE",
+      "dependencies": [
+        "cpm:menu:v1.1",
+        "cpm:schema:v1.6"
+      ],
+      "intent": "把 6 张散落的 cpm 一级菜单归入我的工作/團隊治理/系統配置 三个分组目录（type=1），叶子 menu_key/路由/授权不变",
+      "author": "Qoder",
+      "ticket": "cpm-menu-group",
+      "comment": "v1.0/v1.1 已落库且为全平级形态，按「不修改已应用迁移」的规矩另开版本位，新鲜库与存量库走同一条路径。分组维度沿用代码既有口径：我的工作=使用侧（cpm-my/cpm-report）、團隊治理=主管侧（cpm-team）、系統配置=管理侧（cpm-template/cpm-rule/cpm-holiday）。不包同名总根：cpm 已是独立系统入口，侧栏本就只展 cpm 上下文，再套一层属冗余第 4 级（finance/AI 在 v45 已主动退役同类包装目录），分组目录直接平铺为顶级与 finance/attendance 一致。目录用 ensureCpmDirectory 创建（非 ensureMenu，不进 check-menu-consistency 校验8 的路径要求），type=1 不要求自身授权、不下发 path，filterNavigation 有可见子菜单即保留。图标 SolutionOutlined/ApartmentOutlined/SlidersOutlined 在 cpm 系统内未占用且已在 MenuIcon 注册。后置校验钉两件事：三个目录 type=1/顶级/归属 cpm 就位、六张叶子 parent_id 均非 NULL。参考 DocSchemaMigrationInitializer.doPrdMenuAndRegroup 同构实现。"
+    },
+    {
+      "versionKey": "ads:group-purchase-product-menu-rename-v1",
+      "module": "ads",
+      "phase": "MENU_SEED",
+      "executionType": "JAVA",
+      "executor": "dataInitializer",
+      "status": "ACTIVE",
+      "dependencies": [
+        "core:menu-seed-v46"
+      ],
+      "scriptFiles": [
+        "354_rename_group_purchase_product_menus.sql"
+      ],
+      "intent": "「團購管理」更名為「到店業務(團購)」，「秒殺商品登記」更名為「商品管理」：統一菜單名，不改菜單鍵與權限",
+      "author": "Qoder",
+      "comment": "商品管理将作为团购到店商品主数据入口，父菜单同步改为「到店業務(團購)」。种子只新增不覆盖存量 name，name_en 也只填 NULL/空值，因此用独立版本键收敛存量菜单与菜单翻译。守卫：只更新 name 仍等於「團購管理」或「秒殺商品登記」的行，name_en 额外接管 NULL/空串与上一版默认英文名 Group Purchase / Flash Sale Register；运营自定义名称不命中。命中后同步 sys_translation 的 zh-TW/en，移除 zh-CN/ja/ko/ru 旧值交给启动期回填与机翻。后置校验只确认菜单存在且不再等於上一版默认名，保留运营自定义名称。menu_key、路由、权限矩阵、父子层级与排序均不变。参考 SQL: sql/354_rename_group_purchase_product_menus.sql"
+    },
+    {
+      "versionKey": "core:menu-rename-translation-repair-v1",
+      "module": "core",
+      "phase": "DATA_MIGRATION",
+      "executionType": "JAVA",
+      "executor": "dataInitializer",
+      "dependencies": [
+        "core:menu-seed-v46",
+        "ads:group-purchase-product-menu-rename-v1"
+      ],
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "356_menu_rename_translation_repair.sql"
+      ],
+      "intent": "菜单改名翻译补偿：sys_translation.menu.* 对齐 sys_menu 真源（修复 renameMenuAndSyncTranslations 按裸 menuKey 查翻译键的缺陷）",
+      "author": "Qoder",
+      "comment": "renameMenuAndSyncTranslations 曾按裸 menuKey 查 sys_translation（field_key 真源是 CONCAT('menu.', menu_key)），查询永远 0 行，迁移改过名的菜单在 zh-CN/en/ja/ko/ru 界面仍显示旧名。本迁移仅对齐受该缺陷影响的四个菜单（group-purchase / flash-sale-register / promotion-word-library / merchant-score-insight）：zh-TW/en 直接取 sys_menu.name/name_en，其余语言旧值删除交给启动期回填与机翻；已对齐的行不碰。其余历史菜单的 zh-TW 漂移属另一条治理线，不在本迁移内批量覆盖。后置校验：四菜单的 zh-TW 译文必须等于 sys_menu.name。参考 SQL: sql/356_menu_rename_translation_repair.sql"
+    },
+    {
+      "versionKey": "core:menu-translation-full-align-v1",
+      "module": "core",
+      "phase": "DATA_MIGRATION",
+      "executionType": "JAVA",
+      "executor": "dataInitializer",
+      "dependencies": [
+        "core:menu-seed-v46",
+        "core:menu-rename-translation-repair-v1"
+      ],
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "357_menu_translation_full_align.sql"
+      ],
+      "intent": "菜单翻译全量对齐：所有 sys_translation.menu.* 的 zh-TW/en 对齐 sys_menu 真源，其余语言旧值删除交回填与机翻",
+      "author": "Qoder",
+      "comment": "EAM/AI/RDM 等域历史改名均未同步翻译行，实测开发库约 70 个菜单 zh-TW 漂移，非繁中界面显示旧菜单名。356 只覆盖走 renameMenuAndSyncTranslations 的 4 个菜单，本迁移逐键复用同一对齐逻辑收敛全量：zh-TW 取 name、en 取 name_en，zh-CN/ja/ko/ru 旧值删除交同一启动链的回填与机翻；已对齐行不碰，运营在菜单配置页改过的名称以 sys_menu.name 为真源直接跟随。后置校验：全库 zh-TW 漂移计数必须归零（行不存在由 syncMenuNames 插入，不算漂移）。参考 SQL: sql/357_menu_translation_full_align.sql"
+    },
+    {
+      "versionKey": "adpromo:groupbuy_product_multi_group:v1",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adPromotionDataInitializer",
+      "dependencies": [
+        "adpromo:groupbuy_product_master:v1"
+      ],
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "358_groupbuy_product_multi_group.sql"
+      ],
+      "intent": "团购商品可售门店跨集团：group_code/group_name 改逗号多值快照，列宽扩容 255/512",
+      "author": "Qoder",
+      "comment": "用户 2026-12-02 裁定适用门店弹窗可选多集团多门店，撤销 355 落地时的同集团限制。集团归属快照与 brand 同口径改逗号多值，配套代码三处：updateStores 反推多集团并集、catalog products 过滤改 FIND_IN_SET、requireOwned 集团改包含匹配。扩宽为附加对象，回滚只回代码不回改窄（会截断多集团数据）。参考 SQL: sql/358_groupbuy_product_multi_group.sql"
+    },
+    {
+      "versionKey": "adpromo:groupbuy_category_tree:v1",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adPromotionDataInitializer",
+      "dependencies": [
+        "adpromo:groupbuy_product_multi_group:v1"
+      ],
+      "status": "ACTIVE",
+      "selfHealContract": "groupbuy-category-tree",
+      "scriptFiles": [
+        "359_groupbuy_category_tree.sql"
+      ],
+      "intent": "团购商品类目树真源：新建 biz_groupbuy_category（最多三级）并从现存商品类目编码派生种子，商品管理级联改读真实类目",
+      "author": "Qoder",
+      "comment": "商品管理菜单的类目级联此前用一级/二级/三级占位预览，系统内无团购类目主数据。本迁移建表 + 数据驱动种子（从 biz_groupbuy_product 现存非空 category_code/name 去重派生顶层，不虚构业务分类，INSERT IGNORE 幂等不重播）；GET /api/groupbuy/categories 扁平返回启用行，前端按 parentId 建树；商品列表类目过滤按真源树 expandCategorySubtree 展开子树，选一级/二级连带命中子孙，根码不在树内回落单码不静默清空。后置校验：表就绪 + 商品引用的类目编码在树内全部存在（孤儿数 0）。类目维护界面属下一批，新类目当前先走数据变更。参考 SQL: sql/359_groupbuy_category_tree.sql；契约 groupbuy-category-tree 每次启动自愈建表。"
+    },
+    {
+      "versionKey": "adpromo:groupbuy_category_taxonomy:v1",
+      "module": "adpromo",
+      "phase": "DATA_MIGRATION",
+      "executionType": "JAVA",
+      "executor": "adPromotionDataInitializer",
+      "dependencies": [
+        "adpromo:groupbuy_category_tree:v1"
+      ],
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "360_groupbuy_category_taxonomy.sql"
+      ],
+      "intent": "团购商品类目参数值定版：按用户 2026-12-02 截图口径重建 10 个一级 + 70 个二级类目，停用 359 派生的 4 个旧种子",
+      "author": "Qoder",
+      "comment": "用户反馈 359 从存量商品派生的种子（套餐/代金券/飲品/自助餐）不是定版类目参数值。本迁移按截图口径重建：一级 gcNN（火鍋烤肉/甜品飲品/地方菜系/異國料理/快餐小食/粥粉麵飯/自助餐/生活服務/休閒娛樂/美容美髮），二级 gcNNnn 共 70 个，暂无三级；级联保持任意级独立可选。旧种子 status=0 停用保留行（存量商品列表展示走行内 category_name 快照不受影响）。INSERT IGNORE 幂等可重跑；后置校验启用一级=10、启用二级=70、旧种子启用数=0、启用二级无挂停用/缺失父级。参考 SQL: sql/360_groupbuy_category_taxonomy.sql"
     }
   ]
 }

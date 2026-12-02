@@ -12,7 +12,11 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.dto.GroupbuyProductVO;
 import com.mftb.admin.dto.PageResult;
+import com.mftb.admin.entity.BizMerchantGroup;
+import com.mftb.admin.entity.BizStore;
 import com.mftb.admin.entity.GroupbuyProduct;
+import com.mftb.admin.mapper.BizMerchantGroupMapper;
+import com.mftb.admin.mapper.BizStoreMapper;
 import com.mftb.admin.mapper.GroupbuyProductMapper;
 import com.mftb.admin.service.GroupbuyCatalogService;
 import lombok.RequiredArgsConstructor;
@@ -20,9 +24,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 团购商品目录服务实现。
@@ -38,24 +46,39 @@ public class GroupbuyCatalogServiceImpl implements GroupbuyCatalogService {
     private static final String DEFAULT_CHANNEL = "groupBuy";
 
     private final GroupbuyProductMapper productMapper;
+    private final BizMerchantGroupMapper groupMapper;
+    private final BizStoreMapper storeMapper;
 
+    /**
+     * 集团候选对接真实数据：候选来自集团管理（biz_merchant_group，逻辑删除自动过滤），
+     * 不再聚合目录表占位 group_name（样例数据会掩盖真实集团）。
+     * 传品牌时按门店表 biz_store.brand（逗号分隔多品牌）筛出有该品牌门店的集团，与门店推广按品牌过滤门店口径一致。
+     */
     @Override
     public List<Map<String, String>> groups(String brand, String channel) {
-        LambdaQueryWrapper<GroupbuyProduct> wrapper = new LambdaQueryWrapper<GroupbuyProduct>()
-                .eq(GroupbuyProduct::getEnabled, 1)
-                .eq(GroupbuyProduct::getChannel, StringUtils.hasText(channel) ? channel : DEFAULT_CHANNEL);
+        Set<Long> groupIds = null;
         if (StringUtils.hasText(brand)) {
-            wrapper.eq(GroupbuyProduct::getBrand, brand);
-        }
-        Map<String, String> distinct = new LinkedHashMap<>();
-        for (GroupbuyProduct product : productMapper.selectList(wrapper)) {
-            if (StringUtils.hasText(product.getGroupCode())) {
-                distinct.putIfAbsent(product.getGroupCode(),
-                        StringUtils.hasText(product.getGroupName()) ? product.getGroupName() : product.getGroupCode());
+            // 参数占位绑定，不拼接用户输入；brand 列形如 "flashBee,mFood"
+            groupIds = storeMapper.selectList(new LambdaQueryWrapper<BizStore>()
+                            .select(BizStore::getGroupId)
+                            .apply("FIND_IN_SET({0}, brand)", brand.trim()))
+                    .stream().map(BizStore::getGroupId).filter(Objects::nonNull).collect(Collectors.toSet());
+            if (groupIds.isEmpty()) {
+                return List.of();
             }
         }
+        LambdaQueryWrapper<BizMerchantGroup> wrapper = new LambdaQueryWrapper<BizMerchantGroup>()
+                .orderByAsc(BizMerchantGroup::getGroupCode);
+        if (groupIds != null) {
+            wrapper.in(BizMerchantGroup::getId, groupIds);
+        }
         List<Map<String, String>> groups = new ArrayList<>();
-        distinct.forEach((code, name) -> groups.add(Map.of("groupCode", code, "groupName", name)));
+        for (BizMerchantGroup group : groupMapper.selectList(wrapper)) {
+            if (StringUtils.hasText(group.getGroupCode())) {
+                groups.add(Map.of("groupCode", group.getGroupCode(),
+                        "groupName", StringUtils.hasText(group.getGroupName()) ? group.getGroupName() : group.getGroupCode()));
+            }
+        }
         return groups;
     }
 
@@ -65,8 +88,9 @@ public class GroupbuyCatalogServiceImpl implements GroupbuyCatalogService {
         size = PageResult.normalizeSize(size);
         LambdaQueryWrapper<GroupbuyProduct> wrapper = new LambdaQueryWrapper<GroupbuyProduct>()
                 .eq(GroupbuyProduct::getChannel, DEFAULT_CHANNEL);
-        if (StringUtils.hasText(brand)) wrapper.eq(GroupbuyProduct::getBrand, brand);
-        if (StringUtils.hasText(groupCode)) wrapper.eq(GroupbuyProduct::getGroupCode, groupCode);
+        // 商品主数据的品牌/集团列都是逗号分隔多值（可售门店反推），等值比较会漏掉多归属商品
+        if (StringUtils.hasText(brand)) wrapper.apply("FIND_IN_SET({0}, brand)", brand.trim());
+        if (StringUtils.hasText(groupCode)) wrapper.apply("FIND_IN_SET({0}, group_code)", groupCode.trim());
         if (StringUtils.hasText(keyword)) wrapper.like(GroupbuyProduct::getProductName, keyword.trim());
         wrapper.orderByDesc(GroupbuyProduct::getEnabled).orderByAsc(GroupbuyProduct::getId);
         Page<GroupbuyProduct> result = productMapper.selectPage(new Page<>(page, size), wrapper);
@@ -89,7 +113,11 @@ public class GroupbuyCatalogServiceImpl implements GroupbuyCatalogService {
             if (product == null) {
                 throw new BusinessException(422, "商品不存在於团购目录: " + code);
             }
-            if (!product.getGroupCode().equals(groupCode) || !product.getBrand().equals(brand)) {
+            // 未绑定可售门店的新商品没有集团/品牌归属，不得进入推广下单
+            if (product.getGroupCode() == null || product.getBrand() == null) {
+                throw new BusinessException(422, "商品尚未綁定可售門店，無集團/品牌歸屬: " + code);
+            }
+            if (!multiValueMatches(product.getGroupCode(), groupCode) || !multiValueMatches(product.getBrand(), brand)) {
                 throw new BusinessException(422, "商品不屬於所選集團/品牌: " + code);
             }
             if (product.getEnabled() == null || product.getEnabled() != 1) {
@@ -97,6 +125,11 @@ public class GroupbuyCatalogServiceImpl implements GroupbuyCatalogService {
             }
         }
         return byCode;
+    }
+
+    /** 多值列匹配：集团/品牌列均为逗号分隔多值（可售门店反推），请求值为单值 */
+    private static boolean multiValueMatches(String multiValueColumn, String requested) {
+        return Arrays.stream(multiValueColumn.split(",")).map(String::trim).anyMatch(b -> b.equals(requested));
     }
 
     private static GroupbuyProductVO toVO(GroupbuyProduct entity) {

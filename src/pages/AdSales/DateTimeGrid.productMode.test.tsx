@@ -33,6 +33,7 @@ const api = vi.hoisted(() => ({
   lockCells: vi.fn(),
   unlockCells: vi.fn(),
   stores: vi.fn(),
+  bdOptions: vi.fn(),
   catalogGroups: vi.fn(),
   catalogSearch: vi.fn(),
   balance: vi.fn(),
@@ -55,7 +56,7 @@ vi.mock('@/api/adPromotion', async importOriginal => ({
   lockAdCells: api.lockCells,
   unlockAdCells: api.unlockCells,
 }))
-vi.mock('@/api/store', () => ({ fetchStores: api.stores }))
+vi.mock('@/api/store', () => ({ fetchStores: api.stores, fetchStoreBdOptions: api.bdOptions }))
 vi.mock('@/api/waterfallCatalog', () => ({
   fetchCatalogGroups: api.catalogGroups,
   searchWaterfallCatalog: api.catalogSearch,
@@ -130,22 +131,35 @@ beforeEach(() => {
   api.unlockCells.mockResolvedValue(undefined)
   api.placeOrder.mockResolvedValue({ orderNo: 'DDWD0001', actualAmount: 19 })
   api.stores.mockResolvedValue({ records: [], total: 0 })
+  api.bdOptions.mockResolvedValue([])
 })
 
 afterEach(() => {
   vi.useRealTimers()
 })
 
+/** 弹窗内勾选首个商品并确认：画笔自动指向首个商品 */
+async function pickProductViaModal() {
+  fireEvent.click(screen.getByRole('button', { name: /选择推广商品/ }))
+  await waitFor(() => expect(api.catalogSearch).toHaveBeenCalledWith(expect.objectContaining({ groupCode: 'GRP0001', contentType: 'product' })))
+  const idCell = await screen.findByText('GD9001')
+  const checkbox = (idCell.closest('td') as HTMLElement).querySelector('input[type="checkbox"]') as HTMLInputElement
+  fireEvent.click(checkbox)
+  fireEvent.click(screen.getByText('确认选择'))
+  await waitFor(() => expect(screen.getByRole('button', { name: '雙人海鮮火鍋套餐，当前画笔' })).toBeInTheDocument())
+}
+
 describe('DateTimeGrid 商品推广购买模式', () => {
-  it('查询区为品牌→算法→集团→商品：不出现门店/BD/频道下拉，不拉门店列表', async () => {
+  it('查询区为品牌→算法→集团→BD：不出现门店/频道下拉，BD 候选选定集团后才拉取', async () => {
     renderGrid()
-    // 品牌 + 算法 + 集团 + 商品 共 4 个下拉（频道锁定后隐藏，门店/BD 不渲染）
+    // 品牌 + 算法 + 集团 + 归属BD 共 4 个下拉（频道锁定后隐藏，门店不渲染；商品走弹窗不进下拉）
     expect(comboboxes()).toHaveLength(4)
-    expect(screen.getByRole('combobox', { name: 'groupLabel' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'choosePromoProduct' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '集團名稱' })).toBeInTheDocument()
     expect(screen.queryByText('storeNameLabel')).not.toBeInTheDocument()
-    expect(screen.queryByText('bdLabel')).not.toBeInTheDocument()
+    expect(screen.getByText('bdLabel')).toBeInTheDocument()
     expect(screen.queryByText('channelLabel')).not.toBeInTheDocument()
+    // 商品池入口存在但须先选品牌与集团
+    expect(screen.getByRole('button', { name: /选择推广商品/ })).toBeDisabled()
     // 未查询前给出「选集团与商品」引导
     expect(screen.getByText('selectGroupProductFirst')).toBeInTheDocument()
 
@@ -155,21 +169,22 @@ describe('DateTimeGrid 商品推广购买模式', () => {
     expect(api.algorithms).toHaveBeenLastCalledWith(expect.objectContaining({
       targetType: StarTarget.PRODUCT, businessType: AdBusinessType.GROUP_BUY, pricingChannel: 4,
     }))
-    // 锁定频道不再查询频道候选，商品模式不拉门店
+    // 锁定频道不再查询频道候选，商品模式不拉门店；BD 候选只在选定集团后按集团拉取
     expect(api.pricingChannels).not.toHaveBeenCalled()
     expect(api.stores).not.toHaveBeenCalled()
+    expect(api.bdOptions).not.toHaveBeenCalled()
     // 集团候选来自目录适配层
     await waitFor(() => expect(api.catalogGroups).toHaveBeenCalledWith(expect.objectContaining({ contentType: 'product', brand: 'flashBee' })))
   })
 
-  it('选集团后商品候选按集团过滤；查询库存带集团+频道不带门店，格子为 5 餐段', async () => {
+  it('选集团后弹窗按集团拉商品；确认画笔后查询库存带集团+频道不带门店，格子为 5 餐段', async () => {
     renderGrid()
     await pickOption(comboboxes()[0], 'flashBee')
     await waitFor(() => expect(api.catalogGroups).toHaveBeenCalled())
-    await pickOption(screen.getByRole('combobox', { name: 'groupLabel' }), '閃蜂餐飲集團（GRP0001）')
-    await waitFor(() => expect(api.catalogSearch).toHaveBeenCalledWith(expect.objectContaining({ groupCode: 'GRP0001', contentType: 'product' })))
-    // optionRender 自定义选项：下拉内文本为纯商品名（名称+分类/价格辅助行）
-    await pickOption(screen.getByRole('combobox', { name: 'choosePromoProduct' }), '雙人海鮮火鍋套餐')
+    await pickOption(screen.getByRole('combobox', { name: '集團名稱' }), '閃蜂餐飲集團（GRP0001）')
+    // 归属BD候选按选定集团下所有门店的绑定关系拉取（真实数据，非手输）
+    await waitFor(() => expect(api.bdOptions).toHaveBeenCalledWith('GRP0001'))
+    await pickProductViaModal()
     await pickOption(comboboxes()[1], '團購星星商品(WD0001)')
 
     fireEvent.click(screen.getByText('searchQuery'))
@@ -189,9 +204,8 @@ describe('DateTimeGrid 商品推广购买模式', () => {
     renderGrid()
     await pickOption(comboboxes()[0], 'flashBee')
     await waitFor(() => expect(api.catalogGroups).toHaveBeenCalled())
-    await pickOption(screen.getByRole('combobox', { name: 'groupLabel' }), '閃蜂餐飲集團（GRP0001）')
-    await waitFor(() => expect(api.catalogSearch).toHaveBeenCalled())
-    await pickOption(screen.getByRole('combobox', { name: 'choosePromoProduct' }), '雙人海鮮火鍋套餐')
+    await pickOption(screen.getByRole('combobox', { name: '集團名稱' }), '閃蜂餐飲集團（GRP0001）')
+    await pickProductViaModal()
     await pickOption(comboboxes()[1], '團購星星商品(WD0001)')
     fireEvent.click(screen.getByText('searchQuery'))
     await waitFor(() => expect(api.inventory).toHaveBeenCalled())

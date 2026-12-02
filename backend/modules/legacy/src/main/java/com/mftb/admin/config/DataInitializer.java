@@ -144,6 +144,17 @@ public class DataInitializer implements CommandLineRunner {
     /** 345 前的历史默认名，只用于迁移守卫与校验，不得拿来做业务判定 */
     private static final String MENU_WORD_LIBRARY_OLD_NAME = "詞庫管理";
     private static final String MENU_WORD_LIBRARY_OLD_NAME_EN = "Word Library";
+
+    /** 「到店業務(團購)」定版菜单名（354）：种子、存量迁移、后置校验同源 */
+    private static final String MENU_GROUP_PURCHASE_NAME = "到店業務(團購)";
+    private static final String MENU_GROUP_PURCHASE_NAME_EN = "In-Store Business (Group Buy)";
+    private static final String MENU_GROUP_PURCHASE_OLD_NAME = "團購管理";
+    private static final String MENU_GROUP_PURCHASE_OLD_NAME_EN = "Group Purchase";
+    /** 「商品管理」定版菜单名（354）：种子、存量迁移、后置校验同源 */
+    private static final String MENU_FLASH_SALE_REGISTER_NAME = "商品管理";
+    private static final String MENU_FLASH_SALE_REGISTER_NAME_EN = "Product Management";
+    private static final String MENU_FLASH_SALE_REGISTER_OLD_NAME = "秒殺商品登記";
+    private static final String MENU_FLASH_SALE_REGISTER_OLD_NAME_EN = "Flash Sale Register";
     
     /**
      * 已退役的一级包装目录（拆分业务系统前的壳）。
@@ -230,6 +241,18 @@ public class DataInitializer implements CommandLineRunner {
         //      345 已记账的环境不会重跑，故用新版本键收敛存量菜单与菜单翻译。
         versionTracker.applyOnce("ads:promotion-word-library-menu-rename-v2",
                 this::renamePromotionWordLibraryMenuV2, this::verifyPromotionWordLibraryMenuRenameV2);
+        // 354: 「團購管理」→「到店業務(團購)」，「秒殺商品登記」→「商品管理」。
+        //      种子只新增不覆盖存量名称，必须用独立版本键收敛菜单与菜单翻译。
+        versionTracker.applyOnce("ads:group-purchase-product-menu-rename-v1",
+                this::renameGroupPurchaseProductMenus, this::verifyGroupPurchaseProductMenuRename);
+        // 356: helper 缺陷补偿——renameMenuAndSyncTranslations 曾按裸 menuKey 查 sys_translation
+        //      （少了 menu. 前缀），迁移改过名的菜单翻译行 zh-TW/en 从未同步；本迁移把受影响菜单对齐 sys_menu 真源。
+        versionTracker.applyOnce("core:menu-rename-translation-repair-v1",
+                this::repairMenuRenameTranslations, this::verifyMenuRenameTranslations);
+        // 357: 全量对齐——EAM/AI/RDM 等域历史改名均未同步 sys_translation.menu.*（约 70 个菜单 zh-TW 漂移），
+        //      本迁移把所有菜单译文行的 zh-TW/en 对齐 sys_menu 真源，其余语言旧值删除交给回填与机翻。
+        versionTracker.applyOnce("core:menu-translation-full-align-v1",
+                this::alignAllMenuTranslations, this::verifyAllMenuTranslationsAligned);
         // 旧版 JSON 权限迁移必须晚于菜单种子化执行:
         // 否则 resolveMenuId 会为尚未种子的菜单键创建占位菜单(name=menu_key, parent_id=NULL),
         // 被菜单树 buildTree 的孤儿兜底逻辑顶成一级菜单(生产事故: 实验沙盘子菜单顶到一级)
@@ -2368,10 +2391,10 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
                 Map.entry("hr-profile", "Employee Profile"),
                 Map.entry("hr-lifecycle", "Employee Lifecycle"),
                 Map.entry("hr-config", "HR Config"),
-                // 团购管理
-                Map.entry("group-purchase", "Group Purchase"),
+                // 到店业务(团购)
+                Map.entry("group-purchase", MENU_GROUP_PURCHASE_NAME_EN),
                 Map.entry("group-purchase-dashboard", "Flash Sale Overview"),
-                Map.entry("flash-sale-register", "Flash Sale Register"),
+                Map.entry("flash-sale-register", MENU_FLASH_SALE_REGISTER_NAME_EN),
                 Map.entry("flash-sale-stats", "Flash Sale Stats"),
                 Map.entry("flash-sale-price", "Macau Flash Sale Price"),
                 Map.entry("permission", "Permission Management"),
@@ -2514,6 +2537,124 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
     }
 
     /**
+     * 一次性迁移 (354): 「團購管理」→「到店業務(團購)」，「秒殺商品登記」→「商品管理」。
+     * 参考 SQL: sql/354_rename_group_purchase_product_menus.sql
+     */
+    private void renameGroupPurchaseProductMenus() {
+        renameMenuAndSyncTranslations("group-purchase",
+                MENU_GROUP_PURCHASE_OLD_NAME, MENU_GROUP_PURCHASE_NAME,
+                MENU_GROUP_PURCHASE_OLD_NAME_EN, MENU_GROUP_PURCHASE_NAME_EN);
+        renameMenuAndSyncTranslations("flash-sale-register",
+                MENU_FLASH_SALE_REGISTER_OLD_NAME, MENU_FLASH_SALE_REGISTER_NAME,
+                MENU_FLASH_SALE_REGISTER_OLD_NAME_EN, MENU_FLASH_SALE_REGISTER_NAME_EN);
+    }
+
+    /** 改名后置校验：两个菜单都必须存在且不再等于上一版默认名（运营自定义名也算就绪） */
+    private void verifyGroupPurchaseProductMenuRename() {
+        verifyMenuNameChangedFrom("group-purchase", MENU_GROUP_PURCHASE_OLD_NAME);
+        verifyMenuNameChangedFrom("flash-sale-register", MENU_FLASH_SALE_REGISTER_OLD_NAME);
+    }
+
+    /** 受 helper 键缺陷影响的菜单（迁移改过名但 sys_translation.menu.* 未同步）；其余存量漂移另批治理 */
+    private static final String[] MENU_TRANSLATION_REPAIR_KEYS = {
+            "group-purchase", "flash-sale-register", "promotion-word-library", "merchant-score-insight",
+    };
+
+    /**
+     * 一次性迁移 (356): 把受影响菜单的 sys_translation.menu.* 行对齐 sys_menu 真源。
+     * zh-TW/en 直接取 name/name_en；zh-CN/ja/ko/ru 旧值删除，交给启动期回填与机翻重新补齐。
+     * 参考 SQL: sql/356_menu_rename_translation_repair.sql
+     */
+    private void repairMenuRenameTranslations() {
+        for (String menuKey : MENU_TRANSLATION_REPAIR_KEYS) {
+            alignMenuTranslation(menuKey);
+        }
+    }
+
+    /** 单个菜单的翻译行对齐：只在确实漂移时重写，已对齐的行不碰 */
+    private void alignMenuTranslation(String menuKey) {
+        List<Map<String, Object>> menus = jdbcTemplate.queryForList(
+                "SELECT name, name_en FROM sys_menu WHERE menu_key = ? AND deleted = 0", menuKey);
+        if (menus.isEmpty()) {
+            return;
+        }
+        String name = (String) menus.get(0).get("name");
+        String nameEn = (String) menus.get(0).get("name_en");
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, translations_json FROM sys_translation WHERE field_key = ? AND deleted = 0",
+                "menu." + menuKey);
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> parsed = JsonUtils.parseMap((String) row.get("translations_json"));
+            if (parsed.isEmpty()) {
+                log.warn("菜单词条 menu.{} 的 translations_json 不可解析，本次跳过对齐", menuKey);
+                continue;
+            }
+            if (Objects.equals(name, parsed.get("zh-TW")) && Objects.equals(nameEn, parsed.get("en"))
+                    && parsed.size() == (StringUtils.hasText(nameEn) ? 2 : 1)) {
+                continue;
+            }
+            Map<String, Object> translations = new LinkedHashMap<>();
+            translations.put("zh-TW", name);
+            if (StringUtils.hasText(nameEn)) {
+                translations.put("en", nameEn);
+            }
+            jdbcTemplate.update("UPDATE sys_translation SET field_name = ?, translations_json = ?, updated_by = 'system' WHERE id = ?",
+                    name, JsonUtils.toJson(translations), ((Number) row.get("id")).longValue());
+            log.info("已对齐菜单翻译 menu.{}: zh-TW={}", menuKey, name);
+        }
+    }
+
+    /** 356 后置校验：受影响菜单的 zh-TW 译文必须等于 sys_menu.name（行不存在则由 syncMenuNames 插入，不算漂移） */
+    private void verifyMenuRenameTranslations() {
+        for (String menuKey : MENU_TRANSLATION_REPAIR_KEYS) {
+            Integer stale = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM sys_menu m"
+                            + " JOIN sys_translation t ON t.field_key = CONCAT('menu.', m.menu_key) AND t.deleted = 0"
+                            + " WHERE m.deleted = 0 AND m.menu_key = ?"
+                            + " AND JSON_UNQUOTE(JSON_EXTRACT(t.translations_json, '$.\"zh-TW\"')) <> m.name",
+                    Integer.class, menuKey);
+            if (stale != null && stale > 0) {
+                throw new IllegalStateException("菜单翻译未对齐真源: menu." + menuKey);
+            }
+        }
+    }
+
+    /**
+     * 一次性迁移 (357): 全量对齐所有菜单的 sys_translation.menu.* 译文行到 sys_menu 真源。
+     * 复用 356 的单键对齐逻辑（已对齐行不碰）；历史各域改名未走翻译同步的累积漂移全部收敛。
+     * 参考 SQL: sql/357_menu_translation_full_align.sql
+     */
+    private void alignAllMenuTranslations() {
+        List<String> menuKeys = jdbcTemplate.queryForList(
+                "SELECT menu_key FROM sys_menu WHERE deleted = 0 AND menu_key IS NOT NULL AND menu_key <> '' ORDER BY id",
+                String.class);
+        int before = countMenuTranslationDrift();
+        for (String menuKey : menuKeys) {
+            alignMenuTranslation(menuKey);
+        }
+        log.info("菜单翻译全量对齐完成: 共扫描 {} 个菜单, 对齐前漂移 {} 行", menuKeys.size(), before);
+    }
+
+    /** 漂移行计数：zh-TW 译文不等于 sys_menu.name 的菜单翻译行数量 */
+    private int countMenuTranslationDrift() {
+        Integer stale = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu m"
+                        + " JOIN sys_translation t ON t.field_key = CONCAT('menu.', m.menu_key) AND t.deleted = 0"
+                        + " WHERE m.deleted = 0"
+                        + " AND JSON_UNQUOTE(JSON_EXTRACT(t.translations_json, '$.\"zh-TW\"')) <> m.name",
+                Integer.class);
+        return stale == null ? 0 : stale;
+    }
+
+    /** 357 后置校验：全库菜单 zh-TW 译文漂移必须归零（行不存在则由 syncMenuNames 插入，不算漂移） */
+    private void verifyAllMenuTranslationsAligned() {
+        int stale = countMenuTranslationDrift();
+        if (stale > 0) {
+            throw new IllegalStateException("仍有 " + stale + " 个菜单译文未对齐 sys_menu 真源");
+        }
+    }
+
+    /**
      * 只在菜单仍是历史默认名时改名，并同步菜单翻译；运营自定义名称命中 0 行时整体跳过，
      * 避免用默认中英名顶掉运营自己的命名与译文。
      */
@@ -2531,8 +2672,9 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         // 菜单名的界面真值是 sys_translation 的 menu.* 行（syncMenuNames 仅插入不更新）：
         // zh-TW/en 直接改成新名，其余语言移除旧键交给启动期的 zh-CN 回填与自动机翻重新补齐。
         // 逐键改写走 Java 侧而不是 JSON_SET/JSON_REMOVE，避开带连字符的 zh-TW 路径转义。
+        // 356 修复：field_key 真源是 CONCAT('menu.', menu_key)，此前按裸 menuKey 查询永远 0 行，翻译从未同步。
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT id, translations_json FROM sys_translation WHERE field_key = ? AND deleted = 0", menuKey);
+                "SELECT id, translations_json FROM sys_translation WHERE field_key = CONCAT('menu.', ?) AND deleted = 0", menuKey);
         for (Map<String, Object> row : rows) {
             Map<String, Object> parsed = JsonUtils.parseMap((String) row.get("translations_json"));
             // parseMap 解析失败也返回空 Map，不能拿它覆盖存量译文，避免把其它语言洗掉。
@@ -2859,7 +3001,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         // ── 顶级菜单 ──
         menus.put("home",                new String[]{"首頁",            null,  "1"});
         menus.put("merchant_promotion",  new String[]{"商家推廣工具",      null,  "3"});
-        menus.put("group-purchase",      new String[]{"團購管理",          null,  "8"});
+        menus.put("group-purchase",      new String[]{MENU_GROUP_PURCHASE_NAME, null, "8"});
         // v44: 組織管理提升为独立一级菜单（集团组织架构域），后续可扩组织架构/编制
         menus.put("org-center",          new String[]{"組織管理",          null,  "10"});
         // v45: 員工自助独立一级域（员工本人视角，与人事管理员视角的 hr 域分开授权）
@@ -2944,9 +3086,9 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         // 与 102_ai_access_request_menu.sql 同源：并入主种子，防止 '%ai%' 清理后独立初始化器不重跑导致菜单丢失
         menus.put("ai-access-request",   new String[]{"AI 使用申請",    null,      "10"});
         menus.put("ai-conversation-audit", new String[]{"对话审计",     null,       "8"});
-        // ── 团购管理 ──
+        // ── 到店业务(团购) ──
         menus.put("group-purchase-dashboard", new String[]{"秒殺數據總覽",     "group-purchase",      "1"});
-        menus.put("flash-sale-register", new String[]{"秒殺商品登記",     "group-purchase",      "2"});
+        menus.put("flash-sale-register", new String[]{MENU_FLASH_SALE_REGISTER_NAME, "group-purchase", "2"});
         menus.put("flash-sale-stats",   new String[]{"秒殺商品統計",     "group-purchase",      "3"});
         menus.put("flash-sale-price",   new String[]{"澳覓秒殺價",       "group-purchase",      "4"});
         // ── 集团人事 ──

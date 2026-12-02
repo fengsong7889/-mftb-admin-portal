@@ -117,7 +117,7 @@ export const keyToPath: Record<string, string> = {
   'promotion-report-overview': '/promotion-report-overview',
   'promotion-report-order': '/promotion-report-order',
   'promotion-report-compare': '/promotion-report-compare',
-  // 團購管理
+  // 到店業務(團購)
   'group-purchase-dashboard': '/group-purchase-dashboard',
   'flash-sale-register': '/flash-sale-register',
   'flash-sale-stats': '/flash-sale-stats',
@@ -679,7 +679,7 @@ export const BACKEND_CONNECTED_KEYS: Set<string> = new Set([
   'promotion-waterfall', 'promotion-sales-config', 'ad-sales',
   // 赠送管理
   'gift-detail', 'gift-consume-detail',
-  // 團購管理
+  // 到店業務(團購)
   'group-purchase-dashboard', 'flash-sale-register', 'flash-sale-stats', 'flash-sale-price',
   // 系统配置
   'menu-config', 'translation-manage',

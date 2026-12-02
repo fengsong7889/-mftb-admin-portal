@@ -199,7 +199,7 @@ const mockData: FlashSalePriceRecord[] = [
   },
 ]
 
-/** 团购管理 - 澳觅秒杀价 */
+/** 到店业务(团购) - 澳觅秒杀价 */
 export default function FlashSalePrice() {
   const { t } = useTranslation()
   const [form] = Form.useForm()

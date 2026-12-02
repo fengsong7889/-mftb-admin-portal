@@ -34,7 +34,7 @@ public class GroupbuyCatalogController {
 
     private final GroupbuyCatalogService catalogService;
 
-    /** 集团候选：按品牌聚合有在售商品的归属集团并去重 */
+    /** 集团候选：集团管理真实数据；传品牌时按有该品牌门店的集团过滤 */
     @GetMapping("/groups")
     @RequirePermission(menu = "ad-sales")
     public Result<List<Map<String, String>>> groups(@RequestParam(required = false) String brand,

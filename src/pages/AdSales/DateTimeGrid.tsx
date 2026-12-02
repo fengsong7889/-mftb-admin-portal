@@ -1,12 +1,13 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Card, Tag, Space, message, Empty, Button, Table, Select, Modal, Form } from 'antd'
+import { Card, Tag, Space, message, Empty, Button, Table, Select, Modal, Form, Popconfirm } from 'antd'
 import {
   CalendarOutlined,
   ShopOutlined,
   SearchOutlined,
   ReloadOutlined,
   ShoppingCartOutlined,
+  DeleteOutlined,
 } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import dayjs from 'dayjs'
@@ -33,8 +34,9 @@ import {
   type AdInventoryCell,
   type AdInventoryVO,
 } from '@/api/adPromotion'
-import { fetchStores, type StoreItem } from '@/api/store'
-import { fetchCatalogGroups, searchWaterfallCatalog, getWaterfallCategoryName, type WaterfallCatalogItem } from '@/api/waterfallCatalog'
+import { fetchStores, fetchStoreBdOptions, type StoreItem } from '@/api/store'
+import { fetchCatalogGroups, type WaterfallCatalogItem } from '@/api/waterfallCatalog'
+import ProductPickerModal, { MAX_SELECTED_PRODUCTS } from './ProductPickerModal'
 import { fetchFinAccountBalance } from '@/api/finance'
 import {
   REGION_LIST,
@@ -59,6 +61,9 @@ import {
 
 // 商品推广画笔式投放文案已接入 adSales 命名空间：
 // brushHintLine / brushGateLine / brushGateTag / brushReassigned / multiProductNote（繁中真源→gen-zhcn→sync-backend）
+
+// 第一阶段临时文案：第二阶段替换为 adSales i18n 键并同步繁中/简中/英文。
+const PRODUCT_GROUP_LABEL = '集團名稱'
 
 // 使用共享的 GridCartItem 类型，mealSlotKey 在 AdSales 中始终提供
 type CartItem = GridCartItem
@@ -246,13 +251,23 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
   const [searchChannel, setSearchChannel] = useState<number | null>(fixedChannel ?? null)
   const [pricedChannels, setPricedChannels] = useState<number[]>([])
 
-  /* 商品推广模式：集团 → 商品 两级选择（商品目录当前为 Mock 适配层，真实接入后同签名替换） */
+  /* 商品推广模式：集团 → 商品池 → 当前画笔商品；集团候选只走真实目录接口，无 Mock 兜底。 */
   const [catalogGroups, setCatalogGroups] = useState<Array<{ groupCode: string; groupName: string }>>([])
   const [searchGroup, setSearchGroup] = useState<string | null>(null)
-  const [productOptions, setProductOptions] = useState<WaterfallCatalogItem[]>([])
-  const [productLoading, setProductLoading] = useState(false)
-  const [searchProduct, setSearchProduct] = useState<WaterfallCatalogItem | null>(null)
-  const productSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [selectedProducts, setSelectedProducts] = useState<WaterfallCatalogItem[]>([])
+  const [activeProductId, setActiveProductId] = useState<string | null>(null)
+  const [productPickerOpen, setProductPickerOpen] = useState(false)
+  const searchProduct = useMemo(
+    () => selectedProducts.find(item => item.id === activeProductId) ?? null,
+    [selectedProducts, activeProductId],
+  )
+  const inUseProductIds = useMemo(
+    () => Array.from(new Set([
+      ...selectedCells.map(cell => cell.productId),
+      ...cartItems.map(item => item.storeId),
+    ].filter((id): id is string => Boolean(id)))),
+    [selectedCells, cartItems],
+  )
 
   const activeDate = common.activeDate
   const activeDateStr = common.activeDateStr
@@ -351,13 +366,14 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
       .catch(() => { /* 静默：下拉保持为空，查询时会提示先选择门店 */ })
   }, [searchBrand, productMode])
 
-  /* 商品模式：品牌变更后加载集团候选（目录适配层聚合归属集团），并清空已选集团/商品 */
+  /* 商品模式：品牌变更后加载真实集团候选，并清空集团、商品池与当前画笔。 */
   useEffect(() => {
     if (!productMode) return
     setSearchGroup(null)
-    setSearchProduct(null)
+    setSelectedProducts([])
+    setActiveProductId(null)
+    setProductPickerOpen(false)
     setCatalogGroups([])
-    setProductOptions([])
     if (!searchBrand) return
     let active = true
     fetchCatalogGroups({ contentType: 'product', brand: UI_TO_BACKEND_BRAND[searchBrand], channel: 'groupBuy' })
@@ -366,25 +382,21 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
     return () => { active = false }
   }, [productMode, searchBrand])
 
-  /* 商品模式：集团选定后加载该集团下的团购商品（远程搜索，300ms 防抖） */
-  const loadProducts = useCallback((keyword?: string) => {
-    if (!productMode || !searchBrand || !searchGroup) { setProductOptions([]); return }
-    setProductLoading(true)
-    searchWaterfallCatalog({
-      contentType: 'product', brand: UI_TO_BACKEND_BRAND[searchBrand],
-      groupCode: searchGroup, channel: 'groupBuy', keyword, page: 1, size: 50,
-    })
-      .then(res => setProductOptions((res.records ?? []).filter(item => item.enabled)))
-      .catch(() => setProductOptions([]))
-      .finally(() => setProductLoading(false))
-  }, [productMode, searchBrand, searchGroup])
-
-  useEffect(() => { setSearchProduct(null); loadProducts() }, [loadProducts])
-
-  const handleProductSearch = (keyword: string) => {
-    if (productSearchTimer.current) clearTimeout(productSearchTimer.current)
-    productSearchTimer.current = setTimeout(() => loadProducts(keyword), 300)
-  }
+  /* 商品模式：集团选定后加载该集团下所有门店已绑定的 BD，作为查询归属条件。 */
+  useEffect(() => {
+    if (!productMode) return
+    setBdOptions([])
+    setSearchBD(null)
+    if (!searchGroup) return
+    let active = true
+    fetchStoreBdOptions(searchGroup)
+      .then(list => {
+        if (!active) return
+        setBdOptions((list ?? []).map(item => ({ label: item.label || item.value, value: item.value })))
+      })
+      .catch(() => { if (active) setBdOptions([]) })
+    return () => { active = false }
+  }, [productMode, searchGroup, setSearchBD])
 
   // 品牌切换后已选门店不在当前品牌门店范围内时清空（含带出的BD）
   useEffect(() => {
@@ -579,11 +591,15 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
     applyStoreBd(value)
   }
 
-  // 商品模式：集团变更（清空已选商品，由 loadProducts 联动重拉），检查购物车冲突
+  // 商品模式：集团变更清空商品池与当前画笔，由弹窗按新集团重新加载可售商品
   const handleGroupChange = (value: string | null) => {
     const apply = () => {
       setSearchGroup(value)
-      setSearchProduct(null)
+      setSelectedProducts([])
+      setActiveProductId(null)
+      setProductPickerOpen(false)
+      setSearchBD(null)
+      setBdOptions([])
     }
     if (hasCartItems && value !== searchGroup) {
       setPendingAction(apply)
@@ -593,11 +609,47 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
     apply()
   }
 
-  // 商品模式：商品为「当前投放商品」（画笔）。切换不清购物车与已选格：
-  // 已选格保留投放时的商品，点已选格可换商品或取消（一格一商品）
+  // 商品模式：在当前已选商品池中切换画笔；不清购物车与已选格
   const handleProductChange = (value: string | null) => {
-    const next = value ? (productOptions.find(item => item.id === value) ?? null) : null
-    setSearchProduct(next)
+    setActiveProductId(value)
+  }
+
+  const handleProductsConfirm = (items: WaterfallCatalogItem[]) => {
+    const limited = items.slice(0, MAX_SELECTED_PRODUCTS)
+    if (items.length > MAX_SELECTED_PRODUCTS) message.warning(`单批最多选择 ${MAX_SELECTED_PRODUCTS} 个商品`)
+    setSelectedProducts(limited)
+    setActiveProductId(prev => limited.some(item => item.id === prev) ? prev : (limited[0]?.id ?? null))
+    setProductPickerOpen(false)
+  }
+
+  const handleRemoveProduct = (productId: string) => {
+    const nextProducts = selectedProducts.filter(item => item.id !== productId)
+    const removedCartItems = cartItems.filter(item => item.storeId === productId)
+    setSelectedProducts(nextProducts)
+    setSelectedCells(prev => prev.filter(cell => cell.productId !== productId))
+    setCartItems(prev => prev.filter(item => item.storeId !== productId))
+    if (activeProductId === productId) setActiveProductId(nextProducts[0]?.id ?? null)
+
+    // 已加购商品移除时同步释放对应格子锁，避免其他商家继续看到无效占用。
+    const apiId = searchAlgorithm ? algorithmMetaMap[searchAlgorithm]?.apiId : undefined
+    const groupCode = productMode ? searchGroup ?? undefined : (searchStoreName ? storeMap[searchStoreName]?.groupCode : undefined)
+    if (apiId && groupCode) {
+      removedCartItems.forEach(record => {
+        unlockAdCells({
+          algoId: apiId,
+          groupCode,
+          storeCode: productMode ? undefined : searchStoreName ?? undefined,
+          channel: searchChannel ?? undefined,
+          productId,
+          cells: [{ bizDate: record.date, region: Number(record.region), mealSlot: record.mealSlotKey || '' }],
+        }).catch(() => {})
+      })
+      if (removedCartItems.length > 0) {
+        fetchAdInventory(apiId, productMode ? undefined : searchStoreName ?? undefined, groupCode, searchChannel ?? undefined)
+          .then(setInventoryData)
+          .catch(() => {})
+      }
+    }
   }
 
   // 商品模式画笔式投放：点可售格 = 盖上当前商品；同商品再点 = 取消；切换商品后点已选格 = 改派
@@ -675,7 +727,9 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
     setSearchStoreName(null)
     setSearchBD(null)
     setSearchGroup(null)
-    setSearchProduct(null)
+    setSelectedProducts([])
+    setActiveProductId(null)
+    setProductPickerOpen(false)
     setHasSearched(false)
     setInventoryData(null)
     setAlgorithmOptions([])
@@ -717,7 +771,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
           algoId: apiId,
           groupCode,
           storeCode: productMode ? undefined : store?.storeCode,
-          bdEmpId: productMode ? undefined : (searchBD || undefined),
+          bdEmpId: searchBD || undefined,
           channel: searchChannel ?? undefined,
           ...(productMode && itemsPayload
             ? { items: itemsPayload }
@@ -911,9 +965,9 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
               />
             </Form.Item>
             {productMode && (
-              <Form.Item label={t('groupLabel')}>
+              <Form.Item label={PRODUCT_GROUP_LABEL}>
                 <Select
-                  aria-label={t('groupLabel')}
+                  aria-label={PRODUCT_GROUP_LABEL}
                   placeholder={searchBrand ? t('groupSelectPh') : t('selectBrandFirst')}
                   value={searchGroup}
                   onChange={handleGroupChange}
@@ -939,10 +993,10 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                 />
               </Form.Item>
             )}
-            {!storeMode && !productMode && (
+            {!storeMode && (
               <Form.Item label={t('bdLabel')}>
                 <Select
-                  placeholder={t('bdAutoHint')}
+                  placeholder={productMode ? (searchGroup ? '请选择归属BD' : '请先选择集团') : t('bdAutoHint')}
                   value={searchBD}
                   onChange={(v) => setSearchBD(v)}
                   allowClear
@@ -953,6 +1007,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                     return label.includes(keyword)
                   }}
                   options={bdOptions}
+                  disabled={productMode && !searchGroup}
                 />
               </Form.Item>
             )}
@@ -972,50 +1027,82 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
         onCancel={handleCancelSwitch}
       />
 
-      {/* 商品模式：商品查询条（画笔）——位于「選擇購買日期/時段」模块上方；必须先查询确认一个商品才能选商圈×时段 */}
       {productMode && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px', marginBottom: 16, background: 'var(--surface-2)', border: '1px solid var(--border-3)', borderRadius: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 13, fontWeight: 600 }}>{t('choosePromoProduct')}：</span>
-          <Select
-            aria-label={t('choosePromoProduct')}
-            placeholder={searchGroup ? t('productSearchPh') : t('selectGroupFirst')}
-            value={searchProduct?.id}
-            onChange={handleProductChange}
-            showSearch
-            filterOption={false}
-            disabled={!searchBrand || !searchGroup}
-            loading={productLoading}
-            onSearch={handleProductSearch}
-            notFoundContent={productLoading ? t('loading') : t('productSearchEmpty')}
-            options={productOptions.map(item => ({ value: item.id, label: `${item.name}（${item.id}）` }))}
-            optionRender={option => {
-              const item = productOptions.find(p => p.id === option.value)
-              if (!item) return option.label
-              return (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '2px 0' }}>
-                  <span style={{ fontSize: 20, lineHeight: 1 }}>{item.image || '🛍️'}</span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
-                      {item.categoryName ?? getWaterfallCategoryName(item.categoryId) ?? item.categoryId} · MOP {item.price ?? '--'}
+        <ProductPickerModal
+          open={productPickerOpen}
+          brand={searchBrand ? UI_TO_BACKEND_BRAND[searchBrand] : undefined}
+          groupCode={searchGroup ?? undefined}
+          selected={selectedProducts}
+          lockedIds={inUseProductIds}
+          onCancel={() => setProductPickerOpen(false)}
+          onConfirm={handleProductsConfirm}
+        />
+      )}
+
+      {/* 商品模式：已选商品池 + 当前画笔；必须先选商品才能选商圈×时段 */}
+      {productMode && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '10px 16px', marginBottom: 16, background: 'var(--surface-2)', border: '1px solid var(--border-3)', borderRadius: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 13, fontWeight: 600 }}>{t('choosePromoProduct')}：</span>
+            <Button disabled={!searchBrand || !searchGroup} onClick={() => setProductPickerOpen(true)}>
+              选择推广商品（已选 {selectedProducts.length}/{MAX_SELECTED_PRODUCTS}）
+            </Button>
+            {searchProduct && <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('storePresetTag')}</span>}
+            {searchProduct && <span style={{ fontSize: 12, color: 'var(--warning-deep)' }}>{t('brushHintLine')}</span>}
+          </div>
+          {selectedProducts.length > 0 && (
+            <div style={{ overflowX: 'auto', paddingBottom: 4 }}>
+              <div style={{ display: 'flex', gap: 8, width: 'max-content' }}>
+                {selectedProducts.map(item => {
+                  const active = item.id === activeProductId
+                  const inUse = inUseProductIds.includes(item.id)
+                  return <div
+                    key={item.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={active}
+                    aria-label={`${item.name}${active ? '，当前画笔' : ''}`}
+                    onClick={() => handleProductChange(item.id)}
+                    onKeyDown={event => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        handleProductChange(item.id)
+                      }
+                    }}
+                    style={{
+                      width: 220,
+                      flexShrink: 0,
+                      padding: 10,
+                      borderRadius: 8,
+                      cursor: 'pointer',
+                      border: active ? '2px solid var(--brand)' : '1px solid var(--border-3)',
+                      background: active ? 'var(--brand-soft)' : 'var(--surface-1)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 22, lineHeight: 1 }}>{item.image || '🛍️'}</span>
+                      <div style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, fontWeight: active ? 700 : 600 }}>{item.name}</div>
+                      <Popconfirm
+                        title={inUse ? '移除商品并同时清除已投放格子？' : '确认移除该商品？'}
+                        okText="确认移除"
+                        cancelText="取消"
+                        onConfirm={() => handleRemoveProduct(item.id)}
+                      >
+                        <Button danger size="small" icon={<DeleteOutlined />}
+                          onClick={event => event.stopPropagation()}
+                          onKeyDown={event => event.stopPropagation()} />
+                      </Popconfirm>
+                    </div>
+                    <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--brand)', wordBreak: 'break-all' }}>{item.id}</span>
+                      <span style={{ fontSize: 17, fontWeight: 700, color: 'var(--brand)', whiteSpace: 'nowrap' }}>MOP {item.price ?? '--'}</span>
                     </div>
                   </div>
-                </div>
-              )
-            }}
-            style={{ width: 320 }}
-          />
-          {searchProduct ? (
-            <>
-              <span style={{ fontSize: 22, lineHeight: 1 }}>{searchProduct.image || '🛍️'}</span>
-              <span style={{ fontSize: 14, fontWeight: 600 }}>{searchProduct.name}</span>
-              <Tag color="blue">{t('groupLabel')}：{catalogGroups.find(g => g.groupCode === searchGroup)?.groupName ?? searchGroup}</Tag>
-              <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('storePresetTag')}</span>
-              <span style={{ fontSize: 12, color: 'var(--warning-deep)' }}>{t('brushHintLine')}</span>
-            </>
-          ) : (
-            <span style={{ fontSize: 12, color: 'var(--warning-deep)' }}>{t('brushGateLine')}</span>
+                })}
+              </div>
+            </div>
           )}
+          {!searchProduct && <span style={{ fontSize: 12, color: 'var(--warning-deep)' }}>{t('brushGateLine')}</span>}
         </div>
       )}
 
@@ -1730,9 +1817,9 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
         width={600}
       >
         <div style={{ maxHeight: 300, overflowY: 'auto', marginBottom: 16 }}>
-          {productMode && searchProduct && (
+          {productMode && searchGroup && (
             <div style={{ marginBottom: 12, fontSize: 13, lineHeight: 1.9 }}>
-              <div>{t('confirmGroupLine', { name: catalogGroups.find(g => g.groupCode === searchGroup)?.groupName ?? searchGroup ?? '' })}</div>
+              <div>{PRODUCT_GROUP_LABEL}：{catalogGroups.find(g => g.groupCode === searchGroup)?.groupName ?? searchGroup ?? ''}</div>
               <div>{t('multiProductNote', { products: new Set(cartItems.map(i => i.storeId)).size })}</div>
             </div>
           )}
