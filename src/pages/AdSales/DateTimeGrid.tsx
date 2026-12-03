@@ -37,6 +37,8 @@ import {
 import { fetchStores, fetchStoreBdOptions, type StoreItem } from '@/api/store'
 import { fetchCatalogGroups, type WaterfallCatalogItem } from '@/api/waterfallCatalog'
 import ProductPickerModal, { MAX_SELECTED_PRODUCTS } from './ProductPickerModal'
+import { ProductStorePanel } from './ProductStoreSummary'
+import { summarizeStoreGroups } from './productStoreGroups'
 import { fetchFinAccountBalance } from '@/api/finance'
 import {
   REGION_LIST,
@@ -1056,6 +1058,9 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                 {selectedProducts.map(item => {
                   const active = item.id === activeProductId
                   const inUse = inUseProductIds.includes(item.id)
+                  // 卡片与弹窗表格同一口径：适用门店分属多个集团才打跨集团标签
+                  const cardStores = item.applicableStores ?? []
+                  const storeGroups = summarizeStoreGroups(cardStores)
                   return <div
                     key={item.id}
                     role="button"
@@ -1097,6 +1102,17 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                       <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--brand)', wordBreak: 'break-all' }}>{item.id}</span>
                       <span style={{ fontSize: 17, fontWeight: 700, color: 'var(--brand)', whiteSpace: 'nowrap' }}>MOP {item.price ?? '--'}</span>
                     </div>
+                    {/* 跨集团商品在卡片上同样标识：选完商品后用户只看得到卡片，不该再回弹窗才能发现核销范围跨了集团 */}
+                    {storeGroups.crossGroup && (
+                      <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+                        <Tag color="orange" style={{ marginInlineEnd: 0, flexShrink: 0, fontSize: 11, lineHeight: '18px', padding: '0 6px' }}>{t('crossGroupTag')}</Tag>
+                        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11, color: 'var(--text-3)' }}>
+                          {storeGroups.groupLabels.join('、')}
+                        </span>
+                        {/* 卡片上一家门店都没展开，所以 +N 取全量家数；面板与表格同一组件（按集团分段列全部门店） */}
+                        <ProductStorePanel stores={cardStores} hiddenCount={cardStores.length} placement="bottomLeft" />
+                      </div>
+                    )}
                   </div>
                 })}
               </div>

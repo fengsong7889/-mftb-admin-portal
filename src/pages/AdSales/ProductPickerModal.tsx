@@ -10,7 +10,7 @@ import { Alert, Button, Checkbox, Empty, Input, Modal, Pagination, Spin, Table, 
 import type { ColumnsType } from 'antd/es/table'
 import { DeleteOutlined, SearchOutlined } from '@ant-design/icons'
 import { fetchStores } from '@/api/store'
-import { searchWaterfallCatalog, type WaterfallCatalogItem } from '@/api/waterfallCatalog'
+import { searchWaterfallCatalog, type WaterfallCatalogItem, type WaterfallStoreRef } from '@/api/waterfallCatalog'
 import ProductStoreSummary from './ProductStoreSummary'
 
 interface Props {
@@ -36,7 +36,7 @@ export default function ProductPickerModal({ open, brand, groupCode, selected, l
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [draftSelected, setDraftSelected] = useState<Map<string, WaterfallCatalogItem>>(new Map())
-  const [groupStores, setGroupStores] = useState<Array<{ id: string; name: string }>>([])
+  const [groupStores, setGroupStores] = useState<WaterfallStoreRef[]>([])
   const [rightKeyword, setRightKeyword] = useState('')
   const [rightChecked, setRightChecked] = useState<string[]>([])
   const requestId = useRef(0)
@@ -74,7 +74,8 @@ export default function ProductPickerModal({ open, brand, groupCode, selected, l
     return () => { requestId.current += 1 }
   }, [open, brand, groupCode, keyword, page])
 
-  // 当前目录无商品级适用门店字段，先展示所选集团的真实门店；第二阶段再接商品级映射。
+  // 回落数据：目录接口未下发商品级适用门店时（后端未升级）才用当前集团的真实门店。
+  // 正常链路下商品级 stores 已由服务端按绑定表全量返回（含其它集团），不经过这里，不能拿本集团门店覆盖它。
   useEffect(() => {
     if (!open || !brand || !groupCode) { setGroupStores([]); return }
     let active = true
@@ -87,9 +88,10 @@ export default function ProductPickerModal({ open, brand, groupCode, selected, l
           all = all.concat(next.records ?? [])
         }
         if (!active) return
+        // 回落只覆盖本集团门店（拿不到商品级绑定），但仍带上集团归属：面板分组标题不致于退化成「未归属集团」
         setGroupStores(all.filter(store => store.groupCode === groupCode
           && (!store.brand || store.brand.split(',').some(value => value.trim() === brand)))
-          .map(store => ({ id: store.storeCode, name: store.storeName })))
+          .map(store => ({ id: store.storeCode, name: store.storeName, groupCode: store.groupCode, groupName: store.groupName })))
       })
       .catch(() => { if (active) setGroupStores([]) })
     return () => { active = false }
@@ -148,7 +150,7 @@ export default function ProductPickerModal({ open, brand, groupCode, selected, l
           onChange={event => event.target.checked ? addItems(records) : removeItems(records.map(item => item.id))} />
         <span>商品ID</span>
       </div>,
-      dataIndex: 'id', width: 150,
+      dataIndex: 'id', width: 104,
       render: (id: string, item) => <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <Checkbox checked={draftSelected.has(id)} disabled={locked.has(id)} onChange={event => toggleLeft(item, event.target.checked)} />
         <span style={{ wordBreak: 'break-all' }}>{id}</span>
@@ -163,9 +165,9 @@ export default function ProductPickerModal({ open, brand, groupCode, selected, l
         </div>
       </div>,
     },
-    { title: '价格', dataIndex: 'price', width: 100, align: 'right', render: (price?: number) => `MOP ${price ?? '--'}` },
+    { title: '价格', dataIndex: 'price', width: 76, align: 'right', render: (price?: number) => `MOP ${price ?? '--'}` },
     {
-      title: '适用门店', key: 'applicableStores', width: 190,
+      title: '适用门店', key: 'applicableStores', width: 108,
       render: (_: unknown, item) => <ProductStoreSummary stores={item.applicableStores ?? groupStores} />,
     },
   ]
@@ -177,7 +179,7 @@ export default function ProductPickerModal({ open, brand, groupCode, selected, l
           onChange={event => setRightChecked(event.target.checked ? rightSelectable.map(item => item.id) : [])} />
         <span>商品ID</span>
       </div>,
-      dataIndex: 'id', width: 150,
+      dataIndex: 'id', width: 104,
       render: (id: string, item) => <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <Checkbox checked={rightChecked.includes(id)} disabled={locked.has(id)}
           onChange={event => setRightChecked(prev => event.target.checked ? [...prev, id] : prev.filter(value => value !== id))} />
@@ -193,9 +195,9 @@ export default function ProductPickerModal({ open, brand, groupCode, selected, l
         </div>
       </div>,
     },
-    { title: '价格', dataIndex: 'price', width: 100, align: 'right', render: (price?: number) => `MOP ${price ?? '--'}` },
+    { title: '价格', dataIndex: 'price', width: 76, align: 'right', render: (price?: number) => `MOP ${price ?? '--'}` },
     {
-      title: '适用门店', key: 'applicableStores', width: 190,
+      title: '适用门店', key: 'applicableStores', width: 108,
       render: (_: unknown, item) => <ProductStoreSummary stores={item.applicableStores ?? groupStores} />,
     },
   ]
@@ -203,7 +205,9 @@ export default function ProductPickerModal({ open, brand, groupCode, selected, l
   return <Modal
     open={open}
     title="选择推广商品"
-    width={1240}
+    width="min(1240px, 96vw)"
+    centered
+    styles={{ body: { maxHeight: 'calc(100vh - 160px)', overflowY: 'auto' } }}
     onCancel={onCancel}
     onOk={() => onConfirm(selectedList.map(item => ({ ...item, applicableStores: item.applicableStores ?? groupStores })))}
     okText="确认选择"
@@ -212,7 +216,8 @@ export default function ProductPickerModal({ open, brand, groupCode, selected, l
   >
     <Alert type="info" showIcon style={{ marginBottom: 12 }}
       message={`已选 ${selectedList.length} / ${MAX_SELECTED_PRODUCTS} 个商品；左侧勾选/取消会立即同步，确认后可在下方切换当前画笔商品。`} />
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 16, height: 560 }}>
+    {/* 高度跟视口收缩：固定 560 在 800px 高的屏上会把表格底部顶出屏幕，弹窗整体又不滚动，最后一行只能半截。 */}
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 16, height: 'min(560px, calc(100vh - 300px))' }}>
       <div style={{ border: '1px solid var(--border-3)', borderRadius: 8, padding: 12, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         <Input
           value={keyword}

@@ -15,9 +15,11 @@ import com.mftb.admin.dto.PageResult;
 import com.mftb.admin.entity.BizMerchantGroup;
 import com.mftb.admin.entity.BizStore;
 import com.mftb.admin.entity.GroupbuyProduct;
+import com.mftb.admin.entity.GroupbuyProductStore;
 import com.mftb.admin.mapper.BizMerchantGroupMapper;
 import com.mftb.admin.mapper.BizStoreMapper;
 import com.mftb.admin.mapper.GroupbuyProductMapper;
+import com.mftb.admin.mapper.GroupbuyProductStoreMapper;
 import com.mftb.admin.service.GroupbuyCatalogService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -25,11 +27,13 @@ import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -48,6 +52,7 @@ public class GroupbuyCatalogServiceImpl implements GroupbuyCatalogService {
     private final GroupbuyProductMapper productMapper;
     private final BizMerchantGroupMapper groupMapper;
     private final BizStoreMapper storeMapper;
+    private final GroupbuyProductStoreMapper storeBindMapper;
 
     /**
      * 集团候选对接真实数据：候选来自集团管理（biz_merchant_group，逻辑删除自动过滤），
@@ -94,7 +99,12 @@ public class GroupbuyCatalogServiceImpl implements GroupbuyCatalogService {
         if (StringUtils.hasText(keyword)) wrapper.like(GroupbuyProduct::getProductName, keyword.trim());
         wrapper.orderByDesc(GroupbuyProduct::getEnabled).orderByAsc(GroupbuyProduct::getId);
         Page<GroupbuyProduct> result = productMapper.selectPage(new Page<>(page, size), wrapper);
-        return new PageResult<>(result.getRecords().stream().map(GroupbuyCatalogServiceImpl::toVO).toList(),
+        List<GroupbuyProduct> records = result.getRecords();
+        // 适用门店按商品绑定全量返回（含其它集团），不按本次 groupCode 过滤：跨集团商品的核销范围不能少给用户
+        Map<Long, List<GroupbuyProductVO.StoreRef>> storeMap = loadStoresMap(records, groupCode);
+        return new PageResult<>(records.stream()
+                .map(record -> toVO(record, storeMap.getOrDefault(record.getId(), List.of())))
+                .toList(),
                 result.getTotal());
     }
 
@@ -132,7 +142,7 @@ public class GroupbuyCatalogServiceImpl implements GroupbuyCatalogService {
         return Arrays.stream(multiValueColumn.split(",")).map(String::trim).anyMatch(b -> b.equals(requested));
     }
 
-    private static GroupbuyProductVO toVO(GroupbuyProduct entity) {
+    private static GroupbuyProductVO toVO(GroupbuyProduct entity, List<GroupbuyProductVO.StoreRef> stores) {
         GroupbuyProductVO vo = new GroupbuyProductVO();
         vo.setProductCode(entity.getProductCode());
         vo.setProductName(entity.getProductName());
@@ -147,6 +157,62 @@ public class GroupbuyCatalogServiceImpl implements GroupbuyCatalogService {
         vo.setStock(entity.getStock());
         vo.setImage(entity.getImage());
         vo.setEnabled(entity.getEnabled());
+        vo.setStores(stores);
         return vo;
+    }
+
+    /**
+     * 批量装配商品→可售门店（真源 biz_groupbuy_product_store，避免逐行查询的 N+1）。
+     * <p>
+     * 口径：返回该商品绑定的**全部**门店，不按本次操作的集团收窄——跨集团商品在任一归属集团下购买，
+     * 核销范围都是全量门店，只展示本集团门店会误导用户。门店已逻辑删除时不展示失效绑定。
+     * 排序：当前操作集团的门店在前（用户最关心本集团核销），其余按集团编码、门店编码稳定排序。
+     */
+    private Map<Long, List<GroupbuyProductVO.StoreRef>> loadStoresMap(List<GroupbuyProduct> records, String requestedGroupCode) {
+        if (records.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> productIds = records.stream().map(GroupbuyProduct::getId).filter(Objects::nonNull).toList();
+        if (productIds.isEmpty()) {
+            return Map.of();
+        }
+        List<GroupbuyProductStore> binds = storeBindMapper.selectList(
+                new LambdaQueryWrapper<GroupbuyProductStore>().in(GroupbuyProductStore::getProductId, productIds));
+        if (binds.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> storeIds = binds.stream().map(GroupbuyProductStore::getStoreId).collect(Collectors.toSet());
+        Map<Long, BizStore> storeById = storeMapper.selectBatchIds(storeIds).stream()
+                .collect(Collectors.toMap(BizStore::getId, Function.identity()));
+        Set<Long> groupIds = storeById.values().stream().map(BizStore::getGroupId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, BizMerchantGroup> groupById = groupIds.isEmpty() ? Map.of()
+                : groupMapper.selectBatchIds(groupIds).stream()
+                        .collect(Collectors.toMap(BizMerchantGroup::getId, Function.identity()));
+        Map<Long, List<GroupbuyProductVO.StoreRef>> byProduct = new LinkedHashMap<>();
+        for (GroupbuyProductStore bind : binds) {
+            BizStore store = storeById.get(bind.getStoreId());
+            if (store == null) {
+                continue;
+            }
+            BizMerchantGroup group = store.getGroupId() == null ? null : groupById.get(store.getGroupId());
+            GroupbuyProductVO.StoreRef ref = new GroupbuyProductVO.StoreRef();
+            ref.setStoreCode(store.getStoreCode());
+            ref.setStoreName(store.getStoreName());
+            ref.setGroupCode(group == null ? null : group.getGroupCode());
+            ref.setGroupName(group == null ? null : group.getGroupName());
+            byProduct.computeIfAbsent(bind.getProductId(), key -> new ArrayList<>()).add(ref);
+        }
+        byProduct.values().forEach(refs -> refs.sort(storeOrder(requestedGroupCode)));
+        return byProduct;
+    }
+
+    /** 当前集团优先，其余按集团编码 + 门店编码稳定排序（不依赖绑定表返回顺序） */
+    private static Comparator<GroupbuyProductVO.StoreRef> storeOrder(String requestedGroupCode) {
+        String anchor = requestedGroupCode == null ? "" : requestedGroupCode.trim();
+        return Comparator
+                .comparing((GroupbuyProductVO.StoreRef ref) -> anchor.isEmpty() || !anchor.equals(ref.getGroupCode()) ? 1 : 0)
+                .thenComparing(ref -> ref.getGroupCode() == null ? "" : ref.getGroupCode())
+                .thenComparing(ref -> ref.getStoreCode() == null ? "" : ref.getStoreCode());
     }
 }

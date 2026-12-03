@@ -8,8 +8,10 @@
 package com.mftb.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.AbstractWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.dto.GroupbuyProductDTOs;
+import com.mftb.admin.dto.GroupbuyProductVO;
 import com.mftb.admin.entity.BizMerchantGroup;
 import com.mftb.admin.entity.BizStore;
 import com.mftb.admin.entity.GroupbuyCategory;
@@ -46,8 +48,9 @@ import static org.mockito.Mockito.when;
  * 团购商品主数据服务契约（商品管理菜单后端第二阶段）：
  * 1) 商品ID只由服务端 BizSeqService 发号，创建走 TG 规则；
  * 2) 编辑不得改动 productCode；金额/枚举白名单在后端裁决；
- * 3) 可售门店绑定：跨集团拒绝，集团/品牌快照由门店主数据反推覆盖；
- * 4) 推广归属校验（requireOwned）：品牌列为逗号分隔多值时按包含匹配，未绑定归属的商品拒单。
+ * 3) 可售门店绑定：跨集团可选，集团/品牌快照由门店主数据反推覆盖；
+ * 4) 推广归属校验（requireOwned）：品牌列为逗号分隔多值时按包含匹配，未绑定归属的商品拒单；
+ * 5) 商品推广目录（/groupbuy/catalog/products）：适用门店返回绑定全量（含其它集团），不按本次操作集团收窄。
  */
 class GroupbuyProductAdminServiceTest {
 
@@ -209,7 +212,8 @@ class GroupbuyProductAdminServiceTest {
     void requireOwnedMatchesMultiValueColumnsAndRejectsUnbound() {
         GroupbuyProductMapper catalogMapper = mock(GroupbuyProductMapper.class);
         GroupbuyCatalogServiceImpl catalog = new GroupbuyCatalogServiceImpl(
-                catalogMapper, mock(BizMerchantGroupMapper.class), mock(BizStoreMapper.class));
+                catalogMapper, mock(BizMerchantGroupMapper.class), mock(BizStoreMapper.class),
+                mock(GroupbuyProductStoreMapper.class));
 
         GroupbuyProduct product = new GroupbuyProduct();
         product.setProductCode("TG2026120100000001");
@@ -263,6 +267,76 @@ class GroupbuyProductAdminServiceTest {
         // 存量脏数据：编码不在启用树内 → 回落单码，保持可查而不是静默清空
         assertEquals(List.of("legacy_code"),
                 GroupbuyProductAdminServiceImpl.expandCategorySubtree(tree, "legacy_code"));
+    }
+
+    @Test
+    @DisplayName("商品推广目录：适用门店返回绑定全量（含其它集团），当前操作集团排前面")
+    void catalogProductsReturnAllBoundStoresAcrossGroups() {
+        GroupbuyProductMapper catalogProductMapper = mock(GroupbuyProductMapper.class);
+        GroupbuyProductStoreMapper catalogBindMapper = mock(GroupbuyProductStoreMapper.class);
+        BizStoreMapper catalogStoreMapper = mock(BizStoreMapper.class);
+        BizMerchantGroupMapper catalogGroupMapper = mock(BizMerchantGroupMapper.class);
+        GroupbuyCatalogServiceImpl catalog = new GroupbuyCatalogServiceImpl(
+                catalogProductMapper, catalogGroupMapper, catalogStoreMapper, catalogBindMapper);
+
+        GroupbuyProduct product = new GroupbuyProduct();
+        product.setId(9L);
+        product.setProductCode("TG2026120100000001");
+        product.setProductName("雙人海鮮火鍋套餐");
+        product.setGroupCode("JT000001,JT000002");
+        product.setEnabled(1);
+        Page<GroupbuyProduct> paged = new Page<>(1, 20);
+        paged.setRecords(List.of(product));
+        paged.setTotal(1);
+        when(catalogProductMapper.selectPage(any(), any())).thenReturn(paged);
+        // 故意倒序返回：展示顺序必须由服务端排定，不能依赖绑定表返回顺序
+        when(catalogBindMapper.selectList(any())).thenReturn(List.of(
+                catalogBind(9L, 12L), catalogBind(9L, 11L)));
+        when(catalogStoreMapper.selectBatchIds(any())).thenReturn(List.of(
+                catalogStore(11L, "MD00011", "澳門總店", 101L),
+                catalogStore(12L, "MD00012", "珠海前山分店", 102L)));
+        when(catalogGroupMapper.selectBatchIds(any())).thenReturn(List.of(
+                catalogGroup(101L, "JT000001", "澳門美食集團"),
+                catalogGroup(102L, "JT000002", "珠海餐飲集團")));
+
+        List<GroupbuyProductVO> records = catalog.products("mFood", "JT000001", null, 1, 20).getRecords();
+
+        assertEquals(1, records.size());
+        List<GroupbuyProductVO.StoreRef> stores = records.get(0).getStores();
+        // 全量口径：不得把另一集团的核销门店按本次操作集团过滤掉
+        assertEquals(2, stores.size());
+        assertEquals("JT000001", stores.get(0).getGroupCode());
+        assertEquals("澳門總店", stores.get(0).getStoreName());
+        assertEquals("JT000002", stores.get(1).getGroupCode());
+        assertEquals("珠海前山分店", stores.get(1).getStoreName());
+
+        // 已清空可售门店但保留归属快照的商品：返回空列表，而不是伪造本集团门店
+        when(catalogBindMapper.selectList(any())).thenReturn(List.of());
+        assertTrue(catalog.products("mFood", "JT000001", null, 1, 20).getRecords().get(0).getStores().isEmpty());
+    }
+
+    private static GroupbuyProductStore catalogBind(Long productId, Long storeId) {
+        GroupbuyProductStore bind = new GroupbuyProductStore();
+        bind.setProductId(productId);
+        bind.setStoreId(storeId);
+        return bind;
+    }
+
+    private static BizStore catalogStore(Long id, String code, String name, Long groupId) {
+        BizStore store = new BizStore();
+        store.setId(id);
+        store.setStoreCode(code);
+        store.setStoreName(name);
+        store.setGroupId(groupId);
+        return store;
+    }
+
+    private static BizMerchantGroup catalogGroup(Long id, String code, String name) {
+        BizMerchantGroup group = new BizMerchantGroup();
+        group.setId(id);
+        group.setGroupCode(code);
+        group.setGroupName(name);
+        return group;
     }
 
     private static GroupbuyCategory category(Long id, String code, Long parentId) {

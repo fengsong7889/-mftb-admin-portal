@@ -10,6 +10,7 @@ package com.mftb.admin.dto;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 /**
  * 团购商品目录项 VO（购买链路商品候选 / 集团候选回显）
@@ -43,4 +44,22 @@ public class GroupbuyProductVO {
     private String image;
     /** 1=在售 0=已下架 */
     private Integer enabled;
+    /**
+     * 可售（核销）门店全量列表，真源 biz_groupbuy_product_store。
+     * 跨集团商品的门店分属多个集团，本字段不按当前操作集团过滤——购买页据此展示完整核销范围。
+     */
+    private List<StoreRef> stores;
+
+    /** 商品可售门店引用：带集团归属，供前端判定「跨集团」并按集团分组展示 */
+    @Data
+    public static class StoreRef {
+        /** 门店编码 */
+        private String storeCode;
+        /** 门店名称 */
+        private String storeName;
+        /** 门店所属集团编码（跨集团判定依据；门店主数据缺失归属时为 null） */
+        private String groupCode;
+        /** 门店所属集团名称（面板分组标题） */
+        private String groupName;
+    }
 }
