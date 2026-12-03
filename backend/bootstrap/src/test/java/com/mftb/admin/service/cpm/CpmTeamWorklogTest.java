@@ -76,9 +76,9 @@ class CpmTeamWorklogTest {
         when(directory.requireActive(7L)).thenReturn(owner);
         when(periods.today()).thenReturn(TODAY);
         when(workdays.load(eq(7L), any(), any())).thenReturn(new CpmWorkdays.Ledger(Map.of()));
-        when(itemMapper.listLedgerWindow(eq(7L), any(), any(), any(), any(), any(), any(), any(),
+        when(itemMapper.listLedgerWindow(eq(7L), any(), any(), any(), any(), any(), any(), any(), any(),
                 eq(CpmConstants.WORKLOG_LEDGER_MAX + 1))).thenReturn(List.of(item(1L, "目標任務", 7L)));
-        when(itemMapper.countLedgerWindow(eq(7L), any(), any(), any(), any(), any(), any(), any()))
+        when(itemMapper.countLedgerWindow(eq(7L), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(1);
         when(groupMapper.listMine(7L)).thenReturn(List.of(group(1L, "目標工作項", 7L)));
 
@@ -86,7 +86,7 @@ class CpmTeamWorklogTest {
 
         assertThat(vo.getGroups()).hasSize(1);
         assertThat(vo.getGroups().get(0).getTasks().get(0).getTitle()).isEqualTo("目標任務");
-        verify(itemMapper).listLedgerWindow(eq(7L), any(), any(), any(), any(), any(), any(), any(),
+        verify(itemMapper).listLedgerWindow(eq(7L), any(), any(), any(), any(), any(), any(), any(), any(),
                 eq(CpmConstants.WORKLOG_LEDGER_MAX + 1));
         verify(itemMapper, never()).listBySource(anyLong(), eq(CpmConstants.SOURCE_MEETING));
     }

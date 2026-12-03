@@ -137,10 +137,15 @@ public class CpmWorklogService {
         LocalDate readTo = to != null ? to : currentPeriodAnchor();
         CpmWorkdays.Ledger calendar = workdays.load(owner.getId(), readFrom, readTo);
 
+        // 快照止点只能到业务今天：再往后的部分尚未发生，CpmProgressSnapshots 会退回当前值，
+        // 筛选必须跟着退，否则「列上显示当前状态、筛档却算快照」这类分叉又会回来。
+        LocalDate anchor = currentPeriodAnchor();
+        LocalDate snapshotTo = to != null && !to.isAfter(anchor) ? to : null;
         List<CpmItem> items = new ArrayList<>(itemMapper.listLedgerWindow(owner.getId(), windowStart, from, to,
-                safeKeyword, safeStatus, safePlanType, safeGroupId, CpmConstants.WORKLOG_LEDGER_MAX + 1));
+                snapshotTo, safeKeyword, safeStatus, safePlanType, safeGroupId,
+                CpmConstants.WORKLOG_LEDGER_MAX + 1));
         int matching = itemMapper.countLedgerWindow(owner.getId(), windowStart, from, to,
-                safeKeyword, safeStatus, safePlanType, safeGroupId);
+                snapshotTo, safeKeyword, safeStatus, safePlanType, safeGroupId);
         if (items.size() > CpmConstants.WORKLOG_LEDGER_MAX) {
             items = new ArrayList<>(items.subList(0, CpmConstants.WORKLOG_LEDGER_MAX));
         }

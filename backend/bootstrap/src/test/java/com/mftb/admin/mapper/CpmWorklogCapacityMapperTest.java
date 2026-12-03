@@ -75,11 +75,11 @@ class CpmWorklogCapacityMapperTest {
         insertItem(3L, 7L, "done", 100, LocalDate.of(2024, 1, 1), LocalDate.of(2023, 12, 1));
         insertItem(4L, 7L, "cancelled", 50, LocalDate.of(2026, 11, 20), LocalDate.of(2026, 11, 10));
 
-        List<Long> ids = itemMapper.listLedgerWindow(7L, windowStart, null, null,
+        List<Long> ids = itemMapper.listLedgerWindow(7L, windowStart, null, null, null,
                 null, null, null, null, 100).stream().map(item -> item.getId()).toList();
 
         assertThat(ids).containsExactlyInAnyOrder(1L, 2L, 4L);
-        assertThat(itemMapper.countLedgerWindow(7L, windowStart, null, null,
+        assertThat(itemMapper.countLedgerWindow(7L, windowStart, null, null, null,
                 null, null, null, null)).isEqualTo(3);
         assertThat(itemMapper.listLedgerArchive(7L, windowStart, null, null,
                 null, null, null, null, 100).stream().map(item -> item.getId()).toList())
@@ -96,12 +96,83 @@ class CpmWorklogCapacityMapperTest {
         insertItem(1L, 7L, "done", 100, LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 10));
         insertItem(2L, 7L, "done", 100, LocalDate.of(2024, 2, 1), LocalDate.of(2024, 2, 2));
 
-        List<Long> ids = itemMapper.listLedgerWindow(7L, LocalDate.of(2025, 11, 27), from, to,
+        List<Long> ids = itemMapper.listLedgerWindow(7L, LocalDate.of(2025, 11, 27), from, to, to,
                 null, null, null, null, 100).stream().map(item -> item.getId()).toList();
 
         assertThat(ids).containsExactly(1L);
-        assertThat(itemMapper.countLedgerWindow(7L, LocalDate.of(2025, 11, 27), from, to,
+        assertThat(itemMapper.countLedgerWindow(7L, LocalDate.of(2025, 11, 27), from, to, to,
                 null, null, null, null)).isEqualTo(1);
+    }
+
+    /**
+     * 带区间的状态筛选必须读周期期末快照，不能拿主表当前值判档。
+     *
+     * <p>这组用例同时钉住三种回退：期末之后才完成（1）、只有期末之后的流水（2）、
+     * 完全无流水的存量条目（3）。第 2 种最容易写错——直接
+     * {@code COALESCE(子查询, progress)} 会把“期末那天还没启动”也算成当前的 100%，
+     * 于是筛“已完成”捣出一个状态列写着“待办”的行（与进度列的 notStarted 口径分叉）。
+     */
+    @Test
+    @DisplayName("历史区间状态筛选读周期期末快照，期末之后的完成/取消不算进本周期")
+    void statusFilterFollowsPeriodEndSnapshotInsteadOfLiveValue() {
+        LocalDate from = LocalDate.of(2026, 1, 5);
+        LocalDate to = LocalDate.of(2026, 1, 9);
+        // 1: 期末 60% doing，期末之后才做到 100% —— 本周期应记「进行中」
+        insertItem(1L, 7L, "done", 100, LocalDate.of(2026, 1, 20), from, to);
+        insertUpdate(101L, 1L, to, 60, "doing");
+        insertUpdate(102L, 1L, LocalDate.of(2026, 1, 20), 100, "done");
+        // 2: 只有期末之后的流水（补记上周排期的任务）—— 期末尚未启动，只能算「待办」
+        insertItem(2L, 7L, "done", 100, LocalDate.of(2026, 1, 20), from, to);
+        insertUpdate(201L, 2L, LocalDate.of(2026, 1, 20), 100, "done");
+        // 3: 完全没有流水的存量条目 —— 唯一允许回退主表当前值的情形
+        insertItem(3L, 7L, "done", 100, LocalDate.of(2026, 1, 20), from, to);
+        // 4: 期末之后才取消 —— 本周期仍是「进行中」，不得进「已取消」
+        insertItem(4L, 7L, "cancelled", 40, LocalDate.of(2026, 1, 20), from, to);
+        insertUpdate(401L, 4L, to, 40, "doing");
+        insertUpdate(402L, 4L, LocalDate.of(2026, 1, 20), 40, "cancelled");
+        // 5: 期末当天就是取消 —— 只有「已取消」档能捞到
+        insertItem(5L, 7L, "cancelled", 40, LocalDate.of(2026, 1, 20), from, to);
+        insertUpdate(501L, 5L, to, 40, "cancelled");
+        // 6: 期内零更新，沿用期前最后一笔 —— 与进度列的「往期快照」同口径
+        insertItem(6L, 7L, "doing", 80, LocalDate.of(2026, 1, 2), from, to);
+        insertUpdate(601L, 6L, LocalDate.of(2026, 1, 2), 80, "doing");
+        // 7: 未排期条目在带区间时整体不可见（区间语义就是「只看已排期」），
+        //     所以「计划中」档在历史区间里必然为空，这里一并钉住
+        insertItem(7L, 7L, "doing", 50, LocalDate.of(2026, 1, 20), null, null);
+
+        assertThat(idsWithStatus(from, to, to, "done")).containsExactly(3L);
+        assertThat(idsWithStatus(from, to, to, "doing")).containsExactlyInAnyOrder(1L, 4L, 6L);
+        assertThat(idsWithStatus(from, to, to, "todo")).containsExactly(2L);
+        assertThat(idsWithStatus(from, to, to, "cancelled")).containsExactly(5L);
+        assertThat(idsWithStatus(from, to, to, "plan")).isEmpty();
+        assertThat(idsWithStatus(from, to, to, null)).containsExactlyInAnyOrder(1L, 2L, 3L, 4L, 5L, 6L);
+        // 总数必须与列表同一口径：否则界面会念出「已载入 3 / 当前口径 1」这种自相矛盾的数字
+        assertThat(countWithStatus(from, to, to, "doing")).isEqualTo(3);
+        assertThat(countWithStatus(from, to, to, "done")).isEqualTo(1);
+        assertThat(countWithStatus(from, to, to, null)).isEqualTo(6);
+    }
+
+    /**
+     * 快照止点为空时，筛选必须跟着退回当前值。
+     *
+     * <p>这不是凑分支：{@code CpmProgressSnapshots.select} 在区间止点晚于业务今天时给的就是
+     * live（不能算出一个尚未发生的状态）。若 SQL 继续按 {@code rangeTo} 取快照，
+     * 查「本周至下周」时就会出现「列上写着已完成、筛档算进行中」。
+     */
+    @Test
+    @DisplayName("快照止点为空时筛选退回当前值，与进度列的 live 口径一致")
+    void nullSnapshotPointFallsBackToLiveValue() {
+        LocalDate from = LocalDate.of(2026, 11, 30);
+        LocalDate to = LocalDate.of(2026, 12, 6);
+        insertItem(1L, 7L, "done", 100, LocalDate.of(2026, 11, 27), LocalDate.of(2026, 11, 30), to);
+        insertUpdate(301L, 1L, LocalDate.of(2026, 11, 20), 40, "doing");
+
+        // 服务层判定期末尚未发生→ snapshotTo=null → 按当前值分档
+        assertThat(idsWithStatus(from, to, null, "done")).containsExactly(1L);
+        assertThat(idsWithStatus(from, to, null, "doing")).isEmpty();
+        // 同一区间一旦按快照止点算，它就回到「进行中」——两边的分界只能由服务层定
+        assertThat(idsWithStatus(from, to, LocalDate.of(2026, 11, 26), "done")).isEmpty();
+        assertThat(idsWithStatus(from, to, LocalDate.of(2026, 11, 26), "doing")).containsExactly(1L);
     }
 
     @Test
@@ -146,8 +217,23 @@ class CpmWorklogCapacityMapperTest {
         });
     }
 
+    private List<Long> idsWithStatus(LocalDate from, LocalDate to, LocalDate snapshotTo, String status) {
+        return itemMapper.listLedgerWindow(7L, LocalDate.of(2025, 11, 27), from, to, snapshotTo,
+                null, status, null, null, 100).stream().map(item -> item.getId()).toList();
+    }
+
+    private int countWithStatus(LocalDate from, LocalDate to, LocalDate snapshotTo, String status) {
+        return itemMapper.countLedgerWindow(7L, LocalDate.of(2025, 11, 27), from, to, snapshotTo,
+                null, status, null, null);
+    }
+
     private void insertItem(long id, long userId, String status, int progress,
                             LocalDate updatedAt, LocalDate planStart) {
+        insertItem(id, userId, status, progress, updatedAt, planStart, planStart);
+    }
+
+    private void insertItem(long id, long userId, String status, int progress,
+                            LocalDate updatedAt, LocalDate planStart, LocalDate planEnd) {
         var sql = """
                 INSERT INTO biz_cpm_item
                   (id,user_id,deleted,title,status,progress,updated_at,plan_start,plan_end,work_date,plan_type,follow_up)
@@ -160,22 +246,35 @@ class CpmWorklogCapacityMapperTest {
             ps.setString(4, status);
             ps.setInt(5, progress);
             ps.setDate(6, java.sql.Date.valueOf(updatedAt));
-            ps.setDate(7, java.sql.Date.valueOf(planStart));
-            ps.setDate(8, java.sql.Date.valueOf(planStart));
-            ps.setDate(9, java.sql.Date.valueOf(planStart));
+            setDate(ps, 7, planStart);
+            setDate(ps, 8, planEnd);
+            ps.setDate(9, java.sql.Date.valueOf(planStart == null ? updatedAt : planStart));
             ps.executeUpdate();
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
     }
 
+    private static void setDate(java.sql.PreparedStatement ps, int index, LocalDate value) throws Exception {
+        if (value == null) {
+            ps.setNull(index, java.sql.Types.DATE);
+        } else {
+            ps.setDate(index, java.sql.Date.valueOf(value));
+        }
+    }
+
     private void insertUpdate(long id, long itemId, LocalDate date, int progress) {
+        insertUpdate(id, itemId, date, progress, "doing");
+    }
+
+    private void insertUpdate(long id, long itemId, LocalDate date, int progress, String status) {
         try (var ps = session.getConnection().prepareStatement(
-                "INSERT INTO biz_cpm_item_update (id,item_id,update_date,progress,status) VALUES (?,?,?,?,'doing')")) {
+                "INSERT INTO biz_cpm_item_update (id,item_id,update_date,progress,status) VALUES (?,?,?,?,?)")) {
             ps.setLong(1, id);
             ps.setLong(2, itemId);
             ps.setDate(3, java.sql.Date.valueOf(date));
             ps.setInt(4, progress);
+            ps.setString(5, status);
             ps.executeUpdate();
         } catch (Exception e) {
             throw new IllegalStateException(e);

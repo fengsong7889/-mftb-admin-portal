@@ -52,9 +52,9 @@ class CpmWorklogCapacityTest {
         for (long id = CpmConstants.WORKLOG_LEDGER_MAX + 1; id >= 1; id--) {
             items.add(item(id, "任务" + id, 50, TODAY.minusDays(CpmConstants.WORKLOG_LEDGER_MAX + 2 - id)));
         }
-        when(f.itemMapper.listLedgerWindow(eq(7L), any(), any(), any(), any(), any(), any(), any(),
+        when(f.itemMapper.listLedgerWindow(eq(7L), any(), any(), any(), any(), any(), any(), any(), any(),
                 eq(CpmConstants.WORKLOG_LEDGER_MAX + 1))).thenReturn(items);
-        when(f.itemMapper.countLedgerWindow(eq(7L), any(), any(), any(), any(), any(), any(), any()))
+        when(f.itemMapper.countLedgerWindow(eq(7L), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(CpmConstants.WORKLOG_LEDGER_MAX + 1);
         when(f.itemMapper.countLedgerArchive(eq(7L), any(), any(), any(), any(), any()))
                 .thenReturn(50);
@@ -83,9 +83,9 @@ class CpmWorklogCapacityTest {
         LocalDate from = TODAY.minusDays(5);
         LocalDate to = TODAY.minusDays(1);
         CpmItem item = item(1L, "边界快照", 80, TODAY.minusDays(10));
-        when(f.itemMapper.listLedgerWindow(eq(7L), any(), eq(from), eq(to), any(), any(), any(), any(),
+        when(f.itemMapper.listLedgerWindow(eq(7L), any(), eq(from), eq(to), eq(to), any(), any(), any(), any(),
                 eq(CpmConstants.WORKLOG_LEDGER_MAX + 1))).thenReturn(List.of(item));
-        when(f.itemMapper.countLedgerWindow(eq(7L), any(), eq(from), eq(to), any(), any(), any(), any()))
+        when(f.itemMapper.countLedgerWindow(eq(7L), any(), eq(from), eq(to), eq(to), any(), any(), any(), any()))
                 .thenReturn(1);
         when(f.updateMapper.listLatestPerItem(eq(7L), eq(List.of(1L)), isNull()))
                 .thenReturn(List.of(update(1L, TODAY, 80)));
@@ -114,9 +114,9 @@ class CpmWorklogCapacityTest {
         CpmItem item = item(1L, "历史状态", 100, TODAY.minusDays(10));
         item.setPlanStart(from.minusDays(5));
         item.setPlanEnd(to);
-        when(f.itemMapper.listLedgerWindow(eq(7L), any(), eq(from), eq(to), any(), any(), any(), any(),
+        when(f.itemMapper.listLedgerWindow(eq(7L), any(), eq(from), eq(to), eq(to), any(), any(), any(), any(),
                 eq(CpmConstants.WORKLOG_LEDGER_MAX + 1))).thenReturn(List.of(item));
-        when(f.itemMapper.countLedgerWindow(eq(7L), any(), eq(from), eq(to), any(), any(), any(), any()))
+        when(f.itemMapper.countLedgerWindow(eq(7L), any(), eq(from), eq(to), eq(to), any(), any(), any(), any()))
                 .thenReturn(1);
         CpmItemUpdate latest = update(1L, TODAY, 100);
         latest.setStatus(CpmConstants.STATUS_DONE);
@@ -139,6 +139,25 @@ class CpmWorklogCapacityTest {
         assertThat(vo.getTotals().getDone()).isZero();
         assertThat(vo.getTotals().getDoing()).isEqualTo(1);
         assertThat(vo.getTotals().getAvgProgress()).isEqualTo(50);
+    }
+
+    @Test
+    @DisplayName("快照止点只给已发生的区间：止点晚于业务今天时传 null，筛选跟着退回当前值")
+    void snapshotBoundaryOnlyForRangesThatAlreadyEnded() {
+        Fixture f = new Fixture();
+        when(f.itemMapper.listLedgerWindow(eq(7L), any(), any(), any(), any(), any(), any(), any(), any(),
+                eq(CpmConstants.WORKLOG_LEDGER_MAX + 1))).thenReturn(List.of());
+
+        LocalDate pastEnd = TODAY.minusDays(1);
+        f.service.ledger(pastEnd.minusDays(6).toString(), pastEnd.toString());
+        verify(f.itemMapper).listLedgerWindow(eq(7L), any(), eq(pastEnd.minusDays(6)), eq(pastEnd), eq(pastEnd),
+                any(), any(), any(), any(), eq(CpmConstants.WORKLOG_LEDGER_MAX + 1));
+
+        // 期末尚未发生（本周/未来）：不能拿一个还没到来的日期的快照去分档
+        LocalDate futureEnd = TODAY.plusDays(3);
+        f.service.ledger(TODAY.toString(), futureEnd.toString());
+        verify(f.itemMapper).listLedgerWindow(eq(7L), any(), eq(TODAY), eq(futureEnd), isNull(),
+                any(), any(), any(), any(), eq(CpmConstants.WORKLOG_LEDGER_MAX + 1));
     }
 
     @Test

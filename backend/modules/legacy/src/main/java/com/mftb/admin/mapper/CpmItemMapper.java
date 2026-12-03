@@ -136,11 +136,54 @@ public interface CpmItemMapper extends BaseMapper<CpmItem> {
 
     /* ==================== 台账（cpm:schema:v1.3） ==================== */
 
+    /* ==================== 历史周期状态口径（台账窗口专用片段） ==================== */
+
+    /**
+     * 周期期末进度快照：取不晚于 snapshotTo 的最后一笔流水。
+     *
+     * <p>回退分两种，不能合并：条目<b>有</b>流水但全部晚于 snapshotTo，说明期末那天还没启动，
+     * 快照是 0；只有<b>完全没有</b>流水的存量条目才回退主表当前值。直接写
+     * {@code COALESCE(子查询, progress)} 会把前者也算成当前的 100，于是筛「已完成」捞出一个
+     * 状态列写着「待办」的行——筛选与展示分叉正是这个字段要消掉的东西。
+     */
+    String LEDGER_SNAPSHOT_PROGRESS = """
+            COALESCE((SELECT u.progress FROM biz_cpm_item_update u
+                       WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{snapshotTo}
+                       ORDER BY u.update_date DESC, u.id DESC LIMIT 1),
+                     CASE WHEN EXISTS (SELECT 1 FROM biz_cpm_item_update e
+                                        WHERE e.item_id = biz_cpm_item.id) THEN 0 ELSE progress END)""";
+
+    /** 周期期末状态快照，回退规则同上；「期末尚未启动」记 NULL 交由进度推导，免得误判成取消。 */
+    String LEDGER_SNAPSHOT_STATUS = """
+            COALESCE((SELECT u.status FROM biz_cpm_item_update u
+                       WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{snapshotTo}
+                       ORDER BY u.update_date DESC, u.id DESC LIMIT 1),
+                     CASE WHEN EXISTS (SELECT 1 FROM biz_cpm_item_update e
+                                        WHERE e.item_id = biz_cpm_item.id) THEN NULL ELSE status END)""";
+
+    /**
+     * 历史周期的台账状态：分支顺序必须与 {@code CpmProgressSnapshots.displaySnapshotState}
+     * 逐条对齐（取消 &gt; 完成 &gt; 进行 &gt; 待办 &gt; 计划），否则 SQL 筛出的集合与前端按
+     * {@code periodState} 二次过滤 + 统计的结果不再相等，表现为「筛完少数据」或「筛完多数据」。
+     */
+    String LEDGER_PERIOD_STATE = "CASE"
+            + " WHEN " + LEDGER_SNAPSHOT_STATUS + " = 'cancelled' THEN 'cancelled'"
+            + " WHEN " + LEDGER_SNAPSHOT_PROGRESS + " >= 100 THEN 'done'"
+            + " WHEN " + LEDGER_SNAPSHOT_PROGRESS + " > 0 THEN 'doing'"
+            + " WHEN " + LEDGER_SNAPSHOT_STATUS + " = 'todo' THEN 'todo'"
+            + " WHEN plan_start IS NULL THEN 'plan'"
+            + " ELSE 'todo' END";
+
     /**
      * 台账默认窗口：活动任务全量保留，完成/取消任务只保留窗口起点之后更新的记录。
      *
      * <p>SQL 按日期倒序取最近 limit 条，服务层再恢复升序；这样达到上限时截掉的是最早记录，
      * 不会再让新增任务因为旧 LIMIT 静默消失。
+     *
+     * <p>{@code snapshotTo} 是服务层算好的「快照止点」：只有区间止点不晚于业务今天才非空。
+     * 不能直接拿 {@code rangeTo} 判：{@code CpmProgressSnapshots.select} 在止点晚于今天时会退回
+     * 当前值（避免算出一个尚未发生的状态），而只看 {@code rangeTo} 的 SQL 仍按快照分档——
+     * 查「本周至下周」时两边会给出不同档位。
      */
     @Select("<script>SELECT * FROM biz_cpm_item WHERE deleted = 0 AND user_id = #{userId} "
             + "<if test='rangeFrom == null and rangeTo == null'>"
@@ -154,14 +197,7 @@ public interface CpmItemMapper extends BaseMapper<CpmItem> {
             + "OR note_text LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!') </if>"
             + "<if test='status != null'>"
             + "<choose>"
-            + "<when test='rangeTo != null'>"
-            + "<choose>"
-            + "<when test='status.equals(\"done\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) >= 100 </when>"
-            + "<when test='status.equals(\"doing\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) &gt; 0 AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) &lt; 100 AND plan_start IS NOT NULL AND plan_end IS NOT NULL </when>"
-            + "<when test='status.equals(\"todo\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) = 0 AND plan_start IS NOT NULL AND plan_end IS NOT NULL </when>"
-            + "<when test='status.equals(\"plan\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND (plan_start IS NULL OR plan_end IS NULL) </when>"
-            + "<when test='status.equals(\"cancelled\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) = 'cancelled' </when>"
-            + "</choose></when>"
+            + "<when test='snapshotTo != null'>AND " + LEDGER_PERIOD_STATE + " = #{status} </when>"
             + "<otherwise>"
             + "<when test='status.equals(\"done\")'>AND status &lt;&gt; 'cancelled' AND progress >= 100 </when>"
             + "<when test='status.equals(\"doing\")'>AND status &lt;&gt; 'cancelled' AND progress > 0 AND progress &lt; 100 AND plan_start IS NOT NULL AND plan_end IS NOT NULL </when>"
@@ -180,6 +216,7 @@ public interface CpmItemMapper extends BaseMapper<CpmItem> {
             + "ORDER BY COALESCE(plan_start, work_date) DESC, id DESC LIMIT #{limit}</script>")
     List<CpmItem> listLedgerWindow(@Param("userId") long userId, @Param("windowStart") LocalDate windowStart,
                                    @Param("rangeFrom") LocalDate rangeFrom, @Param("rangeTo") LocalDate rangeTo,
+                                   @Param("snapshotTo") LocalDate snapshotTo,
                                    @Param("keyword") String keyword, @Param("status") String status,
                                    @Param("planType") String planType, @Param("groupId") Long groupId,
                                    @Param("limit") int limit);
@@ -197,14 +234,7 @@ public interface CpmItemMapper extends BaseMapper<CpmItem> {
             + "OR note_text LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!') </if>"
             + "<if test='status != null'>"
             + "<choose>"
-            + "<when test='rangeTo != null'>"
-            + "<choose>"
-            + "<when test='status.equals(\"done\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) >= 100 </when>"
-            + "<when test='status.equals(\"doing\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) &gt; 0 AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) &lt; 100 AND plan_start IS NOT NULL AND plan_end IS NOT NULL </when>"
-            + "<when test='status.equals(\"todo\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) = 0 AND plan_start IS NOT NULL AND plan_end IS NOT NULL </when>"
-            + "<when test='status.equals(\"plan\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND (plan_start IS NULL OR plan_end IS NULL) </when>"
-            + "<when test='status.equals(\"cancelled\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) = 'cancelled' </when>"
-            + "</choose></when>"
+            + "<when test='snapshotTo != null'>AND " + LEDGER_PERIOD_STATE + " = #{status} </when>"
             + "<otherwise>"
             + "<when test='status.equals(\"done\")'>AND status &lt;&gt; 'cancelled' AND progress >= 100 </when>"
             + "<when test='status.equals(\"doing\")'>AND status &lt;&gt; 'cancelled' AND progress > 0 AND progress &lt; 100 AND plan_start IS NOT NULL AND plan_end IS NOT NULL </when>"
@@ -222,6 +252,7 @@ public interface CpmItemMapper extends BaseMapper<CpmItem> {
             + "<otherwise>AND group_id = #{groupId} </otherwise></choose></if></script>")
     int countLedgerWindow(@Param("userId") long userId, @Param("windowStart") LocalDate windowStart,
                           @Param("rangeFrom") LocalDate rangeFrom, @Param("rangeTo") LocalDate rangeTo,
+                          @Param("snapshotTo") LocalDate snapshotTo,
                           @Param("keyword") String keyword, @Param("status") String status,
                           @Param("planType") String planType, @Param("groupId") Long groupId);
 
