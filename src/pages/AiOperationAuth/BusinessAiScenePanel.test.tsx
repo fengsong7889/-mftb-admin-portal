@@ -1,7 +1,8 @@
 /** 场景面板与页签接入回归：真实读写走 aiScene API，权限门控与诊断渲染正确，409 会刷新。 */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { message, notification } from 'antd'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import BusinessAiScenePanel from './BusinessAiScenePanel'
 import AiOperationAuth from './index'
@@ -61,6 +62,14 @@ beforeEach(async () => {
   vi.mocked(fetchMeetingAiDiagnoseEmployees).mockResolvedValue({ records: [{ id: 7, name: '張三', empId: 'MF00007' }], total: 1 })
   vi.mocked(diagnoseMeetingAi).mockResolvedValue(baseDiagnosis)
   vi.mocked(saveMeetingAiSceneConfig).mockResolvedValue({ ...baseConfig, enabled: true, version: 4 })
+})
+
+afterEach(() => {
+  // antd 静态 message/notification 的关闭定时器若活到 jsdom 拆除之后，会在环境外回调
+  // （rc-notification onNoticeClose → ReferenceError: window is not defined），
+  // 整轮 vitest 会被记成 1 个 unhandled error 而 exit 1（CI 实测踩过，用例全绿也救不回）
+  message.destroy()
+  notification.destroy()
 })
 
 describe('会议 AI 场景管理面板', () => {
