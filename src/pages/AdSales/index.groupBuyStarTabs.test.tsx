@@ -28,10 +28,15 @@ vi.mock('react-i18next', () => ({
 vi.mock('antd', async importOriginal => ({
   ...await importOriginal<typeof import('antd')>(), message: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
-// 格子页以探针替代：只断言入口接线（频道锁定 / 商品模式），交互链路由 DateTimeGrid.productMode.test 钉住
+// 格子页以探针替代：只断言入口接线（频道锁定 / 商品模式 / Tab 频道集合），交互链路由 DateTimeGrid.productMode.test 钉住
 vi.mock('./DateTimeGrid', () => ({
-  default: (props: { fixedChannel?: number; productMode?: boolean }) => (
-    <div data-testid="grid" data-fixed-channel={String(props.fixedChannel)} data-product-mode={String(!!props.productMode)} />
+  default: (props: { fixedChannel?: number; productMode?: boolean; allowedChannels?: number[] }) => (
+    <div
+      data-testid="grid"
+      data-fixed-channel={String(props.fixedChannel)}
+      data-product-mode={String(!!props.productMode)}
+      data-allowed-channels={(props.allowedChannels ?? []).join(',')}
+    />
   ),
 }))
 vi.mock('./DayPicker', () => ({ default: () => null }))
@@ -82,6 +87,8 @@ describe('广告销售·团购到店无敌星星购买入口', () => {
     const grid = screen.getByTestId('grid')
     expect(grid.getAttribute('data-fixed-channel')).toBe('4')
     expect(grid.getAttribute('data-product-mode')).toBe('false')
+    // 团购两个子页的频道由 fixedChannel 锁定，不再走频道候选查询
+    expect(grid.getAttribute('data-allowed-channels')).toBe('')
   })
 
   it('切到商品推广：同一格子页进入 productMode，频道仍锁定团购到店', () => {
@@ -105,5 +112,16 @@ describe('广告销售·团购到店无敌星星购买入口', () => {
     expect(grid.getAttribute('data-fixed-channel')).toBe('undefined')
     expect(grid.getAttribute('data-product-mode')).toBe('false')
     expect(screen.queryByText('algorithm:targetProduct')).not.toBeInTheDocument()
+  })
+
+  it('外卖 Tab 的频道集合不得包含团购到店：频道候选真源不区分 Tab，靠本 Tab 集合收窄', () => {
+    renderAdSales()
+    fireEvent.click(activePane().getByText(`buy-${AlgorithmType.INVINCIBLE_STAR}`))
+
+    const channels = screen.getByTestId('grid').getAttribute('data-allowed-channels')!.split(',').map(Number)
+    // 美食外賣(2) / 超市百货(3)；团购到店(4) 属于另一个业务场景，选了只会拿到空算法列表。
+    // 大首页(1) 是库存展示位口径，不作为星星售卖频道候选。
+    expect(channels).toEqual([2, 3])
+    expect(channels).not.toContain(4)
   })
 })

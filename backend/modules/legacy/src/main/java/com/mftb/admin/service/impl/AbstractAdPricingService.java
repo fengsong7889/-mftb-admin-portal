@@ -77,6 +77,15 @@ public abstract class AbstractAdPricingService<
         // default no-op
     }
 
+    /**
+     * 状态切换前校验钩子（默认空实现）。
+     * 真实绑定算法库的定价类型用它拦住「算法已停用/已删除，却把定价开关切回启用」：
+     * 定价的启用开关与算法的可售前提是两个状态，只校枚举值会让销售菜单出现选不到的配置。
+     */
+    protected void preStatusUpdate(Entity entity, Integer status) {
+        // default no-op
+    }
+
     /* ==================== 模板方法 ==================== */
 
     /** 按 ID 查询实体，不存在抛 BusinessException */
@@ -93,12 +102,14 @@ public abstract class AbstractAdPricingService<
         return toVO(require(id));
     }
 
-    /** 更新状态（启用/停用） */
+    /** 更新状态（启用/停用）：与新建/编辑走同一守卫，停用与写入不能分两次提交而留下半状态 */
+    @Transactional(rollbackFor = Exception.class)
     public void updateStatus(Long id, Integer status) {
         if (status == null || (status != 1 && status != 2)) {
             throw new BusinessException("非法的服務狀態: " + status);
         }
         Entity entity = require(id);
+        preStatusUpdate(entity, status);
         setStatus(entity, status);
         setUpdatedBy(entity, operatorResolver.currentOperatorName());
         pricingMapper.updateById(entity);

@@ -37,6 +37,12 @@ public class AdPricingStarVO {
     /** 时段折扣配置 JSON 数组字符串（分商圈，百分比记法） */
     private String slotDiscounts;
     private Integer status;
+    /**
+     * 关联算法不可售的原因码（null=可售）。
+     * <p>定价开关与算法可售状态是两个独立维度：列表要能解释「为什么状态是启用、购买页却选不到」，
+     * 取不到原因码就不能只靠隐藏算法把问题留给用户猜。
+     */
+    private String saleBlockReason;
     private String remark;
     private String updatedBy;
     private LocalDateTime createdAt;

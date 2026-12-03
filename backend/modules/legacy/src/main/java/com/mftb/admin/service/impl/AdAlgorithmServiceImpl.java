@@ -317,6 +317,8 @@ public class AdAlgorithmServiceImpl implements AdAlgorithmService {
             throw new BusinessException("非法的服務狀態: " + status);
         }
         AdAlgorithm entity = requireLocked(id);
+        // 算法停用不再反查定价（2026-12-03 定版）：一套算法常跨频道/品牌绑 N 条定价，
+        // 定价能不能卖由它自己的 status 决定，停用算法不得级联停售。
         if (Integer.valueOf(AdStarAlgorithmParams.ALGORITHM_TYPE).equals(entity.getAlgoType())) {
             Map<String, Object> params = AdStarAlgorithmParams.read(entity.getParams());
             AdStarAlgorithmParams.Metadata metadata = AdStarAlgorithmParams.metadata(params);
@@ -351,6 +353,8 @@ public class AdAlgorithmServiceImpl implements AdAlgorithmService {
         if (bindings != null && bindings > 0) {
             throw new BusinessException("算法已被瀑布流相似推薦綁定引用，不能刪除");
         }
+        // 删除不再反查定价：算法删除只影响"能不能被新选"与"已停用定价能否重新启用"，
+        // 已启用定价继续可售（购买链路会回查含删除的算法快照）。
         // 删除时级联删除引用该算法的瀑布流坑位
         cascadeDeleteSlots(entity.getAlgoCode());
         algorithmMapper.deleteById(id);

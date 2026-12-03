@@ -276,6 +276,11 @@ export interface AdPricingStar {
   slotDiscounts?: string
   /** 服務狀態: 1=啟用 2=停用 */
   status?: number
+  /**
+   * 关联算法不可售原因码（后端返回码、前端翻译；缺省即可售）。
+   * 定价开关与算法可售前提是两个维度，列表靠它解释「状态是启用、购买页选不到」。
+   */
+  saleBlockReason?: string
   remark?: string
   updatedBy?: string
   createdAt?: string
@@ -634,6 +639,8 @@ export interface AdPricingRevive {
   blockList?: string
   /** 服務狀態: 1=啟用 2=停用 */
   status?: number
+  /** 关联算法不可售原因码（后端返回码、前端翻译；缺省即可售） */
+  saleBlockReason?: string
   remark?: string
   updatedBy?: string
   createdAt?: string
@@ -1209,6 +1216,8 @@ export interface AdPricingSignboard {
   /** 全局折扣梯度 JSON */
   globalDiscountTiers?: string | null
   status?: number
+  /** 关联算法不可售原因码（后端返回码、前端翻译；缺省即可售） */
+  saleBlockReason?: string
   remark?: string
   updatedBy?: string
   createdAt?: string
@@ -1340,6 +1349,8 @@ export interface AdPricingTraffic {
   refundFeePercent?: number
   /** 服務狀態: 1=啟用 2=停用（停用後該頻道流量包停止售賣） */
   status?: number
+  /** 关联算法不可售原因码（后端返回码、前端翻译；缺省即可售） */
+  saleBlockReason?: string
   remark?: string
   updatedBy?: string
   createdAt?: string

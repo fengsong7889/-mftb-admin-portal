@@ -33,6 +33,11 @@ public class AdPricingTrafficVO {
     private Integer refundFeePercent;
     /** 服务状态: 1=启用 2=停用 */
     private Integer status;
+    /**
+     * 关联算法不可售的原因码（null=可售）：投流流量包仍绑定投流算法，
+     * 算法停用后该频道流量包不可售，列表要能说清原因。
+     */
+    private String saleBlockReason;
     private String remark;
     private String updatedBy;
     private LocalDateTime createdAt;

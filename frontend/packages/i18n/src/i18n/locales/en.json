@@ -6655,6 +6655,12 @@
     "editSuccess": "Edit succeeded",
     "addSuccess": "Add succeeded",
     "deleteFailed": "Failed to delete",
+    "colSaleStatus": "Sale Status",
+    "saleStatusAvailable": "Purchasable",
+    "saleStatusPricingDisabled": "Pricing off sale",
+    "saleBlockAlgorithmMissing": "Linked algorithm missing, rebind required",
+    "saleBlockAlgorithmTypeMismatch": "Linked algorithm type mismatch",
+    "saleBlockAlgorithmBrandMismatch": "Linked algorithm brand mismatch",
     "pricingExportFileName": "{{type}}_{{channel}}_Pricing"
   },
   "organicTrafficScore": {

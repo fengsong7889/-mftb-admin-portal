@@ -1,6 +1,7 @@
 package com.mftb.admin.service.impl;
 
 import com.mftb.admin.service.support.AdStarAlgorithmParams;
+import com.mftb.admin.service.support.AdSalesLifecycleGuard;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -28,6 +29,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
 
 /**
  * 无敌星星销售定价服务实现
@@ -40,14 +42,16 @@ public class AdPricingStarServiceImpl extends
     private final AdPricingStarRegionMapper regionMapper;
     private final AdAlgorithmMapper algorithmMapper;
     private final BizSeqService bizSeqService;
+    private final AdSalesLifecycleGuard lifecycleGuard;
 
     public AdPricingStarServiceImpl(AdPricingStarMapper pricingMapper, OperatorResolver operatorResolver,
                                     AdPricingStarRegionMapper regionMapper, AdAlgorithmMapper algorithmMapper,
-                                    BizSeqService bizSeqService) {
+                                    BizSeqService bizSeqService, AdSalesLifecycleGuard lifecycleGuard) {
         super(pricingMapper, operatorResolver);
         this.regionMapper = regionMapper;
         this.algorithmMapper = algorithmMapper;
         this.bizSeqService = bizSeqService;
+        this.lifecycleGuard = lifecycleGuard;
     }
 
     /* ==================== 接口方法 — 签名各异不能提至基类 ==================== */
@@ -121,14 +125,21 @@ public class AdPricingStarServiceImpl extends
     @Override
     public List<Integer> listActiveChannels(Integer algoType, String brand) {
         LambdaQueryWrapper<AdPricingStar> wrapper = new LambdaQueryWrapper<AdPricingStar>()
-                .select(AdPricingStar::getChannel)
+                .select(AdPricingStar::getChannel, AdPricingStar::getAlgoId)
                 .eq(AdPricingStar::getStatus, 1)
-                .groupBy(AdPricingStar::getChannel)
                 .orderByAsc(AdPricingStar::getChannel);
         if (StringUtils.hasText(brand)) {
             wrapper.eq(AdPricingStar::getBrand, brand);
         }
-        return pricingMapper.selectList(wrapper).stream()
+        List<AdPricingStar> rows = pricingMapper.selectList(wrapper);
+        /* 频道候选只校验"绑定没坏"（算法存在且类型匹配），不按算法状态过滤（2026-12-03 定版）：
+         * 定价能不能卖由自己的 status 决定，算法停用/删除不该把一个在卖的频道从下拉里抽掉。
+         * 类型校验仍然必要——历史上出现过把人氣商家(type5)算法挂进星星定价表，
+         * 于是频道候选里多出一个"选了必空"的假頻道。 */
+        Set<Long> validAlgoIds = lifecycleGuard.validBindingAlgoIds(
+                rows.stream().map(AdPricingStar::getAlgoId).filter(Objects::nonNull).collect(Collectors.toSet()), algoType);
+        return rows.stream()
+                .filter(row -> row.getAlgoId() != null && validAlgoIds.contains(row.getAlgoId()))
                 .map(AdPricingStar::getChannel)
                 .filter(Objects::nonNull)
                 .distinct()
@@ -139,14 +150,30 @@ public class AdPricingStarServiceImpl extends
 
     @Override
     protected void preCreate(AdPricingStarRequest request) {
-        requireAlgorithm(request.getAlgoId(), request.getChannel());
+        // 新建就是"新选算法"：候选必须启用中且未删除，服务端拦住不能只靠下拉过滤；
+        // 算法可用性与"定价能不能卖"无关，所以不参考定价自己的 status。
+        requireNewBinding(request.getAlgoId(), request.getChannel());
         requireChannelUnique(request.getAlgoId(), request.getChannel(), null);
     }
 
     @Override
     protected void preUpdate(Long id, AdPricingStarRequest request) {
-        requireAlgorithm(request.getAlgoId(), request.getChannel());
         requireChannelUnique(request.getAlgoId(), request.getChannel(), id);
+    }
+
+    /**
+     * 开关切回启用才校算法状态（2026-12-03 定版）：
+     * 已停用的定价不允许恢复成一个算法侧已下线的配置，否则用户会拿到一个“启用但选不到”的定价。
+     */
+    @Override
+    protected void preStatusUpdate(AdPricingStar entity, Integer status) {
+        if (!Integer.valueOf(1).equals(status)) {
+            return;
+        }
+        lifecycleGuard.requireAlgorithmEnabledForReopen(entity.getAlgoId(), AdSalesLifecycleGuard.TYPE_STAR);
+        lifecycleGuard.requireBrandMatches(
+                lifecycleGuard.requireExistingBinding(entity.getAlgoId(), AdSalesLifecycleGuard.TYPE_STAR),
+                entity.getBrand());
     }
 
     /** 同一算法同一業務頻道只允許一條定價配置（與投流廣告同口径，避免購買页取价歧義） */
@@ -171,6 +198,9 @@ public class AdPricingStarServiceImpl extends
     @Override
     protected AdPricingStarVO toVO(AdPricingStar entity) {
         AdPricingStarVO vo = AdPricingStarVO.from(entity);
+        // 只读失配原因码：算法停用/已删除都不算失配（不影响售卖），只报"绑定坏了"
+        vo.setSaleBlockReason(lifecycleGuard.bindingMismatchReason(
+                AdSalesLifecycleGuard.TYPE_STAR, entity.getAlgoId(), entity.getBrand()));
         List<AdPricingStarRegion> regions = regionMapper.selectList(
                 new LambdaQueryWrapper<AdPricingStarRegion>()
                         .eq(AdPricingStarRegion::getPricingId, entity.getId())
@@ -193,7 +223,10 @@ public class AdPricingStarServiceImpl extends
 
     @Override
     protected void applyRequest(AdPricingStar entity, AdPricingStarRequest request) {
-        AdAlgorithm algorithm = requireAlgorithm(request.getAlgoId(), request.getChannel());
+        // 换绑与沿用既有绑定分开判：算法停用/删除不得拦住"保存既有定价"（2026-12-03 定版）
+        AdAlgorithm algorithm = isRebinding(entity, request)
+                ? requireNewBinding(request.getAlgoId(), request.getChannel())
+                : requireExistingBinding(request.getAlgoId(), request.getChannel());
         int targetType = resolveTargetType(algorithm);
         boolean product = targetType == AdStarAlgorithmParams.PRODUCT;
         // 可售时段标识合法性（门店/商品同口径）：商品维度已开放按餐段售卖，不再强制全天
@@ -205,7 +238,10 @@ public class AdPricingStarServiceImpl extends
         entity.setTargetType(targetType);
         entity.setAlgoId(algorithm.getId());
         entity.setAlgoName(algorithm.getAlgoName());
-        entity.setBrand(StringUtils.hasText(request.getBrand()) ? request.getBrand() : algorithm.getBrand());
+        String effectiveBrand = StringUtils.hasText(request.getBrand()) ? request.getBrand() : algorithm.getBrand();
+        // 品牌与算法不一致时，购买页按「品牌→頻道→算法」级联永远查不到该算法，配上去就是死配置
+        lifecycleGuard.requireBrandMatches(algorithm, effectiveBrand);
+        entity.setBrand(effectiveBrand);
         // 商品星星固定团购到店频道（算法协议不携带频道，不能退回「取算法旧频道」的门店口径）。
         entity.setChannel(product ? GROUP_BUY_CHANNEL
                 : request.getChannel() != null ? request.getChannel() : algorithm.getChannel());
@@ -251,17 +287,34 @@ public class AdPricingStarServiceImpl extends
     /** 团购到店业务频道（RecommendChannel.GROUP_BUY=4）：商品星星定价唯一可用频道。 */
     private static final int GROUP_BUY_CHANNEL = 4;
 
-    private AdAlgorithm requireAlgorithm(Long algoId, Integer channel) {
-        AdAlgorithm algorithm = algorithmMapper.selectById(algoId);
-        if (algorithm == null) {
-            throw new BusinessException("關聯算法不存在");
-        }
+    /** 新选/换绑：算法必须启用中且未删除 */
+    private AdAlgorithm requireNewBinding(Long algoId, Integer channel) {
+        return requireChannelRule(lifecycleGuard.requireSelectableAlgorithm(algoId, AdSalesLifecycleGuard.TYPE_STAR),
+                channel);
+    }
+
+    /** 沿用既有绑定：只校存在与类型，不校算法状态 */
+    private AdAlgorithm requireExistingBinding(Long algoId, Integer channel) {
+        return requireChannelRule(lifecycleGuard.requireExistingBinding(algoId, AdSalesLifecycleGuard.TYPE_STAR),
+                channel);
+    }
+
+    /**
+     * 星星定价专属的频道规则：商品星星仅开放团购到店頻道。
+     * <p>挂错算法类型会制造出频道候选里“选了必空”的假頻道，所以类型校在守卫里完成。
+     */
+    private AdAlgorithm requireChannelRule(AdAlgorithm algorithm, Integer channel) {
         // 商品星星不再被全局拒绝，但仅开放团购到店频道；门店星星/旧协议记录保持原样。
         Integer target = AdStarAlgorithmParams.starTargetType(algorithm);
         if (target != null && target == AdStarAlgorithmParams.PRODUCT && !Objects.equals(channel, GROUP_BUY_CHANNEL)) {
             throw new BusinessException(422, "商品無敵星星僅支持團購到店頻道定價");
         }
         return algorithm;
+    }
+
+    /** 本次保存是否在换绑：新建（无旧 algoId）或算法 ID 变了 */
+    private static boolean isRebinding(AdPricingStar entity, AdPricingStarRequest request) {
+        return entity == null || entity.getAlgoId() == null || !entity.getAlgoId().equals(request.getAlgoId());
     }
 
     /** 推广对象快照：星星按协议 targetType，无协议旧记录按门店；非星星算法不参与商品口径。 */

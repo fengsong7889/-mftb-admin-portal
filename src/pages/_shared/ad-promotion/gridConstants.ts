@@ -4,7 +4,7 @@
  */
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
-import { Region, AlgorithmType } from '@mftb/contracts/recommendConstants'
+import { Region, AlgorithmType, RecommendChannel } from '@mftb/contracts/recommendConstants'
 
 // ─── 商圈 ────────────────────────────────────────────────────────────────────
 
@@ -32,6 +32,26 @@ export const REGION_LIST = [
 export const BACKEND_TO_UI_BRAND: Record<string, string> = { flashBee: 'shanfeng', mFood: 'mfood' }
 /** 前端品牌值 → 后端品牌 */
 export const UI_TO_BACKEND_BRAND: Record<string, string> = { shanfeng: 'flashBee', mfood: 'mFood' }
+
+// ─── 业务 Tab 的频道集合 ──────────────────────────────────────────────────────
+
+/**
+ * 广告销售两个 Tab 的库存/卡片候选频道（大首页是两个 Tab 共用的展示位，历史 mock 库存仍包含它）。
+ * <p>
+ * 注意：它不等于无敌星星的「業務頻道」下拉口径，后者见下方 DELIVERY_STAR_CHANNELS。
+ */
+export const DELIVERY_TAB_CHANNELS: number[] = [RecommendChannel.HOME, RecommendChannel.DELIVERY, RecommendChannel.SUPERMARKET]
+export const GROUP_BUY_TAB_CHANNELS: number[] = [RecommendChannel.HOME, RecommendChannel.GROUP_BUY]
+
+/**
+ * 无敌星星「業務頻道」下拉的 Tab 归属集合（用户口径 2026-12-03）：
+ * 美食外賣 Tab 只给美食外賣 + 超市百货，团购到店 Tab 只给团购到店。
+ * <p>
+ * 频道候选真源是不区分 Tab 的「算法×頻道」定价表，不收窄就会把另一个业务场景的频道递进来，
+ * 选了只会拿到空算法列表（大首页属于库存展示位口径，不作为星星售卖频道候选）。
+ */
+export const DELIVERY_STAR_CHANNELS: number[] = [RecommendChannel.DELIVERY, RecommendChannel.SUPERMARKET]
+export const GROUP_BUY_STAR_CHANNELS: number[] = [RecommendChannel.GROUP_BUY]
 
 // ─── Mock 店铺 ────────────────────────────────────────────────────────────────
 

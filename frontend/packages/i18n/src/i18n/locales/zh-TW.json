@@ -6535,6 +6535,12 @@
     "editSuccess": "編輯成功",
     "addSuccess": "新增成功",
     "deleteFailed": "刪除失敗",
+    "colSaleStatus": "可售狀態",
+    "saleStatusAvailable": "可售",
+    "saleStatusPricingDisabled": "定價已停售",
+    "saleBlockAlgorithmMissing": "關聯算法缺失，請重新綁定",
+    "saleBlockAlgorithmTypeMismatch": "關聯算法類型與定價不符",
+    "saleBlockAlgorithmBrandMismatch": "關聯算法品牌與定價不符",
     "pricingExportFileName": "{{type}}_{{channel}}_定價"
   },
   "organicTrafficScore": {

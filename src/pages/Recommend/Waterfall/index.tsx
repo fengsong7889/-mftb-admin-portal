@@ -136,6 +136,19 @@ const toTimeSlotPricingRow = (vo: AdPricingTimeSlot): WaterfallSlotConfig => ({
   source: 'api',
 })
 
+/**
+ * 绑定失配原因码 → 文案（表格列与导出共用一份映射，避免两处口径分叉）。
+ * 码由服务端裁决，前端不自己推断算法状态；键全部写成静态 t() 调用，否则 i18n 门禁查不到。
+ * <p>
+ * 2026-12-03 定版：算法停用/已删除不再是不可售原因，只保留"绑定本身坏了"的三类失配。
+ */
+const saleStatusText = (t: (key: string) => string, reason?: string): string => {
+  if (!reason) return t('waterfall.saleStatusAvailable')
+  if (reason === 'ALGORITHM_TYPE_MISMATCH') return t('waterfall.saleBlockAlgorithmTypeMismatch')
+  if (reason === 'ALGORITHM_BRAND_MISMATCH') return t('waterfall.saleBlockAlgorithmBrandMismatch')
+  return t('waterfall.saleBlockAlgorithmMissing')
+}
+
 /** 後端計價配置 → 定價列表行（按來源設置算法類型） */
 const toPricingRow = (vo: AdPricingStar, algoType: AlgorithmType): WaterfallSlotConfig => ({
   id: -(vo.id ?? 0),
@@ -151,6 +164,8 @@ const toPricingRow = (vo: AdPricingStar, algoType: AlgorithmType): WaterfallSlot
   algorithmType: algoType,
   // 星星/盘活等同源 VO 的推广对象快照；列表只对商品星星加标签，门店不加（存量外卖行保持无标签）
   starTargetType: algoType === AlgorithmType.INVINCIBLE_STAR ? vo.targetType : undefined,
+  // 服务端裁决的可售原因码：前端不自己推断算法状态，只负责把码翻译给人看
+  saleBlockReason: vo.saleBlockReason,
   merchantLimit: 'unlimited',
   regionLimit: 'unlimited',
   status: (vo.status ?? ServiceStatus.ENABLED) as ServiceStatus,
@@ -410,6 +425,7 @@ export default function Waterfall() {
         { title: t('common.colBrand'), dataIndex: 'app', render: (v: AppType) => appLabel.get(v) ?? String(v) },
         { title: t('waterfall.colBizChannel'), dataIndex: 'bizChannel', render: (v: string) => BIZ_CHANNEL_LABEL[v] ?? v },
         { title: t('common.colStatus'), dataIndex: 'status', render: (v: ServiceStatus) => (v === ServiceStatus.ENABLED ? t('common.enable') : t('common.disable')) },
+        { title: t('waterfall.colSaleStatus'), dataIndex: 'saleBlockReason', render: (v: string | undefined, r: WaterfallSlotConfig) => (r.status !== ServiceStatus.ENABLED ? t('waterfall.saleStatusPricingDisabled') : saleStatusText(t, v)) },
         { title: t('waterfall.colLastUpdater'), dataIndex: 'updatedBy' },
         { title: t('waterfall.colLastUpdateTime'), dataIndex: 'updatedAt' },
       ],
@@ -544,6 +560,7 @@ export default function Waterfall() {
     { key: 'app', title: t('common.colBrand') },
     { key: 'bizChannel', title: t('waterfall.colBizChannel') },
     { key: 'status', title: t('common.colStatus') },
+    { key: 'saleStatus', title: t('waterfall.colSaleStatus') },
     { key: 'updatedBy', title: t('waterfall.colLastUpdater') },
     { key: 'updatedAt', title: t('waterfall.colLastUpdateTime') },
     { key: 'action', title: t('common.colAction') },
@@ -609,6 +626,18 @@ export default function Waterfall() {
           onChange={() => handleToggleStatus(record)}
         />
       ),
+    },
+    {
+      title: t('waterfall.colSaleStatus'),
+      dataIndex: 'saleBlockReason',
+      key: 'saleStatus',
+      width: 200,
+      // 定价开关就是可购依据（2026-12-03 定版）：算法停用/删除不再影响售卖，
+      // 本列只在"绑定坏了"时报警（类型/品牌失配、指向不存在的算法）。
+      render: (reason: string | undefined, record: WaterfallSlotConfig) => {
+        if (record.status !== ServiceStatus.ENABLED) return <Tag>{t('waterfall.saleStatusPricingDisabled')}</Tag>
+        return <Tag color={reason ? 'orange' : 'green'}>{saleStatusText(t, reason)}</Tag>
+      },
     },
     {
       title: t('waterfall.colLastUpdater'),

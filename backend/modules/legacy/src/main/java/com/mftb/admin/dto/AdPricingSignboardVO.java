@@ -30,6 +30,11 @@ public class AdPricingSignboardVO {
     /** 全局折扣梯度 JSON 字符串 */
     private String globalDiscountTiers;
     private Integer status;
+    /**
+     * 关联算法不可售的原因码（null=可售）：金字招牌仍按「算法×頻道」配置定价，
+     * 算法停用后这条配置就不能购买，列表要能说清原因。
+     */
+    private String saleBlockReason;
     private String remark;
     private String updatedBy;
     private LocalDateTime createdAt;

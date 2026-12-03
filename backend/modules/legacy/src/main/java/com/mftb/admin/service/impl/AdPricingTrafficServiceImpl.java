@@ -9,10 +9,12 @@ import com.mftb.admin.dto.PageResult;
 import com.mftb.admin.entity.AdPricingTraffic;
 import com.mftb.admin.entity.AdPricingTrafficLadder;
 import com.mftb.admin.entity.AdPricingTrafficTier;
+import com.mftb.admin.entity.AdAlgorithm;
 import com.mftb.admin.mapper.AdPricingTrafficLadderMapper;
 import com.mftb.admin.mapper.AdPricingTrafficMapper;
 import com.mftb.admin.mapper.AdPricingTrafficTierMapper;
 import com.mftb.admin.service.AdPricingTrafficService;
+import com.mftb.admin.service.support.AdSalesLifecycleGuard;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
 import org.springframework.stereotype.Service;
@@ -23,6 +25,8 @@ import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 投流广告销售定价服务实现
@@ -42,14 +46,16 @@ public class AdPricingTrafficServiceImpl extends
     private final AdPricingTrafficTierMapper tierMapper;
     private final AdPricingTrafficLadderMapper ladderMapper;
     private final BizSeqService bizSeqService;
+    private final AdSalesLifecycleGuard lifecycleGuard;
 
     public AdPricingTrafficServiceImpl(AdPricingTrafficMapper pricingMapper, OperatorResolver operatorResolver,
                                        AdPricingTrafficTierMapper tierMapper, AdPricingTrafficLadderMapper ladderMapper,
-                                       BizSeqService bizSeqService) {
+                                       BizSeqService bizSeqService, AdSalesLifecycleGuard lifecycleGuard) {
         super(pricingMapper, operatorResolver);
         this.tierMapper = tierMapper;
         this.ladderMapper = ladderMapper;
         this.bizSeqService = bizSeqService;
+        this.lifecycleGuard = lifecycleGuard;
     }
 
     /* ==================== 接口方法 — 签名各异不能提至基类 ==================== */
@@ -106,14 +112,18 @@ public class AdPricingTrafficServiceImpl extends
     @Override
     public List<Integer> listActiveChannels(Integer algoType, String brand) {
         LambdaQueryWrapper<AdPricingTraffic> wrapper = new LambdaQueryWrapper<AdPricingTraffic>()
-                .select(AdPricingTraffic::getBizChannel)
+                .select(AdPricingTraffic::getBizChannel, AdPricingTraffic::getAlgoId)
                 .eq(AdPricingTraffic::getStatus, 1)
-                .groupBy(AdPricingTraffic::getBizChannel)
                 .orderByAsc(AdPricingTraffic::getBizChannel);
         if (StringUtils.hasText(brand)) {
             wrapper.eq(AdPricingTraffic::getBrand, brand);
         }
-        return pricingMapper.selectList(wrapper).stream()
+        // 与星星同口径：只按"绑定没坏"过滤频道，不按算法状态过滤
+        List<AdPricingTraffic> rows = pricingMapper.selectList(wrapper);
+        Set<Long> validAlgoIds = lifecycleGuard.validBindingAlgoIds(
+                rows.stream().map(AdPricingTraffic::getAlgoId).filter(Objects::nonNull).collect(Collectors.toSet()), algoType);
+        return rows.stream()
+                .filter(row -> row.getAlgoId() != null && validAlgoIds.contains(row.getAlgoId()))
                 .map(AdPricingTraffic::getBizChannel)
                 .filter(Objects::nonNull)
                 .distinct()
@@ -146,11 +156,30 @@ public class AdPricingTrafficServiceImpl extends
         }
     }
 
+    /**
+     * 已停用流量包恢复启用时重验绑定算法：算法停用/删除不影响已启用流量包售卖，
+     * 但不允许把已停用的恢复成一个算法侧已下线的配置。
+     */
+    @Override
+    protected void preStatusUpdate(AdPricingTraffic entity, Integer status) {
+        if (!Integer.valueOf(1).equals(status)) {
+            return;
+        }
+        lifecycleGuard.requireAlgorithmEnabledForReopen(
+                entity.getAlgoId(), AdSalesLifecycleGuard.TYPE_TRAFFIC);
+        lifecycleGuard.requireBrandMatches(
+                lifecycleGuard.requireExistingBinding(entity.getAlgoId(), AdSalesLifecycleGuard.TYPE_TRAFFIC),
+                entity.getBrand());
+    }
+
     /* ==================== 抽象方法实现 ==================== */
 
     @Override
     protected AdPricingTrafficVO toVO(AdPricingTraffic entity) {
         AdPricingTrafficVO vo = AdPricingTrafficVO.from(entity);
+        // 只读失配原因码：算法停用/已删除都不算失配，投流列表的"启用"开关就是可购依据
+        vo.setSaleBlockReason(lifecycleGuard.bindingMismatchReason(
+                AdSalesLifecycleGuard.TYPE_TRAFFIC, entity.getAlgoId(), entity.getBrand()));
         List<AdPricingTrafficTier> tiers = tierMapper.selectList(
                 new LambdaQueryWrapper<AdPricingTrafficTier>()
                         .eq(AdPricingTrafficTier::getPricingId, entity.getId())
@@ -194,7 +223,15 @@ public class AdPricingTrafficServiceImpl extends
 
     @Override
     protected void applyRequest(AdPricingTraffic entity, AdPricingTrafficRequest request) {
-        entity.setAlgoId(request.getAlgoId());
+        // 投流定价编辑不允许换绑（见 preUpdate），因此更新走"沿用既有绑定"，
+        // 算法停用/删除不得拦住保存；只有新建才要求候选算法启用中（2026-12-03 定版）
+        boolean rebinding = entity == null || entity.getAlgoId() == null
+                || !entity.getAlgoId().equals(request.getAlgoId());
+        AdAlgorithm algorithm = rebinding
+                ? lifecycleGuard.requireSelectableAlgorithm(request.getAlgoId(), AdSalesLifecycleGuard.TYPE_TRAFFIC)
+                : lifecycleGuard.requireExistingBinding(request.getAlgoId(), AdSalesLifecycleGuard.TYPE_TRAFFIC);
+        lifecycleGuard.requireBrandMatches(algorithm, request.getBrand());
+        entity.setAlgoId(algorithm.getId());
         if (StringUtils.hasText(request.getAlgoName())) {
             entity.setAlgoName(request.getAlgoName());
         }

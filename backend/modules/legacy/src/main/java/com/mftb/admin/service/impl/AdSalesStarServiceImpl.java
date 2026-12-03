@@ -101,7 +101,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
 
     @Override
     public AdInventoryVO inventory(Long algoId, String storeCode, String groupCode, Integer channel) {
-        AdAlgorithm algorithm = requireActiveAlgorithm(algoId);
+        AdAlgorithm algorithm = requirePurchasableAlgorithm(algoId);
         boolean product = isProductStar(algorithm);
         if (product && !Objects.equals(channel, GROUP_BUY_CHANNEL)) {
             throw new BusinessException(422, "商品無敵星星僅支持團購到店頻道購買");
@@ -182,7 +182,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AdOrderVO placeOrder(AdStarOrderRequest request) {
-        AdAlgorithm algorithm = requireActiveAlgorithm(request.getAlgoId());
+        AdAlgorithm algorithm = requirePurchasableAlgorithm(request.getAlgoId());
         AdPricingStarVO pricing = requireActivePricing(request.getAlgoId(), request.getChannel());
         if (pricing.getRegionPrices().isEmpty()) {
             throw new BusinessException("該算法未配置商圈計價");
@@ -412,7 +412,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void lockCells(AdStarOrderRequest request) {
-        AdAlgorithm lockAlgorithm = requireActiveAlgorithm(request.getAlgoId());
+        AdAlgorithm lockAlgorithm = requirePurchasableAlgorithm(request.getAlgoId());
         boolean product = isProductStar(lockAlgorithm);
         AdPricingStarVO pricing = requireActivePricing(request.getAlgoId(), request.getChannel());
         if (pricing.getRegionPrices().isEmpty()) {
@@ -517,15 +517,17 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
 
     /* ==================== 内部方法 ==================== */
 
-    private AdAlgorithm requireActiveAlgorithm(Long algoId) {
+    private AdAlgorithm requirePurchasableAlgorithm(Long algoId) {
         AdAlgorithm algorithm = algorithmMapper.selectById(algoId);
+        if (algorithm == null) {
+            // 逻辑删除的行不在 @TableLogic 视图里；按定版口径算法删除不影响已启用定价售卖，
+            // 回查含删除的快照，避免把"已删除"误报成"不存在"而误拦购买。
+            algorithm = algorithmMapper.selectByIdIncludeDeleted(algoId);
+        }
         if (algorithm == null) {
             throw new BusinessException("算法不存在");
         }
-        // 商品星星不再全局拒绝：由本链路按频道显式开放（团购到店），门店维度行为不变
-        if (algorithm.getStatus() == null || algorithm.getStatus() != 1) {
-            throw new BusinessException("算法已停用，無法購買");
-        }
+        // 不再校验算法 status：定价能不能卖由定价自己的 status + 屏蔽名单裁决（2026-12-03 定版）。
         return algorithm;
     }
 

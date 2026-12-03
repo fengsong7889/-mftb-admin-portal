@@ -75,7 +75,7 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
 
     @Override
     public AdReviveInventoryVO inventory(Long algoId, String storeCode, String groupCode, Integer channel) {
-        requireActiveAlgorithm(algoId);
+        requirePurchasableAlgorithm(algoId);
         AdPricingReviveVO pricing = requireActivePricing(algoId, channel);
         if (pricing.getRegionPrices().isEmpty()) {
             throw new BusinessException("該算法未配置商圈計價");
@@ -120,7 +120,7 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AdOrderVO placeOrder(AdReviveOrderRequest request) {
-        AdAlgorithm algorithm = requireActiveAlgorithm(request.getAlgoId());
+        AdAlgorithm algorithm = requirePurchasableAlgorithm(request.getAlgoId());
         AdPricingReviveVO pricing = requireActivePricing(request.getAlgoId(), request.getChannel());
         if (pricing.getRegionPrices().isEmpty()) {
             throw new BusinessException("該算法未配置商圈計價");
@@ -280,7 +280,7 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void lockCells(AdReviveOrderRequest request) {
-        requireActiveAlgorithm(request.getAlgoId());
+        requirePurchasableAlgorithm(request.getAlgoId());
         AdPricingReviveVO pricing = requireActivePricing(request.getAlgoId(), request.getChannel());
         if (pricing.getRegionPrices().isEmpty()) {
             throw new BusinessException("該算法未配置商圈計價");
@@ -362,15 +362,18 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
 
     /* ==================== 内部方法 ==================== */
 
-    private AdAlgorithm requireActiveAlgorithm(Long algoId) {
+    private AdAlgorithm requirePurchasableAlgorithm(Long algoId) {
         AdAlgorithm algorithm = algorithmMapper.selectById(algoId);
+        if (algorithm == null) {
+            // 与星星同口径（2026-12-03 定版）：算法逻辑删除不得拦住已启用定价的售卖，
+            // 回查含删除的快照后再报错，避免把"已删除"误报成"不存在"。
+            algorithm = algorithmMapper.selectByIdIncludeDeleted(algoId);
+        }
         if (algorithm == null) {
             throw new BusinessException("算法不存在");
         }
         AdStarAlgorithmParams.requireStoreCompatible(algorithm);
-        if (algorithm.getStatus() == null || algorithm.getStatus() != 1) {
-            throw new BusinessException("算法已停用，無法購買");
-        }
+        // 不再校验算法 status：盘活能不能卖由定价自己的 status 裁决
         return algorithm;
     }
 

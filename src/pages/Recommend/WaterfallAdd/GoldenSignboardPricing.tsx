@@ -111,7 +111,7 @@ export default function GoldenSignboardPricing() {
   const [activeTab, setActiveTab] = useState<LabelValue>('hot')
 
   // 算法庫下拉（金字招牌 algoType=13）
-  const [algorithmSelectOptions, setAlgorithmSelectOptions] = useState<{ id: number; name: string; code?: string; app: AppType; signboardLabels: string[]; labelScenarios: Record<string, string[]> }[]>([])
+  const [algorithmSelectOptions, setAlgorithmSelectOptions] = useState<{ id: number; name: string; code?: string; app: AppType; enabled: boolean; signboardLabels: string[]; labelScenarios: Record<string, string[]> }[]>([])
   const [selectedAlgorithmInfo, setSelectedAlgorithmInfo] = useState<{ id: number; name: string } | null>(null)
   // 所選品牌（先選品牌，再按品牌過濾可選算法）
   const [selectedApp, setSelectedApp] = useState<AppType | undefined>(undefined)
@@ -150,9 +150,12 @@ export default function GoldenSignboardPricing() {
         { label: t('recommend.channelSupermarketName'), value: RecommendChannel.SUPERMARKET },
       ]
 
-  /* ── 加載算法庫（金字招牌類型） ── */
+  /* ── 加載算法庫（金字招牌類型）──
+     不在此处按算法状态过滤：已停用的算法仍要能读回来，否则编辑一条沿用原绑定的定价时
+     下拉只剩一个裸 ID（算法停用/删除不影响已启用定价，2026-12-03 定版）；
+     "新选"的过滤在下方 options 里做（只给启用中的 + 当前已绑定的）。 */
   useEffect(() => {
-    fetchAdAlgorithms({ page: 1, size: 200, status: ServiceStatus.ENABLED, algoType: AlgorithmType.GOLDEN_SIGNBOARD } as Parameters<typeof fetchAdAlgorithms>[0])
+    fetchAdAlgorithms({ page: 1, size: 200, algoType: AlgorithmType.GOLDEN_SIGNBOARD } as Parameters<typeof fetchAdAlgorithms>[0])
       .then(res => {
         const opts = (res.records ?? []).filter(a => a.updatedBy !== '系統').map(a => {
           // 解析 params 獲取配置的標籤列表及場景信息
@@ -188,6 +191,7 @@ export default function GoldenSignboardPricing() {
             name: a.algoName,
             code: a.algoCode,
             app: (brandToAppType(a.brand) ?? AppType.SHANFENG) as AppType,
+            enabled: a.status === ServiceStatus.ENABLED,
             signboardLabels,
             labelScenarios: labelScenariosMap,
           }
@@ -773,6 +777,8 @@ export default function GoldenSignboardPricing() {
                 optionFilterProp="label"
                 options={algorithmSelectOptions
                   .filter(alg => !selectedApp || alg.app === selectedApp)
+                  // 新选只给启用中的算法；已停用的定价沿用原绑定不拦住编辑，所以当前绑定的那条要留着
+                  .filter(alg => alg.enabled || alg.id === selectedAlgorithmInfo?.id)
                   .map(alg => ({
                     label: alg.code ? `${alg.name}(${alg.code})` : alg.name,
                     value: alg.id,

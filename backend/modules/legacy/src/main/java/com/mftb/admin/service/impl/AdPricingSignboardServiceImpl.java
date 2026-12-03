@@ -8,9 +8,11 @@ import com.mftb.admin.dto.AdPricingSignboardVO;
 import com.mftb.admin.dto.PageResult;
 import com.mftb.admin.entity.AdPricingSignboard;
 import com.mftb.admin.entity.AdPricingSignboardLabel;
+import com.mftb.admin.entity.AdAlgorithm;
 import com.mftb.admin.mapper.AdPricingSignboardLabelMapper;
 import com.mftb.admin.mapper.AdPricingSignboardMapper;
 import com.mftb.admin.service.AdPricingSignboardService;
+import com.mftb.admin.service.support.AdSalesLifecycleGuard;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.JsonUtils;
 import com.mftb.admin.util.OperatorResolver;
@@ -22,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 金字招牌计价服务实现
@@ -39,12 +42,15 @@ public class AdPricingSignboardServiceImpl extends
 
     private final AdPricingSignboardLabelMapper labelMapper;
     private final BizSeqService bizSeqService;
+    private final AdSalesLifecycleGuard lifecycleGuard;
 
     public AdPricingSignboardServiceImpl(AdPricingSignboardMapper pricingMapper, OperatorResolver operatorResolver,
-                                         AdPricingSignboardLabelMapper labelMapper, BizSeqService bizSeqService) {
+                                         AdPricingSignboardLabelMapper labelMapper, BizSeqService bizSeqService,
+                                         AdSalesLifecycleGuard lifecycleGuard) {
         super(pricingMapper, operatorResolver);
         this.labelMapper = labelMapper;
         this.bizSeqService = bizSeqService;
+        this.lifecycleGuard = lifecycleGuard;
     }
 
     /* ==================== 接口方法 — 签名各异不能提至基类 ==================== */
@@ -105,14 +111,18 @@ public class AdPricingSignboardServiceImpl extends
     @Override
     public List<Integer> listActiveChannels(Integer algoType, String brand) {
         LambdaQueryWrapper<AdPricingSignboard> wrapper = new LambdaQueryWrapper<AdPricingSignboard>()
-                .select(AdPricingSignboard::getChannel)
+                .select(AdPricingSignboard::getChannel, AdPricingSignboard::getAlgoId)
                 .eq(AdPricingSignboard::getStatus, 1)
-                .groupBy(AdPricingSignboard::getChannel)
                 .orderByAsc(AdPricingSignboard::getChannel);
         if (StringUtils.hasText(brand)) {
             wrapper.eq(AdPricingSignboard::getBrand, brand);
         }
-        return pricingMapper.selectList(wrapper).stream()
+        // 与星星同口径：只按"绑定没坏"过滤频道，不按算法状态过滤
+        List<AdPricingSignboard> rows = pricingMapper.selectList(wrapper);
+        Set<Long> validAlgoIds = lifecycleGuard.validBindingAlgoIds(
+                rows.stream().map(AdPricingSignboard::getAlgoId).filter(Objects::nonNull).collect(Collectors.toSet()), algoType);
+        return rows.stream()
+                .filter(row -> row.getAlgoId() != null && validAlgoIds.contains(row.getAlgoId()))
                 .map(AdPricingSignboard::getChannel)
                 .filter(Objects::nonNull)
                 .distinct()
@@ -129,6 +139,20 @@ public class AdPricingSignboardServiceImpl extends
     @Override
     protected void preUpdate(Long id, AdPricingSignboardRequest request) {
         requireChannelUnique(request.getAlgoId(), request.getChannel(), id);
+    }
+
+    @Override
+    protected void preStatusUpdate(AdPricingSignboard entity, Integer status) {
+        // 金字招牌购买按定价 ID 取配置，但定价表单仍绑定算法：
+        // 已停用的定价恢复启用时，绑定算法必须未删除且启用中，否则恢复出来就是一个选不到的配置。
+        if (!Integer.valueOf(1).equals(status)) {
+            return;
+        }
+        lifecycleGuard.requireAlgorithmEnabledForReopen(
+                entity.getAlgoId(), AdSalesLifecycleGuard.TYPE_SIGNBOARD);
+        lifecycleGuard.requireBrandMatches(
+                lifecycleGuard.requireExistingBinding(entity.getAlgoId(), AdSalesLifecycleGuard.TYPE_SIGNBOARD),
+                entity.getBrand());
     }
 
     /** 同一算法同一業務頻道只允許一條定價配置（與投流廣告同口径） */
@@ -153,6 +177,9 @@ public class AdPricingSignboardServiceImpl extends
     @Override
     protected AdPricingSignboardVO toVO(AdPricingSignboard entity) {
         AdPricingSignboardVO vo = AdPricingSignboardVO.from(entity);
+        // 只读失配原因码：算法停用/已删除都不算失配（不影响售卖），只报"绑定坏了"
+        vo.setSaleBlockReason(lifecycleGuard.bindingMismatchReason(
+                AdSalesLifecycleGuard.TYPE_SIGNBOARD, entity.getAlgoId(), entity.getBrand()));
         List<AdPricingSignboardLabel> labels = labelMapper.selectList(
                 new LambdaQueryWrapper<AdPricingSignboardLabel>()
                         .eq(AdPricingSignboardLabel::getPricingId, entity.getId())
@@ -177,8 +204,15 @@ public class AdPricingSignboardServiceImpl extends
 
     @Override
     protected void applyRequest(AdPricingSignboard entity, AdPricingSignboardRequest request) {
-        entity.setAlgoId(request.getAlgoId());
-        entity.setAlgoName(StringUtils.hasText(request.getAlgoName()) ? request.getAlgoName() : entity.getAlgoName());
+        // 换绑才要求算法可用；沿用既有绑定时算法停用/删除不得拦住保存（2026-12-03 定版）
+        boolean rebinding = entity == null || entity.getAlgoId() == null
+                || !entity.getAlgoId().equals(request.getAlgoId());
+        AdAlgorithm algorithm = rebinding
+                ? lifecycleGuard.requireSelectableAlgorithm(request.getAlgoId(), AdSalesLifecycleGuard.TYPE_SIGNBOARD)
+                : lifecycleGuard.requireExistingBinding(request.getAlgoId(), AdSalesLifecycleGuard.TYPE_SIGNBOARD);
+        lifecycleGuard.requireBrandMatches(algorithm, request.getBrand());
+        entity.setAlgoId(algorithm.getId());
+        entity.setAlgoName(StringUtils.hasText(request.getAlgoName()) ? request.getAlgoName() : algorithm.getAlgoName());
         entity.setBrand(request.getBrand());
         entity.setChannel(request.getChannel());
         entity.setPresaleDays(request.getPresaleDays() == null || request.getPresaleDays() < 1

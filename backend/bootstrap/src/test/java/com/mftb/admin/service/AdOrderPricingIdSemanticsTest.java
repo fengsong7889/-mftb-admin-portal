@@ -27,6 +27,7 @@ import com.mftb.admin.mapper.FinDetailMapper;
 import com.mftb.admin.service.impl.AdOrderServiceImpl;
 import com.mftb.admin.service.impl.AdPricingHotServiceImpl;
 import com.mftb.admin.service.impl.AdPricingSignboardServiceImpl;
+import com.mftb.admin.service.support.AdSalesLifecycleGuard;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
 import org.junit.jupiter.api.DisplayName;
@@ -116,7 +117,8 @@ class AdOrderPricingIdSemanticsTest {
         when(signMapper.selectById(PRICING_ID)).thenReturn(signRow);
         when(signMapper.selectList(any())).thenReturn(List.of());
         AdPricingSignboardService signService = new AdPricingSignboardServiceImpl(
-                signMapper, mock(OperatorResolver.class), mock(AdPricingSignboardLabelMapper.class), mock(BizSeqService.class));
+                signMapper, mock(OperatorResolver.class), mock(AdPricingSignboardLabelMapper.class), mock(BizSeqService.class),
+                new AdSalesLifecycleGuard(mock(AdAlgorithmMapper.class)));
 
         AdPricingSignboardVO signFound = signService.detailOrNull(PRICING_ID);
         assertNotNull(signFound);

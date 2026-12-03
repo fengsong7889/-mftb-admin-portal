@@ -37,6 +37,7 @@ import {
 import { fetchStores, fetchStoreBdOptions, type StoreItem } from '@/api/store'
 import { fetchCatalogGroups, type WaterfallCatalogItem } from '@/api/waterfallCatalog'
 import ProductPickerModal, { MAX_SELECTED_PRODUCTS } from './ProductPickerModal'
+import TruncatedText from './TruncatedText'
 import { ProductStorePanel } from './ProductStoreSummary'
 import { summarizeStoreGroups } from './productStoreGroups'
 import { fetchFinAccountBalance } from '@/api/finance'
@@ -107,6 +108,12 @@ interface DateTimeGridProps {
   fixedChannel?: number
   /** 商品推广购买模式：选集团+商品替代选门店，从集团推广金账户扣款（团购到店专用） */
   productMode?: boolean
+  /**
+   * 本 Tab 可用的業務頻道集合（外卖到家 Tab 传 DELIVERY_TAB_CHANNELS）。
+   * 频道候选真源是不区分 Tab 的定价表，不收窄就会把团购到店递进外卖 Tab 的下拉；
+   * 未传时保持原行为（团购两个子页由 fixedChannel 锁定，本来就不走频道候选查询）。
+   */
+  allowedChannels?: number[]
 }
 
 /** 算法 → 品牌映射（选择算法后自动带出品牌） */
@@ -139,7 +146,7 @@ const ALGORITHM_REFUND_CONFIG: Record<string, boolean> = {
 /** 时段锁定时长（秒），从规则配置动态读取 */
 const DEFAULT_LOCK_SECONDS = 60
 
-export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, productMode }: DateTimeGridProps) {
+export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, productMode, allowedChannels }: DateTimeGridProps) {
   const { t } = useTranslation('adSales')
   const { t: tr } = useTranslation()
   const navigate = useNavigate()
@@ -287,8 +294,19 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
       return
     }
     const backendBrand = UI_TO_BACKEND_BRAND[searchBrand]
+    // 按 Tab 收窄时，频道是算法查询的必要前提：不选频道就等于不带 pricingChannel，
+    // 后端会把该品牌任意频道的星星算法都放进来（团购算法会串进外卖 Tab）。
+    if (allowedChannels && searchChannel == null) {
+      setAlgorithmOptions([])
+      setAlgorithmMetaMap({})
+      setAlgorithmBrandOverrides({})
+      setSearchAlgorithm(null)
+      return
+    }
     fetchAdAlgorithms({
-      page: 1, size: 200, algoType: AlgorithmType.INVINCIBLE_STAR, brand: backendBrand, status: 1, hasPricing: true,
+      // 不带 status：算法停用/已删除都不影响已启用定价的售卖（2026-12-03 定版），
+      // 销售候选只按 hasPricing + pricingChannel（定价自己的启用状态）裁决。
+      page: 1, size: 200, algoType: AlgorithmType.INVINCIBLE_STAR, brand: backendBrand, hasPricing: true,
       storeCode: productMode ? undefined : (searchStoreName || undefined),
       pricingChannel: searchChannel ?? undefined,
       // 团购到店按推广对象切片：商品模式只列商品算法；门店模式排除商品算法（存量无协议记录后端默认归门店）
@@ -318,7 +336,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
       }
     }).catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchBrand, searchStoreName, searchChannel, productMode, fixedChannel])
+  }, [searchBrand, searchStoreName, searchChannel, productMode, fixedChannel, allowedChannels])
 
   /* 頻道候選：真值取無敵星星定價表（/ad/algorithms/channels）；鎖定頻道時直接使用固定值 */
   useEffect(() => {
@@ -326,10 +344,15 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
     if (!searchBrand) { setPricedChannels([]); setSearchChannel(null); return }
     let cancelled = false
     fetchAdPricingChannels(AlgorithmType.INVINCIBLE_STAR, UI_TO_BACKEND_BRAND[searchBrand])
-      .then(list => { if (!cancelled) setPricedChannels(Array.isArray(list) ? list : []) })
+      .then(list => {
+        if (cancelled) return
+        // 定价表不区分 Tab：按本 Tab 的频道集合剔除其它业务场景的频道（如外卖 Tab 里的团购到店）
+        const channels = Array.isArray(list) ? list : []
+        setPricedChannels(allowedChannels ? channels.filter(code => allowedChannels.includes(code)) : channels)
+      })
       .catch(() => { if (!cancelled) setPricedChannels([]) })
     return () => { cancelled = true }
-  }, [searchBrand, fixedChannel])
+  }, [searchBrand, fixedChannel, allowedChannels])
 
   /* 頻道失效時重置；只剩唯一候選時自動帶出 */
   useEffect(() => {
@@ -1086,7 +1109,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <span style={{ fontSize: 22, lineHeight: 1 }}>{item.image || '🛍️'}</span>
-                      <div style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, fontWeight: active ? 700 : 600 }}>{item.name}</div>
+                      <TruncatedText text={item.name} style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: active ? 700 : 600 }} />
                       <Popconfirm
                         title={inUse ? '移除商品并同时清除已投放格子？' : '确认移除该商品？'}
                         okText="确认移除"
@@ -1330,14 +1353,13 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                               ${price}
                             </div>
                           )}
-                          {/* 商品模式：格内展示投放商品（一格一商品；配色与购物车商品列一致） */}
+                          {/* 商品模式：格内展示投放商品（一格一商品；配色与购物车商品列一致）。
+                              长商品名单行截断 + 悬浮全名，不能把格子撑高打乱整张格子表。 */}
                           {productMode && (isSelected || isLockedStatus) && (
-                            <div
-                              title={isLockedStatus ? lockedCartItem?.storeName : selectedCell?.productName}
-                              style={{ fontSize: 10, color: 'var(--purple)', maxWidth: 110, margin: '0 auto 1px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                            >
-                              {isLockedStatus ? lockedCartItem?.storeName : selectedCell?.productName}
-                            </div>
+                            <TruncatedText
+                              text={isLockedStatus ? lockedCartItem?.storeName : selectedCell?.productName}
+                              style={{ fontSize: 10, color: 'var(--purple)', maxWidth: 110, margin: '0 auto 1px' }}
+                            />
                           )}
                           {/* 原价横杠 / 无折扣 */}
                           {(isAvailable || isLockedStatus) && (
@@ -1455,7 +1477,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                                   {rItems.map(item => (
                                     <span key={`${item.mealSlotKey}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginRight: 6 }}>
                                       <Tag color="orange" style={{ fontSize: 11, margin: 0 }}>{item.mealSlotLabel}</Tag>
-                                      {productMode && item.productName && <span style={{ fontSize: 11, color: 'var(--purple)' }}>{item.productName}</span>}
+                                      {productMode && item.productName && <TruncatedText text={item.productName} style={{ fontSize: 11, color: 'var(--purple)', maxWidth: 140 }} />}
                                     </span>
                                   ))}
                                 </div>
@@ -1663,8 +1685,10 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                 dataIndex: 'storeName',
                 key: 'storeName',
                 width: 90,
+                // 商品名比门店名长得多，90px 列宽不截断会折成十几行把整行撑高；全名交给悬浮层。
+                // maxWidth 写死而不是靠列宽：本表未启用 tableLayout=fixed，nowrap 内容会把 auto 列顶宽。
                 render: (text: string) => (
-                  <span style={{ fontSize: 12, fontWeight: 600, color: '#722ed1' }}>{text}</span>
+                  <TruncatedText text={text} style={{ fontSize: 12, fontWeight: 600, color: '#722ed1', maxWidth: 76 }} />
                 ),
               },
               {
@@ -1856,7 +1880,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                   <td style={{ padding: '8px', border: '1px solid #e8e8e8' }}>{item.date}</td>
                   <td style={{ padding: '8px', border: '1px solid #e8e8e8' }}>{item.regionName}</td>
                   <td style={{ padding: '8px', border: '1px solid #e8e8e8' }}>{item.mealSlot}</td>
-                  {productMode && <td style={{ padding: '8px', border: '1px solid #e8e8e8', color: 'var(--purple)', fontWeight: 600 }}>{item.storeName}</td>}
+                  {productMode && <td style={{ padding: '8px', border: '1px solid #e8e8e8', color: 'var(--purple)', fontWeight: 600 }}><TruncatedText text={item.storeName} style={{ maxWidth: 180 }} /></td>}
                   <td style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'right', color: '#ff4d4f', fontWeight: 600 }}>
                     ${item.salePrice}
                   </td>

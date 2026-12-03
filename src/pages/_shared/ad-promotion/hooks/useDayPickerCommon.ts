@@ -242,7 +242,9 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
       return
     }
     const backendBrand = UI_TO_BACKEND_BRAND[searchBrand]
-    fetchAdAlgorithms({ page: 1, size: 200, algoType: AlgorithmType.HOT_REVIVE_AD, brand: backendBrand, status: 1, hasPricing: true, storeCode: searchStoreName || undefined, pricingChannel: searchChannel ?? undefined })
+    // 不带 status：算法停用/已删除不影响已启用定价的售卖（2026-12-03 定版），
+    // 销售候选只按 hasPricing + pricingChannel（定价自己的启用状态）裁决。
+    fetchAdAlgorithms({ page: 1, size: 200, algoType: AlgorithmType.HOT_REVIVE_AD, brand: backendBrand, hasPricing: true, storeCode: searchStoreName || undefined, pricingChannel: searchChannel ?? undefined })
       .then(res => {
         if (!res) return
         const records = res.records.filter(a => a.updatedBy !== '系統')

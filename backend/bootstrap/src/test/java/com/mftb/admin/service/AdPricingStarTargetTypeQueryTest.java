@@ -19,6 +19,7 @@ import com.mftb.admin.mapper.AdAlgorithmMapper;
 import com.mftb.admin.mapper.AdPricingStarMapper;
 import com.mftb.admin.mapper.AdPricingStarRegionMapper;
 import com.mftb.admin.service.impl.AdPricingStarServiceImpl;
+import com.mftb.admin.service.support.AdSalesLifecycleGuard;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -52,9 +53,10 @@ class AdPricingStarTargetTypeQueryTest {
     }
 
     private final AdPricingStarMapper pricingMapper = mock(AdPricingStarMapper.class);
+    private final AdSalesLifecycleGuard lifecycleGuard = new AdSalesLifecycleGuard(mock(AdAlgorithmMapper.class));
     private final AdPricingStarServiceImpl service = new AdPricingStarServiceImpl(
             pricingMapper, mock(OperatorResolver.class), mock(AdPricingStarRegionMapper.class),
-            mock(AdAlgorithmMapper.class), mock(BizSeqService.class));
+            mock(AdAlgorithmMapper.class), mock(BizSeqService.class), lifecycleGuard);
 
     /** 执行一次列表查询并返回本次 wrapper 的 SQL 片段 */
     private String captureSql(Integer channel, Integer targetType) {

@@ -15,6 +15,7 @@ import com.mftb.admin.mapper.AdAlgorithmMapper;
 import com.mftb.admin.mapper.AdPricingStarMapper;
 import com.mftb.admin.mapper.AdPricingStarRegionMapper;
 import com.mftb.admin.service.impl.AdPricingStarServiceImpl;
+import com.mftb.admin.service.support.AdSalesLifecycleGuard;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
 import org.junit.jupiter.api.Test;
@@ -56,9 +57,14 @@ class AdPricingStarProductBlockTest {
 
     private final AdPricingStarMapper pricingMapper = mock(AdPricingStarMapper.class);
     private final AdAlgorithmMapper algorithmMapper = mock(AdAlgorithmMapper.class);
+    /**
+     * 守卫用真实实现 + 被测服务已有的 mapper 桩，而不是整块 mock：
+     * 新选/换绑仍要过算法可用性与类型裁决，mock 掉守卫就等于把新边界从测试里掉。
+     */
+    private final AdSalesLifecycleGuard lifecycleGuard = new AdSalesLifecycleGuard(algorithmMapper);
     private final AdPricingStarServiceImpl service = new AdPricingStarServiceImpl(
             pricingMapper, mock(OperatorResolver.class), mock(AdPricingStarRegionMapper.class),
-            algorithmMapper, mock(BizSeqService.class));
+            algorithmMapper, mock(BizSeqService.class), lifecycleGuard);
 
     AdPricingStarProductBlockTest() {
         when(pricingMapper.selectCount(any())).thenReturn(0L);
@@ -74,8 +80,12 @@ class AdPricingStarProductBlockTest {
         algorithm.setAlgoType(1);
         algorithm.setAlgoName("團購星星");
         algorithm.setChannel(4);
+        // 定价保存后可售状态默认启用，守卫要求绑定算法也处于启用中；不置这个字段会先被生命周期守卫拦下
+        algorithm.setStatus(1);
         algorithm.setParams(params);
         when(algorithmMapper.selectById(anyLong())).thenReturn(algorithm);
+        // 守卫读的是"含逻辑删除"快照视图，两个入口都要桩到
+        when(algorithmMapper.selectByIdIncludeDeleted(anyLong())).thenReturn(algorithm);
     }
 
     /** 团购到店频道的商品星星定价请求，名单只有一条给定形状的记录 */

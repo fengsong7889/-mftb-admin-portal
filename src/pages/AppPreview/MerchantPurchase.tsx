@@ -134,7 +134,8 @@ export function AlgoStep({ nav }: { nav: Nav }) {
       page: 1, size: 200,
       algoType: AlgorithmType.INVINCIBLE_STAR,
       brand: UI_TO_BACKEND_BRAND[brand],
-      status: 1, hasPricing: true, storeCode: store.storeCode,
+      // 不带 status：算法停用/已删除不影响已启用定价的售卖（2026-12-03 定版）
+      hasPricing: true, storeCode: store.storeCode,
     })
       .then((res) => alive && setAlgos(res?.records ?? []))
       .catch(() => alive && setAlgos([]))

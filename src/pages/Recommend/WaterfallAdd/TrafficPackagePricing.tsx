@@ -18,7 +18,7 @@ import { ArrowLeftOutlined, SaveOutlined, PlusOutlined, ShopOutlined, AppstoreOu
 import dayjs from 'dayjs'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { AlgorithmType, AppType, APP_OPTIONS } from '@mftb/contracts/recommendConstants'
+import { AlgorithmType, AppType, APP_OPTIONS, ServiceStatus } from '@mftb/contracts/recommendConstants'
 import { BIZ_CHANNEL, BIZ_CHANNEL_OPTIONS, type BizChannelValue } from '@/constants/bizChannel'
 import {
   fetchAdAlgorithms,
@@ -78,15 +78,18 @@ export default function TrafficPackagePricing() {
   const updateTier = (id: string, patch: Partial<TrafficPackageTier>) =>
     setCurrent(prev => ({ ...prev, tiers: prev.tiers.map(tier => (tier.id === id ? { ...tier, ...patch } : tier)) }))
 
-  /* ── 初始化：關聯算法下拉（僅投流廣告算法） ── */
+  /* ── 初始化：關聯算法下拉（僅投流廣告算法）──
+     不按算法状态过滤：已停用的也要读得回来，否则编辑一条沿用原绑定的定价时下拉只剩裸 ID
+     （算法停用/删除不影响已启用定价，2026-12-03 定版）；"新选"只给启用中的算法。 */
   useEffect(() => {
     form.setFieldsValue({ brand: AppType.SHANFENG, bizChannel })
     fetchAdAlgorithms({ page: 1, size: 500, algoType: AlgorithmType.TRAFFIC_AD })
       .then(res => {
         const list = res.records ?? []
         setAlgorithmOptions(list)
-        if (!urlId && list.length > 0) {
-          form.setFieldsValue({ algoId: list[0].id })
+        const selectable = list.filter(alg => alg.status === ServiceStatus.ENABLED)
+        if (!urlId && selectable.length > 0) {
+          form.setFieldsValue({ algoId: selectable[0].id })
         }
       })
       .catch(() => { /* 算法庫不可用時允許跳過關聯，保存前仍會校驗 */ })
@@ -301,7 +304,11 @@ export default function TrafficPackagePricing() {
                 placeholder={t('recommend.selectAlgo')}
                 showSearch
                 optionFilterProp="label"
-                options={algorithmOptions.map(a => ({
+                options={(isEditMode || isDetailMode
+                  // 编辑/详情下算法不可换（后端也禁止），所以含已停用的原绑定都要列出来才能回显名称
+                  ? algorithmOptions
+                  : algorithmOptions.filter(alg => alg.status === ServiceStatus.ENABLED)
+                ).map(a => ({
                   label: a.algoCode ? `${a.algoName}(${a.algoCode})` : a.algoName,
                   value: a.id,
                 }))}

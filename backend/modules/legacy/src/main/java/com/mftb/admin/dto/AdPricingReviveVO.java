@@ -31,6 +31,11 @@ public class AdPricingReviveVO {
     /** 屏蔽商家列表 JSON 字符串 */
     private String blockList;
     private Integer status;
+    /**
+     * 关联算法不可售的原因码（null=可售）：定价开关与算法可售状态是两个维度，
+     * 列表必须能解释「状态是启用、购买页却选不到」到底卡在哪一步。
+     */
+    private String saleBlockReason;
     private String remark;
     private String updatedBy;
     private LocalDateTime createdAt;

@@ -1,6 +1,7 @@
 package com.mftb.admin.service.impl;
 
 import com.mftb.admin.service.support.AdStarAlgorithmParams;
+import com.mftb.admin.service.support.AdSalesLifecycleGuard;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -26,6 +27,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 盘活复苏销售定价服务实现
@@ -41,14 +43,16 @@ public class AdPricingReviveServiceImpl extends
     private final AdPricingReviveRegionMapper regionMapper;
     private final AdAlgorithmMapper algorithmMapper;
     private final BizSeqService bizSeqService;
+    private final AdSalesLifecycleGuard lifecycleGuard;
 
     public AdPricingReviveServiceImpl(AdPricingReviveMapper pricingMapper, OperatorResolver operatorResolver,
                                       AdPricingReviveRegionMapper regionMapper, AdAlgorithmMapper algorithmMapper,
-                                      BizSeqService bizSeqService) {
+                                      BizSeqService bizSeqService, AdSalesLifecycleGuard lifecycleGuard) {
         super(pricingMapper, operatorResolver);
         this.regionMapper = regionMapper;
         this.algorithmMapper = algorithmMapper;
         this.bizSeqService = bizSeqService;
+        this.lifecycleGuard = lifecycleGuard;
     }
 
     /* ==================== 接口方法 — 签名各异不能提至基类 ==================== */
@@ -100,14 +104,18 @@ public class AdPricingReviveServiceImpl extends
     @Override
     public List<Integer> listActiveChannels(Integer algoType, String brand) {
         LambdaQueryWrapper<AdPricingRevive> wrapper = new LambdaQueryWrapper<AdPricingRevive>()
-                .select(AdPricingRevive::getChannel)
+                .select(AdPricingRevive::getChannel, AdPricingRevive::getAlgoId)
                 .eq(AdPricingRevive::getStatus, 1)
-                .groupBy(AdPricingRevive::getChannel)
                 .orderByAsc(AdPricingRevive::getChannel);
         if (StringUtils.hasText(brand)) {
             wrapper.eq(AdPricingRevive::getBrand, brand);
         }
-        return pricingMapper.selectList(wrapper).stream()
+        // 与星星同口径：只按"绑定没坏"（存在且类型匹配）过滤频道，不按算法状态过滤
+        List<AdPricingRevive> rows = pricingMapper.selectList(wrapper);
+        Set<Long> validAlgoIds = lifecycleGuard.validBindingAlgoIds(
+                rows.stream().map(AdPricingRevive::getAlgoId).filter(Objects::nonNull).collect(Collectors.toSet()), algoType);
+        return rows.stream()
+                .filter(row -> row.getAlgoId() != null && validAlgoIds.contains(row.getAlgoId()))
                 .map(AdPricingRevive::getChannel)
                 .filter(Objects::nonNull)
                 .distinct()
@@ -118,14 +126,26 @@ public class AdPricingReviveServiceImpl extends
 
     @Override
     protected void preCreate(AdPricingReviveRequest request) {
-        requireAlgorithm(request.getAlgoId());
+        // 新建 = 新选算法：候选必须启用中且未删除；与"定价能不能卖"无关
+        requireNewBinding(request.getAlgoId());
         requireChannelUnique(request.getAlgoId(), request.getChannel(), null);
     }
 
     @Override
     protected void preUpdate(Long id, AdPricingReviveRequest request) {
-        requireAlgorithm(request.getAlgoId());
         requireChannelUnique(request.getAlgoId(), request.getChannel(), id);
+    }
+
+    /** 开关切回启用才校算法状态：不允许把已停用的定价恢复成一个算法侧已下线的配置 */
+    @Override
+    protected void preStatusUpdate(AdPricingRevive entity, Integer status) {
+        if (!Integer.valueOf(1).equals(status)) {
+            return;
+        }
+        lifecycleGuard.requireAlgorithmEnabledForReopen(entity.getAlgoId(), AdSalesLifecycleGuard.TYPE_REVIVE);
+        lifecycleGuard.requireBrandMatches(
+                lifecycleGuard.requireExistingBinding(entity.getAlgoId(), AdSalesLifecycleGuard.TYPE_REVIVE),
+                entity.getBrand());
     }
 
     /** 同一算法同一業務頻道只允許一條定價配置（與投流廣告同口径） */
@@ -150,6 +170,9 @@ public class AdPricingReviveServiceImpl extends
     @Override
     protected AdPricingReviveVO toVO(AdPricingRevive entity) {
         AdPricingReviveVO vo = AdPricingReviveVO.from(entity);
+        // 只读失配原因码：算法停用/已删除都不算失配（不影响售卖），只报"绑定坏了"
+        vo.setSaleBlockReason(lifecycleGuard.bindingMismatchReason(
+                AdSalesLifecycleGuard.TYPE_REVIVE, entity.getAlgoId(), entity.getBrand()));
         List<AdPricingReviveRegion> regions = regionMapper.selectList(
                 new LambdaQueryWrapper<AdPricingReviveRegion>()
                         .eq(AdPricingReviveRegion::getPricingId, entity.getId())
@@ -172,10 +195,15 @@ public class AdPricingReviveServiceImpl extends
 
     @Override
     protected void applyRequest(AdPricingRevive entity, AdPricingReviveRequest request) {
-        AdAlgorithm algorithm = requireAlgorithm(request.getAlgoId());
+        // 换绑才要求算法可用；沿用既有绑定时算法停用/删除不得拦住保存
+        AdAlgorithm algorithm = isRebinding(entity, request)
+                ? requireNewBinding(request.getAlgoId())
+                : requireExistingBinding(request.getAlgoId());
         entity.setAlgoId(algorithm.getId());
         entity.setAlgoName(algorithm.getAlgoName());
-        entity.setBrand(StringUtils.hasText(request.getBrand()) ? request.getBrand() : algorithm.getBrand());
+        String effectiveBrand = StringUtils.hasText(request.getBrand()) ? request.getBrand() : algorithm.getBrand();
+        lifecycleGuard.requireBrandMatches(algorithm, effectiveBrand);
+        entity.setBrand(effectiveBrand);
         entity.setChannel(request.getChannel() != null ? request.getChannel() : algorithm.getChannel());
         entity.setPresaleDays(request.getPresaleDays() == null || request.getPresaleDays() < 1
                 ? DEFAULT_PRESALE_DAYS : request.getPresaleDays());
@@ -213,13 +241,23 @@ public class AdPricingReviveServiceImpl extends
 
     /* ==================== 内部方法 ==================== */
 
-    private AdAlgorithm requireAlgorithm(Long algoId) {
-        AdAlgorithm algorithm = algorithmMapper.selectById(algoId);
-        if (algorithm == null) {
-            throw new BusinessException("關聯算法不存在");
-        }
+    /** 新选/换绑：算法必须存在、类型匹配且启用中 */
+    private AdAlgorithm requireNewBinding(Long algoId) {
+        AdAlgorithm algorithm = lifecycleGuard.requireSelectableAlgorithm(algoId, AdSalesLifecycleGuard.TYPE_REVIVE);
         AdStarAlgorithmParams.requireStoreCompatible(algorithm);
         return algorithm;
+    }
+
+    /** 沿用既有绑定：只校存在与类型，不校算法状态（停用/删除不影响已启用定价售卖） */
+    private AdAlgorithm requireExistingBinding(Long algoId) {
+        AdAlgorithm algorithm = lifecycleGuard.requireExistingBinding(algoId, AdSalesLifecycleGuard.TYPE_REVIVE);
+        AdStarAlgorithmParams.requireStoreCompatible(algorithm);
+        return algorithm;
+    }
+
+    /** 本次保存是否在换绑：新建（无旧 algoId）或算法 ID 变了 */
+    private static boolean isRebinding(AdPricingRevive entity, AdPricingReviveRequest request) {
+        return entity == null || entity.getAlgoId() == null || !entity.getAlgoId().equals(request.getAlgoId());
     }
 
     private void saveRegionPrices(Long pricingId, AdPricingReviveRequest request) {

@@ -18,6 +18,7 @@ import {
   generateMockInventory,
 } from './types'
 import { DELIVERY_CARD_TYPES, GROUP_BUY_CARD_TYPES } from '../_shared/ad-promotion/adPromotionConstants'
+import { DELIVERY_TAB_CHANNELS, GROUP_BUY_TAB_CHANNELS, DELIVERY_STAR_CHANNELS } from '../_shared/ad-promotion/gridConstants'
 import { AdPromotionCardList } from '../_shared/ad-promotion/AdPromotionCardList'
 import { AdPromotionPageHeader } from '../_shared/ad-promotion/AdPromotionPageHeader'
 import { TIME_SLOT_AD_LABEL_KEY } from '../_shared/ad-promotion/types'
@@ -42,11 +43,7 @@ const getInitialState = (searchParams: URLSearchParams) => {
           allData.push(...generateMockInventory(region, config.type, undefined))
         }
       })
-      const filtered = allData.filter(item =>
-        item.channel === RecommendChannel.HOME ||
-        item.channel === RecommendChannel.DELIVERY ||
-        item.channel === RecommendChannel.SUPERMARKET
-      )
+      const filtered = allData.filter(item => DELIVERY_TAB_CHANNELS.includes(item.channel))
       return {
         step: 1,
         algorithmType: config.type,
@@ -102,9 +99,9 @@ export default function AdSales() {
       filtered = allData.filter(item => item.app === selectedApp)
     }
     if (selectedTab === 'groupBuy') {
-      filtered = filtered.filter(item => item.channel === RecommendChannel.HOME || item.channel === RecommendChannel.GROUP_BUY)
+      filtered = filtered.filter(item => GROUP_BUY_TAB_CHANNELS.includes(item.channel))
     } else {
-      filtered = filtered.filter(item => item.channel === RecommendChannel.HOME || item.channel === RecommendChannel.DELIVERY || item.channel === RecommendChannel.SUPERMARKET)
+      filtered = filtered.filter(item => DELIVERY_TAB_CHANNELS.includes(item.channel))
     }
     if (filtered.length > 0) {
       setSelectedInventory(filtered[0])
@@ -250,6 +247,7 @@ export default function AdSales() {
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 24px' }}>
           <DateTimeGrid
             inventoryItem={selectedInventory}
+            allowedChannels={DELIVERY_STAR_CHANNELS}
           />
         </Card>
       )}
