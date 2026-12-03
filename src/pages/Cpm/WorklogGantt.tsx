@@ -23,6 +23,7 @@ import {
   GROUP_COLORS, GANTT_DAY_MIN_W, HOURS_CAP_PER_DAY, HOURS_PER_DAY, PROGRESS_BANDS, STALL_DAYS, STORAGE_KEY, TASK_STATUS_META, buildRange, crossesWeek, dayBadge,
   exportCsv, fmt, hoursCap, hoursInPeriod, leftFitClass, LEFT_W, mondayOf, overlaps, overdueDaysOf, periodProgressOfTask, progressColor, shiftDate, shortDate,
   splitHours, stalledDaysOf, taskHours, taskRowH, taskStatus, weekName, weekdayShort, workdayCount,
+  periodStatusOfTask,
   type DayCell, type GanttData, type GanttGroup, type GanttTask, type PeriodProgress, type TaskStatus,
 } from './worklogGanttModel'
 // API 函数统一加 api 前缀别名：本组件内部已有 deleteTask/deleteGroup 等同名局部函数，
@@ -285,7 +286,7 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
       .map(g => {
         const groupHit = kw !== '' && g.title.toLowerCase().includes(kw)
         const tasks = g.tasks.filter(t => {
-          if (statusFilter !== 'all' && taskStatus(t) !== statusFilter) return false
+          if (statusFilter !== 'all' && (isPastView ? periodStatusOfTask(t) : taskStatus(t)) !== statusFilter) return false
           // 跟進是與 planType 正交的獨立維度：同一條任務可同時命中「臨時」與「跟進」兩檔，
           // 各檔按當前所選精確過濾、命中即顯示（口徑已寫進計劃屬性的 HelpPopover）
           if (planFilter === 'follow') { if (!t.followUp) return false } else if (planFilter !== 'all' && (t.planType ?? 'planned') !== planFilter) return false
@@ -299,31 +300,27 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
         return { ...g, tasks }
       })
       .filter(g => g.tasks.length > 0)
-  }, [data.groups, keyword, statusFilter, planFilter, groupFilter, rangeStartStr, rangeEndStr])
+  }, [data.groups, keyword, statusFilter, planFilter, groupFilter, rangeStartStr, rangeEndStr, isPastView])
 
   const stats = useMemo(() => {
     const tasks = filteredGroups.flatMap(g => g.tasks)
+    const statusOf = (t: GanttTask) => isPastView ? periodStatusOfTask(t) : taskStatus(t)
     const inRange = (d: string | null | undefined) => !!d && !!rangeStartStr && !!rangeEndStr && d >= rangeStartStr && d <= rangeEndStr
     // 周期檔三卡用期末快照（與匯報同源）；全部檔用當前狀態
     const done = rangeStartStr
       ? tasks.filter(t => inRange(doneAtOf(t))).length
-      : tasks.filter(t => taskStatus(t) === 'done').length
-    const doing = rangeStartStr
-      ? tasks.filter(t => { const p = viewOf(t).value; return p > 0 && p < 100 }).length
-      : tasks.filter(t => taskStatus(t) === 'doing').length
-    const pending = rangeStartStr
-      ? tasks.filter(t => !t.cancelled && viewOf(t).value === 0).length
-      // 已取消不进「待完成」：一场被取消的会不是还没开始的活，算进去会把总数抬成永远完不成的假 backlog
-      : tasks.filter(t => !t.cancelled && taskStatus(t) !== 'done' && taskStatus(t) !== 'doing').length
-    const cancelled = tasks.filter(t => t.cancelled).length
+      : tasks.filter(t => statusOf(t) === 'done').length
+    const doing = tasks.filter(t => statusOf(t) === 'doing').length
+    const pending = tasks.filter(t => statusOf(t) === 'todo' || statusOf(t) === 'plan').length
+    const cancelled = tasks.filter(t => statusOf(t) === 'cancelled').length
     const inserted = tasks.filter(t => t.planType === 'inserted' && (rangeStartStr ? inRange(t.insertedAt ?? t.start) : true)).length
-    const avg = tasks.length ? Math.round(tasks.reduce((s, t) => s + t.progress, 0) / tasks.length) : 0
-    const hours = tasks.filter(t => !t.cancelled).reduce((s, t) => s + hoursOf(t), 0)
-    // 加班单独成数：它已经含在 hours 里，不拆出来统计卡就说不清「这 20h 是两天还是两天半」
-    const overtime = tasks.filter(t => !t.cancelled).reduce((s, t) => s + overtimeOf(t), 0)
+    const avg = tasks.length ? Math.round(tasks.reduce((s, t) => s + (rangeStartStr ? viewOf(t).value : t.progress), 0) / tasks.length) : 0
+    const hours = tasks.filter(t => statusOf(t) !== 'cancelled').reduce((s, t) => s + hoursOf(t), 0)
+    // 加班单独成数：它已经含在 hours 里，不拆出来统计卡就说不清“这 20h 是两天还是两天半”
+    const overtime = tasks.filter(t => statusOf(t) !== 'cancelled').reduce((s, t) => s + overtimeOf(t), 0)
     return { total: tasks.length, done, doing, pending, cancelled, inserted, avg, hours, overtime }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filteredGroups, data, rangeStartStr, rangeEndStr])
+  }, [filteredGroups, data, rangeStartStr, rangeEndStr, isPastView])
   const filterKey = `${keyword}|${statusFilter}|${planFilter}|${groupFilter}|${timePreset}|${rangeStartStr}|${rangeEndStr}`
   const totalTaskCount = useMemo(() => filteredGroups.reduce((sum, g) => sum + g.tasks.length, 0), [filteredGroups])
   const ledgerQuery = useMemo(() => ({
@@ -420,8 +417,12 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
       if (!isPastView && (commit || patch.progress !== origin.progress)) {
         merged.periodProgress = patch.progress
         merged.periodProgressKind = 'live'
+        merged.periodState = taskStatus({ ...merged, progress: patch.progress })
         if (commit) merged.latestProgressAt = fmt(dayjs())
       }
+    }
+    if (!isPastView && patch.cancelled !== undefined) {
+      merged.periodState = patch.cancelled ? 'cancelled' : taskStatus({ ...merged, cancelled: false })
     }
     setData(d => ({
       ...d,
@@ -649,14 +650,17 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
           ...d,
           groups: d.groups.map(x => x.id !== gid ? x : {
             ...x,
-            tasks: x.tasks.map(t => t.id === task.id ? { ...t, cancelled: false, cancelReason: null } : t),
+            tasks: x.tasks.map(t => t.id === task.id ? {
+              ...t, cancelled: false, cancelReason: null,
+              ...(isPastView ? {} : { periodState: taskStatus({ ...t, cancelled: false }) }),
+            } : t),
           }),
         }))
         void apiRestoreState(Number(task.id)).catch(syncError)
         message.success(t('cpm.gantt.msg.restored', { defaultValue: '已恢復，任務可正常編輯' }))
       },
     })
-  }, [syncError, t, readOnly])
+  }, [syncError, t, readOnly, isPastView])
   const submitMark = () => {
     if (readOnly || !markTarget) return
     const reason = markReason.trim()
@@ -1428,6 +1432,7 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
                               readOnly={readOnly}
                               viewEnd={viewEndStr}
                               viewLabel={rangeLabel}
+                              isPastView={isPastView}
                             />
                           )
                         })}
@@ -1731,20 +1736,21 @@ interface LeftRowProps {
   syncGateOpen: boolean
   /** 徽标开关/重新对齐后重拉台账：回写结果只在服务端，本地拼不出真实状态 */
   onReload: () => Promise<void>
-  history?: { at: string; progress: number }[]
+  history?: GanttTask['history']
   historyLoading: boolean
   historyTruncated: boolean
   onLoadHistory: (id: string) => void
   /** 查询周期联动：期末快照值由服务端回传，viewEnd/viewLabel 只用于回顾卡与轨迹高亮 */
   viewEnd: string | null
   viewLabel: string
+  isPastView?: boolean
   readOnly?: boolean
 }
 
-const LeftRow = memo(function LeftRow({ group, meta, hover, top, firstRow, virtualized, onHover, fresh, dropTarget, onDropTarget, onReorder, onPatchTask, onPreviewTask, onStartTask, onEndTask, onDeleteTask, onEditNote, onToggleInserted, onToggleFollowUp, onToggleBlock, onToggleCancel, onRestore, syncGateOpen, onReload, history, historyLoading, historyTruncated, onLoadHistory, viewEnd, viewLabel, readOnly = false }: LeftRowProps) {
+const LeftRow = memo(function LeftRow({ group, meta, hover, top, firstRow, virtualized, onHover, fresh, dropTarget, onDropTarget, onReorder, onPatchTask, onPreviewTask, onStartTask, onEndTask, onDeleteTask, onEditNote, onToggleInserted, onToggleFollowUp, onToggleBlock, onToggleCancel, onRestore, syncGateOpen, onReload, history, historyLoading, historyTruncated, onLoadHistory, viewEnd, viewLabel, isPastView = false, readOnly = false }: LeftRowProps) {
   const { t } = useTranslation()
   const task = meta.task
-  const status = taskStatus(task)
+  const status = isPastView ? periodStatusOfTask(task) : taskStatus(task)
   // 取消态与只读态都冻结全部编辑入口；只读态连操作列也不渲染
   const frozen = readOnly || !!task.cancelled
   const crossWeek = crossesWeek(task.start, task.end)
@@ -2367,10 +2373,10 @@ interface RightRowProps {
 const RightRow = memo(function RightRow({ group, meta, data, days, colW, hover, top, firstRow, virtualized, onHover, drag, onDrag, scrollRef, onPatchTask, onPreviewTask, onStartTask, onEndTask, onScheduleTask, onEditNote, onToggleInserted, onToggleFollowUp, history, historyLoading, historyTruncated, onLoadHistory, viewEnd, viewLabel, readOnly = false }: RightRowProps) {
   const { t } = useTranslation()
   const task = meta.task
+  const status = viewEnd && viewEnd < fmt(dayjs()) ? periodStatusOfTask(task) : taskStatus(task)
   const startXRef = useRef(0)
   const movedRef = useRef(false)
   const [popOpen, setPopOpen] = useState(false)
-  const status = taskStatus(task)
   const dragging = drag !== null && drag.taskId === task.id
   const pStart = dragging ? shiftDate(drag.originStart, drag.mode === 'move' ? drag.delta : 0) : task.start
   const pEnd = dragging ? shiftDate(drag.originEnd, drag.delta) : task.end

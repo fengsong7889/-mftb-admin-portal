@@ -139,11 +139,14 @@ export interface GanttTask {
   periodStartProgress?: number
   periodProgress?: number
   periodProgressKind?: PeriodProgressKind
+  /** 服务端按同一笔流水算出的周期期末状态 */
+  periodState?: TaskStatus
+  periodStateAt?: string | null
   /** 全部流水的最新日期；用于判断往期快照卡是否冗余 */
   latestProgressAt?: string | null
   note: string
   /** 進度流水（匯報「進度變更」聚合的唯一來源）；舊存量數據可缺省 */
-  history?: { at: string; progress: number }[]
+  history?: { at: string; progress: number; status?: TaskStatus }[]
   /** 計劃屬性：原計劃 / 臨時插入（計劃凍結後新安排）；舊存量默認 planned */
   planType?: 'planned' | 'inserted'
   /** 標記為臨時插入的日期（YYYY-MM-DD）；原計劃為 null */
@@ -271,6 +274,23 @@ export function taskStatus(t: GanttTask): TaskStatus {
   if (t.progress >= 100) return 'done'
   if (!t.start || !t.end) return 'plan'
   if (t.progress > 0) return 'doing'
+  return 'todo'
+}
+
+/**
+ * 历史周期视图状态：优先读服务端 periodState；旧后端缺字段时按周期进度回退，
+ * 不能继续读实时 progress，否则会重新出现「历史 50% + 最新已完成」。
+ */
+export function periodStatusOfTask(t: GanttTask): TaskStatus {
+  if (t.periodState && Object.prototype.hasOwnProperty.call(TASK_STATUS_META, t.periodState)) {
+    return t.periodState
+  }
+  const kind = t.periodProgressKind
+  if (!kind || kind === 'live' || kind === 'future' || kind === 'legacy') return taskStatus(t)
+  const progress = t.periodProgress ?? t.progress
+  if (progress >= 100) return 'done'
+  if (!t.start || !t.end) return 'plan'
+  if (progress > 0) return 'doing'
   return 'todo'
 }
 

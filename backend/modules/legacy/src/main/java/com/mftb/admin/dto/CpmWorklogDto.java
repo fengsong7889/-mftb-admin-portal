@@ -47,6 +47,8 @@ public final class CpmWorklogDto {
         /** yyyy-MM-dd */
         private String at;
         private int progress;
+        /** 当日期末状态；旧流水/旧客户端缺省时由进度归一化 */
+        private String status;
 
         public HistoryVO() {
         }
@@ -54,6 +56,12 @@ public final class CpmWorklogDto {
         public HistoryVO(String at, int progress) {
             this.at = at;
             this.progress = progress;
+        }
+
+        public HistoryVO(String at, int progress, String status) {
+            this.at = at;
+            this.progress = progress;
+            this.status = status;
         }
     }
 
@@ -73,6 +81,10 @@ public final class CpmWorklogDto {
         private int periodProgress;
         /** 快照来源：live/period/stale/notStarted/legacy/future，前端不重算回退规则。 */
         private String periodProgressKind;
+        /** 查询周期期末状态快照；与 periodProgress 取自同一笔流水。 */
+        private String periodState;
+        /** 周期状态实际选中的流水日期；live/future/legacy 为空。 */
+        private String periodStateAt;
         /** 全部流水的最新日期；最新一笔就在被查看周期内时，往期快照卡不再重复展示。 */
         private String latestProgressAt;
         /** 净化后的富文本备注（渲染前前端还会过一次白名单） */

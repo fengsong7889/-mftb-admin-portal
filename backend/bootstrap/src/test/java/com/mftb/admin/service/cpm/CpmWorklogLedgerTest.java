@@ -251,6 +251,39 @@ class CpmWorklogLedgerTest {
     }
 
     @Test
+    @DisplayName("周期状态与进度命中同一笔流水，当前周期仍读实时状态")
+    void periodStateUsesSameTrailPointAsProgress() {
+        LocalDate today = MON.plusDays(20);
+        CpmItem item = new CpmItem();
+        item.setProgress(100);
+        item.setStatus(CpmConstants.STATUS_DONE);
+        item.setPlanStart(MON);
+        item.setPlanEnd(MON.plusDays(18));
+        List<CpmProgressSnapshots.Point> points = List.of(
+                new CpmProgressSnapshots.Point(MON, 25, CpmConstants.STATUS_DOING),
+                new CpmProgressSnapshots.Point(MON.plusDays(8), 50, CpmConstants.STATUS_DOING),
+                new CpmProgressSnapshots.Point(MON.plusDays(15), 100, CpmConstants.STATUS_DONE)
+        );
+
+        assertThat(CpmProgressSnapshots.stateSnapshot(points, item, MON, MON.plusDays(6), today).state())
+                .isEqualTo(CpmConstants.STATUS_DOING);
+        assertThat(CpmProgressSnapshots.stateSnapshot(points, item, MON.plusDays(7), MON.plusDays(13), today).state())
+                .isEqualTo(CpmConstants.STATUS_DOING);
+        assertThat(CpmProgressSnapshots.stateSnapshot(points, item, MON.plusDays(14), MON.plusDays(20), today).state())
+                .isEqualTo(CpmConstants.STATUS_DONE);
+        assertThat(CpmProgressSnapshots.stateSnapshot(points, item, MON.plusDays(9), MON.plusDays(14), today).state())
+                .isEqualTo(CpmConstants.STATUS_DOING);
+        assertThat(CpmProgressSnapshots.stateSnapshot(points, item, MON.minusDays(6), MON.minusDays(1), today).state())
+                .isEqualTo(CpmConstants.STATUS_TODO);
+        assertThat(CpmProgressSnapshots.stateSnapshot(List.of(), item, MON, MON.plusDays(6), today).state())
+                .isEqualTo(CpmConstants.STATUS_DONE);
+        assertThat(CpmProgressSnapshots.stateSnapshot(points, item, null, null, today).state())
+                .isEqualTo(CpmConstants.STATUS_DONE);
+        assertThat(CpmProgressSnapshots.stateSnapshot(points, item, MON.plusDays(21), MON.plusDays(27), today).state())
+                .isEqualTo(CpmConstants.STATUS_DONE);
+    }
+
+    @Test
     @DisplayName("工时上限与加班拆分：工作日 × 24h、列宽 999 截断、加班由合计减正常额度派生")
     void hoursCapAndOvertimeSplit() {
         assertThat(CpmWorkdays.hoursCap(2)).isEqualTo(48);
@@ -320,8 +353,7 @@ class CpmWorklogLedgerTest {
         when(periods.today()).thenReturn(MON);
         when(workdays.load(anyLong(), any(), any())).thenReturn(new CpmWorkdays.Ledger(Map.of()));
         return new CpmWorklogService(
-                groupMapper, itemMapper, updateMapper, calendarMapper, workdays, guard, periods, meetingActions,
-                mock(CpmEmployeeDirectory.class));
+                groupMapper, itemMapper, updateMapper, calendarMapper, workdays, guard, periods, meetingActions,mock(CpmEmployeeDirectory.class));
     }
 
     private static CpmItemUpdate trail(LocalDate date, int progress) {

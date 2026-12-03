@@ -10,7 +10,7 @@ import dayjs from 'dayjs'
 import i18n from '@/i18n'
 import {
   HOURS_PER_DAY, STALL_DAYS, buildRange, crossesWeek, dayBadge, dayType, fmt, hoursInPeriod, isRestDay, loadData,
-  mondayOf, overdueDaysOf, overlaps, progressColor, setDayType, stalledDaysOf, taskHours, taskRowH, taskStatus, weekName, weekdayShort, workdayCount,
+  mondayOf, overdueDaysOf, overlaps, periodStatusOfTask, progressColor, setDayType, stalledDaysOf, taskHours, taskRowH, taskStatus, weekName, weekdayShort, workdayCount,
   TASK_STATUS_META,
   type GanttData,
 } from './worklogGanttModel'
@@ -127,6 +127,14 @@ describe('时间轴与状态', () => {
     expect(taskStatus({ ...base, start: MON, end: SUN, progress: 0 })).toBe('todo')
     expect(taskStatus({ ...base, start: MON, end: SUN, progress: 40 })).toBe('doing')
     expect(taskStatus({ ...base, start: MON, end: SUN, progress: 100 })).toBe('done')
+  })
+
+  it('历史视图优先读周期状态，旧后端缺字段时按周期进度回退', () => {
+    const base = { id: 't', title: 'T', note: '', start: MON, end: SUN, progress: 100 }
+    expect(periodStatusOfTask({ ...base, periodProgress: 50, periodProgressKind: 'period', periodState: 'doing' })).toBe('doing')
+    expect(periodStatusOfTask({ ...base, periodProgress: 50, periodProgressKind: 'period' })).toBe('doing')
+    expect(periodStatusOfTask({ ...base, periodProgress: 50, periodProgressKind: 'stale', periodState: 'cancelled' })).toBe('cancelled')
+    expect(periodStatusOfTask({ ...base, periodProgress: 100, periodProgressKind: 'live' })).toBe('done')
   })
 
   it('进度五段色按区间分档，100% 才是绿', () => {

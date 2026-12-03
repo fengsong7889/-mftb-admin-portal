@@ -176,7 +176,14 @@ public class CpmItemService {
         if (affected == 0) {
             throw new BusinessException("該記錄已被他人更新，請刷新後重試");
         }
-        return toItemVO(itemMapper.selectAliveById(id), categoryLabels());
+        CpmItem fresh = itemMapper.selectAliveById(id);
+        boolean stateChanged = !java.util.Objects.equals(status, existing.getStatus())
+                || (progress != null && !java.util.Objects.equals(progress, existing.getProgress()));
+        if (stateChanged) {
+            // 状态/进度变更必须与主表更新同事务落流水，历史周期才能还原状态变化的业务日。
+            writeProgress(id, periods.today(), fresh.getProgress(), fresh.getStatus(), null, current);
+        }
+        return toItemVO(fresh, categoryLabels());
     }
 
     @Transactional(rollbackFor = Exception.class)

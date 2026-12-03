@@ -153,7 +153,8 @@ public class CpmWorklogReportService {
         row.setBlockedReason(item.getBlockedReason());
         row.setCancelReason(item.getCancelReason());
         row.setNote(item.getNoteText() == null ? "" : item.getNoteText());
-        row.setState(stateOf(item));
+        row.setState(CpmProgressSnapshots.stateSnapshot(
+                CpmProgressSnapshots.ofUpdates(trail), item, from, to, today).state());
         return row;
     }
 
@@ -333,20 +334,6 @@ public class CpmWorklogReportService {
         }
         CpmWorklogGroup group = groups.get(groupId);
         return group == null ? null : group.getTitle();
-    }
-
-    private static String stateOf(CpmItem item) {
-        int progress = value(item.getProgress());
-        if (CpmConstants.STATUS_CANCELLED.equals(item.getStatus())) {
-            return CpmConstants.STATUS_CANCELLED;
-        }
-        if (progress >= 100) {
-            return CpmConstants.STATUS_DONE;
-        }
-        if (item.getPlanStart() == null) {
-            return "plan";
-        }
-        return progress > 0 ? CpmConstants.STATUS_DOING : CpmConstants.STATUS_TODO;
     }
 
     /**

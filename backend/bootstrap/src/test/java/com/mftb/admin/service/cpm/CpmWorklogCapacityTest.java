@@ -106,6 +106,42 @@ class CpmWorklogCapacityTest {
     }
 
     @Test
+    @DisplayName("历史周期返回同期进度与状态快照，统计也使用周期口径")
+    void ledgerReturnsPeriodStateAndTotals() {
+        Fixture f = new Fixture();
+        LocalDate from = TODAY.minusDays(5);
+        LocalDate to = TODAY.minusDays(1);
+        CpmItem item = item(1L, "历史状态", 100, TODAY.minusDays(10));
+        item.setPlanStart(from.minusDays(5));
+        item.setPlanEnd(to);
+        when(f.itemMapper.listLedgerWindow(eq(7L), any(), eq(from), eq(to), any(), any(), any(), any(),
+                eq(CpmConstants.WORKLOG_LEDGER_MAX + 1))).thenReturn(List.of(item));
+        when(f.itemMapper.countLedgerWindow(eq(7L), any(), eq(from), eq(to), any(), any(), any(), any()))
+                .thenReturn(1);
+        CpmItemUpdate latest = update(1L, TODAY, 100);
+        latest.setStatus(CpmConstants.STATUS_DONE);
+        CpmItemUpdate periodEnd = update(1L, to, 50);
+        periodEnd.setStatus(CpmConstants.STATUS_DOING);
+        when(f.updateMapper.listLatestPerItem(eq(7L), eq(List.of(1L)), isNull()))
+                .thenReturn(List.of(latest));
+        when(f.updateMapper.listLatestPerItem(eq(7L), eq(List.of(1L)), eq(from)))
+                .thenReturn(List.of(update(1L, from.minusDays(1), 40)));
+        when(f.updateMapper.listLatestPerItem(eq(7L), eq(List.of(1L)), eq(to)))
+                .thenReturn(List.of(periodEnd));
+
+        CpmWorklogDto.LedgerVO vo = f.service.ledger(from.toString(), to.toString());
+        CpmWorklogDto.TaskVO task = vo.getGroups().get(0).getTasks().get(0);
+
+        assertThat(task.getState()).isEqualTo(CpmConstants.STATUS_DONE);
+        assertThat(task.getPeriodProgress()).isEqualTo(50);
+        assertThat(task.getPeriodState()).isEqualTo(CpmConstants.STATUS_DOING);
+        assertThat(task.getPeriodStateAt()).isEqualTo(to.toString());
+        assertThat(vo.getTotals().getDone()).isZero();
+        assertThat(vo.getTotals().getDoing()).isEqualTo(1);
+        assertThat(vo.getTotals().getAvgProgress()).isEqualTo(50);
+    }
+
+    @Test
     @DisplayName("容量索引已进入统一结构契约，缺索引可由启动校验自愈")
     void capacityIndexesAreRegisteredInSchemaContracts() {
         ContractSpec spec = new CpmSchemaContracts().contracts().stream()
@@ -223,8 +259,7 @@ class CpmWorklogCapacityTest {
             when(workdays.load(anyLong(), any(), any())).thenReturn(new CpmWorkdays.Ledger(Map.of()));
             when(itemMapper.listBySource(7L, CpmConstants.SOURCE_MEETING)).thenReturn(List.of());
             when(groupMapper.listMine(7L)).thenReturn(List.<CpmWorklogGroup>of());
-            service = new CpmWorklogService(groupMapper, itemMapper, updateMapper, calendarMapper,
-                    workdays, guard, periods, meetingActions, mock(CpmEmployeeDirectory.class));
+            service = new CpmWorklogService(groupMapper, itemMapper, updateMapper, calendarMapper,workdays, guard, periods, meetingActions, mock(CpmEmployeeDirectory.class));
         }
     }
 

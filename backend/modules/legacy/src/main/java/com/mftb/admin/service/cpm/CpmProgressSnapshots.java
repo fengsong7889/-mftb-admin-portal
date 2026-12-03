@@ -7,6 +7,7 @@
  */
 package com.mftb.admin.service.cpm;
 
+import com.mftb.admin.constant.CpmConstants;
 import com.mftb.admin.dto.CpmWorklogDto;
 import com.mftb.admin.entity.CpmItem;
 import com.mftb.admin.entity.CpmItemUpdate;
@@ -37,10 +38,19 @@ public final class CpmProgressSnapshots {
     private CpmProgressSnapshots() {
     }
 
-    public record Point(LocalDate at, int progress) {
+    public record Point(LocalDate at, int progress, String status) {
+        public Point(LocalDate at, int progress) {
+            this(at, progress, null);
+        }
     }
 
     public record Snapshot(int value, String kind, LocalDate latestAt) {
+    }
+
+    public record StateSnapshot(String state, String kind, LocalDate at) {
+    }
+
+    private record Selection(int value, String status, String kind, LocalDate latestAt, LocalDate at) {
     }
 
     public static List<Point> ofHistory(List<CpmWorklogDto.HistoryVO> history) {
@@ -50,7 +60,7 @@ public final class CpmProgressSnapshots {
         }
         for (CpmWorklogDto.HistoryVO row : history) {
             if (row.getAt() != null && !row.getAt().isBlank()) {
-                points.add(new Point(LocalDate.parse(row.getAt()), value(row.getProgress())));
+                points.add(new Point(LocalDate.parse(row.getAt()), value(row.getProgress()), row.getStatus()));
             }
         }
         return points;
@@ -63,7 +73,7 @@ public final class CpmProgressSnapshots {
         }
         for (CpmItemUpdate row : trail) {
             if (row.getUpdateDate() != null) {
-                points.add(new Point(row.getUpdateDate(), value(row.getProgress())));
+                points.add(new Point(row.getUpdateDate(), value(row.getProgress()), row.getStatus()));
             }
         }
         return points;
@@ -90,22 +100,65 @@ public final class CpmProgressSnapshots {
      */
     public static Snapshot snapshot(List<Point> points, CpmItem item,
                                     LocalDate from, LocalDate to, LocalDate today) {
+        Selection selection = select(points, item, from, to, today);
+        return new Snapshot(selection.value(), selection.kind(), selection.latestAt());
+    }
+
+    /** 状态与进度必须命中同一笔流水；旧 Point 没有 status 时按该笔进度归一化。 */
+    public static StateSnapshot stateSnapshot(List<Point> points, CpmItem item,
+                                              LocalDate from, LocalDate to, LocalDate today) {
+        Selection selection = select(points, item, from, to, today);
+        return new StateSnapshot(displaySnapshotState(selection.status(), selection.value(), item.getPlanStart()),
+                selection.kind(), selection.at());
+    }
+
+    private static String displaySnapshotState(String storedStatus, int progress, LocalDate currentStart) {
+        if (CpmConstants.STATUS_CANCELLED.equals(storedStatus) || progress >= 100) {
+            return CpmConstants.STATUS_CANCELLED.equals(storedStatus)
+                    ? CpmConstants.STATUS_CANCELLED : CpmConstants.STATUS_DONE;
+        }
+        if (progress > 0) {
+            return CpmConstants.STATUS_DOING;
+        }
+        if (CpmConstants.STATUS_TODO.equals(storedStatus)) {
+            return CpmConstants.STATUS_TODO;
+        }
+        return currentStart == null ? "plan" : CpmConstants.STATUS_TODO;
+    }
+
+    /** 台账与汇报共用的展示状态：取消优先，其余由同一快照的进度与排期推导。 */
+    public static String displayState(String storedStatus, Integer progress, LocalDate start) {
+        if (CpmConstants.STATUS_CANCELLED.equals(storedStatus)) {
+            return CpmConstants.STATUS_CANCELLED;
+        }
+        int value = progress == null ? 0 : progress;
+        if (value >= 100) {
+            return CpmConstants.STATUS_DONE;
+        }
+        if (start == null) {
+            return "plan";
+        }
+        return value > 0 ? CpmConstants.STATUS_DOING : CpmConstants.STATUS_TODO;
+    }
+
+    private static Selection select(List<Point> points, CpmItem item,
+                                    LocalDate from, LocalDate to, LocalDate today) {
         LocalDate latestAt = points.stream().map(Point::at).max(LocalDate::compareTo).orElse(null);
         if (to == null) {
-            return new Snapshot(value(item.getProgress()), LIVE, latestAt);
+            return new Selection(value(item.getProgress()), item.getStatus(), LIVE, latestAt, null);
         }
         if (to.isAfter(today)) {
-            return new Snapshot(value(item.getProgress()), FUTURE, latestAt);
+            return new Selection(value(item.getProgress()), item.getStatus(), FUTURE, latestAt, null);
         }
         if (points.isEmpty()) {
-            return new Snapshot(value(item.getProgress()), LEGACY, latestAt);
+            return new Selection(value(item.getProgress()), item.getStatus(), LEGACY, latestAt, null);
         }
         Point hit = latestAtOrBefore(points, to);
         if (hit == null) {
-            return new Snapshot(0, NOT_STARTED, latestAt);
+            return new Selection(0, null, NOT_STARTED, latestAt, null);
         }
         String kind = from != null && hit.at().isBefore(from) ? STALE : PERIOD;
-        return new Snapshot(hit.progress(), kind, latestAt);
+        return new Selection(hit.progress(), hit.status(), kind, latestAt, hit.at());
     }
 
     private static Point latestAtOrBefore(List<Point> points, LocalDate date) {

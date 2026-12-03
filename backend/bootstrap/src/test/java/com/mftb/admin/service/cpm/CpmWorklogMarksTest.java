@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -133,6 +134,32 @@ class CpmWorklogMarksTest {
         assertThat(vo.isFollowUp()).isTrue();
         assertThat(vo.isBlocked()).isTrue();
         assertThat(vo.getState()).isEqualTo(CpmConstants.STATUS_DOING);
+        verify(f.updateMapper).insert(argThat((CpmItemUpdate row) -> CpmConstants.STATUS_DOING.equals(row.getStatus())
+                && row.getProgress() == 50));
+    }
+
+    @Test
+    @DisplayName("取消状态写流水：历史周期可还原取消发生日")
+    void cancellationWritesStateTrail() {
+        Fixture f = new Fixture();
+        when(f.guard.requireOwnedItemForUpdate(1L, f.current)).thenReturn(f.item());
+        when(f.itemMapper.updateLedgerFields(anyLong(), anyLong(), anyInt(), any(), any(), any(), any(), any(),
+                anyBoolean(), anyBoolean(), any(), any(), anyBoolean(), any(), any(), any(), any(), any())).thenReturn(1);
+        CpmItem fresh = f.item();
+        fresh.setVersion(1);
+        fresh.setStatus(CpmConstants.STATUS_CANCELLED);
+        when(f.itemMapper.selectAliveById(1L)).thenReturn(fresh);
+        when(f.itemMapper.updateWorklogMarks(eq(1L), eq(7L), eq(1), eq(0), eq(0), isNull(), eq(1), eq("不再需要"), any()))
+                .thenReturn(1);
+
+        CpmWorklogDto.TaskForm form = new CpmWorklogDto.TaskForm();
+        form.setCancelled(true);
+        form.setCancelReason("不再需要");
+        CpmWorklogDto.TaskVO vo = f.service.updateTask(1L, form);
+
+        assertThat(vo.getState()).isEqualTo(CpmConstants.STATUS_CANCELLED);
+        verify(f.updateMapper).insert(argThat((CpmItemUpdate row) -> CpmConstants.STATUS_CANCELLED.equals(row.getStatus())
+                && row.getProgress() == 50));
     }
 
     @Test
@@ -216,8 +243,7 @@ class CpmWorklogMarksTest {
             when(guard.currentUser()).thenReturn(current);
             when(periods.today()).thenReturn(MON);
             when(workdays.load(anyLong(), any(), any())).thenReturn(new CpmWorkdays.Ledger(Map.of()));
-            service = new CpmWorklogService(mock(CpmWorklogGroupMapper.class), itemMapper, updateMapper, calendarMapper,
-                    workdays, guard, periods, meetingActions, mock(CpmEmployeeDirectory.class));
+            service = new CpmWorklogService(mock(CpmWorklogGroupMapper.class), itemMapper, updateMapper, calendarMapper,workdays, guard, periods, meetingActions, mock(CpmEmployeeDirectory.class));
         }
 
         CpmItem item() {

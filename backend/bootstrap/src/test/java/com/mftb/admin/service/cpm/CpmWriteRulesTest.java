@@ -13,6 +13,7 @@ import com.mftb.admin.constant.CpmConstants;
 import com.mftb.admin.dto.CpmDto;
 import com.mftb.admin.entity.CpmAiExtraction;
 import com.mftb.admin.entity.CpmItem;
+import com.mftb.admin.entity.CpmItemUpdate;
 import com.mftb.admin.entity.CpmPushRecord;
 import com.mftb.admin.entity.CpmRecognition;
 import com.mftb.admin.entity.CpmReport;
@@ -122,6 +123,40 @@ class CpmWriteRulesTest {
         assertThrows(BusinessException.class, () -> service.update(7L, form));
         // 冲突后不得再读回一份"看起来成功"的数据
         verify(itemMapper, never()).selectAliveById(anyLong());
+    }
+
+    @Test
+    @DisplayName("条目状态变更写流水：主表与历史轨迹同事务更新")
+    void statusUpdateWritesTrail() {
+        CpmItemMapper itemMapper = mock(CpmItemMapper.class);
+        CpmItemUpdateMapper updateMapper = mock(CpmItemUpdateMapper.class);
+        CpmTemplateService templateService = mock(CpmTemplateService.class);
+        when(templateService.enabledTemplates()).thenReturn(List.of());
+        CpmPeriods periods = mock(CpmPeriods.class);
+        LocalDate today = LocalDate.of(2026, 11, 27);
+        when(periods.today()).thenReturn(today);
+        CpmAccessGuard guard = mock(CpmAccessGuard.class);
+        when(guard.currentUser()).thenReturn(SELF);
+        when(guard.requireOwnedItem(7L, SELF)).thenReturn(item(7L, 3));
+        when(itemMapper.updateOwnedVersioned(anyLong(), anyLong(), anyInt(), any(), any(), any(),
+                any(), any(), any(), any(), any())).thenReturn(1);
+        CpmItem fresh = item(7L, 4);
+        fresh.setStatus(CpmConstants.STATUS_DONE);
+        fresh.setProgress(100);
+        when(itemMapper.selectAliveById(7L)).thenReturn(fresh);
+        CpmItemService service = new CpmItemService(itemMapper, updateMapper, mock(CpmRecognitionMapper.class),
+                mock(CpmTimeEntryService.class), templateService, periods, guard, mock(CpmRdmSyncService.class));
+
+        CpmDto.ItemForm form = new CpmDto.ItemForm();
+        form.setTitle("已完成的事");
+        form.setStatus(CpmConstants.STATUS_DONE);
+        service.update(7L, form);
+
+        ArgumentCaptor<CpmItemUpdate> captor = ArgumentCaptor.forClass(CpmItemUpdate.class);
+        verify(updateMapper).insert(captor.capture());
+        assertEquals(today, captor.getValue().getUpdateDate());
+        assertEquals(CpmConstants.STATUS_DONE, captor.getValue().getStatus());
+        assertEquals(100, captor.getValue().getProgress());
     }
 
     /* ==================== 审计列（真实 500 复盘） ==================== */

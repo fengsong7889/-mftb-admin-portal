@@ -7,7 +7,7 @@
  */
 import request from '@/api/request'
 import type { CpmRdmSyncVO } from '@/api/cpm'
-import type { GanttData, GanttGroup, GanttTask, PeriodProgressKind } from './worklogGanttModel'
+import type { GanttData, GanttGroup, GanttTask, PeriodProgressKind, TaskStatus } from './worklogGanttModel'
 import type { WorkReport as WorkReportShape } from './worklogReport'
 
 /**
@@ -21,7 +21,7 @@ import type { WorkReport as WorkReportShape } from './worklogReport'
  * 但里面的任务照常编辑——旧的日报流水条目不该在台账里凭空消失。
  */
 
-interface HistoryDTO { at: string; progress: number }
+interface HistoryDTO { at: string; progress: number; status?: TaskStatus }
 
 interface TaskDTO {
   id: number
@@ -34,6 +34,9 @@ interface TaskDTO {
   periodStartProgress?: number
   periodProgress?: number
   periodProgressKind?: PeriodProgressKind
+  /** 服务端按同一笔流水算出的周期期末状态；旧后端缺省时由视图层回退 */
+  periodState?: TaskStatus
+  periodStateAt?: string | null
   latestProgressAt?: string | null
   note?: string | null
   planType?: 'planned' | 'inserted'
@@ -110,9 +113,11 @@ function toTask(t: TaskDTO): GanttTask {
     periodStartProgress: t.periodStartProgress,
     periodProgress: t.periodProgress,
     periodProgressKind: t.periodProgressKind,
+    periodState: t.periodState,
+    periodStateAt: t.periodStateAt ?? null,
     latestProgressAt: t.latestProgressAt ?? null,
     note: t.note ?? '',
-    history: t.history?.map(h => ({ at: h.at, progress: h.progress })),
+    history: t.history?.map(h => ({ at: h.at, progress: h.progress, status: h.status })),
     planType: t.planType ?? 'planned',
     insertedAt: t.insertedAt ?? null,
     followUp: t.followUp ?? false,
@@ -239,10 +244,10 @@ export async function fetchLedgerArchive(query: LedgerQuery, cursorDate?: string
   }
 }
 
-export async function fetchTaskHistory(id: string): Promise<{ history: { at: string; progress: number }[]; truncated: boolean }> {
+export async function fetchTaskHistory(id: string): Promise<{ history: { at: string; progress: number; status?: TaskStatus }[]; truncated: boolean }> {
   const dto = await request.get<unknown, HistoryPageDTO>(`/cpm/worklog/tasks/${id}/history`)
   return {
-    history: (dto.history ?? []).map(h => ({ at: h.at, progress: h.progress })),
+    history: (dto.history ?? []).map(h => ({ at: h.at, progress: h.progress, status: h.status })),
     truncated: dto.truncated ?? false,
   }
 }

@@ -455,6 +455,27 @@ describe('P1 我的工作記錄（台账单一视图·真实契约）', () => {
     expect(popover.querySelector('.wg-snap__value b')?.textContent).toBe('50%')
   }, 30000)
 
+  it('历史周期状态读服务端周期快照，不跟随最新已完成状态', async () => {
+    const user = userEvent.setup()
+    const lastWeekStart = dayjs(today).subtract(1, 'week')
+    const lastWeekEnd = lastWeekStart.add(4, 'day')
+    ledgerStub.current = ledgerWith(ledgerRow({
+      start: lastWeekStart.format('YYYY-MM-DD'),
+      end: lastWeekEnd.format('YYYY-MM-DD'),
+      progress: 100,
+      state: 'done',
+      periodProgress: 50,
+      periodProgressKind: 'period',
+      periodState: 'doing',
+      periodStateAt: lastWeekEnd.format('YYYY-MM-DD'),
+    }))
+    const { container } = mount(<MemoryRouter><WorklogGantt /></MemoryRouter>)
+    await user.click(screen.getByText('上週'))
+
+    await waitFor(() => expect(container.querySelector('.wg-c--status')?.textContent).toContain('進行中'))
+    expect(container.querySelector('.wg-c--status')?.textContent).not.toContain('已完成')
+  }, 20000)
+
   it('进度滑块只在释放时提交一次，避免拖动期间连续写库', async () => {
     const user = userEvent.setup()
     ledgerStub.current = ledgerWith(ledgerRow({

@@ -95,6 +95,7 @@ public class CpmWorklogService {
     }
 
     /** 台账读取：默认只返回活动任务与最近 12 个月关闭任务，更早记录走归档游标。 */
+    @Transactional(rollbackFor = Exception.class)
     public CpmWorklogDto.LedgerVO ledger(String startStr, String endStr, String keyword,
                                          String status, String planType, Long groupId) {
         return ledgerForUser(guard.currentUser(), startStr, endStr, keyword, status, planType, groupId, true);
@@ -271,7 +272,8 @@ public class CpmWorklogService {
         int total = updateMapper.countByItem(id);
         CpmWorklogDto.HistoryPageVO vo = new CpmWorklogDto.HistoryPageVO();
         vo.setHistory(rows.stream().map(row -> new CpmWorklogDto.HistoryVO(
-                row.getUpdateDate().toString(), row.getProgress() == null ? 0 : row.getProgress())).toList());
+                row.getUpdateDate().toString(), row.getProgress() == null ? 0 : row.getProgress(),
+                row.getStatus())).toList());
         vo.setTruncated(total > rows.size());
         return vo;
     }
@@ -490,12 +492,17 @@ public class CpmWorklogService {
                 throw new BusinessException("記錄已被更新，請刷新後重試");
             }
         }
-        if (form.getProgress() != null && form.getProgress() != nullOrZero(item.getProgress())) {
-            CpmItem fresh = itemMapper.selectAliveById(id);
-            appendTrail(fresh, current);
-            if (fresh.getPlanStart() != null && !fresh.getPlanStart().equals(item.getWorkDate())) {
-                itemMapper.updateWorkDate(id, current.getId(), fresh.getPlanStart(), current.getUsername());
-            }
+        boolean progressChanged = form.getProgress() != null
+                && form.getProgress() != nullOrZero(item.getProgress());
+        // 取消是唯一不由进度推导的状态；状态变化也必须落流水，否则历史周期无法还原取消时点。
+        boolean cancellationChanged = Boolean.TRUE.equals(form.getCancelled());
+        CpmItem finalItem = itemMapper.selectAliveById(id);
+        if (progressChanged || cancellationChanged) {
+            appendTrail(finalItem, current);
+        }
+        if (progressChanged && finalItem.getPlanStart() != null
+                && !finalItem.getPlanStart().equals(item.getWorkDate())) {
+            itemMapper.updateWorkDate(id, current.getId(), finalItem.getPlanStart(), current.getUsername());
         }
         // 耗时单独一条 UPDATE：它不参与乐观锁，也不能因为改个小时数就把正文的 version 推高
         if (form.getHours() != null || Boolean.TRUE.equals(form.getHoursCleared())) {
@@ -504,7 +511,7 @@ public class CpmWorklogService {
             itemMapper.updateLedgerHours(id, current.getId(), target.getWorkHours(),
                     target.getWorkHours() == null, current.getName());
         }
-        return taskVO(itemMapper.selectAliveById(id),
+        return taskVO(finalItem,
                 workdays.load(current.getId(), start != null ? start : itemPeriodFrom(item),
                         currentPeriodAnchor().plusYears(1)), null, null, Map.of(), true);
     }
@@ -532,6 +539,7 @@ public class CpmWorklogService {
             throw new BusinessException("記錄已被更新，請刷新後重試");
         }
         CpmItem fresh = itemMapper.selectAliveById(id);
+        appendTrail(fresh, current);
         return taskVO(fresh, workdays.load(current.getId(), itemPeriodFrom(fresh),
                 currentPeriodAnchor().plusYears(1)), null, null, Map.of(), true);
     }
@@ -709,7 +717,8 @@ public class CpmWorklogService {
                 row.setItemId(item.getId());
                 row.setUpdateDate(at);
                 row.setProgress(clampProgress(h.getProgress()));
-                row.setStatus(statusOf(row.getProgress(), at));
+                row.setStatus(CpmConstants.ITEM_STATUSES.contains(h.getStatus())
+                        ? h.getStatus() : statusOf(row.getProgress(), at));
                 row.setCreatedBy(current.getName());
                 updateMapper.insert(row);
             }
@@ -785,7 +794,7 @@ public class CpmWorklogService {
     private void addSnapshotPoints(Map<Long, List<CpmWorklogDto.HistoryVO>> map, List<CpmItemUpdate> rows) {
         rows.forEach(row -> map.computeIfAbsent(row.getItemId(), k -> new ArrayList<>())
                 .add(new CpmWorklogDto.HistoryVO(row.getUpdateDate().toString(),
-                        row.getProgress() == null ? 0 : row.getProgress())));
+                        row.getProgress() == null ? 0 : row.getProgress(), row.getStatus())));
     }
 
     private CpmWorklogDto.GroupVO toGroupVO(CpmWorklogGroup group, List<CpmItem> tasks,
@@ -840,6 +849,10 @@ public class CpmWorklogService {
                 points, item, from, to, currentPeriodAnchor());
         vo.setPeriodProgress(snapshot.value());
         vo.setPeriodProgressKind(snapshot.kind());
+        CpmProgressSnapshots.StateSnapshot stateSnapshot = CpmProgressSnapshots.stateSnapshot(
+                points, item, from, to, currentPeriodAnchor());
+        vo.setPeriodState(stateSnapshot.state());
+        vo.setPeriodStateAt(stateSnapshot.at() == null ? null : stateSnapshot.at().toString());
         vo.setLatestProgressAt(snapshot.latestAt() == null ? null : snapshot.latestAt().toString());
         vo.setNote(item.getNoteHtml() == null ? "" : item.getNoteHtml());
         vo.setPlanType(item.getPlanType() == null ? CpmConstants.PLAN_TYPE_PLANNED : item.getPlanType());
@@ -867,7 +880,8 @@ public class CpmWorklogService {
         vo.setBlocked(one(item.getBlocked()) == 1);
         vo.setBlockedReason(item.getBlockedReason());
         vo.setCancelReason(item.getCancelReason());
-        vo.setState(stateOf(item.getStatus(), item.getProgress(), item.getPlanStart()));
+        vo.setState(CpmProgressSnapshots.displayState(
+                item.getStatus(), item.getProgress(), item.getPlanStart()));
         vo.setSourceType(item.getSourceType());
         vo.setSourceRef(item.getSourceRef());
         vo.setRdmSyncEnabled(item.getRdmSyncEnabled());
@@ -885,22 +899,24 @@ public class CpmWorklogService {
         int sumProgress = 0;
         int followUpCount = 0;
         int followUpProgress = 0;
+        boolean periodView = to != null && to.isBefore(currentPeriodAnchor());
         for (CpmWorklogDto.GroupVO group : vo.getGroups()) {
             for (CpmWorklogDto.TaskVO task : group.getTasks()) {
-                boolean inRange = from == null || (task.getStart() != null && task.getEnd() != null
+                boolean inRange = from == null || to == null || (task.getStart() != null && task.getEnd() != null
                         && task.getStart().compareTo(to.toString()) <= 0
                         && task.getEnd().compareTo(from.toString()) >= 0);
                 if (from != null && !inRange) {
                     continue;
                 }
                 total++;
+                String state = periodView && task.getPeriodState() != null ? task.getPeriodState() : task.getState();
                 // 已取消单独成数后直接跳出：把它算进 pending 会让一个人永远完不成自己的指标，
                 // 算进 hours 会让周报工时比实际投入一大截（两场被取消的会共 4 小时）
-                if (task.isCancelled()) {
+                if (CpmConstants.STATUS_CANCELLED.equals(state)) {
                     t.setCancelled(t.getCancelled() + 1);
                     continue;
                 }
-                int progress = task.getProgress();
+                int progress = periodView ? task.getPeriodProgress() : task.getProgress();
                 sumProgress += progress;
                 if (progress >= 100) {
                     t.setDone(t.getDone() + 1);
@@ -1104,6 +1120,13 @@ public class CpmWorklogService {
         int changed = itemMapper.markCancelledBySourceRefs(current.getId(), CpmConstants.SOURCE_MEETING,
                 cancelledRefs, current.getName());
         if (changed > 0) {
+            for (CpmItem item : imported) {
+                if (cancelledRefs.contains(item.getSourceRef())
+                        && !CpmConstants.STATUS_CANCELLED.equals(item.getStatus())) {
+                    item.setStatus(CpmConstants.STATUS_CANCELLED);
+                    appendTrail(item, current);
+                }
+            }
             log.info("台账会议对账: user={} 已将 {} 条导入条目改为已取消", current.getId(), changed);
         }
     }
@@ -1116,30 +1139,6 @@ public class CpmWorklogService {
             return CpmConstants.STATUS_TODO;
         }
         return progress > 0 ? CpmConstants.STATUS_DOING : CpmConstants.STATUS_TODO;
-    }
-
-    private static String stateOf(Integer progress, LocalDate start) {
-        return stateOf(null, progress, start);
-    }
-
-    /**
-     * 状态口径：已取消是唯一不由进度决定的档位。
-     *
-     * <p>storedStatus 只用来识别 cancelled；其余一律仍由进度与排期推导，不让存量的
-     * status 列与进度互相顶牛（那会重演「進行中 + 100%」这种自相矛盾的组合）。
-     */
-    private static String stateOf(String storedStatus, Integer progress, LocalDate start) {
-        if (CpmConstants.STATUS_CANCELLED.equals(storedStatus)) {
-            return CpmConstants.STATUS_CANCELLED;
-        }
-        int value = progress == null ? 0 : progress;
-        if (value >= 100) {
-            return CpmConstants.STATUS_DONE;
-        }
-        if (start == null) {
-            return "plan";
-        }
-        return value > 0 ? CpmConstants.STATUS_DOING : CpmConstants.STATUS_TODO;
     }
 
     /** 手工工时是否落在本次查询区间：有覆盖值时只判相交，不拆日（拆日就是编数字） */

@@ -154,12 +154,21 @@ public interface CpmItemMapper extends BaseMapper<CpmItem> {
             + "OR note_text LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!') </if>"
             + "<if test='status != null'>"
             + "<choose>"
+            + "<when test='rangeTo != null'>"
+            + "<choose>"
+            + "<when test='status.equals(\"done\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) >= 100 </when>"
+            + "<when test='status.equals(\"doing\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) &gt; 0 AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) &lt; 100 AND plan_start IS NOT NULL AND plan_end IS NOT NULL </when>"
+            + "<when test='status.equals(\"todo\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) = 0 AND plan_start IS NOT NULL AND plan_end IS NOT NULL </when>"
+            + "<when test='status.equals(\"plan\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND (plan_start IS NULL OR plan_end IS NULL) </when>"
+            + "<when test='status.equals(\"cancelled\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) = 'cancelled' </when>"
+            + "</choose></when>"
+            + "<otherwise>"
             + "<when test='status.equals(\"done\")'>AND status &lt;&gt; 'cancelled' AND progress >= 100 </when>"
             + "<when test='status.equals(\"doing\")'>AND status &lt;&gt; 'cancelled' AND progress > 0 AND progress &lt; 100 AND plan_start IS NOT NULL AND plan_end IS NOT NULL </when>"
             + "<when test='status.equals(\"todo\")'>AND status &lt;&gt; 'cancelled' AND progress = 0 AND plan_start IS NOT NULL AND plan_end IS NOT NULL </when>"
             + "<when test='status.equals(\"plan\")'>AND status &lt;&gt; 'cancelled' AND (plan_start IS NULL OR plan_end IS NULL) </when>"
             + "<when test='status.equals(\"cancelled\")'>AND status = 'cancelled' </when>"
-            + "</choose></if>"
+            + "</otherwise></choose></if>"
             + "<if test='planType != null'>"
             + "<choose>"
             + "<when test='planType.equals(\"follow\")'>AND follow_up = 1 </when>"
@@ -188,12 +197,21 @@ public interface CpmItemMapper extends BaseMapper<CpmItem> {
             + "OR note_text LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!') </if>"
             + "<if test='status != null'>"
             + "<choose>"
+            + "<when test='rangeTo != null'>"
+            + "<choose>"
+            + "<when test='status.equals(\"done\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) >= 100 </when>"
+            + "<when test='status.equals(\"doing\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) &gt; 0 AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) &lt; 100 AND plan_start IS NOT NULL AND plan_end IS NOT NULL </when>"
+            + "<when test='status.equals(\"todo\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND COALESCE((SELECT u.progress FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), progress) = 0 AND plan_start IS NOT NULL AND plan_end IS NOT NULL </when>"
+            + "<when test='status.equals(\"plan\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) &lt;&gt; 'cancelled' AND (plan_start IS NULL OR plan_end IS NULL) </when>"
+            + "<when test='status.equals(\"cancelled\")'>AND COALESCE((SELECT u.status FROM biz_cpm_item_update u WHERE u.item_id = biz_cpm_item.id AND u.update_date &lt;= #{rangeTo} ORDER BY u.update_date DESC, u.id DESC LIMIT 1), status) = 'cancelled' </when>"
+            + "</choose></when>"
+            + "<otherwise>"
             + "<when test='status.equals(\"done\")'>AND status &lt;&gt; 'cancelled' AND progress >= 100 </when>"
             + "<when test='status.equals(\"doing\")'>AND status &lt;&gt; 'cancelled' AND progress > 0 AND progress &lt; 100 AND plan_start IS NOT NULL AND plan_end IS NOT NULL </when>"
             + "<when test='status.equals(\"todo\")'>AND status &lt;&gt; 'cancelled' AND progress = 0 AND plan_start IS NOT NULL AND plan_end IS NOT NULL </when>"
             + "<when test='status.equals(\"plan\")'>AND status &lt;&gt; 'cancelled' AND (plan_start IS NULL OR plan_end IS NULL) </when>"
             + "<when test='status.equals(\"cancelled\")'>AND status = 'cancelled' </when>"
-            + "</choose></if>"
+            + "</otherwise></choose></if>"
             + "<if test='planType != null'>"
             + "<choose>"
             + "<when test='planType.equals(\"follow\")'>AND follow_up = 1 </when>"
@@ -379,11 +397,11 @@ public interface CpmItemMapper extends BaseMapper<CpmItem> {
                                   @Param("operator") String operator);
 
     /**
-     * 本人在指定来源上的条目（只取对账需要的三列）。
+     * 本人在指定来源上的条目（取对账与状态流水所需的 id/来源/状态/进度）。
      *
      * <p>不按 deleted 过滤以外的条件：对账要看到所有曾经导入过的会，包括已经排到未来或早已完成的。
      */
-    @Select("SELECT id, source_ref, status FROM biz_cpm_item "
+    @Select("SELECT id, source_ref, status, progress FROM biz_cpm_item "
             + "WHERE user_id = #{userId} AND source_type = #{sourceType} AND deleted = 0")
     List<CpmItem> listBySource(@Param("userId") long userId, @Param("sourceType") String sourceType);
 }
