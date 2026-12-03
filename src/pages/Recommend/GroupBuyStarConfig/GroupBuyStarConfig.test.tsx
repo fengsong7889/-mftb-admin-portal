@@ -92,15 +92,16 @@ describe('团购推广标题与策略命名统一', () => {
     expect(api.update).not.toHaveBeenCalled()
   })
 
-  it('商品轮询选项和盘活复苏复用相同的翻译键，不附加建议字样', async () => {
-    const revive = mount(`type=${AlgorithmType.HOT_REVIVE_AD}&tab=delivery`)
-    const reviveLabel = screen.getByRole('combobox', { name: 'recommend:merchantExposureLabel' }).closest('.ant-select')!.textContent!.trim()
-    revive.unmount()
+  it('商品与门店曝光策略复用相同的随机计算翻译键，不附加建议字样', async () => {
+    const store = mount(STORE)
+    const storeLabel = screen.getByRole('combobox', { name: 'recommend.starStore.strategyLabel' }).closest('.ant-select')!.textContent!.trim()
+    store.unmount()
     mount()
     const productLabel = strategySelect().closest('.ant-select')!.textContent!.trim()
-    expect(productLabel).toBe(reviveLabel.replace(':', '.'))
-    expect(productLabel).toBe('recommend.roundRobinCalc')
-    await choose('recommend.starProduct.strategyLabel', 'recommend.randomCalc')
+    expect(productLabel).toBe(storeLabel)
+    expect(productLabel).toBe('recommend.randomCalc')
+    // 锁定后不得把轮播口径暴露给用户（选项仅在已禁用的下拉里，不渲染即不可选）
+    expect(screen.queryByText('recommend.roundRobinCalc')).not.toBeInTheDocument()
     expect(screen.queryByText(/均衡輪播|（建議）/)).not.toBeInTheDocument()
   })
 })
@@ -114,8 +115,9 @@ describe('团购商品无敌星星真实读写', () => {
     expect(screen.getAllByRole('spinbutton')).toHaveLength(1)
     // 展示资格过滤（并行紧凑清单）为本次新增模块；总数 4
     expect(container.querySelectorAll('.algorithm-section')).toHaveLength(4)
-    expect(strategySelect().closest('.ant-select')).toHaveTextContent('recommend.roundRobinCalc')
-    expect(PRODUCT_STAR_PREVIEW_DEFAULTS).toEqual({ consistencyCheckInterval: 5, exposureStrategy: ProductExposureStrategy.ROUND_ROBIN })
+    expect(strategySelect().closest('.ant-select')).toHaveTextContent('recommend.randomCalc')
+    expect(strategySelect()).toBeDisabled()
+    expect(PRODUCT_STAR_PREVIEW_DEFAULTS).toEqual({ consistencyCheckInterval: 5, exposureStrategy: ProductExposureStrategy.RANDOM })
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
     expect(screen.queryByTestId('algorithm-merchant-status')).not.toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -132,7 +134,7 @@ describe('团购商品无敌星星真实读写', () => {
     const payload = api.create.mock.calls[0][0]
     expect(payload.algoType).toBe(AlgorithmType.INVINCIBLE_STAR)
     expect(payload.brand).toBe('flashBee')
-    expect(payload.params).toEqual({ schemaVersion: 1, applicableBusinessTypes: [2], targetType: 2, revision: 0, productRules: { consistencyCheckInterval: 5, exposureStrategy: 'roundRobin' } })
+    expect(payload.params).toEqual({ schemaVersion: 1, applicableBusinessTypes: [2], targetType: 2, revision: 0, productRules: { consistencyCheckInterval: 5, exposureStrategy: 'random' } })
     expect(payload).not.toHaveProperty('channel')
     await waitFor(() => expect(screen.getByLabelText('當前網址')).toHaveTextContent(`/promotion-algorithm?${PRODUCT}`))
   })
@@ -155,6 +157,16 @@ describe('团购商品无敌星星真实读写', () => {
     expect(api.update.mock.calls[0][0]).toBe(7)
     expect(api.update.mock.calls[0][1].params.revision).toBe(3)
     expect(api.update.mock.calls[0][1].params.targetType).toBe(2)
+  })
+
+  it('存量轮播记录只展示不可改，保存不得静默改写已存策略', async () => {
+    mount(`${PRODUCT}&id=7`)
+    await waitFor(() => expect(nameInput()).toHaveValue('既有商品算法'))
+    expect(strategySelect()).toBeDisabled()
+    expect(strategySelect().closest('.ant-select')).toHaveTextContent('recommend.roundRobinCalc')
+    await click(/common:save/)
+    await waitFor(() => expect(api.update).toHaveBeenCalledTimes(1))
+    expect(api.update.mock.calls[0][1].params.productRules.exposureStrategy).toBe('roundRobin')
   })
 
   it('并发冲突（409）禁止覆盖，转为加载失败并禁用保存', async () => {
@@ -185,12 +197,11 @@ describe('团购商品无敌星星真实读写', () => {
     expect(screen.getByText('張三')).toBeInTheDocument()
   })
 
-  it('策略切换更新摘要文案，资格说明指向团购业务系统', async () => {
+  it('策略锁定后摘要固定为随机口径，资格说明指向团购业务系统', async () => {
     mount()
     await waitFor(() => expect(screen.getByRole('button', { name: /common:save/ })).not.toBeDisabled())
     const summary = screen.getByLabelText('recommend.starProduct.strategySummaryAria')
-    expect(summary).toHaveTextContent('recommend.starProduct.roundRobinSummary')
-    await choose('recommend.starProduct.strategyLabel', 'recommend.randomCalc')
+    expect(strategySelect()).toBeDisabled()
     expect(summary).toHaveTextContent('recommend.starProduct.randomSummary')
     await act(async () => { fireEvent.click(screen.getByLabelText('recommend.starProduct.eligibilityHelpTitle')) })
     expect(await screen.findByText('recommend.starProduct.eligibilityHelp')).toBeInTheDocument()

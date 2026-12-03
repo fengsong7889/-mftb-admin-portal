@@ -17,9 +17,10 @@ export interface ProductStarPreviewValues {
   consistencyCheckInterval?: number | null
   exposureStrategy: StarExposureStrategyType
 }
+/** 商品型曝光合同口径固定随机计算：默认值即唯一可选值，表单字段同步禁用。 */
 export const PRODUCT_STAR_PREVIEW_DEFAULTS: ProductStarPreviewValues = {
   consistencyCheckInterval: STAR_INTERVAL.default,
-  exposureStrategy: StarExposureStrategy.ROUND_ROBIN,
+  exposureStrategy: StarExposureStrategy.RANDOM,
 }
 
 /** 门店版本化表单：statusOpen 合同锁定 true，曝光策略固定 random，与后端 AdStarAlgorithmParams 校验一致。 */

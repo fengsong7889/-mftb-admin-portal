@@ -86,8 +86,10 @@ export default function ProductStarSections({ readOnly, values }: { readOnly: bo
         { tone: 'warn', label: t('recommend.starProduct.commonBoundaryLabel'), body: t('recommend.starProduct.commonBoundaryBody') },
       ]} />}>
       <div className="group-buy-star-config__fields">
+        {/* 合同口径：商品型曝光固定随机计算，字段锁定不可修改（与门店 starStore 同口径）。
+            保留轮播选项只为存量记录渲染标签，禁用后无从切换。 */}
         <Form.Item name="exposureStrategy" label={t('recommend.starProduct.strategyLabel')} rules={[{ required: true, message: t('recommend.starProduct.strategyRequired') }]}>
-          <Select options={[
+          <Select disabled options={[
             { value: ProductExposureStrategy.ROUND_ROBIN, label: t('recommend.roundRobinCalc') },
             { value: ProductExposureStrategy.RANDOM, label: t('recommend.randomCalc') },
           ]} />
