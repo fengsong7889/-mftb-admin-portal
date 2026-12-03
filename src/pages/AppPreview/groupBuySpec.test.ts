@@ -72,16 +72,20 @@ describe('本轮口径调整标记（changed）', () => {
 })
 
 describe('外卖沉底口径已作废（note 画删除线而非删文本）', () => {
-  it('門店展示规则行保留作废标记，并新增不感兴趣门店隐藏规则', () => {
+  it('門店展示规则行保留作废标记，并新增不感兴趣门店及纯自取商家隐藏规则', () => {
     const row = DELIVERY_SPECS.find((s) => s.id === 18)!
     expect(row.note).toContain('沉底显示')
     expect(row.deprecated).toBe(true)
     expect(row.desc).toContain('7、被標記為白名單門店')
     expect(row.desc).toContain('8、用户设置为「不感兴趣」的门店')
     expect(row.desc).toContain('搜索结果不受限制')
-    expect(row.changed?.date).toBe('2026-11-24')
-    expect(row.changed?.text).toContain('第8点')
-    expect(row.history).toEqual([{ date: '2026-11-16', text: '删除了以下这句说明：' }])
+    expect(row.desc).toContain('9、纯自取的商家在瀑布流不展示')
+    expect(row.changed?.date).toBe('2026-12-03')
+    expect(row.changed?.text).toContain('第9点')
+    expect(row.history).toEqual([
+      { date: '2026-11-24', text: '新增第8点：不感兴趣门店对当前用户隐藏，解除后恢复展示，搜索结果不受限制。' },
+      { date: '2026-11-16', text: '删除了以下这句说明：' },
+    ])
   })
 
   it('四个外卖面板共用同一真源，作废标记一并生效', () => {
