@@ -115,7 +115,7 @@ interface LabelPricingInfo {
   actualCount?: number | null
 }
 
-export default function GoldenSignboardLabelPicker({ storeMode }: { storeMode?: boolean }) {
+export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }: { storeMode?: boolean; viewOrdersUrl?: string }) {
   const { t } = useTranslation('adSales')
   const { t: tr } = useTranslation()
   const WEEKDAY_LABELS = readWeekdayShort(t)
@@ -599,7 +599,7 @@ export default function GoldenSignboardLabelPicker({ storeMode }: { storeMode?: 
 
   const handleViewOrder = () => {
     setIsSuccessModalVisible(false)
-    navigate(`/promotion-order-manage?type=${encodeURIComponent('金字招牌')}&from=ad-sales`)
+    navigate(viewOrdersUrl || `/promotion-order-manage?type=${encodeURIComponent('金字招牌')}&from=ad-sales`)
   }
 
   const handleContinuePurchase = () => {

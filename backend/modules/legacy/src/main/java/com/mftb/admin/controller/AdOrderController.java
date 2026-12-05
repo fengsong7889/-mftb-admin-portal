@@ -3,6 +3,7 @@ package com.mftb.admin.controller;
 import com.mftb.admin.annotation.RequirePermission;
 import com.mftb.admin.common.Result;
 import com.mftb.admin.dto.AdOrderDetailVO;
+import com.mftb.admin.dto.AdOrderProductOptionVO;
 import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.PageResult;
 import com.mftb.admin.common.BusinessException;
@@ -15,6 +16,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * 推广广告订单接口（订单查询 + 退款）
@@ -47,9 +50,11 @@ public class AdOrderController {
             @RequestParam(required = false) String startDate,
             @RequestParam(required = false) String endDate,
             @RequestParam(required = false) Integer targetType,
-            @RequestParam(required = false) String productId) {
+            @RequestParam(required = false) String productId,
+            // 業務頻道範圍（廣告銷售入口 Tab 分流），前端傳逗號串如 "2,3"
+            @RequestParam(required = false) List<Integer> channels) {
         return Result.success(orderService.page(page, size, orderNo, algoType, groupCode, storeCode,
-                status, startDate, endDate, targetType, productId));
+                status, startDate, endDate, targetType, productId, channels));
     }
 
     /** 订单详情（含明细） */
@@ -57,6 +62,24 @@ public class AdOrderController {
     @RequirePermission(menu = "promotion-sales-config")
     public Result<AdOrderDetailVO> detail(@PathVariable String orderNo) {
         return Result.success(orderService.detail(orderNo));
+    }
+
+    /**
+     * 訂單列表「推廣商品」下拉候選（只读）。
+     * <p>路径必须比 {@code /{orderNo}} 更具体，Spring 才会把本路径判为字面量匹配而不是当成单号查详情。
+     */
+    @GetMapping("/product-options")
+    @RequirePermission(menu = "promotion-sales-config")
+    public Result<PageResult<AdOrderProductOptionVO>> productOptions(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "1") long page,
+            // 默认 30：下拉一次取满一屏搜索词，又不把全量商品灌进浏览器
+            @RequestParam(defaultValue = "30") long size,
+            @RequestParam(required = false) Integer algoType,
+            @RequestParam(required = false) String groupCode,
+            @RequestParam(required = false) String storeCode,
+            @RequestParam(required = false) List<Integer> channels) {
+        return Result.success(orderService.productOptions(keyword, page, size, algoType, groupCode, storeCode, channels));
     }
 
     /** 退款 */

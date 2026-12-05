@@ -2,6 +2,7 @@ import dayjs from 'dayjs'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { BIZ_CHANNEL } from '@/constants/bizChannel'
 import {
+  type AdOrderDetail, type AdOrderItem,
 } from '@/api/adPromotion'
 
 /* ---- 枚举 ---- */
@@ -47,6 +48,10 @@ export interface SlotPriceItem {
   discount: number   // 折扣，10=无折扣，8=8折
   actualPrice: number
   region?: number    // 所属商圈（无敌星星多商圈用）
+  /** 团购商品编号（商品订单才有；门店订单为空） */
+  productId?: string
+  /** 团购商品名称成交快照 */
+  productName?: string
 }
 
 /* ---- 推广数据接口 ---- */
@@ -61,6 +66,9 @@ export interface PromoRecord {
   impressions: number   // 曝光量
   clicks: number        // 点击量
   clickRate: number     // 点击率（百分比）
+  /** 商品维度（团购到店商品订单）：推广效果要能按商品看 */
+  productId?: string
+  productName?: string
 }
 
 /* ---- 時段推薦廣告：兩段式折扣彙總（時段折扣 → 購買天數檔位折扣） ---- */
@@ -211,6 +219,183 @@ export function getStageIndex(status: OrderStatus): number {
     case OrderStatus.REFUNDED: return 3
     default: return 0
   }
+}
+
+/** 商品可核销门店的视图形（与 AdSales 的 ProductStoreSummaryItem 结构一致，不跨页引入类型依赖） */
+export interface ApplicableStoreView {
+  id: string
+  name: string
+  groupCode?: string
+  groupName?: string
+}
+
+/** 详情页商品行视图：名称/编码/格子数/金额/在投数 + 可核销门店 */
+export interface DetailProductLine {
+  pid: string
+  name: string
+  cells: number
+  amount: number
+  active: number
+  stores: ApplicableStoreView[]
+}
+
+/**
+ * 团购到店商品订单的商品行。
+ * <p>
+ * 优先用后端聚合的 products（带商品-门店绑定表的全量适用门店）；后端未下发时按明细行回落聚合，
+ * 让旧响应也能看到本单推了哪些商品（门店留空，由展示组件给「未配置」缺省文案而不是谎称无商品）。
+ */
+export function toProductLines(detail: AdOrderDetail | null | undefined, items?: AdOrderItem[]): DetailProductLine[] {
+  if (!detail) return []
+  if (detail.products?.length) {
+    return detail.products.map(line => ({
+      pid: line.productId,
+      name: line.productName || line.productId,
+      cells: line.cellCount,
+      amount: line.amount ?? 0,
+      active: line.activeCount,
+      stores: (line.stores ?? []).map(store => ({
+        id: store.storeCode ?? '',
+        name: store.storeName || store.storeCode || '',
+        groupCode: store.groupCode ?? undefined,
+        groupName: store.groupName ?? undefined,
+      })),
+    }))
+  }
+  const rows = items ?? detail.items ?? []
+  const groups = new Map<string, DetailProductLine>()
+  rows.forEach(item => {
+    const pid = item.productId || detail.productId || ''
+    if (!pid) return
+    const line = groups.get(pid) ?? {
+      pid, name: item.productName || detail.productName || pid,
+      cells: 0, amount: 0, active: 0, stores: [],
+    }
+    line.cells += 1
+    line.amount = Math.round((line.amount + (item.salePrice ?? 0)) * 100) / 100
+    if (item.deliveryStatus !== 3) line.active += 1
+    groups.set(pid, line)
+  })
+  return [...groups.values()]
+}
+
+/** 商品詳情弹窗视图：ID/名稱/實付單價/適用集團門店 */
+export interface ProductInfoView {
+  pid: string
+  name: string
+  /** 實付單價 = 該商品實付分攤合計 ÷ 購買格子數 */
+  unitPrice: number
+  cells: number
+  amount: number
+  stores: ApplicableStoreView[]
+}
+
+/**
+ * 从详情响应里取单个商品的信息弹窗数据。
+ * <p>單價用「金額÷格子數」而不是某一行的折後價：多商品订单各格实付分摊后并不相等，
+ * 取单行会让人以为整件商品就值那个价。
+ */
+export function productInfoOf(detail: AdOrderDetail | null | undefined, pid: string): ProductInfoView | undefined {
+  const line = toProductLines(detail).find(l => l.pid === pid)
+  if (!line) return undefined
+  return {
+    pid: line.pid,
+    name: line.name,
+    cells: line.cells,
+    amount: line.amount,
+    unitPrice: line.cells > 0 ? Math.round((line.amount / line.cells) * 100) / 100 : 0,
+    stores: line.stores,
+  }
+}
+
+/* ---- 表格分组（rowSpan 合并口径）---- */
+
+/** 格子表：商圈内的商品分组（同一商品的多个时段行合并商品单元格） */
+export interface SlotProductGroup {
+  pid?: string
+  name?: string
+  rowCount: number
+  slots: SlotPriceItem[]
+}
+
+/** 格子表：商圈分组（商品订单用整行分组标题呈现，不再占一列反复贴同一个商圈标签） */
+export interface SlotRegionGroup {
+  region: number
+  /** 该商圈下的数据行数（各商品 rowCount 之和，不含分组标题行） */
+  rowCount: number
+  products: SlotProductGroup[]
+}
+
+/**
+ * 把某天的格子按「商圈 → 商品 → 时段」分组。
+ * <p>商圈放最外层：读者要看的是「这个商圈推了哪些商品、各商品覆盖了哪些时段」；
+ * 按商品分组会把同一个商圈拆散到每个商品块里重复出现，而商品名称是长文本，
+ * 反过来把商圈做成第二列又会让同一个商圈反复占位，所以商品订单的商圈走分组标题行、不占列。
+ * <p>门店订单没有商品归属，每个商圈退化成一个商品组（pid 为空），仍按商圈列 rowSpan 呈现。
+ */
+export function groupSlotRowsByRegion(slots: SlotPriceItem[], defaultRegion: number): SlotRegionGroup[] {
+  const regionGroups: SlotRegionGroup[] = []
+  const byRegion = new Map<number, SlotRegionGroup>()
+  slots.forEach(sp => {
+    const region = sp.region ?? defaultRegion
+    let regionGroup = byRegion.get(region)
+    if (!regionGroup) {
+      regionGroup = { region, rowCount: 0, products: [] }
+      byRegion.set(region, regionGroup)
+      regionGroups.push(regionGroup)
+    }
+    const pid = sp.productId || undefined
+    let product = regionGroup.products.find(p => p.pid === pid)
+    if (!product) {
+      product = { pid, name: sp.productName || pid, rowCount: 0, slots: [] }
+      regionGroup.products.push(product)
+    }
+    product.slots.push(sp)
+    product.rowCount += 1
+    regionGroup.rowCount += 1
+  })
+  return regionGroups
+}
+
+/** 推广数据表：时段行合并 */
+export interface PromoSlotGroup { slot: string; recs: PromoRecord[] }
+/** 推广数据表：商圈内的商品分组（同一商品的多个时段行合并商品单元格） */
+export interface PromoProductGroup { pid?: string; name?: string; rowCount: number; slotGroups: PromoSlotGroup[] }
+/** 推广数据表：商圈分组（第一列，整块 rowSpan） */
+export interface PromoRegionGroup { region: string; rowCount: number; products: PromoProductGroup[] }
+
+/**
+ * 把某天的推广记录按「商圈 → 商品 → 时段」分组。
+ * <p>列序与「購買商圈時段與價格」表一致（商圈在前、商品在后），两张表同一个阅读入口就不能两套层级；
+ * 三层都要 rowCount，否则 rowSpan 会把上一组的行算进下一组，表格错位。
+ */
+export function groupPromoRowsByRegion(recs: PromoRecord[], fullDayLabel: string): PromoRegionGroup[] {
+  const regionGroups: PromoRegionGroup[] = []
+  const byRegion = new Map<string, PromoRegionGroup>()
+  recs.forEach(rec => {
+    let regionGroup = byRegion.get(rec.region)
+    if (!regionGroup) {
+      regionGroup = { region: rec.region, rowCount: 0, products: [] }
+      byRegion.set(rec.region, regionGroup)
+      regionGroups.push(regionGroup)
+    }
+    const pid = rec.productId || undefined
+    let product = regionGroup.products.find(p => p.pid === pid)
+    if (!product) {
+      product = { pid, name: rec.productName || pid, rowCount: 0, slotGroups: [] }
+      regionGroup.products.push(product)
+    }
+    const slotName = rec.slot || fullDayLabel
+    let slotGroup = product.slotGroups.find(s => s.slot === slotName)
+    if (!slotGroup) {
+      slotGroup = { slot: slotName, recs: [] }
+      product.slotGroups.push(slotGroup)
+    }
+    slotGroup.recs.push(rec)
+    product.rowCount += 1
+    regionGroup.rowCount += 1
+  })
+  return regionGroups
 }
 
 export function getStageTime(status: OrderStatus, stageIdx: number, order: OrderItem): string {

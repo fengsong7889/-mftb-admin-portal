@@ -498,6 +498,11 @@ export interface AdOrder {
   productName?: string
   /** 商品子行數量（多商品訂單≥2；單商品/門店訂單為 null） */
   productCount?: number | null
+  /**
+   * 逐商品摘要（僅訂單列表的團購商品訂單下發）。
+   * 多商品訂單主表商品列為空，沒有這個欄位列表就無法還原本單推了哪些商品。
+   */
+  productSummaries?: AdOrderProductSummary[] | null
   bdEmpId?: string
   /** 下单人类型: 1=商家 2=业务人员 */
   operatorType?: number
@@ -565,6 +570,52 @@ export interface AdOrderItem {
 /** 訂單詳情（含明細） */
 export interface AdOrderDetail extends AdOrder {
   items: AdOrderItem[]
+  /** 推廣商品行（僅商品訂單）：按商品歸屬匯總格子數/金額與可核銷門店 */
+  products?: AdOrderProductLine[]
+}
+
+/** 訂單詳情裡的推廣商品行 */
+export interface AdOrderProductLine {
+  productId: string
+  /** 商品名稱成交快照（目錄改名不追改） */
+  productName?: string | null
+  /** 購買格子數 */
+  cellCount: number
+  /** 該商品實付分攤金額合計 */
+  amount?: number | null
+  /** 仍在投放的格子數（已退款行不計） */
+  activeCount: number
+  /** 可售（核銷）門店全量，與購買頁同口徑；跨集團商品的門店分屬多個集團 */
+  stores?: AdOrderStoreRef[]
+}
+
+/** 商品可核銷門店引用（對齊後端 GroupbuyProductVO.StoreRef） */
+export interface AdOrderStoreRef {
+  storeCode?: string | null
+  storeName?: string | null
+  groupCode?: string | null
+  groupName?: string | null
+}
+
+/**
+ * 訂單列表的逐商品摘要（對齊後端 AdOrderVO.ProductSummary）。
+ * <p>不帶 cellCount/amount：列表只用於展示，部分退款的逐格重算裁決只認詳情。
+ */
+export interface AdOrderProductSummary {
+  productId: string
+  /** 商品名稱成交快照（目錄改名不追改） */
+  productName?: string | null
+  /**
+   * 當前適用門店（商品-門店綁定表，非成交時範圍快照）。
+   * <p>null=目錄已查不到該商品（適用範圍不可用）；[]=商品存在但未配綁定。兩者不能合一。
+   */
+  stores?: AdOrderStoreRef[] | null
+}
+
+/** 訂單列表「推廣商品」下拉候選（來源為可見訂單的商品快照，非當前目錄） */
+export interface AdOrderProductOption {
+  productId: string
+  productName?: string | null
 }
 
 /** 訂單查詢參數 */
@@ -574,11 +625,17 @@ export interface AdOrderQuery {
   orderNo?: string
   algoType?: number
   groupCode?: string
+  /** 門店：匹配訂單自身門店或商品適用門店（團購到店商品訂單不選門店） */
   storeCode?: string
   /** 推廣對象篩選: 1=門店 2=商品 */
   targetType?: number
-  /** 商品編碼精確匹配（商品訂單） */
+  /** 商品編碼精確匹配（商品訂單：主表快照與明細行歸屬任一命中） */
   productId?: string
+  /**
+   * 業務頻道範圍（廣告銷售入口 Tab 分流），逗號串如 "2,3"。
+   * 含美食外賣(2) 時後端一併放行頻道為空的存量單。
+   */
+  channels?: string
   status?: number
   /** 下單時間起 YYYY-MM-DD */
   startDate?: string
@@ -589,6 +646,32 @@ export interface AdOrderQuery {
 /** 訂單分頁查詢 */
 export function fetchAdOrders(params: AdOrderQuery) {
   return request.get<unknown, AdPageResult<AdOrder>>('/ad/orders', { params, ...SILENT })
+}
+
+/** 商品候選查詢參數（只供訂單列表的「推廣商品」下拉） */
+export interface AdOrderProductOptionQuery {
+  /** 商品編號/名稱模糊匹配（都支持：歷史單可能只记得其中一个） */
+  keyword?: string
+  page?: number
+  /** 預設 30，後端上限 50 */
+  size?: number
+  algoType?: number
+  groupCode?: string
+  storeCode?: string
+  /** 業務頻道範圍，與列表同一入口分流（逗號串如 "4"） */
+  channels?: string
+}
+
+/**
+ * 訂單列表「推廣商品」候選：取可見訂單的商品快照，不是团购目录。
+ * <p>不能用目录接口充：目录里已下架/已删除的商品仍大量存在于历史订单，按目录候选
+ * 会让用户根本选不到要找的那个商品。
+ */
+export function fetchAdOrderProductOptions(params: AdOrderProductOptionQuery) {
+  return request.get<unknown, AdPageResult<AdOrderProductOption>>('/ad/orders/product-options', {
+    params,
+    ...SILENT,
+  })
 }
 
 /** 訂單詳情（含明細） */

@@ -20,7 +20,7 @@ import { readWeekdayShort } from '../_shared/ad-promotion/weekdayLabels'
 
 // algorithm/store/BD options from backend
 
-export default function NewStoreDayPicker({ storeMode }: { storeMode?: boolean }) {
+export default function NewStoreDayPicker({ storeMode, viewOrdersUrl }: { storeMode?: boolean; viewOrdersUrl?: string }) {
   const { t } = useTranslation('adSales')
   const WEEKDAY_LABELS = readWeekdayShort(t)
   const navigate = useNavigate()
@@ -209,7 +209,7 @@ export default function NewStoreDayPicker({ storeMode }: { storeMode?: boolean }
 
   const handleViewOrder = () => {
     setIsSuccessModalVisible(false)
-    navigate(`/promotion-order-manage?type=${encodeURIComponent('新店廣告')}&from=ad-sales`)
+    navigate(viewOrdersUrl || `/promotion-order-manage?type=${encodeURIComponent('新店廣告')}&from=ad-sales`)
   }
   const handleContinuePurchase = () => { setIsSuccessModalVisible(false); message.success(t('continueSelectDays')) }
 

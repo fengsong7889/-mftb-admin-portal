@@ -29,7 +29,7 @@ const GIFT_AD_TYPE_TRAFFIC = 'traffic_ad'
  * 佈局與金字招牌/人氣商家購買頁保持一致：
  * 查詢區（品牌/算法/門店/歸屬BD）→ 空狀態 → 左側選擇流量包 + 右側當前所選與訂單結算 → 確認訂單彈窗
  */
-export default function TrafficPackagePicker({ storeMode }: { storeMode?: boolean }) {
+export default function TrafficPackagePicker({ storeMode, viewOrdersUrl }: { storeMode?: boolean; viewOrdersUrl?: string }) {
   const { t } = useTranslation('adSales')
   const navigate = useNavigate()
   // 僅展示啟用中的頻道定價（停用頻道停止售賣）：真值來自後端 biz_ad_pricing_traffic
@@ -319,7 +319,7 @@ export default function TrafficPackagePicker({ storeMode }: { storeMode?: boolea
     if (payableAmount > 0) setMerchantBalance(prev => (prev == null ? null : Math.round((prev - payableAmount) * 100) / 100))
     setConfirmOpen(false)
     message.success(t('trafficOrderSuccess'))
-    navigate('/promotion-order-manage?type=投流廣告&from=ad-sales')
+    navigate(viewOrdersUrl || '/promotion-order-manage?type=投流廣告&from=ad-sales')
   }
 
   /* ── 檔位卡片 ── */

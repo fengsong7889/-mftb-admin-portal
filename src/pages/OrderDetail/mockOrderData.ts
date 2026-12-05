@@ -28,6 +28,8 @@ function genInvincibleStarPromoData(regionName: string, slots: SlotPriceItem[]):
         date, region: slotRegion,
         waterfallName: WATERFALL_NAMES[i % WATERFALL_NAMES.length],
         position: (i % 5) + 1, slot: sp.slot,
+        // 商品維度：團購到店商品單的推廣效果要能按商品看，門店單没有歸屬自然為空
+        productId: sp.productId, productName: sp.productName,
         impressions: imp, clicks: clk,
         clickRate: +((clk / imp) * 100).toFixed(1),
       })
@@ -166,6 +168,9 @@ export function toDetailOrder(
       discount,
       actualPrice: Math.round(afterSlot * 100) / 100,
       region: item.region,
+      // 商品訂單的格子要帶商品歸屬：列表每行=商品×商圈×時段，商品名還能點開看核銷門店
+      productId: item.productId ?? undefined,
+      productName: item.productName ?? undefined,
     }
   })
   const regions = vo.regions && vo.regions.length > 0 ? vo.regions : Array.from(new Set(vo.items.map(i => i.region).filter(Boolean)))
@@ -190,8 +195,29 @@ export function toDetailOrder(
       finalSubtotal,
     }
   }
-  // TODO: 對接推廣效果統計 API；當前時段推薦用 mock 過渡，其他類型仍為空
+  // TODO: 對接推廣效果統計 API；在回流落地前，星星/盤活/時段推薦用 mock 過渡，其餘類型仍為空
   const mappedStatus = mapAdStatus(vo.status)
+  /**
+   * 無敵星星/盤活復甦的推廣數據：至今没有任何效果回流接口，按既定约定先用 mock 填充。
+   * 此前只有時段推薦(16)走了这套过渡逻辑，真实入库的星星单详情永远是零值 + 「暫無推廣數據」，
+   * 「已推廣完成」恰恰是最该看到效果的狀態。
+   * 只统计已过去的投放日：未到期的格子还没曝光，不能提前给数据（待推廣因此仍为空）。
+   */
+  const deliveredSlots = slotPrices.filter(sp => sp.date <= dayjs().format('YYYY-MM-DD'))
+  const promoRegionName = REGION_LABEL_KEY[(Array.isArray(regions) ? regions[0] : regions) as number]
+    ? i18n.t(REGION_LABEL_KEY[(Array.isArray(regions) ? regions[0] : regions) as number]) : '-'
+  const showsPromoData = mappedStatus === OrderStatus.PROMOTING
+    || mappedStatus === OrderStatus.PROMOTED
+    || mappedStatus === OrderStatus.REFUNDED
+  const starOrRevive = vo.algoType === 1 || vo.algoType === 3
+  const apiPromoData = vo.algoType === 16
+    ? (mappedStatus === OrderStatus.PROMOTING || mappedStatus === OrderStatus.PROMOTED
+      ? genTimeSlotPromoData(vo.items) : undefined)
+    : (starOrRevive && showsPromoData && deliveredSlots.length > 0)
+      ? (vo.algoType === 3
+        ? genRevivePromoData(promoRegionName, deliveredSlots)
+        : genInvincibleStarPromoData(promoRegionName, deliveredSlots))
+      : undefined
   return {
     id: vo.orderNo,
     orderNo: vo.orderNo,
@@ -230,9 +256,7 @@ export function toDetailOrder(
     labelDates: vo.labelDates?.map(ld => ({ label: ld.label, scenario: ld.scenario, dates: ld.dates })),
     giftDays: vo.giftDays ?? 0,
     giftAmount: vo.giftAmount ?? 0,
-    promoData: vo.algoType === 16 && (mappedStatus === OrderStatus.PROMOTING || mappedStatus === OrderStatus.PROMOTED)
-      ? genTimeSlotPromoData(vo.items)
-      : undefined,
+    promoData: apiPromoData,
     source: 'api',
   }
 }

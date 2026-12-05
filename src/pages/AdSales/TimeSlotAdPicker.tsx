@@ -72,7 +72,7 @@ interface CartEntry {
   discount: number | null
 }
 
-export default function TimeSlotAdPicker() {
+export default function TimeSlotAdPicker({ viewOrdersUrl }: { viewOrdersUrl?: string }) {
   const navigate = useNavigate()
 
   /* ── 頂部搜索 ── */
@@ -657,7 +657,7 @@ export default function TimeSlotAdPicker() {
       <Modal
         title="購買成功" open={successOpen} onCancel={() => setSuccessOpen(false)}
         footer={[
-          <Button key="view" type="primary" onClick={() => { setSuccessOpen(false); navigate(`/promotion-order-manage?type=${encodeURIComponent('時段推薦廣告')}&from=ad-sales`) }}>查看訂單</Button>,
+          <Button key="view" type="primary" onClick={() => { setSuccessOpen(false); navigate(viewOrdersUrl || `/promotion-order-manage?type=${encodeURIComponent('時段推薦廣告')}&from=ad-sales`) }}>查看訂單</Button>,
           <Button key="close" onClick={() => setSuccessOpen(false)}>關閉</Button>,
         ]}
       >

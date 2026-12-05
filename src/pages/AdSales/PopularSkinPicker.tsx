@@ -228,7 +228,7 @@ const SKIN_COLOR_PALETTE = [
   { borderColor: '#FAAD14', tagBg: 'linear-gradient(135deg, #FAAD14, #FFC53D)' },
 ]
 
-export default function PopularSkinPicker({ storeMode }: { storeMode?: boolean }) {
+export default function PopularSkinPicker({ storeMode, viewOrdersUrl }: { storeMode?: boolean; viewOrdersUrl?: string }) {
   const { t } = useTranslation('adSales')
   const { t: tr } = useTranslation() // 默認 translation 命名空間，用於 recommend.popularSkin.* 鍵
   const WEEKDAY_LABELS = readWeekdayShort(t)
@@ -768,7 +768,7 @@ export default function PopularSkinPicker({ storeMode }: { storeMode?: boolean }
   }
   const handleViewOrder = () => {
     setIsSuccessModalVisible(false)
-    navigate(`/promotion-order-manage?type=${encodeURIComponent('人氣商家')}&from=ad-sales`)
+    navigate(viewOrdersUrl || `/promotion-order-manage?type=${encodeURIComponent('人氣商家')}&from=ad-sales`)
   }
   const handleContinuePurchase = () => {
     setIsSuccessModalVisible(false)

@@ -4,12 +4,9 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.dto.AdOrderDetailVO;
+import com.mftb.admin.dto.AdOrderProductOptionVO;
 import com.mftb.admin.dto.AdOrderVO;
-import com.mftb.admin.dto.AdPricingHotVO;
-import com.mftb.admin.dto.AdPricingReviveVO;
-import com.mftb.admin.dto.AdPricingSignboardVO;
-import com.mftb.admin.dto.AdPricingTimeSlotVO;
-import com.mftb.admin.dto.AdPricingStarVO;
+import com.mftb.admin.dto.GroupbuyProductVO;
 import com.mftb.admin.dto.PageResult;
 import com.mftb.admin.entity.AdOrder;
 import com.mftb.admin.entity.AdOrderItemHot;
@@ -44,11 +41,8 @@ import com.mftb.admin.mapper.BizStoreMapper;
 import com.mftb.admin.mapper.FinDetailMapper;
 import com.mftb.admin.service.AdCellQuotaService;
 import com.mftb.admin.service.AdOrderService;
-import com.mftb.admin.service.AdPricingHotService;
-import com.mftb.admin.service.AdPricingReviveService;
-import com.mftb.admin.service.AdPricingSignboardService;
-import com.mftb.admin.service.AdPricingTimeSlotService;
-import com.mftb.admin.service.AdPricingStarService;
+import com.mftb.admin.service.GroupbuyCatalogService;
+import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.service.DataScopeService;
 import com.mftb.admin.service.FinAccountService;
 import com.mftb.admin.service.FinWriteChainService;
@@ -84,6 +78,37 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdOrderServiceImpl implements AdOrderService {
 
+    /** 業務頻道：美食外賣（频道为空的存量单也归此频道，与前端 mapAdChannel 缺省一致） */
+    private static final int CHANNEL_DELIVERY = 2;
+
+    /**
+     * 商品适用门店命中子查询（团购到店商品订单不选门店，核销范围挂在商品-门店绑定表上）。
+     * <p>表名/列名均为常量，门店编码走 {0} 参数绑定；绑定表无逻辑删除列，商品与门店自身要过滤已删除。
+     */
+    private static final String APPLIED_STORE_SQL =
+            "SELECT 1 FROM biz_ad_order_item_star gi"
+                    + " JOIN biz_groupbuy_product gp ON gp.product_code = gi.product_id AND gp.deleted = 0"
+                    + " JOIN biz_groupbuy_product_store ps ON ps.product_id = gp.id"
+                    + " JOIN biz_store st ON st.id = ps.store_id AND st.deleted = 0"
+                    + " WHERE gi.order_id = biz_ad_order.id AND gi.deleted = 0 AND st.store_code = {0}";
+
+    /** 订单含该商品（主表快照以外的明细行归属），商品筛选与联合筛选共用 */
+    private static final String ITEM_PRODUCT_SQL =
+            "SELECT 1 FROM biz_ad_order_item_star gi WHERE gi.order_id = biz_ad_order.id"
+                    + " AND gi.product_id = {0} AND gi.deleted = 0";
+
+    /**
+     * 商品当前绑定了该门店（纯目录侧条件，商品编码与门店编码都是入参）。
+     * <p>与 {@link #APPLIED_STORE_SQL} 的区分：后者回答「本单有没有任一商品适用该店」，
+     * 商品＋門店同时筛选时必须把商品锁定到同一个，否则会用同单另一商品的门店算命中。
+     * 不关联明细行，存量单明细无商品归属时仍能回退主表快照命中。
+     */
+    private static final String PRODUCT_STORE_BOUND_SQL =
+            "SELECT 1 FROM biz_groupbuy_product gp"
+                    + " JOIN biz_groupbuy_product_store ps ON ps.product_id = gp.id"
+                    + " JOIN biz_store st ON st.id = ps.store_id AND st.deleted = 0"
+                    + " WHERE gp.product_code = {0} AND gp.deleted = 0 AND st.store_code = {1}";
+
     private final AdOrderMapper orderMapper;
     private final AdOrderItemStarMapper itemMapper;
     private final AdCellQuotaService cellQuotaService;
@@ -99,22 +124,20 @@ public class AdOrderServiceImpl implements AdOrderService {
     private final AdPricingSignboardMapper signboardPricingMapper;
     private final AdPricingTrafficMapper trafficPricingMapper;
     private final FinDetailMapper finDetailMapper;
-    private final AdPricingStarService pricingService;
-    private final AdPricingReviveService revivePricingService;
-    private final AdPricingHotService hotPricingService;
-    private final AdPricingSignboardService signboardPricingService;
-    private final AdPricingTimeSlotService timeSlotPricingService;
     private final FinAccountService accountService;
     private final FinWriteChainService finWriteChainService;
     private final BizSeqService bizSeqService;
     private final OperatorResolver operatorResolver;
     private final DataScopeService dataScopeService;
     private final BizStoreMapper storeMapper;
+    /** 商品适用门店真源（团购商品-门店绑定表），订单详情的推广商品核销范围依赖它 */
+    private final GroupbuyCatalogService groupbuyCatalogService;
 
     @Override
     public PageResult<AdOrderVO> page(long page, long size, String orderNo, Integer algoType,
                                       String groupCode, String storeCode, Integer status,
-                                      String startDate, String endDate, Integer targetType, String productId) {
+                                      String startDate, String endDate, Integer targetType, String productId,
+                                      List<Integer> channels) {
         page = PageResult.normalizePage(page);
         size = PageResult.normalizeSize(size);
         LambdaQueryWrapper<AdOrder> wrapper = new LambdaQueryWrapper<>();
@@ -129,15 +152,42 @@ public class AdOrderServiceImpl implements AdOrderService {
         if (StringUtils.hasText(orderNo)) wrapper.like(AdOrder::getOrderNo, orderNo);
         if (algoType != null) wrapper.eq(AdOrder::getAlgoType, algoType);
         if (StringUtils.hasText(groupCode)) wrapper.eq(AdOrder::getGroupCode, groupCode);
-        if (StringUtils.hasText(storeCode)) wrapper.eq(AdOrder::getStoreCode, storeCode);
-        // 推广对象/商品筛选在 SQL 分页前进行；存量订单 target_type 默认 1=门店
-        if (targetType != null) wrapper.eq(AdOrder::getTargetType, targetType);
-        if (StringUtils.hasText(productId)) {
-            String pid = productId.trim();
+        // 門店筛选口径：订单自身门店 OR 商品适用门店。团购到店商品订单不选门店（开发库 2 笔
+        // channel=4 商品单的 store_code 全空），只比 store_code 会使「按門店找订单」在商品单上永远为空。
+        boolean hasStore = StringUtils.hasText(storeCode);
+        boolean hasProduct = StringUtils.hasText(productId);
+        String shopCode = hasStore ? storeCode.trim() : null;
+        String productCode = hasProduct ? productId.trim() : null;
+        if (hasStore && hasProduct) {
+            // 两个条件必须落在同一个商品上：先要求本单含该商品（主表快照或明细归属），
+            // 再要求「该商品」绑定该门店；分成两条独立 EXISTS 会拼出「商品A + 商品B的门店」假命中
+            wrapper.and(w -> w.eq(AdOrder::getProductId, productCode).or().exists(ITEM_PRODUCT_SQL, productCode));
+            wrapper.exists(PRODUCT_STORE_BOUND_SQL, productCode, shopCode);
+        } else if (hasStore) {
+            wrapper.and(w -> w.eq(AdOrder::getStoreCode, shopCode).or().exists(APPLIED_STORE_SQL, shopCode));
+        } else if (hasProduct) {
             // 多商品订单主表商品列为空，商品筛选必须同时匹配明细行商品归属列（EXISTS 参数化，不拼接）
-            wrapper.and(w -> w.eq(AdOrder::getProductId, pid)
-                    .or().exists("SELECT 1 FROM biz_ad_order_item_star gi WHERE gi.order_id = biz_ad_order.id"
-                            + " AND gi.product_id = {0} AND gi.deleted = 0", pid));
+            wrapper.and(w -> w.eq(AdOrder::getProductId, productCode).or().exists(ITEM_PRODUCT_SQL, productCode));
+        }
+        // 業務頻道分流：广告销售两个 Tab 进入的订单列表只看本 Tab 的频道。
+        // 频道为空的存量单（早期入库未写 channel）按「美食外賣」归属，与前端 mapAdChannel 缺省一致，
+        // 否则这些单在两个 Tab 都会消失。
+        if (channels != null && !channels.isEmpty()) {
+            List<Integer> scope = channels;
+            wrapper.and(w -> {
+                w.in(AdOrder::getChannel, scope);
+                if (scope.contains(CHANNEL_DELIVERY)) {
+                    w.or().isNull(AdOrder::getChannel);
+                }
+            });
+        }
+        // 推广对象/商品筛选在 SQL 分页前进行。
+        // target_type 为 NULL 的存量单在展示上已归为 1=門店推廣（AdOrderVO.from），筛选必须同样
+        // 放行 NULL，否则列表显示「門店推廣」的单反而筛不出来。
+        if (Integer.valueOf(1).equals(targetType)) {
+            wrapper.and(w -> w.eq(AdOrder::getTargetType, 1).or().isNull(AdOrder::getTargetType));
+        } else if (targetType != null) {
+            wrapper.eq(AdOrder::getTargetType, targetType);
         }
         if (status != null) wrapper.eq(AdOrder::getStatus, status);
         if (StringUtils.hasText(startDate)) wrapper.ge(AdOrder::getOrderTime, LocalDate.parse(startDate).atStartOfDay());
@@ -148,7 +198,7 @@ public class AdOrderServiceImpl implements AdOrderService {
         List<AdOrderVO> records = result.getRecords().stream()
                 .map(AdOrderVO::from)
                 .toList();
-        fillSummaries(records);
+        fillSummaries(records, true);
         // 动态计算订单真实状态（基于当前时间 + 订单明细的日期/时段）
         for (AdOrderVO vo : records) {
             vo.setStatus(computeEffectiveStatus(vo));
@@ -220,7 +270,97 @@ public class AdOrderServiceImpl implements AdOrderService {
                 vo.getItems().add(vi);
             });
         }
+        fillProductLines(order, vo);
         return vo;
+    }
+
+    /**
+     * 商品订单（target_type=2）的商品行聚合：商品名/格子数/实付金额取明细成交快照
+     * （目录改名不影响），可售门店取商品-门店绑定表全量（含跨集团）。
+     * <p>目录里已删除的商品仍保留行、门店留空：否则用户会以为本单没推这个商品。
+     */
+    private void fillProductLines(AdOrder order, AdOrderDetailVO vo) {
+        if (!Integer.valueOf(2).equals(order.getTargetType()) || vo.getItems().isEmpty()) {
+            return;
+        }
+        Map<String, AdOrderDetailVO.ProductLine> lines = new LinkedHashMap<>();
+        for (AdOrderDetailVO.Item item : vo.getItems()) {
+            String pid = item.getProductId();
+            if (!StringUtils.hasText(pid)) {
+                continue;
+            }
+            AdOrderDetailVO.ProductLine line = lines.computeIfAbsent(pid, key -> {
+                AdOrderDetailVO.ProductLine fresh = new AdOrderDetailVO.ProductLine();
+                fresh.setProductId(key);
+                fresh.setProductName(item.getProductName());
+                return fresh;
+            });
+            line.setCellCount(line.getCellCount() + 1);
+            if (!Integer.valueOf(3).equals(item.getDeliveryStatus())) {
+                line.setActiveCount(line.getActiveCount() + 1);
+            }
+        }
+        if (lines.isEmpty()) {
+            return;
+        }
+        Map<String, List<GroupbuyProductVO.StoreRef>> storesByCode =
+                groupbuyCatalogService.storesByProductCodes(List.copyOf(lines.keySet()));
+        Map<String, BigDecimal> amountByCode = new LinkedHashMap<>();
+        for (AdOrderDetailVO.Item item : vo.getItems()) {
+            if (StringUtils.hasText(item.getProductId())) {
+                amountByCode.merge(item.getProductId(), safe(item.getSalePrice()), BigDecimal::add);
+            }
+        }
+        lines.values().forEach(line -> {
+            line.setStores(storesByCode.getOrDefault(line.getProductId(), List.of()));
+            line.setAmount(AdCalcUtils.round2(amountByCode.getOrDefault(line.getProductId(), BigDecimal.ZERO)));
+        });
+        vo.getProducts().addAll(lines.values());
+    }
+
+    /** 商品候选每页上限：下拉是搜索式取数，给太大只会把去重结果整页灌进浏览器 */
+    private static final long PRODUCT_OPTION_MAX_SIZE = 50;
+
+    @Override
+    public PageResult<AdOrderProductOptionVO> productOptions(String keyword, long page, long size,
+                                                            Integer algoType, String groupCode,
+                                                            String storeCode, List<Integer> channels) {
+        page = PageResult.normalizePage(page);
+        size = Math.min(PageResult.normalizeSize(size), PRODUCT_OPTION_MAX_SIZE);
+        // 与列表同一数据范围：无权看任何集团时直接空页，不得退化成「不过滤」
+        Set<String> authorizedGroups = dataScopeService.resolveAuthorizedGroupCodes();
+        if (authorizedGroups != null && authorizedGroups.isEmpty()) {
+            return new PageResult<>(List.of(), 0L);
+        }
+        String kw = StringUtils.hasText(keyword) ? keyword.trim() : null;
+        String shopCode = StringUtils.hasText(storeCode) ? storeCode.trim() : null;
+        // 频道为空的存量单归美食外賣，与 page() 保持同一口径
+        boolean allowNullChannel = channels != null && channels.contains(CHANNEL_DELIVERY);
+        long total = orderMapper.countProductOptions(kw, algoType, groupCode, shopCode,
+                channels, allowNullChannel, authorizedGroups);
+        if (total == 0) {
+            return new PageResult<>(List.of(), 0L);
+        }
+        List<String> codes = orderMapper.selectProductOptionIds(kw, algoType, groupCode, shopCode,
+                channels, allowNullChannel, authorizedGroups, size, (page - 1) * size);
+        if (codes.isEmpty()) {
+            return new PageResult<>(List.of(), total);
+        }
+        // 同编码取最新一单的名称快照：明细已按主键倒序，第一条非空名称即最近成交时写的名字
+        Map<String, String> nameByCode = new LinkedHashMap<>();
+        for (AdOrderProductOptionVO row : orderMapper.selectProductOptionNames(codes, kw, algoType,
+                groupCode, shopCode, channels, allowNullChannel, authorizedGroups)) {
+            if (StringUtils.hasText(row.getProductName())) {
+                nameByCode.putIfAbsent(row.getProductId(), row.getProductName());
+            }
+        }
+        List<AdOrderProductOptionVO> records = codes.stream().map(code -> {
+            AdOrderProductOptionVO vo = new AdOrderProductOptionVO();
+            vo.setProductId(code);
+            vo.setProductName(nameByCode.get(code));
+            return vo;
+        }).toList();
+        return new PageResult<>(records, total);
     }
 
     @Override
@@ -257,7 +397,7 @@ public class AdOrderServiceImpl implements AdOrderService {
             return detail(orderNo);
         }
 
-        // 退款开关校验：优先使用订单快照，历史订单回退到计价配置；扣费梯度始终取最新计价配置
+        // 退款开关与扣费梯度一律读成交定价快照：主表 refundEnabled 为空时才用快照兜底判断
         RefundConfig refundConfig = resolveRefundConfig(order);
         if (refundConfig.refundEnabled() != null && refundConfig.refundEnabled() == 2) {
             throw new BusinessException("該訂單不允許退款");
@@ -435,9 +575,10 @@ public class AdOrderServiceImpl implements AdOrderService {
         List<AdOrderItemStar> rest = activeItems.stream().filter(i -> !pid.equals(itemProductId(i, order))).toList();
 
         // 退款基数 = 退款前剩余应付 − 退款后剩余应付（跌档/全天失效回退由退款方承担，telescoping 求和=实付永不超退）
-        AdPricingStarVO pricing = pricingService.activeByAlgoAndChannel(order.getAlgoId(), order.getChannel());
-        BigDecimal sBefore = recalcStarPayable(order, activeItems, pricing);
-        BigDecimal sAfter = recalcStarPayable(order, rest, pricing);
+        // 折扣档位与时段折扣一律取成交快照：改定价梯度不得改写旧单的部分退款基数
+        AdOrderPricingSnapshot snapshot = requireSnapshot(order);
+        BigDecimal sBefore = recalcStarPayable(order, activeItems, snapshot);
+        BigDecimal sAfter = recalcStarPayable(order, rest, snapshot);
         BigDecimal base = sBefore.subtract(sAfter).max(BigDecimal.ZERO);
         BigDecimal lineOriginal = target.stream().map(i -> safe(i.getOriginalPrice())).reduce(BigDecimal.ZERO, BigDecimal::add);
         String cancelFeeTiersJson = refundConfig.cancelFeeTiersJson();
@@ -501,19 +642,20 @@ public class AdOrderServiceImpl implements AdOrderService {
     }
 
     /**
-     * 重算星星订单剩余格子的当前应付（与下单同源口径）：
+     * 重算星星订单剩余格子的当前应付（与下单同源口径，但配置取成交快照而非当前定价）：
      * 时段折扣按「商品×商圈×日期集齐5段」判定全天（存量 fullDay 明细视同全天），
-     * 梯度按剩余总格子数取档。定价配置缺失时回退明细实付分摊价求和（不回退跌档，保守不超退）。
+     * 梯度按剩余总格子数取档。快照缺失时回退明细实付分摊价求和（不回退跌档，保守不超退）——
+     * 正常路径已由 {@code requireSnapshot} 拦住，此处仅作防御。
      */
-    private BigDecimal recalcStarPayable(AdOrder order, List<AdOrderItemStar> items, AdPricingStarVO pricing) {
+    private BigDecimal recalcStarPayable(AdOrder order, List<AdOrderItemStar> items, AdOrderPricingSnapshot snapshot) {
         if (items.isEmpty()) {
             return BigDecimal.ZERO;
         }
-        if (pricing == null) {
+        if (snapshot == null) {
             return AdCalcUtils.round2(items.stream().map(i -> safe(i.getSalePrice())).reduce(BigDecimal.ZERO, BigDecimal::add));
         }
         boolean product = order.getTargetType() != null && order.getTargetType() == 2;
-        Map<Integer, Map<String, Object>> slotDiscountByRegion = AdCalcUtils.parseSlotDiscounts(pricing.getSlotDiscounts());
+        Map<Integer, Map<String, Object>> slotDiscountByRegion = AdCalcUtils.parseSlotDiscounts(snapshot.slotDiscounts());
         Map<String, Set<String>> coveredByKey = new LinkedHashMap<>();
         for (AdOrderItemStar item : items) {
             String coverKey = (product ? itemProductId(item, order) + "|" : "") + item.getBizDate() + "|" + item.getRegion();
@@ -530,7 +672,7 @@ public class AdOrderServiceImpl implements AdOrderService {
             slotDiscounted = slotDiscounted.add(AdCalcUtils.round2(
                     safe(item.getOriginalPrice()).multiply(factor).divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP)));
         }
-        BigDecimal percent = AdCalcUtils.matchDiscountTier(pricing.getDiscountTiers(), "minSlots", items.size());
+        BigDecimal percent = AdCalcUtils.matchDiscountTier(snapshot.discountTiers(), "minSlots", items.size());
         return AdCalcUtils.round2(slotDiscounted.multiply(percent).divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
     }
 
@@ -568,7 +710,7 @@ public class AdOrderServiceImpl implements AdOrderService {
             return detail(orderNo);
         }
 
-        // 取消扣费梯度配置（始终取最新计价配置）
+        // 取消扣费梯度配置（读成交快照，不跟当前定价变）
         String cancelFeeTiersJson = resolveRefundConfig(order).cancelFeeTiersJson();
 
         FinAccount account = accountService.find(order.getGroupCode(), order.getBrand());
@@ -814,6 +956,14 @@ public class AdOrderServiceImpl implements AdOrderService {
      * 2) 存量订单无算法ID快照时回查算法表填充
      */
     private void fillSummaries(List<AdOrderVO> records) {
+        fillSummaries(records, false);
+    }
+
+    /**
+     * @param withProductSummaries 是否额外装配逐商品摘要（只订单列表需要；详情另有 products）。
+     *                             门店绑定不参与详情以外的展示，默认不开，避免列表与详情两套取数成本。
+     */
+    private void fillSummaries(List<AdOrderVO> records, boolean withProductSummaries) {
         if (records.isEmpty()) {
             return;
         }
@@ -838,6 +988,8 @@ public class AdOrderServiceImpl implements AdOrderService {
                 : itemMapper.selectList(new LambdaQueryWrapper<AdOrderItemStar>()
                         .in(AdOrderItemStar::getOrderId, starOrderIds))
                 .stream().collect(Collectors.groupingBy(AdOrderItemStar::getOrderId));
+        // 商品订单的逐商品快照（订单ID -> 商品编码/名称，按明细出现顺序去重）
+        Map<Long, Map<String, String>> productSnapshots = new LinkedHashMap<>();
         Map<Long, List<AdOrderItemRevive>> reviveByOrder = reviveOrderIds.isEmpty() ? Map.of()
                 : reviveItemMapper.selectList(new LambdaQueryWrapper<AdOrderItemRevive>()
                         .in(AdOrderItemRevive::getOrderId, reviveOrderIds))
@@ -966,6 +1118,9 @@ public class AdOrderServiceImpl implements AdOrderService {
                 continue;
             }
             List<AdOrderItemStar> items = byOrder.getOrDefault(vo.getId(), List.of());
+            if (withProductSummaries && Integer.valueOf(2).equals(vo.getTargetType())) {
+                productSnapshots.put(vo.getId(), collectProductSnapshots(items, vo));
+            }
             vo.setRegions(items.stream().map(AdOrderItemStar::getRegion)
                     .filter(java.util.Objects::nonNull).distinct().sorted().toList());
             List<String> slots = new ArrayList<>();
@@ -992,6 +1147,29 @@ public class AdOrderServiceImpl implements AdOrderService {
                 dateSlots.add(new AdOrderVO.DateSlotGroup(Integer.parseInt(parts[0]), parts[1], slotList));
             });
             vo.setDateSlots(dateSlots);
+        }
+        // 逐商品摘要：整页商品编码汇总后一次批量查门店，禁止逐单回查（列表一页就把绑定表打穿）
+        if (!productSnapshots.isEmpty()) {
+            List<String> allProductCodes = productSnapshots.values().stream()
+                    .flatMap(codes -> codes.keySet().stream()).distinct().toList();
+            Map<String, List<GroupbuyProductVO.StoreRef>> storesByCode =
+                    groupbuyCatalogService.storesByProductCodes(allProductCodes);
+            for (AdOrderVO vo : records) {
+                Map<String, String> codes = productSnapshots.get(vo.getId());
+                if (codes == null || codes.isEmpty()) {
+                    continue;
+                }
+                List<AdOrderVO.ProductSummary> summaries = new ArrayList<>();
+                codes.forEach((code, name) -> {
+                    AdOrderVO.ProductSummary summary = new AdOrderVO.ProductSummary();
+                    summary.setProductId(code);
+                    summary.setProductName(name);
+                    // 目录已查不到（商品被删）→ null=範圍不可用；查到但无绑定→空列表=未配置
+                    summary.setStores(storesByCode.get(code));
+                    summaries.add(summary);
+                });
+                vo.setProductSummaries(summaries);
+            }
         }
         // 投流广告订单: algoId 指向定价配置表，从 biz_ad_pricing_traffic 回填业务频道（前端退款公式按频道取手续费配置）
         List<Long> trafficPricingIds = records.stream()
@@ -1089,6 +1267,24 @@ public class AdOrderServiceImpl implements AdOrderService {
         }
     }
 
+    /**
+     * 订单行内的商品编码→名称快照（按明细主键顺序去重，避免取数顺序影响列表展示）。
+     * <p>多商品订单主表商品列为空，只能从明细行取归属；存量/单商品订单明细行没有商品列，
+     * 回退主表快照。已退款明细仍属本单购买内容，不按投放状态剔除。
+     */
+    private static Map<String, String> collectProductSnapshots(List<AdOrderItemStar> items, AdOrderVO vo) {
+        Map<String, String> snapshots = new LinkedHashMap<>();
+        items.stream()
+                .filter(item -> StringUtils.hasText(item.getProductId()))
+                .sorted(Comparator.comparing(AdOrderItemStar::getId,
+                        Comparator.nullsLast(Comparator.naturalOrder())))
+                .forEach(item -> snapshots.putIfAbsent(item.getProductId(), item.getProductName()));
+        if (StringUtils.hasText(vo.getProductId())) {
+            snapshots.putIfAbsent(vo.getProductId(), vo.getProductName());
+        }
+        return snapshots;
+    }
+
     /** 该算法类型的订单 algo_id 存的是定价配置ID（而非算法表主键）：人气商家/金字招牌/投流广告/时段推荐 */
     private static boolean storesPricingId(Integer algoType) {
         return algoType != null && (algoType == 5 || algoType == 13 || algoType == 15 || algoType == 16);
@@ -1165,54 +1361,29 @@ public class AdOrderServiceImpl implements AdOrderService {
     }
 
     /**
-     * 解析退款配置: 退款开关优先用订单快照，无快照时回退到当前计价配置；
-     * 取消扣费梯度始终取当前计价配置（扣费规则可能更新）。
+     * 解析退款配置：只读订单成交定价快照，<b>不</b>回查当前定价配置。
+     * <p>扣费梯度与折扣档位是可变的配置，跟着它走会让“管理员改一次定价”连带改写所有历史订单的
+     * 应退金额；定价被逻辑删除后更会查不到梯度，{@code matchCancelFeeRate} 按 0 手续费全额退。
+     * 快照缺失、不可解析或标为待核验的订单一律拒绝自动资金处理，宁可转人工也不按默认值退钱。
      */
     private RefundConfig resolveRefundConfig(AdOrder order) {
-        Integer refundEnabled = order.getRefundEnabled();
-        String cancelFeeTiersJson = null;
-        if (isRevive(order)) {
-            AdPricingReviveVO pricing = revivePricingService.activeByAlgo(order.getAlgoId());
-            if (pricing != null) {
-                if (refundEnabled == null) refundEnabled = pricing.getRefundEnabled();
-                cancelFeeTiersJson = pricing.getCancelFeeTiers();
-            }
-        } else if (isHot(order)) {
-            // 人气商家订单的 algoId 存的是定价配置ID（解耦后口径），必须按主键回查；
-            // 若当成算法ID去查 algo_id 维度永远查不到，取消扣费梯度会静默丢失导致全额退款
-            AdPricingHotVO pricing = hotPricingService.detailOrNull(order.getAlgoId());
-            if (pricing != null) {
-                if (refundEnabled == null) refundEnabled = pricing.getRefundEnabled();
-                cancelFeeTiersJson = pricing.getCancelFeeTiers();
-            }
-        } else if (isSignboard(order)) {
-            // 金字招牌同口径：algoId 即定价配置ID
-            AdPricingSignboardVO pricing = signboardPricingService.detailOrNull(order.getAlgoId());
-            if (pricing != null) {
-                if (refundEnabled == null) refundEnabled = pricing.getRefundEnabled();
-                cancelFeeTiersJson = pricing.getCancelFeeTiers();
-            }
-        } else if (isTraffic(order)) {
-            // 投流广告: algoId 即定价配置ID，无取消扣费梯度（按剩余曝光折算，手续费存明细快照）
-            AdPricingTraffic pricing = trafficPricingMapper.selectById(order.getAlgoId());
-            if (pricing != null && refundEnabled == null) {
-                refundEnabled = pricing.getRefundEnabled();
-            }
-        } else if (isTimeSlot(order)) {
-            // 時段推薦：algoId 即定價配置ID，回查取消扣費梯度
-            AdPricingTimeSlotVO pricing = timeSlotPricingService.detailOrNull(order.getAlgoId());
-            if (pricing != null) {
-                if (refundEnabled == null) refundEnabled = pricing.getRefundEnabled();
-                cancelFeeTiersJson = pricing.getCancelFeeTiers();
-            }
-        } else {
-            AdPricingStarVO pricing = pricingService.activeByAlgo(order.getAlgoId());
-            if (pricing != null) {
-                if (refundEnabled == null) refundEnabled = pricing.getRefundEnabled();
-                cancelFeeTiersJson = pricing.getCancelFeeTiers();
-            }
+        AdOrderPricingSnapshot snapshot = requireSnapshot(order);
+        // 主表 refundEnabled 列是成交时写入的快速判断位；为空（存量回填前旧单）时以快照为准
+        Integer refundEnabled = order.getRefundEnabled() != null ? order.getRefundEnabled() : snapshot.refundEnabled();
+        return new RefundConfig(refundEnabled, snapshot.cancelFeeTiers());
+    }
+
+    /**
+     * 取订单成交定价快照。待核验标记、空快照、非法 JSON、缺必需键或快照版本高于当前
+     * 可读版本，均拒绝自动退款/取消并提示人工复核。
+     */
+    private static AdOrderPricingSnapshot requireSnapshot(AdOrder order) {
+        if (Integer.valueOf(AdOrderPricingSnapshot.SOURCE_UNVERIFIED).equals(order.getSnapshotSource())) {
+            throw new BusinessException("訂單成交快照待人工核驗，請先在訂單詳情複核成交定價後再退款/取消");
         }
-        return new RefundConfig(refundEnabled, cancelFeeTiersJson);
+        return AdOrderPricingSnapshot.parse(order.getPricingSnapshot())
+                .orElseThrow(() -> new BusinessException(
+                        "訂單成交定價快照缺失或不可解析，已停止自動退款/取消，請人工核驗成交定價"));
     }
 
     /** 退款配置快照: refundEnabled 可能为 null（历史订单且无生效计价） */

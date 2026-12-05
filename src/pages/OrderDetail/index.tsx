@@ -11,7 +11,6 @@ import DetailPageHeader from '@/components/DetailPageHeader'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   fetchAdOrderDetail,
-  refundAdOrderProduct,
   fetchAdPricingActive,
   fetchAdRevivePricingActive,
   fetchAdSignboardPricingActive,
@@ -23,10 +22,11 @@ import type { AdOrderDetail } from '@/api/adPromotion'
 import { AlgorithmType, REGION_LABEL_KEY } from '@mftb/contracts/recommendConstants'
 import { BIZ_CHANNEL } from '@/constants/bizChannel'
 import { type TrafficChannelPricing } from '../AdSales/types'
+import { summarizeStoreGroups } from '../AdSales/productStoreGroups'
 import { loadTrafficChannelPricing } from '../_shared/ad-promotion/trafficPricing'
 import { useCountUp } from '@/hooks/useCountUp'
 import AnimatedNumber from '@/components/AnimatedNumber'
-import { OrderStatus, AppType, RecommendChannel, RecommendType, MEAL_SLOT_LABEL, RECOMMEND_TYPE_ICON, ORDER_CHANNEL_TO_TRAFFIC_BIZ, getStageIndex, getStageTime, parseCancelFeeTiers, parseDiscountTiers, parseDayDiscountTiers } from './orderUtils'
+import { OrderStatus, AppType, RecommendChannel, RecommendType, MEAL_SLOT_LABEL, RECOMMEND_TYPE_ICON, ORDER_CHANNEL_TO_TRAFFIC_BIZ, getStageIndex, getStageTime, parseCancelFeeTiers, parseDiscountTiers, parseDayDiscountTiers, groupSlotRowsByRegion, groupPromoRowsByRegion, productInfoOf } from './orderUtils'
 import type { OrderItem, SlotPriceItem, PromoRecord } from './orderUtils'
 import { toDetailOrder, REFUNDED_BEFORE_PROMO_IDS, TERMINAL_STATUSES } from './mockOrderData'
 
@@ -65,6 +65,34 @@ function CardTitle({ icon, text }: { icon: React.ReactNode; text: string }) {
       </div>
       <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)' }}>{text}</span>
     </div>
+  )
+}
+
+/* ---- 商品名稱单元格 ---- */
+/**
+ * 「商品ID · 商品名稱」：ID 用次要样式，名稱用品牌色当作可点入口，整列点開商品詳情（含跨集团适用门店）。
+ * <p>不加下划线：表格里一排下划线会把商品列看成纯装饰的链接堆，颜色已经足够表达可点；
+ * 用 role=button + 键盘事件而不是只挂 onClick：表格里的可点元素也要能键盘访问。
+ */
+function ProductCell({ pid, name, onOpen }: { pid?: string; name?: string; onOpen: (pid: string) => void }) {
+  if (!pid) return <span style={{ color: 'var(--text-3)' }}>—</span>
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(pid)}
+      onKeyDown={e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onOpen(pid)
+        }
+      }}
+      style={{ cursor: 'pointer', display: 'inline-block', maxWidth: '100%' }}
+    >
+      <span className="num" style={{ color: 'var(--text-3)', fontSize: 12 }}>{pid}</span>
+      <span style={{ color: 'var(--text-3)', margin: '0 4px' }}>·</span>
+      <span style={{ color: 'var(--brand)' }}>{name || pid}</span>
+    </span>
   )
 }
 
@@ -127,7 +155,9 @@ export default function OrderDetail() {
   const orderType = searchParams.get('type') || ''
   // 来源标识：透传回訂單列表，保證返回鏈路（廣告銷售 vs 店鋪推廣）不丟失
   const fromSource = searchParams.get('from') || ''
-  const backToListPath = `/promotion-order-manage?type=${encodeURIComponent(orderType)}${fromSource ? `&from=${encodeURIComponent(fromSource)}` : ''}`
+  // 入口 Tab 的頻道范围/Tab 标识也要透传：否则从团购入口进详情再返回列表就丢了分流
+  const entryQuery = `${searchParams.get('channels') ? `&channels=${encodeURIComponent(searchParams.get('channels')!)}` : ''}${searchParams.get('tab') ? `&tab=${encodeURIComponent(searchParams.get('tab')!)}` : ''}`
+  const backToListPath = `/promotion-order-manage?type=${encodeURIComponent(orderType)}${fromSource ? `&from=${encodeURIComponent(fromSource)}` : ''}${entryQuery}`
   const [order, setOrder] = useState<OrderItem | null>(null)
   const [refundModalVisible, setRefundModalVisible] = useState(false)
   const [slotsCollapsed, setSlotsCollapsed] = useState(false)
@@ -141,10 +171,10 @@ export default function OrderDetail() {
   const [loadError, setLoadError] = useState<'not-found' | 'transient' | null>(null)
   /** 重試計數: 臨時失敗時點「重新加載」觸發重新請求 */
   const [retryKey, setRetryKey] = useState(0)
-  /** 多商品訂單：原始詳情（商品子行與按行退款入口需要明细级商品归属，OrderItem 适配层不承载） */
+  /** 多商品訂單：原始詳情（商品行與商品詳情弹窗需要明細级商品归属，OrderItem 适配层不承载） */
   const [rawDetail, setRawDetail] = useState<AdOrderDetail | null>(null)
-  const [productRefundPid, setProductRefundPid] = useState<string | null>(null)
-  const [productRefunding, setProductRefunding] = useState(false)
+  /** 当前点开详情的商品編號（格子表與推廣數據表的商品列共用一个弹窗） */
+  const [productInfoPid, setProductInfoPid] = useState<string | null>(null)
 
   // 从后端加载真实订单详情（id 即订单号），含计价配置中的退款规则与梯度折扣
   const loadApiOrder = async (orderNo: string): Promise<OrderItem> => {
@@ -746,27 +776,19 @@ export default function OrderDetail() {
             <span>{order.groupName}</span>
             <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('orderDetail.idSuffix', { id: order.groupId })}</span>
           </Descriptions.Item>
-          <Descriptions.Item label={order.targetType === 2 ? t('orderDetail.colProduct') : t('orderDetail.colStore')}>
-            {order.targetType === 2 ? (
-              <>
-                <span>{(rawDetail?.productCount ?? 0) >= 2
-                  ? t('orderDetail.multiProductsLabel', { products: rawDetail?.productCount })
-                  : (order.productName ?? '-')}</span>
-                {(rawDetail?.productCount ?? 0) < 2 && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('orderDetail.idSuffix', { id: order.productId ?? '-' })}</span>}
-              </>
-            ) : (
-              <>
-                <span>{order.storeName}</span>
-                <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('orderDetail.idSuffix', { id: order.storeId })}</span>
-              </>
-            )}
-          </Descriptions.Item>
-          <Descriptions.Item label={t('orderDetail.colStoreRegion')}>
-            {order.targetType === 2
-              /* 商品訂單適用門店由團購業務系統預配置，不在订单快照展示 */
-              ? <span style={{ color: 'var(--text-3)' }}>{t('orderDetail.productStoreNote')}</span>
-              : (order.storeAddress || <span style={{ color: 'var(--text-4)' }}>—</span>)}
-          </Descriptions.Item>
+          {/* 團購到店商品推廣是集团维度下单（商品挂集团而非单门店），
+              商家信息再摆「門店/門店地址」只会误导用户以为按店采买，商品与核销范围统一挂商品行 */}
+          {order.targetType !== 2 && (
+            <Descriptions.Item label={t('orderDetail.colStore')}>
+              <span>{order.storeName}</span>
+              <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('orderDetail.idSuffix', { id: order.storeId })}</span>
+            </Descriptions.Item>
+          )}
+          {order.targetType !== 2 && (
+            <Descriptions.Item label={t('orderDetail.colStoreRegion')}>
+              {order.storeAddress || <span style={{ color: 'var(--text-4)' }}>—</span>}
+            </Descriptions.Item>
+          )}
         </Descriptions>
                   </Card>
 
@@ -792,6 +814,17 @@ export default function OrderDetail() {
           <Descriptions.Item label={t('orderDetail.colAdType')}>
             <Tag color="gold">{RECOMMEND_TYPE_ICON[order.recommendType]} {recommendTypeLabel(order.recommendType)}</Tag>
           </Descriptions.Item>
+          {/* 推廣對象是订单的采购标的，不是买家身份，所以跟「推廣類型」放同一模块。
+              只有無敵星星同时有门店/商品两种标的；其他广告类型只有门店一种，标出来反而会误导
+              （例如让人以为投流广告也是“門店推廣”） */}
+          {order.recommendType === RecommendType.INVINCIBLE_STAR && (
+            <Descriptions.Item label={t('orderDetail.colTargetType')}>
+              {/* 标签与配色与订单列表的「推廣對象」列一致，列表↔详情不能两套读法 */}
+              <Tag color={order.targetType === 2 ? 'purple' : 'blue'} style={{ margin: 0 }}>
+                {order.targetType === 2 ? t('algorithm.targetProduct') : t('algorithm.targetStore')}
+              </Tag>
+            </Descriptions.Item>
+          )}
           <Descriptions.Item label={t('common.colBrand')}>{appLabel(order.app)}</Descriptions.Item>
           <Descriptions.Item label={t('common.colChannel')}>{channelLabel(order.channel)}</Descriptions.Item>
           <Descriptions.Item label={isPopular ? '配置ID' : isTimeSlotAd ? '定價ID' : t('orderDetail.colAlgorithmId')}>
@@ -866,8 +899,13 @@ export default function OrderDetail() {
             </div>
           </div>
         )}
-        {/* 无敌星星：按日期分组，每天展示商圈、时段、原价、折扣、折后价 */}
-        {order.recommendType === RecommendType.INVINCIBLE_STAR && slotsByDate.map(([date, slots]) => (
+        {/* 无敌星星：按日期分组。商品订单列序为「商圈 → 商品名稱 → 時段 → 原價 → 折扣 → 折後價」，
+            商圈整列 rowSpan（与美食外賣门店单的「推廣商圈」列同一套合并与宽度口径），商圈内再按商品合并 */}
+        {order.recommendType === RecommendType.INVINCIBLE_STAR && slotsByDate.map(([date, slots]) => {
+          const isProductOrder = order.targetType === 2
+          const defaultRegion = (Array.isArray(order.region) ? order.region[0] : order.region) as number
+          const regionGroups = groupSlotRowsByRegion(slots, defaultRegion)
+          return (
           <div key={date} style={{
             border: '1px solid var(--border-2)', borderRadius: 8, marginBottom: 12, overflow: 'hidden',
           }}>
@@ -879,16 +917,22 @@ export default function OrderDetail() {
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, tableLayout: 'fixed' }}>
               <colgroup>
+                {/* 商圈列宽度与门店单一致；商品列占 24%，其余三列从门店单口径里等比腾让 */}
                 <col style={{ width: '18%' }} />
-                <col style={{ width: '18%' }} />
-                <col style={{ width: '20%' }} />
-                <col style={{ width: '16%' }} />
-                <col style={{ width: '28%' }} />
+                {isProductOrder && <col style={{ width: '24%' }} />}
+                <col style={{ width: isProductOrder ? '14%' : '18%' }} />
+                <col style={{ width: isProductOrder ? '14%' : '20%' }} />
+                <col style={{ width: isProductOrder ? '14%' : '16%' }} />
+                <col style={{ width: isProductOrder ? '16%' : '28%' }} />
               </colgroup>
               <thead>
                 <tr style={{ background: 'var(--surface-3)' }}>
                   <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('promotionOrderManage.colRegion')}</th>
-                  <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colSlot')}</th>
+                  {isProductOrder && (
+                    <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colProductName')}</th>
+                  )}
+                  {/* 列名从「廣告位」改为「時段」：这一列一直给的就是早市/午市等实际时段，叫廣告位会让人以为是展示位 */}
+                  <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colTimeSlot')}</th>
                   <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colOriginalPrice')}</th>
                   <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colDiscount')}</th>
                   <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colFinalPrice')}</th>
@@ -896,32 +940,31 @@ export default function OrderDetail() {
               </thead>
               <tbody>
                 {(() => {
-                  // 按商圈分组，同一商圈的时段连续排列并用 rowSpan 合并
-                  const defaultRegion = Array.isArray(order.region) ? order.region[0] : order.region
-                  const regionGroups: { region: number; slots: typeof slots }[] = []
-                  const regionMap = new Map<number, typeof slots>()
-                  slots.forEach(sp => {
-                    const r = sp.region ?? defaultRegion
-                    if (!regionMap.has(r)) {
-                      regionMap.set(r, [])
-                      regionGroups.push({ region: r, slots: regionMap.get(r)! })
-                    }
-                    regionMap.get(r)!.push(sp)
-                  })
                   let rowIdx = 0
-                  return regionGroups.map(({ region: r, slots: rSlots }) => {
-                    return rSlots.map((sp, si) => {
+                  return regionGroups.map(regionGroup => {
+                    const regionStart = rowIdx
+                    return regionGroup.products.flatMap(product => product.slots.map((sp, si) => {
                       const idx = rowIdx++
                       return (
                         <tr key={idx} style={{ borderTop: idx > 0 ? '1px solid var(--border-2)' : 'none' }}>
-                          {si === 0 && (
-                            <td rowSpan={rSlots.length} style={{
+                          {/* 商圈列：两种订单同一套 rowSpan 与边线口径，全局看起来是同一张表 */}
+                          {idx === regionStart && (
+                            <td rowSpan={regionGroup.rowCount} style={{
                               padding: '8px 16px', textAlign: 'center', verticalAlign: 'middle',
                               background: 'transparent',
-                              borderLeft: rSlots.length > 1 ? '1px dashed #E8E8E8' : 'none',
-                              borderRight: rSlots.length > 1 ? '1px dashed #E8E8E8' : 'none',
+                              borderLeft: regionGroup.rowCount > 1 ? '1px dashed #E8E8E8' : 'none',
+                              borderRight: regionGroup.rowCount > 1 ? '1px dashed #E8E8E8' : 'none',
                             }}>
-                              <Tag color="blue" style={{ margin: 0 }}>{t(REGION_LABEL_KEY[r])}</Tag>
+                              <Tag color="blue" style={{ margin: 0 }}>{t(REGION_LABEL_KEY[regionGroup.region])}</Tag>
+                            </td>
+                          )}
+                          {isProductOrder && si === 0 && (
+                            <td rowSpan={product.rowCount} style={{
+                              padding: '8px 16px', textAlign: 'center', verticalAlign: 'middle',
+                              background: 'var(--surface-3)',
+                              borderRight: '1px solid var(--border-2)',
+                            }}>
+                              <ProductCell pid={product.pid} name={product.name} onOpen={setProductInfoPid} />
                             </td>
                           )}
                           <td style={{ padding: '8px 16px', textAlign: 'center' }}>{slotLabel(sp.slot)}</td>
@@ -932,13 +975,14 @@ export default function OrderDetail() {
                           <td style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 500, color: 'var(--brand)' }}>{sp.actualPrice}</td>
                         </tr>
                       )
-                    })
+                    }))
                   })
                 })()}
               </tbody>
             </table>
           </div>
-        ))}
+          )
+        })}
 
         {/* 時段推薦廣告：按日期分組，每行一個時段（無商圈），折扣取實付分攤反推 */}
         {isTimeSlotAd && slotsByDate.map(([date, slots]) => (
@@ -1876,15 +1920,18 @@ export default function OrderDetail() {
                       )
                     })()
                   ) : (
-                    /* 无敌星星：按日期分组，商圈 rowSpan 合并 */
+                    /* 无敌星星：按日期分组；列序与格子表一致（商圈 → 商品名稱 → 時段 → 指标） */
                     (() => {
                       const data = order.promoData || []
+                      const isProductOrder = order.targetType === 2
                       const dateGroups = new Map<string, PromoRecord[]>()
                       data.forEach(rec => {
                         if (!dateGroups.has(rec.date)) dateGroups.set(rec.date, [])
                         dateGroups.get(rec.date)!.push(rec)
                       })
-                      return Array.from(dateGroups.entries()).map(([date, recs]) => (
+                      return Array.from(dateGroups.entries()).map(([date, recs]) => {
+                        const regionGroups = groupPromoRowsByRegion(recs, t('orderDetail.fullDaySlot'))
+                        return (
                         <div key={date} style={{ border: '1px solid var(--border-2)', borderRadius: 8, marginBottom: 12, overflow: 'hidden' }}>
                           <div style={{
                             background: 'var(--surface-3)', padding: '8px 16px', borderBottom: '1px solid var(--border-2)',
@@ -1894,16 +1941,21 @@ export default function OrderDetail() {
                           </div>
                           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, tableLayout: 'fixed' }}>
                             <colgroup>
+                              {/* 商圈列宽度与「購買商圈時段與價格」表一致；商品列占 22%，其余列等比腾让 */}
                               <col style={{ width: '15%' }} />
-                              <col style={{ width: '15%' }} />
-                              <col style={{ width: '20%' }} />
-                              <col style={{ width: '18%' }} />
-                              <col style={{ width: '16%' }} />
+                              {isProductOrder && <col style={{ width: '22%' }} />}
+                              <col style={{ width: isProductOrder ? '13%' : '15%' }} />
+                              <col style={{ width: isProductOrder ? '16%' : '20%' }} />
+                              <col style={{ width: isProductOrder ? '16%' : '18%' }} />
+                              <col style={{ width: isProductOrder ? '18%' : '16%' }} />
                             </colgroup>
                             <thead>
                               <tr style={{ background: 'var(--surface-3)' }}>
                                 <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('promotionOrderManage.colRegion')}</th>
-                                <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colSlot')}</th>
+                                {isProductOrder && (
+                                  <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colProductName')}</th>
+                                )}
+                                <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colTimeSlot')}</th>
                                 <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colImpressions')}</th>
                                 <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colClicks')}</th>
                                 <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colCtr')}</th>
@@ -1911,48 +1963,40 @@ export default function OrderDetail() {
                             </thead>
                             <tbody>
                               {(() => {
-                                const regionGroups: { region: string; recs: PromoRecord[] }[] = []
-                                const regionMap = new Map<string, PromoRecord[]>()
-                                recs.forEach(rec => {
-                                  if (!regionMap.has(rec.region)) {
-                                    regionMap.set(rec.region, [])
-                                    regionGroups.push({ region: rec.region, recs: regionMap.get(rec.region)! })
-                                  }
-                                  regionMap.get(rec.region)!.push(rec)
-                                })
                                 let rowIdx = 0
-                                return regionGroups.map(({ region: r, recs: rRecs }) => {
-                                  // 按時段分組
-                                  const slotGroups: { slot: string; recs: PromoRecord[] }[] = []
-                                  const slotMap = new Map<string, PromoRecord[]>()
-                                  rRecs.forEach(rec => {
-                                    const slotName = rec.slot || t('orderDetail.fullDaySlot')
-                                    if (!slotMap.has(slotName)) {
-                                      slotMap.set(slotName, [])
-                                      slotGroups.push({ slot: slotName, recs: slotMap.get(slotName)! })
-                                    }
-                                    slotMap.get(slotName)!.push(rec)
-                                  })
-                                  const regionRowCount = rRecs.length
-                                  return slotGroups.flatMap(({ slot: s, recs: sRecs }, slotIdx) => {
-                                    return sRecs.map((rec, si) => {
+                                return regionGroups.map(regionGroup => {
+                                  const regionStart = rowIdx
+                                  return regionGroup.products.map(product => {
+                                    const productStart = rowIdx
+                                    return product.slotGroups.flatMap(slotGroup => slotGroup.recs.map((rec, si) => {
                                       const idx = rowIdx++
                                       return (
                                         <tr key={idx} style={{ borderTop: idx > 0 ? '1px solid var(--border-2)' : 'none' }}>
-                                          {si === 0 && slotIdx === 0 && (
-                                            <td rowSpan={regionRowCount} style={{
+                                          {/* 商圈列：与格子表同一套 rowSpan 与虚线边口径，两张表看着是同一张 */}
+                                          {idx === regionStart && (
+                                            <td rowSpan={regionGroup.rowCount} style={{
+                                              padding: '8px 16px', textAlign: 'center', verticalAlign: 'middle',
+                                              background: 'transparent',
+                                              borderLeft: regionGroup.rowCount > 1 ? '1px dashed #E8E8E8' : 'none',
+                                              borderRight: regionGroup.rowCount > 1 ? '1px dashed #E8E8E8' : 'none',
+                                            }}>
+                                              <Tag color="blue" style={{ margin: 0 }}>{regionGroup.region}</Tag>
+                                            </td>
+                                          )}
+                                          {isProductOrder && idx === productStart && (
+                                            <td rowSpan={product.rowCount} style={{
                                               padding: '8px 16px', textAlign: 'center', verticalAlign: 'middle',
                                               background: 'var(--surface-3)', borderRight: '1px solid var(--border-2)',
                                             }}>
-                                              <Tag color="blue" style={{ margin: 0 }}>{r}</Tag>
+                                              <ProductCell pid={product.pid} name={product.name} onOpen={setProductInfoPid} />
                                             </td>
                                           )}
                                           {si === 0 && (
-                                            <td rowSpan={sRecs.length} style={{
+                                            <td rowSpan={slotGroup.recs.length} style={{
                                               padding: '8px 16px', textAlign: 'center', verticalAlign: 'middle',
                                               borderRight: '1px solid var(--border-2)',
                                             }}>
-                                              <Tag color="default" style={{ margin: 0 }}>{s}</Tag>
+                                              <Tag color="default" style={{ margin: 0 }}>{slotGroup.slot}</Tag>
                                             </td>
                                           )}
                                           <td style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 500 }}>{rec.impressions.toLocaleString()}</td>
@@ -1965,14 +2009,15 @@ export default function OrderDetail() {
                                           </td>
                                         </tr>
                                       )
-                                    })
+                                    }))
                                   })
                                 })
                               })()}
                             </tbody>
                           </table>
                         </div>
-                      ))
+                        )
+                      })
                     })()
                   )}
                 </div>
@@ -1981,44 +2026,6 @@ export default function OrderDetail() {
           ]}
         />
       </div>
-
-      {/* 多商品订单商品子行：按商品行部分退款（后端按剩余格子重算裁决，跌档差额由退款方承担） */}
-      {rawDetail && rawDetail.targetType === 2 && (rawDetail.productCount ?? 0) >= 2 && (() => {
-        const groups = new Map<string, { name: string; cells: number; amount: number; active: number }>()
-        rawDetail.items.forEach(it => {
-          const pid = it.productId ?? rawDetail.productId ?? ''
-          const g = groups.get(pid) ?? { name: it.productName ?? rawDetail.productName ?? pid, cells: 0, amount: 0, active: 0 }
-          g.cells += 1
-          g.amount = Math.round((g.amount + (it.salePrice ?? 0)) * 100) / 100
-          if (it.deliveryStatus !== 3) g.active += 1
-          groups.set(pid, g)
-        })
-        const refundable = (order.status === OrderStatus.PENDING_PROMOTION || order.status === OrderStatus.PROMOTING) && order.refundEnabled !== false
-        return (
-          <div style={{
-            background: 'var(--surface-2)', borderRadius: 12, boxShadow: 'var(--shadow-2)',
-            padding: '20px 24px', marginBottom: 16,
-          }}>
-            <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>{t('orderDetail.productLinesTitle')}</div>
-            <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 10 }}>{t('orderDetail.productLinesNote')}</div>
-            {[...groups.entries()].map(([pid, g]) => (
-              <div key={pid} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderTop: '1px solid var(--border-2)' }}>
-                <span style={{ flex: 1, minWidth: 0, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.name}</span>
-                <span style={{ color: 'var(--text-3)', fontSize: 12 }} className="num">{t('orderDetail.lineCellCount', { cells: g.cells })}</span>
-                <span className="num" style={{ fontWeight: 600 }}>MOP {g.amount.toFixed(2)}</span>
-                <span style={{ fontSize: 12, color: g.active > 0 ? 'var(--success)' : 'var(--text-3)' }}>
-                  {g.active > 0 ? t('orderDetail.lineActive') : t('orderDetail.lineRefunded')}
-                </span>
-                {refundable && g.active > 0 && (
-                  <Button size="small" danger icon={<RollbackOutlined />} onClick={() => setProductRefundPid(pid)}>
-                    {t('orderDetail.refundProductBtn')}
-                  </Button>
-                )}
-              </div>
-            ))}
-          </div>
-        )
-      })()}
 
       {/* 底部操作栏 */}
       <div className="form-footer">
@@ -2034,34 +2041,51 @@ export default function OrderDetail() {
         )}
       </div>
 
-      {/* 按商品行退款确认弹窗 */}
+      {/* 商品詳情弹窗：格子表与推廣數據表的「商品名稱」列都点开这里
+          （商品不再单独退，所以弹窗只递信息不给退款入口；标题排版与二次确认弹窗一致） */}
       <Modal
-        open={!!productRefundPid}
-        title={t('orderDetail.confirmRefundTitle')}
-        onOk={async () => {
-          if (!productRefundPid || !rawDetail) return
-          setProductRefunding(true)
-          try {
-            await refundAdOrderProduct(rawDetail.orderNo, productRefundPid)
-            const fresh = await loadApiOrder(rawDetail.orderNo)
-            setOrder(fresh)
-            setProductRefundPid(null)
-            message.success(t('orderDetail.refundProductSuccess'))
-          } catch (err) {
-            message.error((err as Error).message || t('orderDetail.refundProductFail'))
-          } finally {
-            setProductRefunding(false)
-          }
-        }}
-        onCancel={() => setProductRefundPid(null)}
-        okText={t('orderDetail.okRefund')}
-        cancelText={t('orderDetail.cancel')}
-        confirmLoading={productRefunding}
-        okButtonProps={{ danger: true }}
+        open={!!productInfoPid}
+        title={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <FileTextOutlined style={{ color: 'var(--info)', fontSize: 18 }} />
+            <span style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-1)' }}>{t('orderDetail.productInfoTitle')}</span>
+          </div>
+        }
+        onCancel={() => setProductInfoPid(null)}
+        footer={<Button onClick={() => setProductInfoPid(null)}>{t('common.close')}</Button>}
+        width={560}
       >
-        <div style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.8 }}>
-          {t('orderDetail.refundProductConfirmLine')}
-        </div>
+        {(() => {
+          const info = productInfoOf(rawDetail, productInfoPid ?? '')
+          if (!info) return null
+          const groups = summarizeStoreGroups(info.stores).groups
+          return (
+            <Descriptions column={1} labelStyle={{ color: 'var(--text-3)', fontSize: 13 }} contentStyle={{ fontSize: 13 }}>
+              <Descriptions.Item label={t('orderDetail.colProductId')}>
+                <span className="num">{info.pid}</span>
+              </Descriptions.Item>
+              <Descriptions.Item label={t('orderDetail.colProductName')}>{info.name}</Descriptions.Item>
+              <Descriptions.Item label={t('orderDetail.colApplicableGroupStores')}>
+                {groups.length === 0 ? (
+                  <span style={{ color: 'var(--text-3)' }}>{t('orderDetail.noApplicableGroupStores')}</span>
+                ) : (
+                  <div style={{ maxHeight: 260, overflowY: 'auto' }}>
+                    {groups.map(group => (
+                      <div key={group.key} style={{ marginBottom: 8 }}>
+                        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-2)', marginBottom: 2 }}>
+                          {group.label || t('orderDetail.unaffiliatedGroup')}（{group.stores.length}）
+                        </div>
+                        {group.stores.map(store => (
+                          <div key={store.id} style={{ paddingInlineStart: 8, wordBreak: 'break-all' }}>{store.name}</div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Descriptions.Item>
+            </Descriptions>
+          )
+        })()}
       </Modal>
 
       {/* 退款/取消推廣确认弹窗 */}

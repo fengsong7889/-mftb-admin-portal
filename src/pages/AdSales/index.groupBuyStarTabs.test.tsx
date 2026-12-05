@@ -28,14 +28,15 @@ vi.mock('react-i18next', () => ({
 vi.mock('antd', async importOriginal => ({
   ...await importOriginal<typeof import('antd')>(), message: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
-// 格子页以探针替代：只断言入口接线（频道锁定 / 商品模式 / Tab 频道集合），交互链路由 DateTimeGrid.productMode.test 钉住
+// 格子页以探针替代：只断言入口接线（频道锁定 / 商品模式 / Tab 频道集合 / 查看訂單分流），交互链路由 DateTimeGrid.productMode.test 钉住
 vi.mock('./DateTimeGrid', () => ({
-  default: (props: { fixedChannel?: number; productMode?: boolean; allowedChannels?: number[] }) => (
+  default: (props: { fixedChannel?: number; productMode?: boolean; allowedChannels?: number[]; viewOrdersUrl?: string }) => (
     <div
       data-testid="grid"
       data-fixed-channel={String(props.fixedChannel)}
       data-product-mode={String(!!props.productMode)}
       data-allowed-channels={(props.allowedChannels ?? []).join(',')}
+      data-view-orders-url={props.viewOrdersUrl ?? ''}
     />
   ),
 }))
@@ -123,5 +124,27 @@ describe('广告销售·团购到店无敌星星购买入口', () => {
     // 大首页(1) 是库存展示位口径，不作为星星售卖频道候选。
     expect(channels).toEqual([2, 3])
     expect(channels).not.toContain(4)
+  })
+
+  it('查看訂單要带本 Tab 的频道范围：两个 Tab 共用一份订单列表，不带就互相串单', () => {
+    renderAdSales()
+    fireEvent.click(screen.getByText('groupBuyTab'))
+    fireEvent.click(activePane().getByText(`buy-${AlgorithmType.INVINCIBLE_STAR}`))
+
+    const groupBuyUrl = screen.getByTestId('grid').getAttribute('data-view-orders-url')!
+    expect(groupBuyUrl).toContain('channels=4')
+    // tab 一并回传，列表里点「購買廣告」才回得到团购到店那个 Tab
+    expect(groupBuyUrl).toContain('tab=groupBuy')
+    expect(groupBuyUrl).toContain('type=' + encodeURIComponent('無敵星星'))
+  })
+
+  it('外卖 Tab 的查看訂單地址带外卖+超市百货，不把团购单混进来', () => {
+    renderAdSales()
+    fireEvent.click(activePane().getByText(`buy-${AlgorithmType.INVINCIBLE_STAR}`))
+
+    const deliveryUrl = screen.getByTestId('grid').getAttribute('data-view-orders-url')!
+    expect(deliveryUrl).toContain('channels=2%2C3')
+    expect(deliveryUrl).toContain('tab=delivery')
+    expect(deliveryUrl).not.toContain('channels=4')
   })
 })

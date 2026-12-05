@@ -114,6 +114,11 @@ interface DateTimeGridProps {
    * 未传时保持原行为（团购两个子页由 fixedChannel 锁定，本来就不走频道候选查询）。
    */
   allowedChannels?: number[]
+  /**
+   * 本入口的「查看訂單」跳转地址（由广告销售页按当前 Tab 带上频道范围）。
+   * 未传时保持旧行为（店鋪推廣入口不分流），否则团购/外卖两个 Tab 会看到同一份全量订单。
+   */
+  viewOrdersUrl?: string
 }
 
 /** 算法 → 品牌映射（选择算法后自动带出品牌） */
@@ -146,7 +151,7 @@ const ALGORITHM_REFUND_CONFIG: Record<string, boolean> = {
 /** 时段锁定时长（秒），从规则配置动态读取 */
 const DEFAULT_LOCK_SECONDS = 60
 
-export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, productMode, allowedChannels }: DateTimeGridProps) {
+export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, productMode, allowedChannels, viewOrdersUrl }: DateTimeGridProps) {
   const { t } = useTranslation('adSales')
   const { t: tr } = useTranslation()
   const navigate = useNavigate()
@@ -854,7 +859,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
   const handleViewOrder = () => {
     setIsSuccessModalVisible(false)
     const typeName = RECOMMEND_TYPE_CONFIGS.find(c => c.type === inventoryItem.algorithmType)?.name || ''
-    navigate(`/promotion-order-manage?type=${encodeURIComponent(typeName)}&from=ad-sales`)
+    navigate(viewOrdersUrl || `/promotion-order-manage?type=${encodeURIComponent(typeName)}&from=ad-sales`)
   }
 
   // 继续购买

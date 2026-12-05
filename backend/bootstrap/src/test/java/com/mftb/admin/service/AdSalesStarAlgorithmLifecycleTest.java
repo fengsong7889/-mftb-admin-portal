@@ -20,6 +20,7 @@ import com.mftb.admin.mapper.AdCellLockMapper;
 import com.mftb.admin.mapper.AdOrderItemStarMapper;
 import com.mftb.admin.mapper.AdOrderMapper;
 import com.mftb.admin.service.impl.AdSalesStarServiceImpl;
+import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
 import org.junit.jupiter.api.DisplayName;
@@ -96,9 +97,13 @@ class AdSalesStarAlgorithmLifecycleTest {
     /** 定价启用中：商圈1日单价100（格价20） */
     private void stubActivePricing() {
         AdPricingStarVO pricing = new AdPricingStarVO();
+        pricing.setId(11L);
+        pricing.setPricingNo("DJWD20261201000");
+        pricing.setAlgoId(101L);
         pricing.setChannel(4);
         pricing.setPresaleDays(7);
         pricing.setRefundEnabled(1);
+        pricing.setCancelFeeTiers("[{\"remainDays\":3,\"ratio\":20}]");
         pricing.setBlockMerchant(2);
         pricing.setDiscountTiers(null);
         pricing.setSlotDiscounts(null);
@@ -176,6 +181,30 @@ class AdSalesStarAlgorithmLifecycleTest {
         verify(orderMapper).insert(saved.capture());
         assertEquals(101L, saved.getValue().getAlgoId());
         assertEquals("SFWD20261130001", saved.getValue().getAlgoCode());
+    }
+
+    @Test
+    @DisplayName("下单即冻结成交定价：退款开关与扣费梯度以成交那一行为，不再回查当前定价")
+    void placeOrderFreezesPricingSnapshot() {
+        when(algorithmMapper.selectById(anyLong())).thenReturn(algorithm(1, 0));
+        stubActivePricing();
+        stubHappyWrite();
+
+        service.placeOrder(storeRequest());
+
+        ArgumentCaptor<AdOrder> saved = ArgumentCaptor.forClass(AdOrder.class);
+        verify(orderMapper).insert(saved.capture());
+        AdOrder order = saved.getValue();
+        assertEquals(AdOrderPricingSnapshot.SOURCE_ORDER, order.getSnapshotSource());
+        assertEquals(AdOrderPricingSnapshot.PRICING_TYPE_STAR, order.getPricingType());
+        // 星星的 algo_id 存算法主键：定价主键与算法主键分列写入，不再共用一个字段
+        assertEquals(11L, order.getPricingId());
+        assertEquals(101L, order.getAlgorithmRefId());
+        assertEquals("DJWD20261201000", order.getPricingNo());
+        AdOrderPricingSnapshot snapshot = AdOrderPricingSnapshot.parse(order.getPricingSnapshot()).orElseThrow();
+        assertEquals("[{\"remainDays\":3,\"ratio\":20}]", snapshot.cancelFeeTiers());
+        assertEquals(1, snapshot.refundEnabled());
+        assertEquals(4, snapshot.channel());
     }
 
     @Test

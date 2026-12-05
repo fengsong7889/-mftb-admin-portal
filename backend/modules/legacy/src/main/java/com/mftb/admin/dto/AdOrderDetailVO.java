@@ -25,6 +25,14 @@ public class AdOrderDetailVO extends AdOrderVO {
     /** 订单明细（格子列表） */
     private List<Item> items = new ArrayList<>();
 
+    /**
+     * 推广商品行（仅商品订单 target_type=2）：按商品归属汇总格子数、金额与可售（核销）门店。
+     * <p>
+     * 下单只选集团不选门店，订单主表又不承载多商品归属，没有这份聚合前端就看不出
+     * 「本单推了哪些商品、可在哪些门店核销」。非商品订单为空。
+     */
+    private List<ProductLine> products = new ArrayList<>();
+
     public static AdOrderDetailVO from(AdOrderVO order) {
         AdOrderDetailVO vo = new AdOrderDetailVO();
         vo.setId(order.getId());
@@ -33,6 +41,12 @@ public class AdOrderDetailVO extends AdOrderVO {
         vo.setAlgoId(order.getAlgoId());
         vo.setAlgoName(order.getAlgoName());
         vo.setAlgoCode(order.getAlgoCode());
+        // 推广对象与商品快照必须随详情下发：前端靠 targetType/productCount 判定
+        // 「商品订单」与多商品子行区域，漏拷贝会让团购到店商品单退化成门店单展示
+        vo.setTargetType(order.getTargetType());
+        vo.setProductId(order.getProductId());
+        vo.setProductName(order.getProductName());
+        vo.setProductCount(order.getProductCount());
         vo.setBrand(order.getBrand());
         vo.setChannel(order.getChannel());
         vo.setGroupCode(order.getGroupCode());
@@ -69,6 +83,23 @@ public class AdOrderDetailVO extends AdOrderVO {
         vo.setRemark(order.getRemark());
         vo.setCreatedAt(order.getCreatedAt());
         return vo;
+    }
+
+    /** 推广商品行：商品归属、购买格子数/金额与可售门店范围（跨集团商品门店分属多个集团） */
+    @Data
+    public static class ProductLine {
+        /** 商品编码（团购目录 biz_groupbuy_product.product_code） */
+        private String productId;
+        /** 商品名称（成交快照，目录已改名/删除时仍以订单为准） */
+        private String productName;
+        /** 购买格子数（= 该商品的明细行数） */
+        private int cellCount;
+        /** 该商品实付分摊金额合计 */
+        private BigDecimal amount;
+        /** 仍在投放的格子数（已退款行不计），前端据此判定是否展示按行退款入口 */
+        private int activeCount;
+        /** 可售（核销）门店全量，真源 biz_groupbuy_product_store；商品已从目录删除时为空 */
+        private List<GroupbuyProductVO.StoreRef> stores = new ArrayList<>();
     }
 
     /** 订单明细行（商圈 x 日期 x 餐段） */

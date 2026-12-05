@@ -53,6 +53,31 @@ export const GROUP_BUY_TAB_CHANNELS: number[] = [RecommendChannel.HOME, Recommen
 export const DELIVERY_STAR_CHANNELS: number[] = [RecommendChannel.DELIVERY, RecommendChannel.SUPERMARKET]
 export const GROUP_BUY_STAR_CHANNELS: number[] = [RecommendChannel.GROUP_BUY]
 
+/** 广告销售入口的两个业务 Tab */
+export type AdSalesTab = 'delivery' | 'groupBuy'
+
+/** 当前 Tab 对应的订单频道范围（复用星星售卖频道口径，两个 Tab 不重叠） */
+export function tabOrderChannels(tab: AdSalesTab): number[] {
+  return tab === 'groupBuy' ? GROUP_BUY_STAR_CHANNELS : DELIVERY_STAR_CHANNELS
+}
+
+/**
+ * 广告销售 → 推广订单管理页的跳转地址（2026-12-04 用户口径）。
+ * <p>
+ * 两个 Tab 共用同一份订单列表，不带频道范围就会互相串台（团购入口看到全量外卖单）；
+ * `tab` 一并回传，列表里点「購買廣告」才能回到进入时的那个 Tab。
+ * 后端 `channels` 接收逗号串，含美食外賣(2) 时一并放行频道为空的存量单。
+ */
+export function buildAdSalesOrderUrl(typeName: string, tab: AdSalesTab): string {
+  const params = new URLSearchParams({
+    type: typeName,
+    from: 'ad-sales',
+    channels: tabOrderChannels(tab).join(','),
+    tab,
+  })
+  return `/promotion-order-manage?${params.toString()}`
+}
+
 // ─── Mock 店铺 ────────────────────────────────────────────────────────────────
 
 export interface MockStore {

@@ -18,7 +18,7 @@ import {
   generateMockInventory,
 } from './types'
 import { DELIVERY_CARD_TYPES, GROUP_BUY_CARD_TYPES } from '../_shared/ad-promotion/adPromotionConstants'
-import { DELIVERY_TAB_CHANNELS, GROUP_BUY_TAB_CHANNELS, DELIVERY_STAR_CHANNELS } from '../_shared/ad-promotion/gridConstants'
+import { DELIVERY_TAB_CHANNELS, GROUP_BUY_TAB_CHANNELS, DELIVERY_STAR_CHANNELS, buildAdSalesOrderUrl, type AdSalesTab } from '../_shared/ad-promotion/gridConstants'
 import { AdPromotionCardList } from '../_shared/ad-promotion/AdPromotionCardList'
 import { AdPromotionPageHeader } from '../_shared/ad-promotion/AdPromotionPageHeader'
 import { TIME_SLOT_AD_LABEL_KEY } from '../_shared/ad-promotion/types'
@@ -32,6 +32,9 @@ const AD_SALES_TYPE_CONFIGS = RECOMMEND_TYPE_CONFIGS.map(config => (
 
 // 根据URL参数计算初始状态
 const getInitialState = (searchParams: URLSearchParams) => {
+  // 直达链接（列表页「購買廣告」）要回到进入时的那个 Tab，否则团购单会被领到外卖库存上
+  const tabParam = searchParams.get('tab')
+  const initialTab: AdSalesTab = tabParam === 'groupBuy' ? 'groupBuy' : 'delivery'
   const typeParam = searchParams.get('type')
   if (typeParam) {
     const config = RECOMMEND_TYPE_CONFIGS.find(c => c.name === typeParam)
@@ -43,15 +46,17 @@ const getInitialState = (searchParams: URLSearchParams) => {
           allData.push(...generateMockInventory(region, config.type, undefined))
         }
       })
-      const filtered = allData.filter(item => DELIVERY_TAB_CHANNELS.includes(item.channel))
+      const tabChannels = initialTab === 'groupBuy' ? GROUP_BUY_TAB_CHANNELS : DELIVERY_TAB_CHANNELS
+      const filtered = allData.filter(item => tabChannels.includes(item.channel))
       return {
         step: 1,
         algorithmType: config.type,
         inventory: filtered.length > 0 ? filtered[0] : null,
+        tab: initialTab,
       }
     }
   }
-  return { step: 0, algorithmType: null, inventory: null }
+  return { step: 0, algorithmType: null, inventory: null, tab: initialTab }
 }
 
 export default function AdSales() {
@@ -64,7 +69,7 @@ export default function AdSales() {
   const [selectedAlgorithmType, setSelectedAlgorithmType] = useState<AlgorithmType | null>(initial.algorithmType)
   const [selectedInventory, setSelectedInventory] = useState<InventoryItem | null>(initial.inventory)
   const [selectedApp, _setSelectedApp] = useState<AppType | null | undefined>(null)
-  const [selectedTab, setSelectedTab] = useState<'delivery' | 'groupBuy'>('delivery')
+  const [selectedTab, setSelectedTab] = useState<AdSalesTab>(initial.tab)
   // 团购星星选购的推广对象：门店与商品均复用外卖格子页（锁定团购频道），商品模式选集团+商品不选门店
   const [groupBuyStarTarget, setGroupBuyStarTarget] = useState<'store' | 'product'>('store')
 
@@ -118,11 +123,11 @@ export default function AdSales() {
     setCurrentStep(0)
   }
 
-  // URL 构建辅助函数
-  const buildOrderUrl = (typeName: string) =>
-    `/promotion-order-manage?type=${encodeURIComponent(typeName)}&from=ad-sales`
-  const buildCardUrl = (name: string) =>
-    `/promotion-order-manage?type=${encodeURIComponent(name)}&from=ad-sales`
+  // URL 构建辅助函数：订单列表要带当前 Tab 的频道范围，否则两个入口互相串单
+  const buildOrderUrl = (typeName: string) => buildAdSalesOrderUrl(typeName, selectedTab)
+  const buildCardUrl = (name: string) => buildAdSalesOrderUrl(name, selectedTab)
+  /** 当前选中类型的订单列表地址：选购子页的「查看訂單」统一用它，避免各处自己拼 URL 漏掉频道范围 */
+  const viewOrdersUrl = buildOrderUrl(RECOMMEND_TYPE_CONFIGS.find(c => c.type === selectedAlgorithmType)?.name || '')
 
   return (
     <div className="content-area">
@@ -143,7 +148,7 @@ export default function AdSales() {
       {currentStep === 0 && (
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '5px 24px' }}>
           <Tabs
-            defaultActiveKey="delivery"
+            activeKey={selectedTab}
             onChange={(key) => setSelectedTab(key as 'delivery' | 'groupBuy')}
             items={[
               {
@@ -184,35 +189,35 @@ export default function AdSales() {
       {/* Step 2: 選擇贈送推廣天數並提交訂單 - 新店廣告 */}
       {currentStep === 1 && selectedAlgorithmType === AlgorithmType.NEW_STORE_AD && (
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 24px' }}>
-          <NewStoreDayPicker />
+          <NewStoreDayPicker viewOrdersUrl={viewOrdersUrl} />
         </Card>
       )}
 
       {/* Step 2: 选择皮肤套件并购买 - 人氣商家 */}
       {currentStep === 1 && selectedAlgorithmType === AlgorithmType.POPULAR_MERCHANT_KA && (
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 24px' }}>
-          <PopularSkinPicker />
+          <PopularSkinPicker viewOrdersUrl={viewOrdersUrl} />
         </Card>
       )}
 
       {/* Step 2: 选择标签并购买 - 金字招牌 */}
       {currentStep === 1 && selectedAlgorithmType === AlgorithmType.GOLDEN_SIGNBOARD && (
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 24px' }}>
-          <GoldenSignboardLabelPicker />
+          <GoldenSignboardLabelPicker viewOrdersUrl={viewOrdersUrl} />
         </Card>
       )}
 
       {/* Step 2: 流量包選購 - 投流廣告 */}
       {currentStep === 1 && selectedAlgorithmType === AlgorithmType.TRAFFIC_AD && (
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 24px' }}>
-          <TrafficPackagePicker />
+          <TrafficPackagePicker viewOrdersUrl={viewOrdersUrl} />
         </Card>
       )}
 
       {/* Step 2: 选择时段并购买 - 時段推薦廣告 */}
       {currentStep === 1 && selectedAlgorithmType === AlgorithmType.TIME_SLOT_AD && (
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 24px' }}>
-          <TimeSlotAdPicker />
+          <TimeSlotAdPicker viewOrdersUrl={viewOrdersUrl} />
         </Card>
       )}
 
@@ -236,6 +241,7 @@ export default function AdSales() {
                 inventoryItem={selectedInventory}
                 fixedChannel={RecommendChannel.GROUP_BUY}
                 productMode={groupBuyStarTarget === 'product'}
+                viewOrdersUrl={viewOrdersUrl}
               />
             </Card>
           )}
@@ -248,6 +254,7 @@ export default function AdSales() {
           <DateTimeGrid
             inventoryItem={selectedInventory}
             allowedChannels={DELIVERY_STAR_CHANNELS}
+            viewOrdersUrl={viewOrdersUrl}
           />
         </Card>
       )}

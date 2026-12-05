@@ -137,6 +137,26 @@ public class GroupbuyCatalogServiceImpl implements GroupbuyCatalogService {
         return byCode;
     }
 
+    @Override
+    public Map<String, List<GroupbuyProductVO.StoreRef>> storesByProductCodes(List<String> productCodes) {
+        if (productCodes == null || productCodes.isEmpty()) {
+            return Map.of();
+        }
+        List<GroupbuyProduct> products = productMapper.selectList(new LambdaQueryWrapper<GroupbuyProduct>()
+                .in(GroupbuyProduct::getProductCode, productCodes));
+        if (products.isEmpty()) {
+            return Map.of();
+        }
+        // 传 null 集团：订单侧要的是当前全量核销范围（绑定关系，非成交时快照），
+        // 跨集团商品不能按查看者集团少展示门店
+        Map<Long, List<GroupbuyProductVO.StoreRef>> storesByProduct = loadStoresMap(products, null);
+        Map<String, List<GroupbuyProductVO.StoreRef>> byCode = new LinkedHashMap<>();
+        for (GroupbuyProduct product : products) {
+            byCode.put(product.getProductCode(), storesByProduct.getOrDefault(product.getId(), List.of()));
+        }
+        return byCode;
+    }
+
     /** 多值列匹配：集团/品牌列均为逗号分隔多值（可售门店反推），请求值为单值 */
     private static boolean multiValueMatches(String multiValueColumn, String requested) {
         return Arrays.stream(multiValueColumn.split(",")).map(String::trim).anyMatch(b -> b.equals(requested));

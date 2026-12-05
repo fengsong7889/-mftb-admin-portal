@@ -1,14 +1,34 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
+import type { UIEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Table, Tag, Space, Select, Input, Button, Form, DatePicker, message, Popover, TreeSelect } from 'antd'
+import { Table, Tag, Space, Select, Input, Button, Form, DatePicker, message, Popover, TreeSelect, Modal } from 'antd'
 const { RangePicker } = DatePicker
 import { SearchOutlined, ExportOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import BrandTag from '@/components/BrandTag'
+import HelpPopover from '@/components/HelpPopover'
+import TruncatedText from '../AdSales/TruncatedText'
+import {
+  summarizeStoreGroups,
+} from '../AdSales/productStoreGroups'
+import {
+  promotionTargetCode,
+  productCellOf,
+  scopeCellOf,
+  scopePanelProductsOf,
+  seedColumnPrefsIfAbsent,
+  storeDisplayLabel,
+  type OrderRowModel,
+  type ProductCellItem,
+  type ScopeCellState,
+  type ScopePanelProduct,
+  type ScopePanelStore,
+} from './orderListModel'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
 import { AppType, RecommendChannel, Region } from '@mftb/contracts/recommendConstants'
-import { fetchAdOrders, type AdOrder } from '@/api/adPromotion'
+import { fetchAdOrders, fetchAdOrderProductOptions, type AdOrder } from '@/api/adPromotion'
+import { fetchStores } from '@/api/store'
 import {
   OrderStatus,
   OrderOperatorType,
@@ -34,13 +54,352 @@ const BACKEND_STATUS_MAP: Record<number, OrderStatus> = {
   5: OrderStatus.CANCELLED,
 }
 
-/** 後端訂單 → 列表行（复用共享轉換邏輯，覆蓋狀態映射） */
-function toOrderItem(vo: AdOrder): BaseOrderItem {
+/** 候选商品每页条数（与后端默认一致；后端上限 50） */
+const PRODUCT_OPTION_PAGE_SIZE = 30
+
+/** 下拉滚动续页合并：同编码只保留一份，避免服务端翻页边界处出现重复选项 */
+function mergeProductOptions(
+  prev: { label: string; value: string }[],
+  next: { label: string; value: string }[],
+) {
+  const merged = [...prev]
+  next.forEach(item => {
+    if (!merged.some(option => option.value === item.value)) merged.push(item)
+  })
+  return merged
+}
+
+/** 後端訂單 → 列表行（复用共享轉換邏輯，保留团购展示需要的原始字段，覆蓋狀態映射） */
+function toOrderItem(vo: AdOrder): OrderRowModel {
   const base = toBaseOrderItem(vo)
   return {
     ...base,
+    // 多商品订单主表商品列为空，列表靠 productCount 区分「真的没商品」与「商品清单尚未下发」
+    productCount: vo.productCount,
+    // 逐商品摘要（含当前适用门店）：推廣商品与推廣範圍两列都依赖它，缺了只能标资料不全
+    productSummaries: vo.productSummaries,
     status: BACKEND_STATUS_MAP[vo.status] ?? OrderStatus.PENDING_PROMOTION,
   }
+}
+
+/**
+ * 商品列区块：商品ID 与商品名稱各占一行。
+ * <p>团购的商品ID 与名称都长，拼在一行时名称被截成几个字、还会跟 ID 抢行宽；
+ * ID 用次要色小字号，名称复用购买链路同一个 TruncatedText（真放不下才出省略号与全名）。
+ */
+function ProductLineCell({ item }: { item: ProductCellItem }) {
+  const { t } = useTranslation('promotionOrderManage')
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+        <span className="num" style={{ color: 'var(--text-3)', fontSize: 12, flexShrink: 0 }}>{item.pid}</span>
+        {/* 命中标记：一单多商品时不标就看不出筛中的是哪个 */}
+        {item.hit && (
+          <Tag color="orange" style={{ margin: 0, flexShrink: 0, fontSize: 11, lineHeight: '18px', padding: '0 6px' }}>
+            {t('hitTag')}
+          </Tag>
+        )}
+      </div>
+      <TruncatedText text={item.name || item.pid} style={{ fontSize: 13 }} />
+    </div>
+  )
+}
+
+/**
+ * 範圍弹窗的展示预算：单元格预览 2 家，弹窗里门店列表每页 10 家。
+ * <p>门店是唯一的分页对象；商品与集团不再各自折叠，否则用户要先理解三种 +N 才知道往下看哪一层。
+ */
+const SCOPE_CELL_PREVIEW_COUNT = 2
+const SCOPE_STORE_PAGE_SIZE = 10
+
+/**
+ * 推廣範圍弹窗：一行一个商品，点「查看門店」只在该行下方按需展开门店列表，同时只展开一个商品。
+ * <p>层级从三层降到两层（商品 → 门店），集团退成门店列表里的一列：信息还在，但用户不需要
+ * 再理解「商品分页 / 集团分页 / 门店分页」三种 +N 各是什么。门店列表仍分页，百级门店不会一次铺满。
+ */
+function ScopeStoreModal({ record, onClose, selectedProductId, selectedStoreCode }: {
+  record: OrderRowModel
+  onClose: () => void
+  selectedProductId?: string
+  selectedStoreCode?: string
+}) {
+  const { t } = useTranslation(['promotionOrderManage', 'adSales'])
+  const products = useMemo(
+    () => scopePanelProductsOf(record, selectedProductId, selectedStoreCode),
+    [record, selectedProductId, selectedStoreCode],
+  )
+  const union = useMemo(() => scopeCellOf(record, selectedStoreCode), [record, selectedStoreCode])
+  const unionStores = union.kind === 'products' ? union.stores : []
+  const { crossGroup, groupLabels } = summarizeStoreGroups(unionStores)
+  /** 同时只展开一个商品的门店：展开状态由弹窗持有，关闭即随组件卸载重置 */
+  const [expandedPid, setExpandedPid] = useState<string | null>(null)
+  // partial 下标题只能写「已知 N 家」：把已知部分当成完整范围会误导核销
+  const title = union.kind === 'products' && union.partial
+    ? `${t('promotionOrderManage:knownStoreCount', { count: unionStores.length })} · ${t('promotionOrderManage:scopePartial')}`
+    : crossGroup
+      ? t('adSales:allApplicableStoresCrossTitle', { count: unionStores.length, groups: groupLabels.length })
+      : t('adSales:allApplicableStoresTitle', { count: unionStores.length })
+  return (
+    <Modal
+      open
+      onCancel={onClose}
+      footer={null}
+      width={760}
+      destroyOnHidden
+      title={title}
+      styles={{ body: { maxHeight: 'calc(100vh - 240px)', overflowY: 'auto' } }}
+    >
+      <Table<ScopePanelProduct>
+        rowKey="pid"
+        size="small"
+        pagination={false}
+        dataSource={products}
+        expandable={{
+          expandedRowKeys: expandedPid ? [expandedPid] : [],
+          showExpandColumn: false,
+          expandedRowRender: product => (
+            <Table<ScopePanelStore>
+              rowKey="id"
+              size="small"
+              dataSource={product.stores}
+              pagination={{
+                pageSize: SCOPE_STORE_PAGE_SIZE,
+                size: 'small',
+                hideOnSinglePage: true,
+                showSizeChanger: false,
+              }}
+              columns={[
+                {
+                  title: t('adSales:store'),
+                  key: 'store',
+                  render: (_, store) => (
+                    <Space size={4}>
+                      <TruncatedText text={storeDisplayLabel(store)} style={{ fontSize: 12, maxWidth: 360 }} />
+                      {/* 只标本页自己命中，不把整集团或整商品标成命中 */}
+                      {store.hit && (
+                        <Tag color="orange" style={{ margin: 0, fontSize: 11, lineHeight: '18px', padding: '0 6px' }}>
+                          {t('promotionOrderManage:hitTag')}
+                        </Tag>
+                      )}
+                    </Space>
+                  ),
+                },
+                {
+                  title: t('promotionOrderManage:colScopeGroup'),
+                  key: 'group',
+                  width: 220,
+                  render: (_, store) => (
+                    <TruncatedText
+                      text={store.groupName || store.groupCode || t('adSales:unaffiliatedGroup')}
+                      style={{ fontSize: 12 }}
+                    />
+                  ),
+                },
+              ]}
+            />
+          ),
+        }}
+        columns={[
+          { title: t('promotionOrderManage:colProductId'), dataIndex: 'pid', key: 'pid', width: 130 },
+          {
+            title: t('promotionOrderManage:colProductName'),
+            key: 'name',
+            render: (_, product) => (
+              <Space size={4}>
+                <TruncatedText text={product.name || product.pid} style={{ fontSize: 13, maxWidth: 260 }} />
+                {product.hit && (
+                  <Tag color="orange" style={{ margin: 0, fontSize: 11, lineHeight: '18px', padding: '0 6px' }}>
+                    {t('promotionOrderManage:hitTag')}
+                  </Tag>
+                )}
+                {!product.hit && product.hasHitStore && (
+                  <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{t('promotionOrderManage:hitStoreNote')}</span>
+                )}
+              </Space>
+            ),
+          },
+          {
+            title: t('adSales:applyStoresLabel'),
+            key: 'scope',
+            width: 150,
+            render: (_, product) => {
+              // 未配置（空集合）与查不到（无摘要）必须继续分开，不能因折叠退化成空态
+              if (product.scope.kind === 'unavailable') {
+                return <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('promotionOrderManage:scopeUnavailable')}</span>
+              }
+              if (product.scope.kind === 'unconfigured') {
+                return <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('promotionOrderManage:scopeUnconfigured')}</span>
+              }
+              return (
+                <Space size={4}>
+                  {t('promotionOrderManage:storeCountUnit', { count: product.scope.storeCount })}
+                  {product.scope.groupCount > 1 && (
+                    <Tag color="orange" style={{ margin: 0, fontSize: 11, lineHeight: '18px', padding: '0 6px' }}>
+                      {t('adSales:crossGroupTag')}
+                    </Tag>
+                  )}
+                </Space>
+              )
+            },
+          },
+          {
+            title: t('common:colAction'),
+            key: 'action',
+            width: 100,
+            render: (_, product) => product.scope.kind !== 'stores' ? (
+              <span style={{ color: 'var(--text-3)' }}>—</span>
+            ) : (
+              <Button
+                type="link"
+                size="small"
+                style={{ paddingInline: 4 }}
+                onClick={() => setExpandedPid(expandedPid === product.pid ? null : product.pid)}
+              >
+                {expandedPid === product.pid ? t('common:collapse') : t('promotionOrderManage:viewScopeStores')}
+              </Button>
+            ),
+          },
+        ]}
+      />
+    </Modal>
+  )
+}
+
+/**
+ * 推廣範圍单元格（商品推广）：默认只铺本单并集的前两家门店，整块区域就是弹窗入口。
+ * <p>触发方式、+N 语义与弹层容器与「推廣商品」列一致，两列只是内容结构不同；
+ * 即使并集门店没超出预览，也要能点开看「哪家店属于哪个商品」，所以不只靠 +N 当入口。
+ */
+function ScopeStoreCell({ record, scope, open, onOpenChange, selectedProductId, selectedStoreCode }: {
+  record: OrderRowModel
+  scope: Extract<ScopeCellState, { kind: 'products' }>
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  selectedProductId?: string
+  selectedStoreCode?: string
+}) {
+  const { t } = useTranslation(['promotionOrderManage', 'adSales'])
+  const { crossGroup } = summarizeStoreGroups(scope.stores)
+  const preview = scope.stores.slice(0, SCOPE_CELL_PREVIEW_COUNT)
+  const hidden = scope.stores.length - preview.length
+  const openModal = () => onOpenChange(true)
+  return (
+    <>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={openModal}
+        onKeyDown={event => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            openModal()
+          }
+        }}
+        style={{
+          display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2,
+          color: 'var(--text-3)', lineHeight: 1.5, fontSize: 12, minWidth: 0, width: '100%', cursor: 'pointer',
+        }}
+      >
+        {crossGroup && (
+          <Tag color="orange" style={{ marginInlineEnd: 0, fontSize: 11, lineHeight: '18px', padding: '0 6px' }}>
+            {/* 本组件同时用两个 ns，裸键会先查第一个；跨集团标签在 adSales，必须写死前缀 */}
+            {t('adSales:crossGroupTag')}
+          </Tag>
+        )}
+        {preview.map(store => (
+          <TruncatedText key={store.id} text={storeDisplayLabel(store)} style={{ fontSize: 12 }} />
+        ))}
+        {hidden > 0 && (
+          // 整块区域本身就是入口，这里只是可点外观；点击冒泡到外层也只会打开一次
+          <Button type="link" size="small" tabIndex={-1} style={{ paddingInline: 4, height: 'auto', fontSize: 12 }}>
+            {t('promotionOrderManage:moreStoreCount', { count: hidden })}
+          </Button>
+        )}
+      </div>
+      {/* 弹窗只在打开时挂载：关闭中的行不参与逐商品分组计算，也不留隐藏 DOM */}
+      {open && (
+        <ScopeStoreModal
+          record={record}
+          onClose={() => onOpenChange(false)}
+          selectedProductId={selectedProductId}
+          selectedStoreCode={selectedStoreCode}
+        />
+      )}
+    </>
+  )
+}
+
+/**
+ * 列偏好存储 key：团购多了「推廣對象/推廣商品」两列且「門店」改为「推廣範圍」，
+ * 与外卖共用一份偏好会互相污染，因此按入口拆分；旧 key 保留给外卖与店鋪推廣。
+ */
+const LEGACY_COLUMN_KEY = 'promotion-order-manage-standalone-v2'
+const GROUP_BUY_COLUMN_KEY = 'promotion-order-manage-standalone-groupbuy-v1'
+
+/**
+ * 列配置 + 表格。
+ * <p>useColumnConfig 在挂载时就按 storageKey 读 localStorage，切入口时若只换 key 不重挂载，
+ * 团购的列顺序会残留到外卖列表（反之亦然）；因此把 hook 封进由父层用 key 重建的子组件。
+ */
+function ScopeAwareOrderTable({ columnKey, columnMeta, columns, dataSource, loading, scrollX, t, onExport, onTableChange }: {
+  columnKey: string
+  columnMeta: { key: string; title: string }[]
+  columns: ColumnsType<OrderRowModel>
+  dataSource: OrderRowModel[]
+  loading: boolean
+  scrollX: number
+  t: (key: string, opts?: Record<string, unknown>) => string
+  onExport: () => void
+  onTableChange: () => void
+}) {
+  // 团购首次使用时拿旧入口偏好做种子：不能因为加了列就把用户已调的顺序/显隐重置回默认
+  seedColumnPrefsIfAbsent(LEGACY_COLUMN_KEY, columnKey)
+  const { configComponent, applyConfig } = useColumnConfig(columnKey, columnMeta, [
+    { key: 'orderNo', visible: true, locked: 'head' as const },
+    { key: 'action', visible: true, locked: 'tail' as const },
+  ])
+  return (
+    <>
+      {/* 操作区域 */}
+      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Space>
+          <Button className="btn-export" icon={<ExportOutlined />} onClick={onExport}>
+            {t('common.export')}
+          </Button>
+        </Space>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {configComponent}
+        </div>
+      </div>
+
+      {/* 订单列表 */}
+      <Table
+          columns={applyConfig(columns)}
+          dataSource={dataSource}
+          loading={loading}
+          rowKey="id"
+          rowSelection={{
+            type: 'checkbox',
+            onChange: (_selectedRowKeys, _selectedRows) => {
+            },
+          }}
+          scroll={{ x: scrollX }}
+          pagination={{
+            total: dataSource.length,
+            pageSize: 10,
+            showTotal: (total) => t('common.total', { count: total }),
+            showSizeChanger: true,
+            showQuickJumper: true,
+            pageSizeOptions: ['10', '20', '50'],
+            // 换页/改页大小后旧行已不在眼前，面板必须跟着关闭，不能留着带旧数据的隐藏弹层
+            onChange: () => onTableChange(),
+          }}
+          locale={{ emptyText: t('promotionOrderManage.emptyText') }}
+        />
+    </>
+  )
 }
 
 export default function PromotionOrderManage() {
@@ -50,7 +409,24 @@ export default function PromotionOrderManage() {
   const orderType = searchParams.get('type') || ''
   // 来源标识：从「廣告銷售」(ad-sales) 进入则返回广告销售，否则返回「店鋪推廣」
   const fromSource = searchParams.get('from') || ''
-  const backPath = fromSource === 'ad-sales' ? '/ad-sales' : '/promotion-sales-config'
+  const salesBase = fromSource === 'ad-sales' ? '/ad-sales' : '/promotion-sales-config'
+  /** 入口 Tab 标识：返回与「購買廣告」都要带上，否则跳回广告销售会掉到默认的美食外賣 Tab */
+  const entryTab = searchParams.get('tab')
+  const backPath = salesBase + (entryTab ? `?tab=${encodeURIComponent(entryTab)}` : '')
+  /**
+   * 入口 Tab 的業務頻道範圍（广告销售两个 Tab 跳转时带上）：空=不限，店鋪推廣入口保持全量。
+   * 列表不分流就会让团购到店入口看到全量外卖单（2026-12-04 用户口径）。
+   */
+  const channelScope = useMemo(() => {
+    const raw = searchParams.get('channels') || ''
+    return raw.split(',').map(value => Number(value.trim())).filter(value => Number.isFinite(value))
+  }, [searchParams])
+  /** 團購到店 Tab：频道唯一，「業務頻道」筛选没有意义要收起来；外卖 Tab 仍需在美食外賣/超市百貨间切换 */
+  const isGroupBuyScope = channelScope.length > 0 && channelScope.every(c => c === RecommendChannel.GROUP_BUY)
+  /** 列偏好按入口隔离：团购新 key 首次以旧 key 做种子（见 ScopeAwareOrderTable） */
+  const columnScopeKey = isGroupBuyScope ? GROUP_BUY_COLUMN_KEY : LEGACY_COLUMN_KEY
+  /** 进详情要透传的入口参数（频道范围 + Tab）：丢一个就会丢分流或丢 Tab */
+  const entryQuery = `${channelScope.length ? `&channels=${encodeURIComponent(channelScope.join(','))}` : ''}${entryTab ? `&tab=${encodeURIComponent(entryTab)}` : ''}`
 
   // 使用共享 Hook 獲取標籤函數和商圈樹
   const {
@@ -77,7 +453,13 @@ export default function PromotionOrderManage() {
   }
 
   // 訂單數據：直接調用後端 API（+ mock 投流廣告數據供樣式調試）
-  const [orders, setOrders] = useState<BaseOrderItem[]>([])
+  const [orders, setOrders] = useState<OrderRowModel[]>([])
+  /**
+   * 当前打开的推廣範圍弹窗行（全页只允许一个）：弹窗内部有展开/门店分页状态，
+   * 多行同时开着会累积隐藏节点，数据刷新后还会看到旧范围。
+   */
+  const [scopeModalRowId, setScopeModalRowId] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
   // ── TODO: 投流廣告 mock 數據（樣式調試用），確認後刪除 ──
   const mockTrafficOrder: BaseOrderItem = {
     id: 'DDLL202609010001',
@@ -141,22 +523,6 @@ export default function PromotionOrderManage() {
     operatorName: '林嘉欣',
     source: 'mock',
   }
-  useEffect(() => {
-    const loadOrders = () => {
-      fetchAdOrders({ page: 1, size: 200 })
-        .then(res => {
-          const rows = (res.records ?? []).map(toOrderItem)
-          rows.unshift(mockTrafficOrder, mockTrafficOrderCustom)
-          setOrders(rows)
-        })
-        .catch(() => {
-          // API 失敗時仍展示 mock 數據，確保調試可見
-          setOrders([mockTrafficOrder, mockTrafficOrderCustom])
-        })
-    }
-    loadOrders()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   const [filters, setFilters] = useState({
     orderNo: '',
@@ -176,7 +542,129 @@ export default function PromotionOrderManage() {
     labelFilter: undefined as string | undefined, // 金字招牌：購買內容標籤篩選
     skinTierFilter: undefined as string | undefined, // 人氣商家：皮膚等級篩選
     trafficPackageFilter: undefined as string | undefined, // 投流廣告：流量包篩選（'custom' = 自定義，其餘為流量包名稱）
+    productId: undefined as string | undefined, // 團購到店：按商品下拉選定（商品編號精確匹配）
+    targetType: undefined as number | undefined, // 團購到店：推廣對象（1=門店推廣 2=商品推廣）
   })
+
+  useEffect(() => {
+    setLoading(true)
+    // 頻道範圍/門店/商品都在後端收窄：多商品訂單主表商品列為空、商品適用門店也不在訂單行上，
+    // 只靠前端對已拉取的 200 行过滤会漏单（前端过滤仍保留作第二道一致性兜底）
+    fetchAdOrders({
+      page: 1,
+      size: 200,
+      channels: channelScope.length ? channelScope.join(',') : undefined,
+      storeCode: filters.storeInfo || undefined,
+      productId: filters.productId || undefined,
+      // 推廣對象同样下沉服务端：targetType=1 后端会一并放行 target_type 为 NULL 的存量单
+      targetType: isGroupBuyScope ? filters.targetType : undefined,
+    })
+      .then(res => {
+        const rows = (res.records ?? []).map(toOrderItem)
+        // 调试用 mock 行只在未做服务端收窄时掺入：否则用户筛了门店/商品却看到两条无关假单
+        if (!filters.storeInfo && !filters.productId && !filters.targetType) {
+          rows.unshift(mockTrafficOrder, mockTrafficOrderCustom)
+        }
+        setOrders(rows)
+      })
+      .catch(() => {
+        // API 失敗時仍展示 mock 數據，確保調試可見
+        setOrders([mockTrafficOrder, mockTrafficOrderCustom])
+      })
+      .finally(() => setLoading(false))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channelScope.join(','), filters.storeInfo, filters.productId, filters.targetType])
+
+  /* ── 門店筛选项：真实门店主数据 ──
+   * 不能再拿写死的候选项糊：团购到店商品订单不选门店，能筛到商品的只有后端
+   * 「訂單門店 OR 商品適用門店」口径，候选项必须来自真实门店编码。
+   * /stores 对 store-list 权限不足时回退 ad-sales（OR 语义），订单页可用。 */
+  const [storeOptions, setStoreOptions] = useState<{ label: string; value: string }[]>([])
+  const storeRequestRef = useRef(0)
+  const loadStoreOptions = useCallback((keyword?: string) => {
+    const request = ++storeRequestRef.current
+    fetchStores({ page: 1, size: 50, keyword: keyword || undefined })
+      .then(res => {
+        if (request !== storeRequestRef.current) return
+        setStoreOptions((res.records ?? []).map(store => ({
+          label: `${store.storeCode} - ${store.storeName}`,
+          value: store.storeCode,
+        })))
+      })
+      .catch(() => { if (request === storeRequestRef.current) setStoreOptions([]) })
+  }, [])
+  useEffect(() => { loadStoreOptions() }, [loadStoreOptions])
+
+  /* ── 商品筛选项：可见订单的商品快照候选（服务端搜索 + 滚动分页）──
+   * 用下拉而不是文本框：文本框只能按名称模糊匹配，同名/改名商品会误命中，
+   * 选定后按商品編號精确过滤（后端同时命中多商品订单的明细行归属）。
+   * 候选不能拿团购目录充：目录里已下架/删除的商品仍在历史订单里，按目录搜索会根本选不到。
+   * 不传 brand/groupCode：列表要能按权限内任意商品筛单。 */
+  const [productOptions, setProductOptions] = useState<{ label: string; value: string }[]>([])
+  const [productLoading, setProductLoading] = useState(false)
+  const [productHasMore, setProductHasMore] = useState(false)
+  /** 已选商品的名称快照：换词/翻页后选中项可能不在当前候选里，只剩编号等于看不出自己在筛什么 */
+  const [selectedProduct, setSelectedProduct] = useState<{ label: string; value: string } | null>(null)
+  const productRequestRef = useRef(0)
+  const productPageRef = useRef(1)
+  const productKeywordRef = useRef('')
+  const productDebounceRef = useRef<number>()
+  const channelsParam = channelScope.length ? channelScope.join(',') : undefined
+
+  const loadProductOptions = useCallback((keyword?: string, mode: 'reset' | 'more' = 'reset') => {
+    const kw = (keyword ?? productKeywordRef.current).trim()
+    const nextPage = mode === 'more' ? productPageRef.current + 1 : 1
+    const request = ++productRequestRef.current
+    setProductLoading(true)
+    fetchAdOrderProductOptions({
+      keyword: kw || undefined,
+      page: nextPage,
+      size: PRODUCT_OPTION_PAGE_SIZE,
+      channels: channelsParam,
+    })
+      .then(res => {
+        // 防抖 + 滚动续页必然并发：乱序返回的旧响应不得覆盖新结果
+        if (request !== productRequestRef.current) return
+        const rows = (res.records ?? []).map(option => ({
+          value: option.productId,
+          label: option.productName ? `${option.productId} - ${option.productName}` : option.productId,
+        }))
+        productKeywordRef.current = kw
+        productPageRef.current = nextPage
+        setProductOptions(prev => mode === 'more' ? mergeProductOptions(prev, rows) : rows)
+        setProductHasMore(nextPage * PRODUCT_OPTION_PAGE_SIZE < (res.total ?? 0))
+      })
+      .catch(() => {
+        if (request !== productRequestRef.current) return
+        if (mode !== 'more') setProductOptions([])
+        setProductHasMore(false)
+      })
+      .finally(() => { if (request === productRequestRef.current) setProductLoading(false) })
+  }, [channelsParam])
+
+  /** 输入防抖 300ms：候选是服务端搜索，每敲一字符就打一次接口会把订单明细表压满 */
+  const searchProductOptions = useCallback((keyword: string) => {
+    if (productDebounceRef.current) window.clearTimeout(productDebounceRef.current)
+    productDebounceRef.current = window.setTimeout(() => loadProductOptions(keyword), 300)
+  }, [loadProductOptions])
+  useEffect(() => () => {
+    if (productDebounceRef.current) window.clearTimeout(productDebounceRef.current)
+  }, [])
+  /** 滚到底续页：候选超过一页时必须能接着找，不能让用户误以为「搜不到」 */
+  const handleProductPopupScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+    if (productLoading || !productHasMore) return
+    const el = event.target as HTMLDivElement
+    if (el.scrollTop + el.offsetHeight >= el.scrollHeight - 24) loadProductOptions(undefined, 'more')
+  }, [loadProductOptions, productHasMore, productLoading])
+  // 候选 + 已选项：翻页把选中项顶掉时仍能显示当初的名称而不是裸编号
+  const productSelectOptions = useMemo(() => {
+    if (!selectedProduct) return productOptions
+    return productOptions.some(option => option.value === selectedProduct.value)
+      ? productOptions
+      : [selectedProduct, ...productOptions]
+  }, [productOptions, selectedProduct])
+  // 候选只在团购到店入口加载：外卖 Tab 保持现状，不多打一次候选请求
+  useEffect(() => { if (isGroupBuyScope) loadProductOptions('') }, [isGroupBuyScope, loadProductOptions])
 
   // 根据 orderType 过滤对应类型的订单
   const filteredOrders = useMemo(() => {
@@ -199,10 +687,15 @@ export default function PromotionOrderManage() {
           return false
         }
       }
-      if (filters.storeInfo) {
-        if (order.storeId !== filters.storeInfo) {
-          return false
-        }
+      // 入口 Tab 的頻道守门（服务端已按同口径收窄，这里只守住前端 mock 行）：
+      // 存量无频道单已在 toBaseOrderItem 里归为美食外賣(2)，与后端口径一致
+      if (channelScope.length && !channelScope.includes(order.channel as number)) {
+        return false
+      }
+      // 推廣對象筛选（团购入口专属）：第一阶段先本地过滤，第二阶段随核心筛选一起移到服务端分页前
+      if (isGroupBuyScope && filters.targetType !== undefined
+        && promotionTargetCode(order) !== filters.targetType) {
+        return false
       }
       if (filters.algorithmKeyword) {
         const kw = filters.algorithmKeyword.toLowerCase()
@@ -252,13 +745,28 @@ export default function PromotionOrderManage() {
       }
       return true
     })
-  }, [filters, orderType, orders])
+  }, [filters, orderType, orders, channelScope, isGroupBuyScope])
+
+  /**
+   * 推廣範圍单元格内容按当前可见行缓存：并集去重要遍历整行商品的全部门店，
+   * 放在 render 里会让每次重渲染都重算一遍（表格重排、hover 状态、分页都会触发）。
+   * <p>门店命中排序依赖当前筛选，所以筛选值也在依赖里；这不减少响应体大小，只避免重复计算。
+   */
+  const scopeCells = useMemo(() => new Map(
+    filteredOrders.map(row => [row.id, scopeCellOf(row, filters.storeInfo)] as const),
+  ), [filteredOrders, filters.storeInfo])
+
+  // 筛选变化、换页、重新取数都会重建 filteredOrders：弹窗必须跟着关闭，不能继续展示旧范围
+  useEffect(() => { setScopeModalRowId(null) }, [filteredOrders])
 
   // 列配置元数据
   const columnMeta = useMemo(() => [
     { key: 'orderNo', title: t('promotionOrderManage.colOrderNo') },
+    // 团购到店同时有门店推广与商品推广，两类订单的门店/商品语义完全不同，不单独标出来就只能靠猜
+    ...(isGroupBuyScope ? [{ key: 'targetType', title: t('promotionOrderManage.colTargetType') }] : []),
     { key: 'groupInfo', title: t('promotionOrderManage.colGroupInfo') },
-    { key: 'storeInfo', title: t('promotionOrderManage.colStoreInfo') },
+    ...(isGroupBuyScope ? [{ key: 'productInfo', title: t('promotionOrderManage.colProduct') }] : []),
+    { key: 'storeInfo', title: isGroupBuyScope ? t('promotionOrderManage.colPromoScope') : t('promotionOrderManage.colStoreInfo') },
     { key: 'algorithmInfo', title: orderType === '人氣商家' ? '配置ID/人氣商家名稱' : t('promotionOrderManage.colAlgorithmInfo') },
     { key: 'app', title: t('common.colBrand') },
     { key: 'channel', title: t('common.colChannel') },
@@ -291,15 +799,10 @@ export default function PromotionOrderManage() {
     { key: 'operator', title: t('promotionOrderManage.colOperator') },
     { key: 'orderTime', title: t('promotionOrderManage.colOrderTime') },
     { key: 'action', title: t('common.colAction') },
-  ], [orderType, t])
-
-  const { configComponent, applyConfig } = useColumnConfig('promotion-order-manage-standalone-v2', columnMeta, [
-    { key: 'orderNo', visible: true, locked: 'head' as const },
-    { key: 'action', visible: true, locked: 'tail' as const },
-  ])
+  ], [orderType, t, isGroupBuyScope])
 
   // 表格列定义
-  const columns: ColumnsType<BaseOrderItem> = [
+  const columns: ColumnsType<OrderRowModel> = [
     {
       title: t('promotionOrderManage.colOrderNo'),
       dataIndex: 'orderNo',
@@ -307,6 +810,19 @@ export default function PromotionOrderManage() {
       width: 180,
       fixed: 'left',
     },
+    ...(isGroupBuyScope ? [{
+      title: t('promotionOrderManage.colTargetType'),
+      key: 'targetType',
+      width: 112,
+      render: (_: unknown, record: OrderRowModel) => {
+        const isProduct = promotionTargetCode(record) === 2
+        return (
+          <Tag color={isProduct ? 'purple' : 'blue'} style={{ margin: 0 }}>
+            {isProduct ? t('algorithm:targetProduct') : t('algorithm:targetStore')}
+          </Tag>
+        )
+      },
+    }] : []),
     {
       title: t('promotionOrderManage.colGroupInfo'),
       key: 'groupInfo',
@@ -318,11 +834,111 @@ export default function PromotionOrderManage() {
         </Space>
       ),
     },
+    ...(isGroupBuyScope ? [{
+      title: t('promotionOrderManage.colProduct'),
+      key: 'productInfo',
+      width: 300,
+      render: (_: unknown, record: OrderRowModel) => {
+        const cell = productCellOf(record, filters.productId)
+        if (cell.kind === 'empty') return <span style={{ color: 'var(--text-3)' }}>—</span>
+        // 多商品订单的逐商品清单要后端列表接口下发；没下发时只能标资料不完整，
+        // 把「拿不到」画成「没推商品」会直接误导对账
+        if (cell.kind === 'incomplete') {
+          return <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('promotionOrderManage.productIncomplete')}</span>
+        }
+        const total = cell.items.length + cell.hidden.length
+        return (
+          <Space direction="vertical" size={6} style={{ width: '100%' }}>
+            {cell.items.map(item => <ProductLineCell key={item.pid} item={item} />)}
+            {cell.hidden.length > 0 && (
+              <Popover
+                trigger="click"
+                placement="bottomLeft"
+                destroyOnHidden
+                title={t('promotionOrderManage.allProductsTitle', { count: total })}
+                content={
+                  <div style={{ minWidth: 260, maxWidth: 360, maxHeight: 360, overflowY: 'auto' }}>
+                    {[...cell.items, ...cell.hidden].map(item => (
+                      <div key={item.pid} style={{ paddingBottom: 6, marginBottom: 6, borderBottom: '1px solid var(--border-2)' }}>
+                        <ProductLineCell item={item} />
+                      </div>
+                    ))}
+                  </div>
+                }
+              >
+                <Button type="link" size="small" style={{ paddingInline: 4, height: 'auto', fontSize: 12 }}>
+                  {t('promotionOrderManage.moreProductCount', { count: cell.hidden.length })}
+                </Button>
+              </Popover>
+            )}
+          </Space>
+        )
+      },
+    }] : []),
     {
-      title: t('promotionOrderManage.colStoreInfo'),
+      // 团购入口把「門店」改成「推廣範圍」：商品单没有订单门店，这一列装的是商品适用门店并集，
+      // 继续叫「門店」会让人以为本单只在这几家店投放
+      title: isGroupBuyScope ? (
+        <Space size={4}>
+          {t('promotionOrderManage.colPromoScope')}
+          <HelpPopover
+            title={t('promotionOrderManage.colPromoScope')}
+            content={t('promotionOrderManage.promoScopeHelp')}
+            ariaLabel={t('promotionOrderManage.colPromoScope')}
+            placement="top"
+            width={340}
+          />
+        </Space>
+      ) : t('promotionOrderManage.colStoreInfo'),
       key: 'storeInfo',
-      width: 180,
-      render: (_, record) => record.targetType === 2 ? (
+      width: isGroupBuyScope ? 240 : 180,
+      render: (_, record) => isGroupBuyScope ? (
+        // 门店推广看订单自身门店；商品推广合并本单全部商品的当前适用门店（同店只计一次）
+        (() => {
+          const scope = scopeCells.get(record.id) ?? scopeCellOf(record, filters.storeInfo)
+          if (scope.kind === 'pending') {
+            return <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('promotionOrderManage.scopePending')}</span>
+          }
+          if (scope.kind === 'unavailable') {
+            return <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('promotionOrderManage.scopeUnavailable')}</span>
+          }
+          if (scope.kind === 'unconfigured') {
+            // 未配置与查不到是两回事，但两者都成立时（部分商品查不到）必须同时标出来
+            return (
+              <Space size={4} wrap>
+                <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('promotionOrderManage.scopeUnconfigured')}</span>
+                {scope.partial && <Tag color="orange" style={{ margin: 0 }}>{t('promotionOrderManage.scopePartial')}</Tag>}
+              </Space>
+            )
+          }
+          if (scope.kind === 'products') {
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                {scope.partial && (
+                  <Tag color="orange" style={{ marginInlineEnd: 0, alignSelf: 'flex-start', fontSize: 11, lineHeight: '18px', padding: '0 6px' }}>
+                    {t('promotionOrderManage.scopePartial')}
+                  </Tag>
+                )}
+                {/* 弹窗按商品分行：只罗列并集门店会让人看不出哪家店属于哪个商品 */}
+                <ScopeStoreCell
+                  record={record}
+                  scope={scope}
+                  open={scopeModalRowId === record.id}
+                  onOpenChange={next => setScopeModalRowId(next ? record.id : null)}
+                  selectedProductId={filters.productId}
+                  selectedStoreCode={filters.storeInfo}
+                />
+              </div>
+            )
+          }
+          return (
+            <Space direction="vertical" size={0}>
+              <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{scope.code ?? '—'}</span>
+              <span>{scope.name ?? '—'}</span>
+            </Space>
+          )
+        })()
+      ) : record.targetType === 2 ? (
         // 商品訂單不選門店：本列改顯歸屬商品（適用門店由團購業務系統預配置）
         <Space direction="vertical" size={0}>
           <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{record.productId ?? '-'}</span>
@@ -864,7 +1480,7 @@ export default function PromotionOrderManage() {
         <Button 
           type="link" 
           size="small"
-          onClick={() => navigate(`/order-detail?id=${record.id}&type=${encodeURIComponent(orderType)}${fromSource ? `&from=${encodeURIComponent(fromSource)}` : ''}`)}
+          onClick={() => navigate(`/order-detail?id=${record.id}&type=${encodeURIComponent(orderType)}${fromSource ? `&from=${encodeURIComponent(fromSource)}` : ''}${entryQuery}`)}
         >
           {t('promotionOrderManage.detail')}
         </Button>
@@ -892,7 +1508,11 @@ export default function PromotionOrderManage() {
       labelFilter: undefined,
       skinTierFilter: undefined,
       trafficPackageFilter: undefined,
+      productId: undefined,
+      targetType: undefined,
     })
+    // 商品候选的已选项名称快照跟着清空，否则重置后下拉仍挂着上一个商品的名字
+    setSelectedProduct(null)
   }
 
   // 新增订单
@@ -916,7 +1536,7 @@ export default function PromotionOrderManage() {
         orderTypeKey={orderTypeKey}
         recommendTypeLabel={recommendTypeLabel}
         onBack={() => navigate(backPath)}
-        onBuyAd={() => navigate(`${backPath}?type=${encodeURIComponent(orderType)}`)}
+        onBuyAd={() => navigate(`${salesBase}?type=${encodeURIComponent(orderType)}${entryTab ? `&tab=${encodeURIComponent(entryTab)}` : ''}`)}
       />
 
       {/* 搜索区域 */}
@@ -944,20 +1564,80 @@ export default function PromotionOrderManage() {
                   }))}
               />
             </Form.Item>
-            <Form.Item label={t('common.colChannel')}>
-              <Select
-                placeholder={t('common.all')}
-                allowClear
-                value={filters.channel}
-                onChange={value => setFilters({ ...filters, channel: value })}
-                options={Object.values(RecommendChannel)
-                  .filter(v => typeof v === 'number')
-                  .map(channel => ({
-                    label: channelLabel(channel),
-                    value: channel,
-                  }))}
-              />
-            </Form.Item>
+            {!isGroupBuyScope && (
+              <Form.Item label={t('common.colChannel')}>
+                <Select
+                  placeholder={t('common.all')}
+                  allowClear
+                  value={filters.channel}
+                  onChange={value => setFilters({ ...filters, channel: value })}
+                  options={Object.values(RecommendChannel)
+                    .filter(v => typeof v === 'number')
+                    // 候选不能超出入口 Tab 的频道范围，否则选了另一个场景的频道就永远空列表
+                    .filter(channel => !channelScope.length || channelScope.includes(channel))
+                    .map(channel => ({
+                      label: channelLabel(channel),
+                      value: channel,
+                    }))}
+                />
+              </Form.Item>
+            )}
+            {/* 團購到店频道唯一，入口已把订单收窄到团购到店，再挂一个「業務頻道」筛选只能选自己；
+                换成真正有区分度的「推廣對象 + 門店 + 商品」三项 */}
+            {isGroupBuyScope && (
+              <Form.Item label={t('promotionOrderManage.colTargetType')}>
+                <Select
+                  placeholder={t('common.all')}
+                  allowClear
+                  value={filters.targetType}
+                  onChange={value => {
+                    setFilters({
+                      ...filters,
+                      targetType: value,
+                      // 门店推广不可能命中商品；切回全部也要清掉隐藏的商品约束，否则结果看起来“筛不动”
+                      productId: value === 2 ? filters.productId : undefined,
+                    })
+                    if (value !== 2) setSelectedProduct(null)
+                  }}
+                  options={[
+                    { label: t('algorithm:targetStore'), value: 1 },
+                    { label: t('algorithm:targetProduct'), value: 2 },
+                  ]}
+                  style={{ width: '100%' }}
+                />
+              </Form.Item>
+            )}
+            {isGroupBuyScope && (
+              <Form.Item label={t('promotionOrderManage.colProduct')}>
+                <Select
+                  showSearch
+                  allowClear
+                  disabled={filters.targetType === 1}
+                  placeholder={t('promotionOrderManage.placeholderIdName')}
+                  filterOption={false}
+                  loading={productLoading}
+                  notFoundContent={productLoading ? t('common.loading') : undefined}
+                  onSearch={searchProductOptions}
+                  onClear={() => loadProductOptions('')}
+                  onPopupScroll={handleProductPopupScroll}
+                  value={filters.productId}
+                  onChange={(val, option) => {
+                    setFilters({
+                      ...filters,
+                      productId: val,
+                      // 选中商品就必然是商品推广；单独清空商品仍停在商品推广，方便连续换商品
+                      targetType: val ? 2 : filters.targetType,
+                    })
+                    const chosen = option as { label?: unknown } | undefined
+                    setSelectedProduct(val
+                      ? { value: val, label: String(chosen?.label ?? val) }
+                      : null)
+                  }}
+                  options={productSelectOptions}
+                  style={{ width: '100%' }}
+                />
+              </Form.Item>
+            )}
             <Form.Item label={t('promotionOrderManage.colGroupSearch')}>
               <Select
                 showSearch
@@ -979,16 +1659,12 @@ export default function PromotionOrderManage() {
                 showSearch
                 allowClear
                 placeholder={t('promotionOrderManage.placeholderIdName')}
-                optionFilterProp="label"
+                filterOption={false}
+                onSearch={loadStoreOptions}
+                onClear={() => loadStoreOptions()}
                 value={filters.storeInfo}
                 onChange={val => setFilters({ ...filters, storeInfo: val })}
-                options={[
-                  { label: 'S20001 - 澳門總店', value: 'S20001' },
-                  { label: 'S20002 - 氹仔分店', value: 'S20002' },
-                  { label: 'S20003 - 珠海旗艦店', value: 'S20003' },
-                  { label: 'S20004 - 黑沙環店', value: 'S20004' },
-                  { label: 'S20005 - 新馬路店', value: 'S20005' },
-                ]}
+                options={storeOptions}
                 style={{ width: '100%' }}
               />
             </Form.Item>
@@ -1179,39 +1855,20 @@ export default function PromotionOrderManage() {
           </Form>
       </div>
 
-      {/* 操作区域 */}
-      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Space>
-          <Button className="btn-export" icon={<ExportOutlined />} onClick={handleExport}>
-            {t('common.export')}
-          </Button>
-        </Space>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          {configComponent}
-        </div>
-      </div>
-
-      {/* 订单列表 */}
-      <Table
-          columns={applyConfig(columns)}
-          dataSource={filteredOrders}
-          rowKey="id"
-          rowSelection={{
-            type: 'checkbox',
-            onChange: (_selectedRowKeys, _selectedRows) => {
-            },
-          }}
-          scroll={{ x: 2800 }}
-          pagination={{
-            total: filteredOrders.length,
-            pageSize: 10,
-            showTotal: (total) => t('common.total', { count: total }),
-            showSizeChanger: true,
-            showQuickJumper: true,
-            pageSizeOptions: ['10', '20', '50'],
-          }}
-          locale={{ emptyText: t('promotionOrderManage.emptyText') }}
-        />
+      {/* 列配置与表格：key 随入口重建，避免团购与外卖两份列偏好互相污染 */}
+      <ScopeAwareOrderTable
+        key={columnScopeKey}
+        columnKey={columnScopeKey}
+        columnMeta={columnMeta}
+        columns={columns}
+        dataSource={filteredOrders}
+        loading={loading}
+        // 团购多了推廣對象(112)+推廣商品(300)，門店列 180→240，滚动宽度同步上调，否则列被挤到换行
+        scrollX={isGroupBuyScope ? 3272 : 2800}
+        t={t}
+        onExport={handleExport}
+        onTableChange={() => setScopeModalRowId(null)}
+      />
     </div>
   )
 }

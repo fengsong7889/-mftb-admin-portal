@@ -42,9 +42,14 @@ public class GroupbuyCatalogController {
         return Result.success(catalogService.groups(brand, channel));
     }
 
-    /** 商品分页搜索：按品牌/集团/关键词过滤，返回含下架项（enabled 标记） */
+    /**
+     * 商品分页搜索：按品牌/集团/关键词过滤，返回含下架项（enabled 标记）。
+     * <p>只读候选，除廣告銷售外还被「推廣訂單管理」的商品筛选下拉使用，
+     * 故对 ad-sales 权限不足时回退校验 promotion-sales-config（OR 语义，默认仍拒绝），
+     * 否则会出现页面能看订单、商品筛选项永远空白的口径分裂。
+     */
     @GetMapping("/products")
-    @RequirePermission(menu = "ad-sales")
+    @RequirePermission(menu = "ad-sales", anyOf = "promotion-sales-config")
     public Result<PageResult<GroupbuyProductVO>> products(@RequestParam(required = false) String brand,
                                                           @RequestParam(required = false) String groupCode,
                                                           @RequestParam(required = false) String keyword,

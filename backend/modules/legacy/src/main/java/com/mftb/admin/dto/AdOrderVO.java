@@ -36,6 +36,12 @@ public class AdOrderVO {
     private String productName;
     /** 商品子行数量（多商品订单≥2；单商品/门店订单为 null，读取按 1 处理） */
     private Integer productCount;
+    /**
+     * 逐商品摘要（仅订单列表的团购商品订单装配，详情继续用 products）。
+     * <p>不复用详情的 ProductLine：列表只要展示字段，带 cellCount/amount 会让调用方误以为
+     * 可以拿它算部分退款，而列表口径本就没有逐格重算的裁决依据。
+     */
+    private List<ProductSummary> productSummaries;
     private String bdEmpId;
     private Integer operatorType;
     private String operatorId;
@@ -83,6 +89,21 @@ public class AdOrderVO {
     private String flowNo;
     private String remark;
     private LocalDateTime createdAt;
+
+    /** 列表页逐商品摘要：商品成交快照 + 该商品当前适用门店 */
+    @Data
+    public static class ProductSummary {
+        /** 团购商品编码（明细行归属，旧单明细缺失时回退主表快照） */
+        private String productId;
+        /** 商品名称成交快照（目录改名/下架不影响） */
+        private String productName;
+        /**
+         * 当前适用门店（来自商品-门店绑定表，不是成交时范围快照）。
+         * <p>空列表=商品存在但当前没绑定；null=目录已查不到该商品（范围不可用），
+         * 两者必须分开，否则「没配门店」会被读成「拿不到数据」。
+         */
+        private List<GroupbuyProductVO.StoreRef> stores;
+    }
 
     /** 按(商圈,日期)分组的时段 */
     @Data

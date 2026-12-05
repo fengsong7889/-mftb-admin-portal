@@ -30,4 +30,15 @@ public interface GroupbuyCatalogService {
      * 属于该集团+品牌且在售，否则 422。返回 编码→实体，供服务端覆盖名称快照。
      */
     Map<String, GroupbuyProduct> requireOwned(String groupCode, String brand, List<String> productCodes);
+
+    /**
+     * 商品编码 → 可售（核销）门店全量，供订单详情/列表展示推广商品的核销范围。
+     * <p>
+     * 返回的是<b>当前</b>商品-门店绑定，不是成交时的范围快照：绑定变更会改变展示与按门店筛单
+     * 的结果，但不改变订单的商品、金额与退款依据（那些走成交快照）。
+     * <p>
+     * 与购买页同一真源与同一口径（含其它集团门店，不按查看者集团收窄），否则列表与详情两处
+     * 「适用门店」会漂移。目录里已不存在的编码（商品被删除）不占位，由调用方降级展示编码。
+     */
+    Map<String, List<GroupbuyProductVO.StoreRef>> storesByProductCodes(List<String> productCodes);
 }
