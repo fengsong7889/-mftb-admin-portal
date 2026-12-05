@@ -4870,6 +4870,41 @@
       "intent": "团购商品类目参数值定版：按用户 2026-12-02 截图口径重建 10 个一级 + 70 个二级类目，停用 359 派生的 4 个旧种子",
       "author": "Qoder",
       "comment": "用户反馈 359 从存量商品派生的种子（套餐/代金券/飲品/自助餐）不是定版类目参数值。本迁移按截图口径重建：一级 gcNN（火鍋烤肉/甜品飲品/地方菜系/異國料理/快餐小食/粥粉麵飯/自助餐/生活服務/休閒娛樂/美容美髮），二级 gcNNnn 共 70 个，暂无三级；级联保持任意级独立可选。旧种子 status=0 停用保留行（存量商品列表展示走行内 category_name 快照不受影响）。INSERT IGNORE 幂等可重跑；后置校验启用一级=10、启用二级=70、旧种子启用数=0、启用二级无挂停用/缺失父级。参考 SQL: sql/360_groupbuy_category_taxonomy.sql"
+    },
+    {
+      "versionKey": "adpromo:order_pricing_snapshot_cols:v1",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adPromotionDataInitializer",
+      "dependencies": [
+        "adpromo:star_order_product_cols:v1"
+      ],
+      "status": "ACTIVE",
+      "selfHealContract": "ad-order-pricing-snapshot",
+      "scriptFiles": [
+        "361_ad_order_pricing_snapshot.sql"
+      ],
+      "intent": "订单自持成交定价快照：biz_ad_order 补 pricing_type/pricing_id/pricing_no/algorithm_ref_id/pricing_snapshot/snapshot_source 六列与查询索引，使退款/取消/金额重算不再依赖定价表当前配置",
+      "author": "Qoder",
+      "comment": "原先 resolveRefundConfig 的取消扣费梯度始终读当前定价、星星商品部分退款 recalcStarPayable 读当前折扣，管理员改一次扣费梯度/折扣档位就会连带改写所有历史订单的应退金额；定价被逻辑删除后更查不到梯度，matchCancelFeeRate 按 0 手续费全额退。本迁移加六列（全为 NULL 可空，纯加法，旧代码不读，回滚应用无需回滚表结构）+ idx_ad_order_pricing 索引。DDL 清单来自 LegacyCoreContracts 契约 ad-order-pricing-snapshot，缺列才补；不吞异常：后置校验逐列与索引断言就绪，缺则抛 IllegalStateException 使 applyOnce 不记版本、下次启动重试。契约同时每次启动在迁移命名锁内自愈复核，SCHEMA_STRICT=true 时残余漂移中止启动。参考 SQL: sql/361_ad_order_pricing_snapshot.sql（仅参照文档，不进镜像）。"
+    },
+    {
+      "versionKey": "adpromo:order_pricing_snapshot_backfill:v1",
+      "module": "adpromo",
+      "phase": "DATA_MIGRATION",
+      "executionType": "JAVA",
+      "executor": "adPromotionDataInitializer",
+      "dependencies": [
+        "adpromo:order_pricing_snapshot_cols:v1"
+      ],
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "361_ad_order_pricing_snapshot.sql"
+      ],
+      "intent": "存量在途订单一次性冻结成交定价快照：按当时定价生成快照并标 snapshot_source=2，定价已不可查的标 3 待核验并由退款侧拒绝自动处理转人工",
+      "author": "Qoder",
+      "comment": "用户拍定口径：新订单锁定成交快照，旧订单单独核验归档，不把当前配置冒充原始快照。范围仅 status IN (1,2,3) 且未终态、非新店(algo_type<>2，新店无独立定价且退款不读定价) 的订单；已终态（已退款/已取消）不回溯，金额已定并已入财务账，回溯改写反而是风险。algo_id 语义按类型分派不统一解释：星星(1)/盘活(3) 存算法主键按「算法+頻道」定位定价行，人气商家(5)/金字招牌(13)/投流(15)/时段推荐(16) 存定价配置主键。定价查询故意不加 deleted=0：「定价已被删除」恰恰是最需要冻结的场景，跳过会把订单留成无快照。幂等：只处理 pricing_snapshot 与 snapshot_source 双双为空的行，重跑不覆盖已冻结快照；按 200 笔一批循环处理至无剩余。后置校验要求未终态非新店订单 snapshot_source 全非空，否则抛异常不记版本、下次启动续跑，避免「迁移记成功但订单没快照」。"
     }
   ]
 }

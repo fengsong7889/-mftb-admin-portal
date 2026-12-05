@@ -1,5 +1,6 @@
 package com.mftb.admin.service.impl;
 
+import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.service.support.AdStarAlgorithmParams;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -346,6 +347,9 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         order.setActualAmount(actualTotal);
         order.setRefundAmount(BigDecimal.ZERO);
         order.setRefundEnabled(pricing.getRefundEnabled()); // 退款开关快照
+        // 成交定价快照：本单之后的退款/取消/金额重算只读这份快照，
+        // 定价改梯度、停用或被删除都不得改写已成交订单的应退金额。
+        AdOrderPricingSnapshot.ofStar(pricing).applyTo(order);
         order.setStatus(1); // 初始状态=待推广，查询时动态计算真实状态
         order.setOrderTime(now);
         order.setPayTime(now);

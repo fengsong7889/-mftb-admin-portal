@@ -119,11 +119,6 @@ export interface WaterfallSlotConfig {
   algorithmType: AlgorithmType        // 算法类型(冗余字段,便于筛选)
   /** 仅星星定价：推广对象快照 1=门店 2=商品（后端 target_type，列表商品标签用） */
   starTargetType?: number
-  /**
-   * 关联算法不可售原因码（后端返回码，列表「可售狀態」列据此翻译）。
-   * 与 status（定价开关）是两个维度：算法停用/删除时开关仍是启用，购买页却选不到。
-   */
-  saleBlockReason?: string
   
   // 销售日期范围
   salesStartDate?: string             // 销售日期起

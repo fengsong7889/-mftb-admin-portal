@@ -101,6 +101,28 @@ public class AdOrder {
     /** 退款开关快照: 1=允许退款 2=不允许（下单时从计价配置快照，防止配置变更后影响历史订单） */
     private Integer refundEnabled;
 
+    /** 成交定价类型（算法类型）：定位快照属于哪张定价表口径 */
+    private Integer pricingType;
+
+    /** 成交定价主键（biz_ad_pricing_*.id；无独立定价的广告为空） */
+    private Long pricingId;
+
+    /** 成交定价编号快照（对账追溯用，定价被删除后仍可说明依据哪条配置） */
+    private String pricingNo;
+
+    /** 成交算法主键（独立定价/无算法的广告为空）；与 {@code algoId} 的多义语义分离 */
+    private Long algorithmRefId;
+
+    /**
+     * 成交定价快照 JSON：退款/取消/金额重算的唯一依据。
+     * <p>只收参与成交计价与退款重算的字段（扣费梯度、折扣档位、退款开关等），
+     * 不复制屏蔽名单、预售天数等纯销售门槛配置。由服务端在下单事务内生成，不接受前端传入。
+     */
+    private String pricingSnapshot;
+
+    /** 快照来源: 1=成交快照 2=上线时历史回填 3=定价不可查、待人工核验（拒绝自动退款） */
+    private Integer snapshotSource;
+
     /** 订单状态: 1=待推广 2=推广中 3=已推广 4=已退款 5=已取消 */
     private Integer status;
 

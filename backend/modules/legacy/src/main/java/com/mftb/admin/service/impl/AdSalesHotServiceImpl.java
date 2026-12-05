@@ -2,6 +2,7 @@ package com.mftb.admin.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.dto.AdHotInventoryVO;
 import com.mftb.admin.dto.AdHotOrderRequest;
 import com.mftb.admin.dto.AdHotQuoteVO;
@@ -166,6 +167,8 @@ public class AdSalesHotServiceImpl implements AdSalesHotService {
         order.setGiftDays(giftDays);
         order.setGiftAmount(giftDeduction);
         order.setRefundEnabled(pricing.getRefundEnabled()); // 退款开关快照
+        // 成交定价快照：本单之后的退款/取消只读这份快照，不再回查当前定价配置。
+        AdOrderPricingSnapshot.ofHot(pricing).applyTo(order);
         order.setStatus(1); // 初始状态=待推广，查询时动态计算真实状态
         order.setOrderTime(now);
         order.setPayTime(now);

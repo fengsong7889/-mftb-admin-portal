@@ -2,6 +2,7 @@ package com.mftb.admin.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.AdTrafficOrderRequest;
 import com.mftb.admin.entity.AdOrder;
@@ -184,6 +185,8 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         order.setGiftDays(giftDays);
         order.setGiftAmount(giftDeduction);
         order.setRefundEnabled(pricing.getRefundEnabled()); // 退款开关快照
+        // 成交定价快照：手续费比例与退款开关以成交时为准，后续改频道流量包不得改写本单应退金额。
+        AdOrderPricingSnapshot.ofTraffic(pricing).applyTo(order);
         order.setStatus(1); // 初始状态=待推广，查询时动态计算为投放中
         order.setOrderTime(now);
         order.setPayTime(now);

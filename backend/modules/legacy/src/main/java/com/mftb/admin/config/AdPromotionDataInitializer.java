@@ -2,6 +2,7 @@ package com.mftb.admin.config;
 
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.ConvertUtils;
+import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.config.migration.LegacyCoreContracts;
 import com.mftb.admin.config.migration.ContractSpec;
 import com.mftb.admin.config.migration.MigrationLock;
@@ -115,6 +116,14 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
         // 10 个一级 + 70 个二级（暂无三级），并停用 359 从存量商品派生的 4 个旧种子类目
         runVerified("团购商品类目参数值定版", "adpromo:groupbuy_category_taxonomy:v1",
                 this::ensureGroupbuyCategoryTaxonomy, this::verifyGroupbuyCategoryTaxonomy);
+        // 订单成交定价快照（参考 SQL: 361_ad_order_pricing_snapshot.sql）：退款/取消/金额重算的唯一依据。
+        // 先补列再冻结存量：缺列时下单写入会直接报错，不能让订单在没有快照的状态下落库。
+        runVerified("訂單成交定價快照列補齊", "adpromo:order_pricing_snapshot_cols:v1",
+                this::ensureOrderPricingSnapshotColumns, this::verifyOrderPricingSnapshotColumns);
+        // 存量在途订单一次性冻结：按当时定价生成快照并标 source=2；定价已不可查的标 3 待核验。
+        // 已终态（已退款/已取消）不回溯：金额已定并已入财务账，回溯改写反而是风险。
+        runVerified("存量訂單成交定價快照凍結", "adpromo:order_pricing_snapshot_backfill:v1",
+                this::backfillOrderPricingSnapshot, this::verifyOrderPricingSnapshotBackfill);
         String schema = jdbcTemplate.queryForObject("SELECT DATABASE()", String.class);
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce("adpromo:hot-skin-discount-v1.0",
@@ -783,6 +792,198 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
             }
         }
         log.info("商品星星訂單快照列就緒");
+    }
+
+    /**
+     * 订单成交定价快照列补齐（参考 SQL: 361_ad_order_pricing_snapshot.sql）。
+     * <p>DDL 清单取自契约，缺列才补；索引同样幂等补建。
+     */
+    private void ensureOrderPricingSnapshotColumns() {
+        for (ContractSpec contract : LegacyCoreContracts.orderPricingSnapshotContracts()) {
+            for (ContractSpec.ColumnSpec column : contract.requiredColumns()) {
+                addColumnIfAbsent(contract.table(), column.column(), column.addColumnDdl());
+            }
+            for (ContractSpec.IndexSpec index : contract.requiredIndexes()) {
+                if (!indexExists(contract.table(), index.index())) {
+                    jdbcTemplate.execute(index.addIndexDdl());
+                    log.info("已为 {} 补建 {} 索引", contract.table(), index.index());
+                }
+            }
+        }
+    }
+
+    /**
+     * 后置校验：快照列与索引必须就绪。缺列等于订单失去成交依据可读，
+     * 退款会退回“读当前定价”的旧行为，因此缺列/缺索引都抛异常使版本不被记录、下次启动重试。
+     */
+    private void verifyOrderPricingSnapshotColumns() {
+        for (ContractSpec contract : LegacyCoreContracts.orderPricingSnapshotContracts()) {
+            for (ContractSpec.ColumnSpec column : contract.requiredColumns()) {
+                if (!columnExists(contract.table(), column.column())) {
+                    throw new IllegalStateException("成交定價快照列未就緒: " + contract.table() + "." + column.column());
+                }
+            }
+            for (ContractSpec.IndexSpec index : contract.requiredIndexes()) {
+                if (!indexExists(contract.table(), index.index())) {
+                    throw new IllegalStateException("成交定價快照索引未就緒: " + index.index());
+                }
+            }
+        }
+        log.info("訂單成交定價快照列與索引就緒");
+    }
+
+    /** 索引存在性检查（供结构补齐与后置校验使用）。 */
+    private boolean indexExists(String table, String index) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE table_schema = DATABASE()"
+                        + " AND table_name = ? AND index_name = ?",
+                Integer.class, table, index);
+        return count != null && count > 0;
+    }
+
+    /** 每批冻结的存量订单数：分批推进，避免一次性把整表读进内存 */
+    private static final int SNAPSHOT_BACKFILL_BATCH = 200;
+
+    /**
+     * 存量在途订单一次性冻结成交定价快照。
+     * <p>幂等：只处理 pricing_snapshot 与 snapshot_source 双双为空的行，重跑不会覆盖已冻结快照。
+     * <p>algo_id 语义按类型分派，不能统一解释（历史口径）：星星(1)/盘活(3) 存算法主键，需按
+     * 「算法+頻道」定位定价行；人气商家(5)/金字招牌(13)/投流(15)/时段推荐(16) 存的是定价配置主键。
+     * <p>定价查询故意不过滤 deleted：「定价已被删除」恰恰是最需要冻结的场景，跳过它们会把订单
+     * 留成无快照，退款时只能转人工。
+     * <p>新店广告(2) 无独立定价、退款也不读定价，不参与冻结。
+     */
+    private void backfillOrderPricingSnapshot() {
+        int frozen = 0;
+        int unverified = 0;
+        int fetched;
+        do {
+            List<Map<String, Object>> orders = jdbcTemplate.queryForList(
+                    "SELECT id, algo_type, algo_id, channel, target_type FROM biz_ad_order"
+                            + " WHERE pricing_snapshot IS NULL AND snapshot_source IS NULL"
+                            + " AND status IN (1, 2, 3) AND deleted = 0 AND algo_type <> 2"
+                            + " ORDER BY id LIMIT ?",
+                    SNAPSHOT_BACKFILL_BATCH);
+            fetched = orders.size();
+            for (Map<String, Object> order : orders) {
+                Long orderId = asLong(order.get("id"));
+                AdOrderPricingSnapshot snapshot = snapshotForLegacyOrder(
+                        asInt(order.get("algo_type")), asLong(order.get("algo_id")),
+                        asInt(order.get("channel")), asInt(order.get("target_type")));
+                if (orderId == null) {
+                    throw new IllegalStateException("存量訂單缺少主鍵，無法凍結成交定價快照");
+                }
+                if (snapshot == null) {
+                    // 定价已不可查：标待核验，由退款侧拒绝自动处理并转人工，绝不按 0 手续费放行
+                    jdbcTemplate.update("UPDATE biz_ad_order SET snapshot_source = ? WHERE id = ?",
+                            AdOrderPricingSnapshot.SOURCE_UNVERIFIED, orderId);
+                    unverified++;
+                    continue;
+                }
+                jdbcTemplate.update("UPDATE biz_ad_order SET pricing_type = ?, pricing_id = ?, pricing_no = ?,"
+                                + " algorithm_ref_id = ?, pricing_snapshot = ?, snapshot_source = ? WHERE id = ?",
+                        snapshot.pricingType(), snapshot.pricingId(), snapshot.pricingNo(), snapshot.algoId(),
+                        snapshot.encode(), AdOrderPricingSnapshot.SOURCE_BACKFILL, orderId);
+                frozen++;
+            }
+        } while (fetched == SNAPSHOT_BACKFILL_BATCH);
+        log.info("存量訂單成交定價快照凍結完成: 冻结 {} 筆, 待人工核驗 {} 筆", frozen, unverified);
+    }
+
+    /**
+     * 回填后置校验：未终态、非新店订单必须都有快照来源标记。
+     * <p>仍有未冻结行说明回填没跑完或有链路漏写，抛异常使版本不被记录、下次启动续跑；
+     * 绝不能让“迁移记成功但订单没快照”再次发生。
+     */
+    private void verifyOrderPricingSnapshotBackfill() {
+        Integer remaining = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_ad_order WHERE snapshot_source IS NULL"
+                        + " AND status IN (1, 2, 3) AND deleted = 0 AND algo_type <> 2",
+                Integer.class);
+        if (remaining != null && remaining > 0) {
+            throw new IllegalStateException("仍有 " + remaining + " 筆在途訂單未凍結成交定價快照");
+        }
+        // 来源分布留一条可审计摘要：上线后财务要按它核对「待人工核验」有多少单要处理
+        List<Map<String, Object>> distribution = jdbcTemplate.queryForList(
+                "SELECT snapshot_source, COUNT(*) AS order_count FROM biz_ad_order"
+                        + " WHERE status IN (1, 2, 3) AND deleted = 0 AND algo_type <> 2"
+                        + " GROUP BY snapshot_source ORDER BY snapshot_source");
+        log.info("存量訂單成交定價快照凍結校驗通過: 在途訂單来源分布 {}", distribution);
+    }
+
+    /**
+     * 按 algo_type 定位存量订单当时的定价行并构造快照；查不到返回 null（转待核验）。
+     * <p>每个分支都是字面 SQL（表名/列名不拼接变量），参数全部走 ? 绑定；
+     * 故意不加 {@code deleted = 0}，已删除的定价行也要能冻结。
+     */
+    private AdOrderPricingSnapshot snapshotForLegacyOrder(Integer algoType, Long algoRef, Integer channel,
+                                                          Integer orderTargetType) {
+        if (algoType == null || algoRef == null) {
+            return null;
+        }
+        Map<String, Object> row = switch (algoType) {
+            case 1 -> firstRow("SELECT id, pricing_no, algo_id, refund_enabled, cancel_fee_tiers, channel,"
+                    + " target_type, discount_tiers, slot_discounts, NULL AS refund_fee_percent"
+                    + " FROM biz_ad_pricing_star WHERE algo_id = ? AND channel = ? ORDER BY id DESC LIMIT 1",
+                    algoRef, channel);
+            case 3 -> firstRow("SELECT id, pricing_no, algo_id, refund_enabled, cancel_fee_tiers, channel,"
+                    + " NULL AS target_type, discount_tiers, NULL AS slot_discounts, NULL AS refund_fee_percent"
+                    + " FROM biz_ad_pricing_revive WHERE algo_id = ? AND channel = ? ORDER BY id DESC LIMIT 1",
+                    algoRef, channel);
+            case 5 -> firstRow("SELECT id, pricing_no, algo_id, refund_enabled, cancel_fee_tiers, channel,"
+                    + " NULL AS target_type, discount_tiers, NULL AS slot_discounts, NULL AS refund_fee_percent"
+                    + " FROM biz_ad_pricing_hot WHERE id = ? LIMIT 1", algoRef);
+            case 13 -> firstRow("SELECT id, pricing_no, algo_id, refund_enabled, cancel_fee_tiers, channel,"
+                    + " NULL AS target_type, NULL AS discount_tiers, NULL AS slot_discounts, NULL AS refund_fee_percent"
+                    + " FROM biz_ad_pricing_signboard WHERE id = ? LIMIT 1", algoRef);
+            case 15 -> firstRow("SELECT id, pricing_no, algo_id, refund_enabled, NULL AS cancel_fee_tiers,"
+                    + " biz_channel AS channel, NULL AS target_type, NULL AS discount_tiers,"
+                    + " NULL AS slot_discounts, refund_fee_percent"
+                    + " FROM biz_ad_pricing_traffic WHERE id = ? LIMIT 1", algoRef);
+            case 16 -> firstRow("SELECT id, pricing_no, algo_id, refund_enabled, cancel_fee_tiers, channel,"
+                    + " NULL AS target_type, NULL AS discount_tiers, NULL AS slot_discounts, NULL AS refund_fee_percent"
+                    + " FROM biz_ad_pricing_timeslot WHERE id = ? LIMIT 1", algoRef);
+            default -> null;
+        };
+        // 星星/盘活按「算法+頻道」查不到且订单频道为空时（早期单条定价口径），退回该算法最新一条
+        if (row == null && channel == null && (algoType == 1 || algoType == 3)) {
+            row = firstRow(algoType == 1
+                    ? "SELECT id, pricing_no, algo_id, refund_enabled, cancel_fee_tiers, channel,"
+                      + " target_type, discount_tiers, slot_discounts, NULL AS refund_fee_percent"
+                      + " FROM biz_ad_pricing_star WHERE algo_id = ? ORDER BY id DESC LIMIT 1"
+                    : "SELECT id, pricing_no, algo_id, refund_enabled, cancel_fee_tiers, channel,"
+                      + " NULL AS target_type, discount_tiers, NULL AS slot_discounts, NULL AS refund_fee_percent"
+                      + " FROM biz_ad_pricing_revive WHERE algo_id = ? ORDER BY id DESC LIMIT 1",
+                    algoRef);
+        }
+        if (row == null) {
+            return null;
+        }
+        Integer pricingTargetType = asInt(row.get("target_type"));
+        return new AdOrderPricingSnapshot(AdOrderPricingSnapshot.SCHEMA_VERSION, algoType,
+                asLong(row.get("id")), asText(row.get("pricing_no")), asLong(row.get("algo_id")),
+                asInt(row.get("channel")), pricingTargetType != null ? pricingTargetType : orderTargetType,
+                asInt(row.get("refund_enabled")), asText(row.get("cancel_fee_tiers")),
+                asText(row.get("discount_tiers")), asText(row.get("slot_discounts")),
+                asInt(row.get("refund_fee_percent")));
+    }
+
+    /** 取查询结果首行；无行返回 null。表名与列名均为方法内字面量，参数走 ? 绑定。 */
+    private Map<String, Object> firstRow(String sql, Object... args) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, args);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private static Integer asInt(Object value) {
+        return value instanceof Number number ? number.intValue() : null;
+    }
+
+    private static Long asLong(Object value) {
+        return value instanceof Number number ? number.longValue() : null;
+    }
+
+    private static String asText(Object value) {
+        return value == null ? null : String.valueOf(value);
     }
 
     /** 表存在性检查（供结构后置校验使用）。 */

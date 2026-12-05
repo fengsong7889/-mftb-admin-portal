@@ -50,6 +50,9 @@ public class LegacyCoreContracts implements SchemaContractProvider {
         combined.addAll(groupbuyCategoryTreeContracts());
         // 多商品订单：明细行商品归属列与主表子行数，缺列会把 items 下单/按商品行退款打成 Unknown column
         combined.addAll(starItemProductColsContracts());
+        // 订单成交定价快照：退款/取消/金额重算的唯一依据，缺列会把下单写入与退款裁决打成 Unknown column，
+        // 更会让“读快照”退化成读不到列报错，因此列为关键写入路径、必须启动自愈
+        combined.addAll(orderPricingSnapshotContracts());
         combined.addAll(com.mftb.admin.config.DocNativeSchema.contracts());
         // 文檔中心 P0 知識庫地基：分類/標籤/資產/主體 ACL/密級/統一檢索
         combined.addAll(com.mftb.admin.config.DocKnowledgeSchema.contracts());
@@ -1127,6 +1130,40 @@ public class LegacyCoreContracts implements SchemaContractProvider {
                         List.of(new ContractSpec.ColumnSpec("product_count",
                                 "ALTER TABLE biz_ad_order ADD COLUMN product_count SMALLINT DEFAULT NULL"
                                         + " COMMENT '商品子行数量（多商品订单≥2；单商品/门店订单为 NULL，读取按 1 处理）'"))));
+    }
+
+    /**
+     * 订单成交定价快照结构契约（DDL 与 sql/361_ad_order_pricing_snapshot.sql 逐字一致）：
+     * 定价引用列 + 不可变快照 JSON 列 + 来源标记。
+     * <p>快照列缺失等于没有成交依据：退款会退回到“读当前定价”的旧行为，
+     * 管理员改一次扣费梯度就能连带改写历史订单金额，所以本契约与索引均登记为必需。
+     */
+    public static List<ContractSpec> orderPricingSnapshotContracts() {
+        return List.of(new ContractSpec(
+                "ad-order-pricing-snapshot",
+                "biz_ad_order",
+                null,
+                List.of(
+                        new ContractSpec.ColumnSpec("pricing_type",
+                                "ALTER TABLE biz_ad_order ADD COLUMN pricing_type TINYINT DEFAULT NULL"
+                                        + " COMMENT '成交定价类型（算法类型）'"),
+                        new ContractSpec.ColumnSpec("pricing_id",
+                                "ALTER TABLE biz_ad_order ADD COLUMN pricing_id BIGINT DEFAULT NULL"
+                                        + " COMMENT '成交定价主键（biz_ad_pricing_*.id；无独立定价的广告为空）'"),
+                        new ContractSpec.ColumnSpec("pricing_no",
+                                "ALTER TABLE biz_ad_order ADD COLUMN pricing_no VARCHAR(32) DEFAULT NULL"
+                                        + " COMMENT '成交定价编号快照（对账追溯用）'"),
+                        new ContractSpec.ColumnSpec("algorithm_ref_id",
+                                "ALTER TABLE biz_ad_order ADD COLUMN algorithm_ref_id BIGINT DEFAULT NULL"
+                                        + " COMMENT '成交算法主键（独立定价/无算法的广告为空，与 algo_id 多义语义分离）'"),
+                        new ContractSpec.ColumnSpec("pricing_snapshot",
+                                "ALTER TABLE biz_ad_order ADD COLUMN pricing_snapshot TEXT DEFAULT NULL"
+                                        + " COMMENT '成交定价快照 JSON（退款/取消/金额重算唯一依据）'"),
+                        new ContractSpec.ColumnSpec("snapshot_source",
+                                "ALTER TABLE biz_ad_order ADD COLUMN snapshot_source TINYINT DEFAULT NULL"
+                                        + " COMMENT '快照来源: 1=成交快照 2=历史回填 3=待核验'")),
+                List.of(new ContractSpec.IndexSpec("idx_ad_order_pricing",
+                        "ALTER TABLE biz_ad_order ADD KEY idx_ad_order_pricing (pricing_type, pricing_id)"))));
     }
 
     /** V0 AI 治理底座契约（与 {@code AiGovernanceSchemaInitializer} 同构，确保启动自愈）。 */

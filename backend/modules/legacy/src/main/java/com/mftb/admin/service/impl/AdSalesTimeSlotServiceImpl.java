@@ -9,6 +9,7 @@ package com.mftb.admin.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.AdPricingTimeSlotVO;
 import com.mftb.admin.dto.AdTimeSlotOrderRequest;
@@ -179,6 +180,8 @@ public class AdSalesTimeSlotServiceImpl implements AdSalesTimeSlotService {
         order.setGiftDays(giftDays);
         order.setGiftAmount(giftDeduction);
         order.setRefundEnabled(pricing.getRefundEnabled());
+        // 成交定价快照：时段推荐是独立定价（无算法），退款仍只读成交时的扣费梯度。
+        AdOrderPricingSnapshot.ofTimeSlot(pricing).applyTo(order);
         order.setStatus(1); // 待推廣
         order.setOrderTime(now);
         order.setPayTime(now);
