@@ -38,18 +38,40 @@ import PrdFigure, { PrdCover } from './PrdFigure'
 import PrdImage, { usePrdImageSrc } from './PrdImage'
 import PrdImageLightbox from './PrdImageLightbox'
 import { boundaryPoints, formatsCovering, listKindAt, mergeStyle, normalizeFormats, normalizeLists } from './inlineFormat'
+import { buildPages, type ReaderPage, type RowGeom, type SectionMeasure } from './prdPaginate'
 import './prdReader.css'
 
 type PanelKind = 'toc' | 'diff' | 'ann' | null
 type ViewMode = 'single' | 'spread'
 
-/** 单页模型：figure=章节配图页；text=正文页（块区间 [from, to)） */
-interface ReaderPage { sectionIdx: number; kind: 'figure' | 'text'; from: number; to: number }
+/**
+ * 表格渲染：整块 = 数据行 [1, rows.length)；跨页续排片段自带表头行（Word 式每页重复列标题）。
+ * 只切片不复制数据——服务端表格上限（50 行 / 20 列 / 单元格 500 字）仍是唯一可信边界，
+ * 分页层不靠改数据绕开它。
+ */
+function renderTableRows(block: PrdBlock, rowFrom: number, rowTo: number, key: string) {
+  const rows = block.rows ?? []
+  const head = rows[0] ?? []
+  const body = rows.slice(Math.max(1, rowFrom), rowTo)
+  return (
+    <table key={key} className="prdr-table">
+      <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+      <tbody>{body.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
+    </table>
+  )
+}
 
-/** 续页页眉占用高（分页预算扣除项，与 .prdr-single-cont 行高对齐） */
-const CONT_HEADER_H = 30
-/** 首页 SECTION 页眉 + 标题上边距占用高（测量以标题顶为原点，需补扣） */
-const SECNO_HEADER_H = 20
+/** 表格逐行几何（表头行 + 数据行，top 相对表格顶边），供超长表格续排时切片估高；
+ *  不足「表头 + 2 行数据」的表切不出两片，返回 undefined 走整块逻辑 */
+function measureRowGeom(el: HTMLElement, rect: DOMRect): RowGeom[] | undefined {
+  if (el.tagName !== 'TABLE') return undefined
+  const trs = [...el.querySelectorAll<HTMLElement>('thead > tr, tbody > tr')]
+  if (trs.length < 3) return undefined
+  return trs.map(tr => {
+    const r = tr.getBoundingClientRect()
+    return { top: r.top - rect.top, height: r.height }
+  })
+}
 
 /** 块节点渲染（页面与隐藏测量器共用，保证测量与呈现同构） */
 function renderBlockNode(block: PrdBlock, inner: ReactNode, key: string, onImgLoad?: () => void) {
@@ -71,12 +93,7 @@ function renderBlockNode(block: PrdBlock, inner: ReactNode, key: string, onImgLo
         {block.caption ? <figcaption className="prdr-block-figcap">{block.caption}</figcaption> : null}
       </figure>
     )
-    case 'table': return (
-      <table key={key} className="prdr-table">
-        <thead><tr>{block.rows?.[0]?.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
-        <tbody>{block.rows?.slice(1).map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
-      </table>
-    )
+    case 'table': return renderTableRows(block, 1, block.rows?.length ?? 1, key)
     default: return null
   }
 }
@@ -195,8 +212,8 @@ export default function PrdReader() {
   const lightboxSrc = usePrdImageSrc(lightbox)
   /** 阅读视图模式：后端持久化（无后端时 api 层自动落本地） */
   const [viewMode, setViewMode] = useState<ViewMode>('single')
-  /** 分页测量结果：每节标题占用高 + 各块占用高（含折叠外边距） */
-  const [measure, setMeasure] = useState<{ per: { titleH: number; costs: number[] }[] } | null>(null)
+  /** 分页测量结果：每节标题占用高 + 各块占用高（含折叠外边距）+ 表格逐行几何 */
+  const [measure, setMeasure] = useState<{ per: SectionMeasure[] } | null>(null)
   const [measureNonce, setMeasureNonce] = useState(0)
   /** 正文内容区可用高度（分页预算） */
   const [budget, setBudget] = useState(0)
@@ -253,31 +270,10 @@ export default function PrdReader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
-  /** 页表：每节 = 配图页（有图时）+ 按测量高度切分的正文页 */
+  /** 页表：每节 = 配图页（有图时）+ 按测量高度切分的正文页（整页装不下的表格按行续排） */
   const pages = useMemo<ReaderPage[]>(() => {
     if (!version || !measure || budget <= 0) return []
-    const out: ReaderPage[] = []
-    version.sections.forEach((sec, si) => {
-      if (sec.figureImage || sec.figure) out.push({ sectionIdx: si, kind: 'figure', from: 0, to: 0 })
-      const { titleH, costs } = measure.per[si] ?? { titleH: 0, costs: [] }
-      const safe = budget * 0.985
-      let from = 0
-      let acc = 0
-      let first = true
-      const flush = (to: number) => {
-        out.push({ sectionIdx: si, kind: 'text', from, to })
-        from = to
-        acc = 0
-        first = false
-      }
-      for (let i = 0; i < costs.length; i++) {
-        const limit = safe - (first ? titleH + SECNO_HEADER_H : CONT_HEADER_H)
-        if (acc + costs[i] > limit && i > from) flush(i)
-        acc += costs[i]
-      }
-      flush(costs.length)
-    })
-    return out
+    return buildPages(version.sections, measure.per, budget)
   }, [version, measure, budget])
 
   const clampedPage = Math.max(0, Math.min(pageIndex, Math.max(0, pages.length - 1)))
@@ -312,28 +308,30 @@ export default function PrdReader() {
     void saveProgress(version.id, Math.min(pageIndex, pages.length - 1), pages.length)
   }, [version, pageIndex, pages.length])
 
-  /** 分页测量：隐藏测量器与页面同宽同排版，读标题/各块占用高；图片加载完补测 */
+  /** 分页测量：隐藏测量器与页面同宽同排版，读标题/各块占用高/表格逐行几何；图片加载完补测 */
   useLayoutEffect(() => {
     const m = measureRef.current
     if (!m) return
     const compute = () => {
-      const per = sections.map((sec, si) => {
+      const per: SectionMeasure[] = sections.map((sec, si) => {
         const wrapEl = m.querySelector<HTMLElement>(`[data-measure-sec="${si}"]`)
         const titleEl = wrapEl?.querySelector<HTMLElement>('[data-measure-title]')
         const blocksEl = wrapEl?.querySelector<HTMLElement>('[data-measure-blocks]')
-        if (!wrapEl || !titleEl) return { titleH: 0, costs: [] as number[] }
+        if (!wrapEl || !titleEl) return { titleH: 0, blocks: [] }
         const kids = blocksEl ? [...blocksEl.children] as HTMLElement[] : []
         const titleRect = titleEl.getBoundingClientRect()
         let titleH: number
         if (blocksEl && kids.length > 0) titleH = blocksEl.getBoundingClientRect().top - titleRect.top
         else titleH = titleRect.height + 14
         const rects = kids.map(k => k.getBoundingClientRect())
-        const costs = kids.map((k, i) => {
-          if (i + 1 < kids.length) return rects[i + 1].top - rects[i].top
-          const mb = parseFloat(getComputedStyle(k).marginBottom) || 0
-          return rects[i].height + mb
+        const blocks = kids.map((k, i) => {
+          const cost = i + 1 < kids.length
+            ? rects[i + 1].top - rects[i].top
+            : rects[i].height + (parseFloat(getComputedStyle(k).marginBottom) || 0)
+          const rows = measureRowGeom(k, rects[i])
+          return rows ? { cost, rows } : { cost }
         })
-        return { titleH, costs }
+        return { titleH, blocks }
       })
       setMeasure(prev => {
         const next = { per }
@@ -651,7 +649,11 @@ export default function PrdReader() {
   const renderPageCard = (pi: number): ReactNode => {
     let p = pages[pi]
     if (!p && sections.length > 0) {
-      p = { sectionIdx: 0, kind: 'text', from: 0, to: sections[0].blocks.length }
+      const n = sections[0].blocks.length
+      p = {
+        sectionIdx: 0, kind: 'text', from: 0, to: n, first: true,
+        items: Array.from({ length: n }, (_, bi) => ({ bi })),
+      }
     }
     const sec = p ? sections[p.sectionIdx] : undefined
     if (!p || !sec || !version) return null
@@ -698,7 +700,7 @@ export default function PrdReader() {
     return (
       <div className="prdr-page prdr-single-page" onMouseUp={handleMouseUp}>
         <div className="prdr-single-content">
-          {p.from === 0 ? (
+          {p.first ? (
             <>
               <span className="prdr-page-secno">SECTION {String(p.sectionIdx + 1).padStart(2, '0')}</span>
               <h2 className="prdr-page-title">{sec.title}</h2>
@@ -709,8 +711,13 @@ export default function PrdReader() {
             </span>
           )}
           <div className="prdr-blocks">
-            {sec.blocks.slice(p.from, p.to).map(block =>
-              renderBlockNode(block, renderMarkedText(block, anns, flashMark, focusAnnotation), block.id))}
+            {p.items.map(it => {
+              const block = sec.blocks[it.bi]
+              if (!block) return null
+              // 表格续排片段：同一个块会出现在多页，key 带上行起点避免 React 复用错位
+              if (it.rowTo !== undefined) return renderTableRows(block, it.rowFrom ?? 1, it.rowTo, `${block.id}~${it.rowFrom}`)
+              return renderBlockNode(block, renderMarkedText(block, anns, flashMark, focusAnnotation), block.id)
+            })}
           </div>
         </div>
         {foot}
