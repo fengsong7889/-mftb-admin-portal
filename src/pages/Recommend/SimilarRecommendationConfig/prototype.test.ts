@@ -8,9 +8,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { PROTOTYPE_DEFAULTS, readSimilarParams, serializeSimilarParams, simulatePreview, validatePrototype, type PreviewBinding, type PrototypeValues } from './prototype'
 import { TAG_DECAY_POLICY, getTagDecayPolicy, loadTagDecayPolicy, saveTagDecayPolicy } from '../TagDecaySettings/store'
-import { fetchTagDecayPolicy, updateTagDecayPolicy } from '@/api/tagDecay'
+import { fetchTagPolicyV2, updateTagPolicyV2 } from '@/api/tagDecay'
 import { policyFixture } from '../TagDecaySettings/testFixtures'
-vi.mock('@/api/tagDecay', async original => ({ ...await original<typeof import('@/api/tagDecay')>(), fetchTagDecayPolicy: vi.fn(), updateTagDecayPolicy: vi.fn() }))
+vi.mock('@/api/tagDecay', async original => ({ ...await original<typeof import('@/api/tagDecay')>(), fetchTagPolicyV2: vi.fn(), updateTagPolicyV2: vi.fn() }))
 
 // store.ts 的校验/报错文案走 i18n 实例，而测试环境默认 lng=en，会把繁中真源翻成英文；
 // 这里按「真源=繁中」固定回落 defaultValue，使断言与 zh-TW 静态包一致。
@@ -124,10 +124,10 @@ describe('服务端参数契约', () => {
 describe('全局衰变单源', () => {
   it('单源修改并拒绝旧版本覆盖，算法参数不携带衰变副本', async () => {
     const account = 'global-policy-test'
-    vi.mocked(fetchTagDecayPolicy).mockResolvedValue(policyFixture())
+    vi.mocked(fetchTagPolicyV2).mockResolvedValue(policyFixture())
     await loadTagDecayPolicy(account)
     const policy = getTagDecayPolicy(account)
-    vi.mocked(updateTagDecayPolicy).mockResolvedValue({ ...policyFixture(), revision: 2, values: { ...policy.values, merchantDecayDays: 12, userTagIdleClearDays: null } })
+    vi.mocked(updateTagPolicyV2).mockResolvedValue({ ...policyFixture(), revision: 2, values: { ...policy.values, merchantDecayDays: 12, userTagIdleClearDays: null } })
     await saveTagDecayPolicy(account, { ...policy.values, merchantDecayDays: 12, userTagIdleClearDays: null }, policy.revision)
     expect(getTagDecayPolicy(account).values.merchantDecayDays).toBe(12)
     expect(getTagDecayPolicy(account).values.userTagIdleClearDays).toBeNull()

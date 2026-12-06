@@ -49,6 +49,26 @@ class AdTagDecayPolicySecurityTest extends SecurityTestBase {
     }
 
     @Test
+    void v2EndpointsKeepTheSameReadAndEditBoundaries() throws Exception {
+        String body = "{\"expectedRevision\":2,\"values\":{},\"scoringValues\":{\"userOrderProductPoints\":3}}";
+        for (String path : new String[]{"/v2", "/v2/effective?bizChannel=1", "/v2/revisions"}) {
+            mockMvc.perform(get(URL + path)).andExpect(jsonPath("$.code").value(401));
+        }
+        mockMvc.perform(put(URL + "/v2/1").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(jsonPath("$.code").value(401));
+        verifyNoInteractions(tagDecay);
+        grantPermission(viewerUser, "promotion-algorithm", "view");
+        mockMvc.perform(authGet(URL + "/v2", viewerUser)).andExpect(jsonPath("$.code").value(200));
+        mockMvc.perform(authPut(URL + "/v2/1", viewerUser).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(jsonPath("$.code").value(403));
+        verify(tagDecay, never()).updateV2(anyString(), any());
+        denyAllPermissions(guestUser);
+        mockMvc.perform(authGet(URL + "/v2/effective?bizChannel=3", guestUser)).andExpect(jsonPath("$.code").value(403));
+        mockMvc.perform(authGet(URL + "/v2/revisions", guestUser)).andExpect(jsonPath("$.code").value(403));
+        grantPermission(viewerUser, "promotion-algorithm", "edit");
+        mockMvc.perform(authPut(URL + "/v2/1", viewerUser).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(jsonPath("$.code").value(200));
+        verify(tagDecay).updateV2(eq("1"), argThat(node -> node.path("scoringValues").path("userOrderProductPoints").asInt() == 3));
+    }
+
+    @Test
     void editorUsesDedicatedSaveEndpoint() throws Exception {
         grantPermission(viewerUser, "promotion-algorithm", "edit");
         mockMvc.perform(authPut(URL + "/3", viewerUser).contentType(MediaType.APPLICATION_JSON).content(UPDATE))

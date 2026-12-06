@@ -11,6 +11,8 @@ import com.mftb.admin.common.Result;
 import com.mftb.admin.service.AdTagDecayPolicyService;
 import com.mftb.admin.service.AdTagDecayPolicyService.Effective;
 import com.mftb.admin.service.AdTagDecayPolicyService.Snapshot;
+import com.mftb.admin.service.AdTagDecayPolicyService.SnapshotV2;
+import com.mftb.admin.service.AdTagDecayPolicyService.EffectiveV2;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -53,6 +55,35 @@ public class AdTagDecayPolicyController {
     @Operation(summary = "解析指定频道的完整策略", description = "bizChannel 必填且只能为 1/2/3；返回 revision、完整 values 和逐字段 sources。调用方应固定版本读取，不得将管理配置可读等同真实画像已接入。")
     public Result<Effective> effective(@RequestParam int bizChannel) {
         return Result.success(service.effective(bizChannel));
+    }
+
+    @GetMapping("/v2")
+    @RequirePermission(menu = "promotion-algorithm")
+    @Operation(summary = "读取标签策略 v2", description = "schemaVersion=2；包含原八项 values/channelOverrides 和三项 scoringValues/channelScoringOverrides。共用 revision；v2 未启用或迁移未完成返回 503，不以默认值替代失败。")
+    public Result<SnapshotV2> currentV2() {
+        return Result.success(service.currentV2());
+    }
+
+    @PutMapping("/v2/{scope}")
+    @RequirePermission(menu = "promotion-algorithm", action = "edit")
+    @Operation(summary = "原子保存加分及衰变配置", description = "严格接收 expectedRevision、values、scoringValues。global 两组分别完整8/3项；频道1/2/3分别提交差量对象，空对象恢复该组继承。三项加分仅1–100整数；事务保存两组和历史，409冲突不覆盖。v1保存仅更新原八项，保留全部加分配置。保存不触发画像计算。")
+    @ApiResponse(responseCode = "200", description = "Result.code：200成功；409冲突；422非法参数；401/403拒绝；503未就绪。")
+    public Result<SnapshotV2> updateV2(@PathVariable String scope, @RequestBody JsonNode request) {
+        return Result.success(service.updateV2(scope, request));
+    }
+
+    @GetMapping("/v2/effective")
+    @RequirePermission(menu = "promotion-algorithm")
+    @Operation(summary = "解析频道标签策略 v2", description = "bizChannel必填1/2/3；返回两组生效值及各自来源，均属于同一revision。")
+    public Result<EffectiveV2> effectiveV2(@RequestParam int bizChannel) {
+        return Result.success(service.effectiveV2(bizChannel));
+    }
+
+    @GetMapping("/v2/revisions")
+    @RequirePermission(menu = "promotion-algorithm")
+    @Operation(summary = "最近二十个标签策略完整版本", description = "v1历史在响应中映射三个+1默认值，历史原记录不修改；不存在修改或删除历史接口。")
+    public Result<List<SnapshotV2>> revisionsV2() {
+        return Result.success(service.revisionsV2());
     }
 
     @GetMapping("/revisions")

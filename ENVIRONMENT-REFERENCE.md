@@ -81,6 +81,14 @@ ls frontend/packages/platform-client/src/api/mock/*.ts | grep -v '\.test\.'
 | Java 版本要求 | **JDK 17**（Lombok 与 Java 25 不兼容，必须用 17） |
 | Maven 版本 | 3.9.x（推荐 3.9.6） |
 
+标签策略 v2 使用 `AD_TAG_DECAY_V2_ENABLED`（默认 `false`）控制迁移及 `/api/ad/tag-decay-policy/v2` 接口。
+升级顺序：先让全部后端实例具备 v1/v2 兼容读取能力，确认旧实例退出，再设为 `true` 重启；
+启动迁移在命名锁中扩展版本 CHECK，并事务升级当前快照、递增 revision、追加历史，保留原八项参数和频道覆盖。
+开发环境在 `backend/.env.local` 设置该非敏感变量；示例文件默认关闭，避免直接触发生产升级。
+已升级后可关闭 v2 接口或让前端回用 v1 投影，但必须保留兼容后端，不能退回只认 v1 的旧代码；
+v1 写入保留三项加分数据。配置恢复通过带 `expectedRevision` 的保存生成新版本，不删除历史、不回退 revision。
+此开关只控制配置管理，不代表真实画像或推荐执行已接入。
+
 ### 2.2 生产环境后端
 
 | 项 | 值 |

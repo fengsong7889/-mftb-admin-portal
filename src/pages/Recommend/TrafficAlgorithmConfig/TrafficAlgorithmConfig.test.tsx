@@ -9,7 +9,7 @@ import useTrafficAlgorithmForm from './useTrafficAlgorithmForm'
 import { readTrafficParams, TRAFFIC_FIELD_NAMES, TRAFFIC_FIELDS, type TrafficFieldName } from './config'
 import { getTagDecayPolicy, saveTagDecayPolicy, TAG_DECAY_FIELDS } from '../TagDecaySettings/store'
 import type { AdAlgorithm } from '@/api/adPromotion'
-import { fetchTagDecayPolicy, updateTagDecayPolicy } from '@/api/tagDecay'
+import { fetchTagPolicyV2, updateTagPolicyV2 } from '@/api/tagDecay'
 import { clearSessionCaches } from '@/utils/sessionCaches'
 import { policyFixture } from '../TagDecaySettings/testFixtures'
 
@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: mocks.t }), initReactI18next: { type: '3rdParty', init: () => {} } }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { username: 'traffic-test' } }) }))
-vi.mock('@/api/tagDecay', async original => ({ ...await original<typeof import('@/api/tagDecay')>(), fetchTagDecayPolicy: vi.fn(), updateTagDecayPolicy: vi.fn() }))
+vi.mock('@/api/tagDecay', async original => ({ ...await original<typeof import('@/api/tagDecay')>(), fetchTagPolicyV2: vi.fn(), updateTagPolicyV2: vi.fn() }))
 vi.mock('antd', async importOriginal => ({
   ...await importOriginal<typeof import('antd')>(),
   message: { success: vi.fn(), error: vi.fn(), warning: mocks.warn },
@@ -82,8 +82,8 @@ const fixture = (params: Record<string, unknown> = {}): AdAlgorithm => ({
 beforeAll(async () => { await i18n.changeLanguage('zh-CN') })
 beforeEach(() => {
   clearSessionCaches()
-  vi.mocked(fetchTagDecayPolicy).mockReset().mockResolvedValue(policyFixture())
-  vi.mocked(updateTagDecayPolicy).mockReset().mockResolvedValue({ ...policyFixture(), revision: 2, values: { ...policyFixture().values, merchantDecayDays: 12 } })
+  vi.mocked(fetchTagPolicyV2).mockReset().mockResolvedValue(policyFixture())
+  vi.mocked(updateTagPolicyV2).mockReset().mockResolvedValue({ ...policyFixture(), revision: 2, values: { ...policyFixture().values, merchantDecayDays: 12 } })
   mocks.fetch.mockReset().mockResolvedValue(fixture())
   mocks.create.mockReset().mockResolvedValue(fixture())
   mocks.update.mockReset().mockResolvedValue(fixture())

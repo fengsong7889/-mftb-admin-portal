@@ -31,14 +31,16 @@ vi.mock('@/api/adPromotion', async original => ({
   updateWaterfallRecommendation: api.putBinding,
 }))
 vi.mock('@/hooks/useColumnConfig', () => ({ useColumnConfig: () => ({ configComponent: null, applyConfig: (c: unknown[]) => c }) }))
+// store 已切 v2 读取（引用面展示加分配置），mock 必须提供 schemaVersion=2 的完整快照，否则引用面停在加载态。
 vi.mock('@/api/tagDecay', async original => ({
   ...await original<typeof import('@/api/tagDecay')>(),
-  fetchTagDecayPolicy: vi.fn(async () => ({
-    schemaVersion: 1, revision: 1, updatedBy: 'test', updatedAt: '2026-12-06T00:00:00Z', channelOverrides: {},
+  fetchTagPolicyV2: vi.fn(async () => ({
+    schemaVersion: 2, revision: 1, updatedBy: 'test', updatedAt: '2026-12-06T00:00:00Z', channelOverrides: {}, channelScoringOverrides: {},
+    scoringValues: { merchantOrderItemPoints: 1, userOrderProductPoints: 1, userFavoriteMerchantTagPoints: 1 },
     values: { merchantDecayDays: 7, merchantDecayPoints: 1, merchantTagIdleClearDays: 30,
       userDecayDays: 14, userDecayPoints: 1, userTagIdleClearDays: 30, merchantSaturationCap: 50000, userSaturationCap: 1000 },
   })),
-  updateTagDecayPolicy: vi.fn(),
+  updateTagPolicyV2: vi.fn(),
 }))
 vi.mock('@/hooks/useCardOrder', () => ({ useCardOrder: () => ({ sortCards: (cards: unknown[]) => cards, getDragProps: () => ({}) }) }))
 vi.mock('@/components/HelpPopover', () => ({ default: () => <span>说明</span> }))

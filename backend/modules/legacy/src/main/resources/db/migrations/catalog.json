@@ -3,6 +3,18 @@
   "comment": "运行时数据库迁移登记表：唯一登记在启动期被自动执行的迁移。backend/sql/ 下的历史脚本为参考文档，不在此表者不参与自动执行。执行阶段与顺序由 SchemaPhase 决定，同阶段内按 dependencies 排序。",
   "migrations": [
     {
+      "versionKey": "adpromo:tag-policy-v2.0",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adTagDecaySchema",
+      "status": "ACTIVE",
+      "dependencies": ["adpromo:tag-decay-policy-v1.0"],
+      "scriptFiles": ["367_ad_tag_policy_v2.sql"],
+      "author": "fengsong7889",
+      "comment": "AD_TAG_DECAY_V2_ENABLED默认关闭：先全量部署v1/v2兼容后端，旧实例退出后再开启。命名锁内原子替换版本CHECK，仅允许1/2；事务保留原八项和频道覆盖，补三项+1及空加分覆盖、递增revision并追加新历史，旧历史不改写。每次启用启动均复核约束、配置及历史。回滚保留兼容后端与数据，v1写入不擦除加分；不接真实画像引擎。"
+    },
+    {
       "versionKey": "adpromo:tag-decay-policy-v1.0",
       "module": "adpromo",
       "phase": "MODULE_STRUCTURE",

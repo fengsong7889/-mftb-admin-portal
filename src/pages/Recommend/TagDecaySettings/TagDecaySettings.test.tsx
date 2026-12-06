@@ -1,43 +1,69 @@
 /**
  * Copyright (c) 2026 fengsong7889. All Rights Reserved.
- * 本文件为「MFTB 企业一体化管理平台软件」的组成部分，属专有代码。
+ * 本文件属「MFTB 企业一体化管理平台软件」的组成部分，属专有代码。
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 import { afterEach, beforeEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { ConfigProvider, Modal } from 'antd'
+import { configure, fireEvent, render, screen, within } from '@testing-library/react'
+import { ConfigProvider } from 'antd'
 import { MemoryRouter } from 'react-router-dom'
 import TagDecaySettings from './index'
-import { TAG_DECAY_FIELDS } from './store'
+import { TAG_DECAY_FIELDS, TAG_SCORING_FIELDS } from './store'
 import i18n from '@/i18n'
-import { fetchTagDecayPolicy, updateTagDecayPolicy, type TagDecayValues } from '@/api/tagDecay'
+import { fetchTagPolicyV2, updateTagPolicyV2, type TagDecayValues, type TagScoringValues } from '@/api/tagDecay'
 import { clearSessionCaches } from '@/utils/sessionCaches'
 import { policyFixture } from './testFixtures'
 
 const auth = vi.hoisted(() => ({ user: { username: 'tag-decay-test' }, hasPermission: vi.fn(() => true), hasMenuPermission: vi.fn(() => true) }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
 // 使用真实语言包与插值，API 保持隔离，不能由 defaultValue 替身掩盖缺译。
-vi.mock('@/api/tagDecay', async original => ({ ...await original<typeof import('@/api/tagDecay')>(), fetchTagDecayPolicy: vi.fn(), updateTagDecayPolicy: vi.fn() }))
+vi.mock('@/api/tagDecay', async original => ({ ...await original<typeof import('@/api/tagDecay')>(), fetchTagPolicyV2: vi.fn(), updateTagPolicyV2: vi.fn() }))
 let server = policyFixture()
+// useFakeTimers 会替换全局 setTimeout；modalClick 需要真实宏任务让 React 冲刷渲染队列，先保留原生引用。
+const realSetTimeout = globalThis.setTimeout
+
+// 假定时器：代价是 RTL findBy 的轮询会被冻住，全部等待统一走 settle（推进虚拟时钟 + 冲刷 promise 链）；
+// 收益是 store 的 Date.now 新鲜期/节流判定可复现，用例间不会出现意外的自动重新取数。
 beforeAll(async () => { configure({ asyncUtilTimeout: 5000 }); await i18n.changeLanguage('zh-TW') })
 beforeEach(() => {
-  // 命令式确认框挂在独立 Portal 上，RTL 清理不会卸载它；每个用例开始前必须显式销毁。
-  Modal.destroyAll()
+  // Date 必须 fake：store 的新鲜期/节流比较用 Date.now，真实时钟会让残留的自动刷新
+  // 在用例间意外重新取数，打乱精确的调用次数断言。
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'requestAnimationFrame', 'cancelAnimationFrame'] })
   clearSessionCaches()
   server = policyFixture()
   auth.hasPermission.mockReturnValue(true)
-  vi.mocked(fetchTagDecayPolicy).mockReset().mockImplementation(async () => structuredClone(server))
-  vi.mocked(updateTagDecayPolicy).mockReset().mockImplementation(async (scope, request) => {
+  vi.mocked(fetchTagPolicyV2).mockReset().mockImplementation(async () => structuredClone(server))
+  vi.mocked(updateTagPolicyV2).mockReset().mockImplementation(async (scope, request) => {
     if (server.revision !== request.expectedRevision) throw new Error('規則已更新')
-    server = scope === 'global' ? { ...server, revision: server.revision + 1, values: request.values as TagDecayValues }
-      : { ...server, revision: server.revision + 1, channelOverrides: { ...server.channelOverrides, [scope]: request.values } }
+    // JSON 克隆过滤掉 undefined 键，与真实服务端一致：缺省组保持原值，提供组才覆写。
+    const body = JSON.parse(JSON.stringify(request)) as { values: TagDecayValues; scoringValues?: TagScoringValues }
+    server = scope === 'global'
+      ? { ...server, revision: server.revision + 1, values: body.values, scoringValues: body.scoringValues ?? server.scoringValues }
+      : { ...server, revision: server.revision + 1,
+        channelOverrides: { ...server.channelOverrides, [scope]: body.values },
+        channelScoringOverrides: body.scoringValues === undefined ? server.channelScoringOverrides
+          : { ...server.channelScoringOverrides, [scope]: body.scoringValues } }
     return structuredClone(server)
   })
 })
-afterEach(() => Modal.destroyAll())
+afterEach(() => {
+  vi.useRealTimers()
+})
 afterAll(() => configure({ asyncUtilTimeout: 1000 }))
+
+/** 在假定时器下等待条件成立：交替推进虚拟时钟与冲刷微任务，直到断言通过或超时。 */
+async function settle(assertion: () => void, timeoutMs = 5000): Promise<void> {
+  let elapsed = 0
+  for (;;) {
+    try { assertion(); return } catch (error) {
+      if (elapsed >= timeoutMs) { if (error instanceof Error) throw error; throw new Error(`settle 超时（${timeoutMs}ms 虚拟时间）`, { cause: error }) }
+      await vi.advanceTimersByTimeAsync(200)
+      elapsed += 200
+    }
+  }
+}
 
 async function mount() {
   const view = render(<ConfigProvider theme={{ token: { motion: false } }}>
@@ -45,57 +71,92 @@ async function mount() {
       <TagDecaySettings />
     </MemoryRouter>
   </ConfigProvider>)
-  await screen.findByRole('spinbutton', { name: '商家衰變週期' })
+  await settle(() => { screen.getByRole('spinbutton', { name: '商家衰變週期' }) })
   return view
 }
 
-/** 命令式确认框关闭时有退场动画残留，按标题取当前那一个，避免命中上一个用例的离场节点。 */
+/** RTL cleanup 卸载不了命令式弹层 Portal，且 confirm 退场动画依赖已卸载组件的 callback ref 永远走不完，
+ * 上个用例的确认框会以 ant-zoom-leave 状态长期滞留 DOM（getByRole 还会因 aria-hidden 整体跳过活动节点）。
+ * 统一在查询层过滤退场容器，只保留活动节点。 */
+const live = (elements: HTMLElement[]) => elements.filter(element => !element.closest('.ant-zoom-leave, .ant-fade-leave'))
+
+// 新框始终追加在旧框之后：取最后一个活动节点即可，不要求“只剩一个”——
+// 上个用例的框可能处于“已 destroyAll 但退场计时器还没被虚拟时钟推进”的中间态。
 async function dialogOf(title: string) {
-  const titles = await screen.findAllByText(title)
-  const dialog = titles.at(-1)?.closest('.ant-modal-confirm') as HTMLElement
-  expect(dialog).not.toBeNull()
-  return within(dialog)
+  const found = () => live(screen.getAllByText(title).map(node => node.closest('.ant-modal-confirm') as HTMLElement).filter(Boolean))
+  await settle(() => { expect(found().length).toBeGreaterThan(0) })
+  return within(found().at(-1)!)
+}
+
+const button = (name: RegExp | string) => {
+  const matches = live(screen.getAllByRole('button', { name }))
+  expect(matches.length).toBeGreaterThan(0)
+  return matches[matches.length - 1]
+}
+
+/** 点击确认框按钮后 React 把渲染冲刷排在微任务里；测试同步续跑会把它饿住，
+ * 组件停留在 confirming=true，后续按钮查询拿到过期 disabled 节点。先让出宏任务再推进虚拟时钟。 */
+async function modalClick(element: HTMLElement) {
+  click(element)
+  await new Promise(resolve => { realSetTimeout(resolve, 0) })
+  await vi.advanceTimersByTimeAsync(600)
+}
+
+/** jsdom 的 click 会先 focus 目标；store 的焦点监听会因此触发额外自动刷新，
+ * 打乱“失败一次、重试成功”这类精确计数断言。页面级用例先 blur 再点，焦点行为由 store.test 专测。 */
+const click = (element: HTMLElement) => {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  fireEvent.click(element)
 }
 
 describe('全局标签衰变页 UI', () => {
-  it('加分规则双栏展示商家/用户口径并凸显关键数字', async () => {
-    await mount()
-    expect(screen.getByRole('heading', { name: '標籤加分規則' })).toBeInTheDocument()
-    expect(screen.getAllByText('商家側・供給熱度')).toHaveLength(2)
-    expect(screen.getAllByText('用戶側・偏好強度')).toHaveLength(2)
-    expect(screen.getByText('供給畫像')).toBeInTheDocument()
-    expect(screen.getByText('偏好畫像')).toBeInTheDocument()
-    // +1／僅已完成／線性 等关键口径以品牌色数字徽标凸显，商家与用户各一组
-    expect(screen.getAllByText('+1').length).toBeGreaterThanOrEqual(2)
-    expect(screen.getAllByText('僅已完成').length).toBeGreaterThanOrEqual(2)
-    // 锁定非对称计分：商家走量、用户同类去重·异类累计（薯条＋薯片＋土豆丝→土豆+3）
-    expect(screen.getAllByText('走量').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getByText('同類去重')).toBeInTheDocument()
-    expect(screen.getByText('+3')).toBeInTheDocument()
-    expect(screen.getByText('每件完成商品')).toBeInTheDocument()
-    expect(screen.getByText('每種商品')).toBeInTheDocument()
-    expect(screen.getByText(/原始累計與推薦有效分分離/)).toBeInTheDocument()
+  it('商家用户上下分层，固定规则在问号中，加分示例保留两侧不同计数口径', async () => {
+    const { container } = await mount()
+    const scoring = screen.getByRole('heading', { name: /標籤加分規則/ }).closest('section')!
+    const sides = scoring.querySelectorAll('.tag-decay-side')
+    expect(sides).toHaveLength(2)
+    expect(sides[0]).toHaveTextContent('商家側・供給熱度')
+    expect(sides[1]).toHaveTextContent('用戶側・偏好強度')
+    expect(container.querySelector('.tag-scoring-grid')).toBeNull()
+    expect(container.querySelector('.tag-decay-previews')).toBeNull()
+    for (const label of ['每件完成商品加分', '每種完成商品加分', '收藏每標籤加分']) {
+      expect(within(scoring).getByRole('spinbutton', { name: label })).toHaveValue('1')
+    }
+    click(screen.getByLabelText('標籤加分規則說明'))
+    await settle(() => { expect(screen.getByText(/原始累計與推薦有效分分離/)).toBeInTheDocument() })
+    // antd 图标会参与可及名计算（calculator加分試算），断言用正则而非全等。
+    click(button(/加分試算/))
+    await settle(() => { expect(screen.getByText(/標籤加分示例試算/)).toBeInTheDocument() })
+    const trial = screen.getAllByText(/標籤加分示例試算/).at(-1)?.closest('.ant-modal-content') as HTMLElement
+    expect(trial).not.toBeNull()
+    expect(within(trial).getByText('商家：4 件 × 1 分')).toBeInTheDocument()
+    expect(within(trial).getByText('+4 分')).toBeInTheDocument()
+    expect(within(trial).getByText('用戶：2 種商品 × 1 分')).toBeInTheDocument()
+    expect(within(trial).getByText('+2 分')).toBeInTheDocument()
+    expect(within(trial).getByText('+1 分')).toBeInTheDocument()
   })
 
   it('两侧分别配置完整参数，闲置项留空不启用', async () => {
     const { container } = await mount()
     const grids = container.querySelectorAll('.tag-decay-fields')
-    expect(grids.length).toBe(2)
-    expect(container.querySelectorAll('.tag-decay-param')).toHaveLength(8)
+    expect(grids.length).toBe(4)
+    expect(container.querySelectorAll('.tag-decay-param')).toHaveLength(11)
     expect(screen.getByRole('spinbutton', { name: '商家衰變週期' })).toBeInTheDocument()
     expect(screen.getByRole('spinbutton', { name: '商家無新增清理' })).toBeInTheDocument()
     expect(screen.getByRole('spinbutton', { name: '用戶衰變週期' })).toBeInTheDocument()
     // B 饱和上限作为可配置项显式展示
-    expect(screen.getByRole('spinbutton', { name: '商家有效分上限' })).toBeInTheDocument()
-    expect(screen.getByRole('spinbutton', { name: '用戶有效分上限' })).toBeInTheDocument()
-    expect(screen.getByText(/飽和壓縮上限已作為配置保存/)).toBeInTheDocument()
+    const scoring = screen.getByRole('heading', { name: /標籤加分規則/ }).closest('section')!
+    expect(within(scoring).getByRole('spinbutton', { name: '商家有效分上限' })).toBeInTheDocument()
+    expect(within(scoring).getByRole('spinbutton', { name: '用戶有效分上限' })).toBeInTheDocument()
+    const decay = screen.getByRole('heading', { name: /全局預設 · 衰變參數/ }).closest('section')!
+    expect(decay.querySelectorAll('.tag-decay-param')).toHaveLength(6)
     expect(screen.getAllByPlaceholderText('不啟用清理')).toHaveLength(2)
   })
 
   it('试算弹窗为宽敞模块化弹层，快捷案例与重置即时重算', async () => {
     await mount()
-    fireEvent.click(screen.getAllByRole('button', { name: '衰變試算' })[0])
-    expect(await screen.findByText('標籤有效分衰變試算 · 美食外賣')).toBeInTheDocument()
+    click(button(/衰變試算/))
+    await settle(() => { expect(screen.getByText('標籤有效分衰變試算 · 全局預設')).toBeInTheDocument() })
     // 三个模块分区（对齐自然流量计分面板），而非单行拥挤输入
     expect(screen.getByRole('heading', { name: '試算輸入' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '衰減推演' })).toBeInTheDocument()
@@ -105,21 +166,21 @@ describe('全局标签衰变页 UI', () => {
     expect(screen.getByRole('spinbutton', { name: '經過天數 t' })).toBeInTheDocument()
     expect(screen.getByRole('spinbutton', { name: '距最後有效訂單新增' })).toBeInTheDocument()
     // 快捷案例：闲置清理边界 → 清零口径
-    fireEvent.click(screen.getByRole('button', { name: '閒置清理邊界' }))
-    await waitFor(() => expect(screen.getByText(/閒置達到 30 天，清零後/)).toBeInTheDocument())
+    click(button('閒置清理邊界'))
+    await settle(() => { expect(screen.getByText(/閒置達到 30 天，清零後/)).toBeInTheDocument() })
     // 重置 → 回到周期衰减口径
-    fireEvent.click(screen.getByRole('button', { name: '重置試算' }))
-    await waitFor(() => expect(screen.getByText(/週期衰減後.*有效分/)).toBeInTheDocument())
+    click(button(/重置試算/))
+    await settle(() => { expect(screen.getByText(/週期衰減後.*有效分/)).toBeInTheDocument() })
   })
 
   it('默认只读，持编辑权限者点「编辑」后方可调整', async () => {
     await mount()
     const decayField = screen.getByRole('spinbutton', { name: '商家衰變週期' })
     expect(decayField).toBeDisabled()
-    expect(screen.queryByRole('button', { name: /保\s*存/ })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /編輯/ }))
+    expect(screen.queryAllByRole('button', { name: /保\s*存/ })).toHaveLength(0)
+    click(button(/編輯/))
     expect(screen.getByRole('spinbutton', { name: '商家衰變週期' })).not.toBeDisabled()
-    expect(screen.getByRole('button', { name: /保\s*存/ })).toBeInTheDocument()
+    expect(button(/保\s*存/)).toBeInTheDocument()
   })
 
   it('无编辑权限时不显示编辑入口，字段保持只读', async () => {
@@ -131,45 +192,127 @@ describe('全局标签衰变页 UI', () => {
 
   it('保存前先弹二次确认', async () => {
     await mount()
-    fireEvent.click(screen.getByRole('button', { name: /編\s*輯/ }))
+    click(button(/編\s*輯/))
     fireEvent.change(screen.getByRole('spinbutton', { name: '商家衰變週期' }), { target: { value: '12' } })
-    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
-    expect((await screen.findAllByText('確認保存全局預設？')).length).toBeGreaterThan(0)
-    expect(updateTagDecayPolicy).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: '返回編輯' }))
+    click(button(/保\s*存/))
+    const confirm = await dialogOf('確認保存全局預設？')
+    expect(updateTagPolicyV2).not.toHaveBeenCalled()
+    await modalClick(confirm.getByRole('button', { name: '返回編輯' }))
   })
 
   it('频道覆盖只提交差量，保存后重载仍保留，并可恢复继承', async () => {
     await mount()
     fireEvent.click(screen.getByRole('tab', { name: /團購到店/ }))
-    fireEvent.click(screen.getByRole('button', { name: /編\s*輯團購到店/ }))
+    click(button(/編\s*輯團購到店/))
     const field = screen.getByRole('spinbutton', { name: '用戶衰變週期' })
     expect(field).toBeDisabled()
     fireEvent.click(screen.getByRole('checkbox', { name: '覆寫用戶衰變週期' }))
     fireEvent.change(field, { target: { value: '45' } })
-    fireEvent.click(screen.getByRole('button', { name: /保\s*存團購到店/ }))
+    click(button(/保\s*存配置/))
     const confirm = await dialogOf('確認保存團購到店？')
-    fireEvent.click(confirm.getByRole('button', { name: /確認保存/ }))
-    await waitFor(() => expect(updateTagDecayPolicy).toHaveBeenCalledWith(3, { expectedRevision: 1, values: { userDecayDays: 45 } }))
-    await waitFor(() => expect(screen.getByRole('button', { name: /編\s*輯團購到店/ })).toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
-    await waitFor(() => expect(fetchTagDecayPolicy).toHaveBeenCalledTimes(2))
-    await waitFor(() => expect(screen.getByRole('spinbutton', { name: '用戶衰變週期' })).toHaveValue('45'))
-    fireEvent.click(screen.getByRole('button', { name: /編\s*輯團購到店/ }))
+    await modalClick(confirm.getByRole('button', { name: /確認保存/ }))
+    await settle(() => { expect(updateTagPolicyV2).toHaveBeenCalledWith(3, { expectedRevision: 1, values: { userDecayDays: 45 }, scoringValues: {} }) })
+    await settle(() => { expect(button(/編\s*輯團購到店/)).toBeInTheDocument() })
+    click(button(/檢查更新/))
+    await settle(() => { expect(fetchTagPolicyV2).toHaveBeenCalledTimes(2) })
+    await settle(() => { expect(screen.getByRole('spinbutton', { name: '用戶衰變週期' })).toHaveValue('45') })
+    click(button(/編\s*輯團購到店/))
     fireEvent.click(screen.getByRole('checkbox', { name: '覆寫用戶衰變週期' }))
     expect(screen.getByRole('spinbutton', { name: '用戶衰變週期' })).toHaveValue('14')
   })
 
   it('切换频道有未保存提醒，取消后保留草稿且不写 API', async () => {
     await mount()
-    fireEvent.click(screen.getByRole('button', { name: /編\s*輯全局預設/ }))
+    click(button(/編\s*輯全局預設/))
     fireEvent.change(screen.getByRole('spinbutton', { name: '用戶衰變週期' }), { target: { value: '28' } })
     fireEvent.click(screen.getByRole('tab', { name: /超市百貨/ }))
     const dialog = await dialogOf('放棄尚未保存的變更？')
     expect(dialog.getByText(/全局預設有 1 項變更尚未保存/)).toBeInTheDocument()
     fireEvent.click(dialog.getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByRole('spinbutton', { name: '用戶衰變週期' })).toHaveValue('28')
-    expect(updateTagDecayPolicy).not.toHaveBeenCalled()
+    expect(updateTagPolicyV2).not.toHaveBeenCalled()
+  })
+
+  it('只修改加分也能保存完整全局配置，重新读取后仍保留服务端值', async () => {
+    await mount()
+    click(button(/編輯/))
+    fireEvent.change(screen.getByRole('spinbutton', { name: '每件完成商品加分' }), { target: { value: '5' } })
+    click(button(/保存配置/))
+    const confirm = await dialogOf('確認保存全局預設？')
+    expect(confirm.getByText('每件完成商品加分', { selector: 'span' })).toBeInTheDocument()
+    await modalClick(confirm.getByRole('button', { name: /確認保存/ }))
+    await settle(() => { expect(updateTagPolicyV2).toHaveBeenCalledWith('global', {
+      expectedRevision: 1, values: policyFixture().values,
+      scoringValues: { ...policyFixture().scoringValues, merchantOrderItemPoints: 5 },
+    }) })
+    await settle(() => { expect(button(/編輯/)).toBeInTheDocument() })
+    click(button(/檢查更新/))
+    await settle(() => { expect(fetchTagPolicyV2).toHaveBeenCalledTimes(2) })
+    expect(screen.getByRole('spinbutton', { name: '每件完成商品加分' })).toHaveValue('5')
+    expect(server.scoringValues.merchantOrderItemPoints).toBe(5)
+  })
+
+  it('频道加分与上限同时保存差量，恢复全部继承包含两组', async () => {
+    await mount()
+    fireEvent.click(screen.getByRole('tab', { name: /團購到店/ }))
+    click(button(/編輯/))
+    fireEvent.click(screen.getByRole('checkbox', { name: '覆寫收藏每標籤加分' }))
+    fireEvent.change(screen.getByRole('spinbutton', { name: '收藏每標籤加分' }), { target: { value: '3' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: '覆寫商家有效分上限' }))
+    fireEvent.change(screen.getByRole('spinbutton', { name: '商家有效分上限' }), { target: { value: '500' } })
+    click(button(/保存配置/))
+    await modalClick((await dialogOf('確認保存團購到店？')).getByRole('button', { name: /確認保存/ }))
+    await settle(() => { expect(updateTagPolicyV2).toHaveBeenCalledWith(3, { expectedRevision: 1, values: { merchantSaturationCap: 500 }, scoringValues: { userFavoriteMerchantTagPoints: 3 } }) })
+    await settle(() => { expect(button(/編輯/)).toBeInTheDocument() })
+    click(button(/編輯/))
+    click(button('全部恢復繼承'))
+    await modalClick((await dialogOf('將團購到店全部恢復為繼承？')).getByRole('button', { name: /全部恢復繼承/ }))
+    await settle(() => { expect(screen.getByRole('spinbutton', { name: '收藏每標籤加分' })).toHaveValue('1') })
+    expect(screen.getByRole('spinbutton', { name: '商家有效分上限' })).toHaveValue('50000')
+    click(button(/保存配置/))
+    await modalClick((await dialogOf('確認保存團購到店？')).getByRole('button', { name: /確認保存/ }))
+    await settle(() => { expect(updateTagPolicyV2).toHaveBeenLastCalledWith(3, { expectedRevision: 2, values: {}, scoringValues: {} }) })
+  })
+
+  it('检查更新不丢草稿，冲突差异呈现三份值且禁止旧版本保存', async () => {
+    await mount()
+    click(button(/編輯/))
+    fireEvent.change(screen.getByRole('spinbutton', { name: '每件完成商品加分' }), { target: { value: '7' } })
+    server = { ...server, revision: 2, scoringValues: { ...server.scoringValues, merchantOrderItemPoints: 2 } }
+    click(button(/檢查更新/))
+    await settle(() => { expect(screen.getByText(/遠端已更新至 V2/)).toBeInTheDocument() })
+    expect(screen.getByRole('spinbutton', { name: '每件完成商品加分' })).toHaveValue('7')
+    expect(button(/保存配置/)).toBeDisabled()
+    expect(updateTagPolicyV2).not.toHaveBeenCalled()
+    click(button('查看差異'))
+    await settle(() => { expect(screen.getByText('配置差異 · 全局預設')).toBeInTheDocument() })
+    const diff = screen.getAllByText('配置差異 · 全局預設').at(-1)?.closest('.ant-modal-content') as HTMLElement
+    expect(diff).not.toBeNull()
+    const row = within(diff).getByText('每件完成商品加分').closest('tr')!
+    expect(row).toHaveTextContent('1 分')
+    expect(row).toHaveTextContent('2 分')
+    expect(row).toHaveTextContent('7 分')
+    await modalClick(within(diff).getByRole('button', { name: '繼續編輯' }))
+    click(button('載入最新版本'))
+    await modalClick((await dialogOf('放棄草稿並載入最新版本？')).getByRole('button', { name: /載入最新版本/ }))
+    await settle(() => { expect(screen.getByRole('spinbutton', { name: '每件完成商品加分' })).toHaveValue('2') })
+    expect(button(/編輯/)).toBeInTheDocument()
+    expect(updateTagPolicyV2).not.toHaveBeenCalled()
+  })
+
+  it('后台读取失败保留可编辑草稿，重试成功前禁止保存', async () => {
+    await mount()
+    click(button(/編輯/))
+    fireEvent.change(screen.getByRole('spinbutton', { name: '每種完成商品加分' }), { target: { value: '6' } })
+    vi.mocked(fetchTagPolicyV2).mockRejectedValueOnce(new Error('offline'))
+    click(button(/檢查更新/))
+    await settle(() => { expect(screen.getByText(/更新檢查失敗/)).toBeInTheDocument() })
+    expect(screen.getByRole('spinbutton', { name: '每種完成商品加分' })).toHaveValue('6')
+    expect(screen.getByRole('spinbutton', { name: '每種完成商品加分' })).not.toBeDisabled()
+    expect(button(/保存配置/)).toBeDisabled()
+    click(button(/重\s?試/))
+    await settle(() => { expect(button(/保存配置/)).not.toBeDisabled() })
+    expect(screen.getByRole('spinbutton', { name: '每種完成商品加分' })).toHaveValue('6')
   })
 
   it('衰变菜单用到的每个 i18n key 都已同时收录进 zh-TW 与 en', () => {
@@ -186,6 +329,7 @@ describe('全局标签衰变页 UI', () => {
       for (const key of used) expect(leaf(ns, key), `${lang} 缺 recommend.tagDecay.${key}`).toBeTruthy()
       // 字段 label 由 decayFieldKey 模板拼接，显式枚举逐个校验；单位复用全站既有键，不另造译法
       for (const name of Object.keys(TAG_DECAY_FIELDS)) expect(leaf(ns, `field.${name}`), `${lang} 缺 recommend.tagDecay.field.${name}`).toBeTruthy()
+      for (const name of Object.keys(TAG_SCORING_FIELDS)) expect(leaf(ns, `scoring.field.${name}`), `${lang} 缺加分字段 ${name}`).toBeTruthy()
       expect(leaf(readRecommend(lang), 'scoreUnit'), `${lang} 缺 recommend.scoreUnit`).toBeTruthy()
       expect(leaf(readRecommend(lang), 'dayUnit'), `${lang} 缺 recommend.dayUnit`).toBeTruthy()
     }

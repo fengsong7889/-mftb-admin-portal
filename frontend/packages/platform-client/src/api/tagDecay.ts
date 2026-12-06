@@ -27,6 +27,25 @@ export interface TagDecayPolicy {
 }
 export interface TagDecayUpdateRequest { expectedRevision: number; values: TagDecayOverrides }
 
+/** 加分与既有八项独立建模，不增加未接入的行为类型。 */
+export interface TagScoringValues {
+  merchantOrderItemPoints: number
+  userOrderProductPoints: number
+  userFavoriteMerchantTagPoints: number
+}
+export type TagScoringOverrides = Partial<TagScoringValues>
+export interface TagPolicyV2 extends Omit<TagDecayPolicy, 'schemaVersion'> {
+  schemaVersion: 2
+  scoringValues: Readonly<TagScoringValues>
+  channelScoringOverrides: Readonly<Partial<Record<DecayChannel, Readonly<TagScoringOverrides>>>>
+}
+export interface TagPolicyUpdateRequest extends TagDecayUpdateRequest { scoringValues: TagScoringOverrides }
+export const TAG_SCORING_LIMITS = {
+  merchantOrderItemPoints: { min: 1, max: 100 },
+  userOrderProductPoints: { min: 1, max: 100 },
+  userFavoriteMerchantTagPoints: { min: 1, max: 100 },
+} as const
+
 /** 请求和响应共用字段边界，页面元数据复用此表；服务端仍独立重验。 */
 export const TAG_DECAY_LIMITS = {
   merchantDecayDays: { min: 1, max: 365 },
@@ -63,7 +82,41 @@ export function parseTagDecayPolicy(raw: unknown): TagDecayPolicy {
   }
   return raw as unknown as TagDecayPolicy
 }
+export function validScoringValues(value: unknown, complete: boolean): value is TagScoringOverrides {
+  if (!isObject(value)) return false
+  const keys = Object.keys(value)
+  if (complete && keys.length !== Object.keys(TAG_SCORING_LIMITS).length) return false
+  return keys.every(key => {
+    if (!Object.hasOwn(TAG_SCORING_LIMITS, key)) return false
+    const points = value[key]
+    const { min, max } = TAG_SCORING_LIMITS[key as keyof TagScoringValues]
+    return typeof points === 'number' && Number.isInteger(points) && points >= min && points <= max
+  })
+}
+
+export function parseTagPolicyV2(raw: unknown): TagPolicyV2 {
+  const allowed = ['schemaVersion', 'revision', 'values', 'channelOverrides', 'scoringValues', 'channelScoringOverrides', 'updatedBy', 'updatedAt']
+  if (!isObject(raw) || raw.schemaVersion !== 2 || Object.keys(raw).some(key => !allowed.includes(key))
+    || !validScoringValues(raw.scoringValues, true) || !isObject(raw.channelScoringOverrides)
+    || Object.entries(raw.channelScoringOverrides).some(([channel, values]) => !['1', '2', '3'].includes(channel) || !validScoringValues(values, false))) {
+    throw new Error('Invalid tag policy v2 response')
+  }
+  parseTagDecayPolicy({ ...raw, schemaVersion: 1 })
+  return raw as unknown as TagPolicyV2
+}
+
 const SILENT = { headers: { [SILENT_HEADER]: '1' } }
+export async function fetchTagPolicyV2(): Promise<TagPolicyV2> {
+  return parseTagPolicyV2(await request.get<unknown, unknown>('/ad/tag-decay-policy/v2', SILENT))
+}
+export async function updateTagPolicyV2(scope: DecayScope, body: TagPolicyUpdateRequest): Promise<TagPolicyV2> {
+  if (!['global', 1, 2, 3].includes(scope) || !Number.isInteger(body.expectedRevision) || body.expectedRevision < 1 || body.expectedRevision >= 2147483647
+    || Object.keys(body).some(key => !['expectedRevision', 'values', 'scoringValues'].includes(key))
+    || !validValues(body.values, scope === 'global') || !validScoringValues(body.scoringValues, scope === 'global')) {
+    throw new Error('Invalid tag policy v2 request')
+  }
+  return parseTagPolicyV2(await request.put<unknown, unknown>(`/ad/tag-decay-policy/v2/${scope}`, body, SILENT))
+}
 export async function fetchTagDecayPolicy(): Promise<TagDecayPolicy> {
   return parseTagDecayPolicy(await request.get<unknown, unknown>('/ad/tag-decay-policy', SILENT))
 }

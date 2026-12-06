@@ -9,9 +9,10 @@
  * 交互形态对齐自然流量计分面板试算（小按钮+弹层、输入即时重算、只读态仍可用）；
  * 纯函数导出供单测，弹层只做演示计算，不写库、不替代后端重验。 */
 import { useState, type ReactNode } from 'react'
-import { Alert, Button, ConfigProvider, Input, InputNumber, Modal, Select, Space, Tag } from 'antd'
+import { Alert, Button, ConfigProvider, Input, InputNumber, Modal, Radio, Select, Space, Tag } from 'antd'
 import { useTranslation } from 'react-i18next'
-import { CalculatorOutlined, DeleteOutlined, PlusOutlined, QuestionCircleOutlined, LineChartOutlined } from '@ant-design/icons'
+import { CalculatorOutlined, DeleteOutlined, PlusOutlined, QuestionCircleOutlined, LineChartOutlined, ShopOutlined, UserOutlined, ClockCircleOutlined, ReloadOutlined, DownOutlined, SafetyOutlined, CheckCircleOutlined } from '@ant-design/icons'
+import HelpPopover from '@/components/HelpPopover'
 import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
 import { RANK_TIE_BREAK_OPTIONS, TRAFFIC_FIELDS, rankField, trafficOptionKey, trafficUnitKey, type RankPrefix, type TrafficAlgorithmValues } from './config'
 import { computeCoverage, decayState, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, normalizeRank, rankScore, tieBreakOrder, type RankNorms, type TagScore, type TrialMerchant, type RankInput, type Neighbor } from './trialCalcMath'
@@ -80,8 +81,8 @@ export function CoverageTrial({ values }: { values: Partial<TrafficAlgorithmValu
 
 /** 衰减试算：对齐自然流量计分面板的宽敞弹层（760 居中 + 模块分区 + 快捷案例 + 统一宽输入）。
  * 选商家/用户侧读当前全局配置，输入初始分/经过天数/闲置天数即时重算；只读态仍可用。 */
-export function DecayTrial({ values, scopeLabel, showQualification = true }: {
-  values: Partial<TrafficAlgorithmValues>; scopeLabel?: string; showQualification?: boolean
+export function DecayTrial({ values, scopeLabel, showQualification = true, presentation = 'default' }: {
+  values: Partial<TrafficAlgorithmValues>; scopeLabel?: string; showQualification?: boolean; presentation?: 'default' | 'workbench'
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -104,6 +105,109 @@ export function DecayTrial({ values, scopeLabel, showQualification = true }: {
   const field = (label: string, control: ReactNode) => (
     <div className="decay-trial-field"><span className="decay-trial-field__label">{label}</span>{control}</div>
   )
+  // 策略页显式启用工作台布局；共用原有试算状态与公式，不影响算法配置页的呈现。
+  // 工作台文案复用标签策略命名空间，样式由策略页自身加载，不依赖访问其它路由。
+  if (presentation === 'workbench') {
+    const positive = showQualification ? qualified : score > 0
+    return <>
+      <TrialTrigger aria={t('recommend.tagDecay.trial.aria')} label={t('recommend.similar.trial.button')} onClick={() => setOpen(true)} />
+      <Modal className="tag-decay-trial-modal" open={open} onCancel={() => setOpen(false)} centered
+        width="min(1040px, calc(100vw - 32px))" styles={{ body: { maxHeight: 'calc(100dvh - 210px)', overflowY: 'auto' } }}
+        title={<div className="tag-decay-trial__title">
+          <span className="tag-decay-trial__title-icon"><CalculatorOutlined aria-hidden /></span>
+          <div><div>{t('recommend.tagDecay.trial.title', { name: policyName })}</div><p>{t('recommend.tagDecay.workbench.subtitle')}</p></div>
+        </div>}
+        footer={<div className="tag-decay-trial__footer">
+          <span><SafetyOutlined aria-hidden />{t('recommend.tagDecay.workbench.localOnly')}</span>
+          <div className="tag-decay-trial__footer-actions">
+            <Button disabled={false} icon={<ReloadOutlined />} onClick={reset}>{t('recommend.tagDecay.trial.reset')}</Button>
+            <Button disabled={false} type="primary" onClick={() => setOpen(false)}>{t('recommend.tagDecay.trial.close')}</Button>
+          </div>
+        </div>}>
+        <ConfigProvider componentDisabled={false}>
+          <div className="tag-decay-trial">
+            <div className="tag-decay-trial__policy" aria-label={t('recommend.tagDecay.workbench.policyAria')}>
+              <div><span>{t('recommend.tagDecay.workbench.scope')}</span><strong>{policyName}</strong></div>
+              <div><span>{t('recommend.tagDecay.workbench.decaySide', { side: side === 'merchant' ? t('recommend.tagDecay.sideMerchant') : t('recommend.tagDecay.sideUser') })}</span><strong>{t('recommend.tagDecay.previewDecay', { days: decayDays, points: decayPoints })}</strong></div>
+              <div><span>{t('recommend.tagDecay.idleTitle')}</span><strong>{clearDays === null ? t('recommend.tagDecay.noCleanup') : t('recommend.tagDecay.previewIdle', { days: clearDays })}</strong></div>
+            </div>
+            <div className="tag-decay-trial__workspace">
+              <AlgorithmSection className="tag-decay-trial__input" title={t('recommend.tagDecay.trial.input')} icon={<CalculatorOutlined />} tone="info">
+                <div className="tag-decay-trial__fields">
+                  <div className="tag-decay-trial__field">
+                    <span className="tag-decay-trial__label">{t('recommend.tagDecay.workbench.subject')}</span>
+                    <Radio.Group className="tag-decay-trial__side" aria-label={t('recommend.tagDecay.workbench.subject')} value={side} onChange={event => setSide(event.target.value)}>
+                      <Radio.Button value="merchant"><ShopOutlined aria-hidden />{t('recommend.tagDecay.sideMerchant')}</Radio.Button>
+                      <Radio.Button value="user"><UserOutlined aria-hidden />{t('recommend.tagDecay.sideUser')}</Radio.Button>
+                    </Radio.Group>
+                    <span className="tag-decay-trial__help">{t('recommend.tagDecay.workbench.subjectHint')}</span>
+                  </div>
+                  <label className="tag-decay-trial__field">
+                    <span className="tag-decay-trial__label">{t('recommend.tagDecay.trial.initial')}</span>
+                    <InputNumber size="large" aria-label={t('recommend.tagDecay.trial.initial')} value={initial} min={0} max={1000}
+                      suffix={<span className="tag-decay-unit">{t(trafficUnitKey('分'), { defaultValue: '分' })}</span>} onChange={v => setInitial(typeof v === 'number' ? v : 0)} />
+                    <span className="tag-decay-trial__help">{t('recommend.tagDecay.workbench.initialHint')}</span>
+                  </label>
+                  <label className="tag-decay-trial__field">
+                    <span className="tag-decay-trial__label">{t('recommend.tagDecay.trial.elapsed')}</span>
+                    <InputNumber size="large" aria-label={t('recommend.tagDecay.trial.elapsed')} value={elapsed} min={0} max={365}
+                      suffix={<span className="tag-decay-unit">{t(trafficUnitKey('天'), { defaultValue: '天' })}</span>} onChange={v => setElapsed(typeof v === 'number' ? v : 0)} />
+                    <span className="tag-decay-trial__help">{t('recommend.tagDecay.workbench.elapsedHint')}</span>
+                  </label>
+                  <label className="tag-decay-trial__field">
+                    <span className="tag-decay-trial__label">{t('recommend.tagDecay.trial.idle')}</span>
+                    <InputNumber size="large" aria-label={t('recommend.tagDecay.trial.idle')} value={idleDays} min={0} max={365}
+                      suffix={<span className="tag-decay-unit">{t('recommend.dayUnit')}</span>} onChange={v => setIdleDays(typeof v === 'number' ? v : 0)} />
+                    <span className="tag-decay-trial__help">{t('recommend.tagDecay.workbench.idleHint')}</span>
+                  </label>
+                </div>
+                <div className="tag-decay-trial__examples">
+                  <div className="tag-decay-trial__examples-heading"><strong>{t('recommend.tagDecay.workbench.casesTitle')}</strong><span>{t('recommend.tagDecay.workbench.casesHint')}</span></div>
+                  <div className="tag-decay-trial__cases">
+                    {cases.map((c, index) => {
+                      const selected = side === c.side && initial === c.initial && elapsed === c.elapsed && idleDays === c.idle
+                      return <Button key={c.name} className={`tag-decay-trial__case${selected ? ' tag-decay-trial__case--selected' : ''}`} aria-label={c.name} aria-pressed={selected}
+                        onClick={() => { setSide(c.side); setInitial(c.initial); setElapsed(c.elapsed); setIdleDays(c.idle) }}>
+                        <span className="tag-decay-trial__case-icon">{index === 2 ? <ClockCircleOutlined aria-hidden /> : c.side === 'merchant' ? <ShopOutlined aria-hidden /> : <UserOutlined aria-hidden />}</span>
+                        <span className="tag-decay-trial__case-text"><strong>{c.name}</strong><span>{t('recommend.tagDecay.workbench.caseValues', { initial: c.initial, elapsed: c.elapsed, idle: c.idle })}</span></span>
+                        {selected && <CheckCircleOutlined className="tag-decay-trial__case-check" aria-hidden />}
+                      </Button>
+                    })}
+                  </div>
+                </div>
+              </AlgorithmSection>
+              <AlgorithmSection className="tag-decay-trial__output" title={t('recommend.tagDecay.trial.result')} icon={<LineChartOutlined />} tone="strategy"
+                extra={<HelpPopover title={t('recommend.tagDecay.workbench.resultHelpTitle')} ariaLabel={t('recommend.tagDecay.workbench.resultHelpAria')} content={showQualification ? t('recommend.tagDecay.trial.threshold', { minimum }) : t('recommend.tagDecay.trial.noThreshold')} />}>
+                <div className={`tag-decay-trial__score${positive ? ' tag-decay-trial__score--positive' : ''}`} role="status" aria-live="polite" aria-atomic="true">
+                  <div className="tag-decay-trial__score-heading"><span>{t('recommend.tagDecay.trial.effective')}</span><span className="tag-decay-trial__live">{t('recommend.tagDecay.workbench.liveResult')}</span></div>
+                  <div className="tag-decay-trial__score-value"><strong>{score}</strong><span>{t(trafficUnitKey('分'), { defaultValue: '分' })}</span></div>
+                  <Tag color={positive ? 'success' : 'default'}>{expired ? t('recommend.tagDecay.trial.expired') : score === 0 ? t('recommend.tagDecay.trial.zero') : !showQualification ? t('recommend.tagDecay.trial.positive') : qualified ? t('recommend.tagDecay.trial.qualified') : t('recommend.tagDecay.trial.below')}</Tag>
+                </div>
+                <div className="tag-decay-trial__calculation">
+                  <h4>{t('recommend.tagDecay.workbench.calculation')}</h4>
+                  <ol className="tag-decay-trial__steps">
+                    <li><span className="tag-decay-trial__step-index">1</span><div><span>{t('recommend.tagDecay.workbench.completeSteps')}</span><code>floor({elapsed} ÷ {decayDays}) = {steps}</code></div></li>
+                    <li><span className="tag-decay-trial__step-index">2</span><div><span>{t('recommend.tagDecay.workbench.subtractStep')}</span><code>max(0, {initial} − {steps} × {decayPoints})</code></div></li>
+                    <li><span className="tag-decay-trial__step-index">3</span><div><span>{t('recommend.tagDecay.workbench.idleCheck')}</span><strong>{clearDays === null ? t('recommend.tagDecay.noCleanup') : `${idleDays} / ${clearDays} ${t('recommend.dayUnit')} · ${expired ? t('recommend.tagDecay.workbench.idleTriggered') : t('recommend.tagDecay.workbench.idlePending')}`}</strong></div></li>
+                  </ol>
+                  <p className="tag-decay-trial__conclusion">{expired ? t('recommend.tagDecay.trial.afterIdle', { days: clearDays }) : t('recommend.tagDecay.trial.afterDecay')}，{t('recommend.tagDecay.trial.effective')} = {score}</p>
+                </div>
+              </AlgorithmSection>
+            </div>
+            <details className="tag-decay-trial__notes">
+              <summary><QuestionCircleOutlined aria-hidden /><h3>{t('recommend.tagDecay.trial.notes')}</h3><span>{t('recommend.tagDecay.workbench.notesSummary')}</span><DownOutlined className="tag-decay-trial__notes-arrow" aria-hidden /></summary>
+              <div className="tag-decay-trial__notes-body">
+                <p>{t('recommend.tagDecay.trial.formula')}</p>
+                <p>{t('recommend.tagDecay.trial.idleNote', { days: clearDays ?? t('recommend.tagDecay.noCleanup') })}</p>
+                <p>{showQualification ? t('recommend.tagDecay.trial.threshold', { minimum }) : t('recommend.tagDecay.trial.noThreshold')}</p>
+                <p>{t('recommend.tagDecay.trial.boundary')}</p>
+              </div>
+            </details>
+          </div>
+        </ConfigProvider>
+      </Modal>
+    </>
+  }
   return (
     <>
       <TrialTrigger aria={t('recommend.tagDecay.trial.aria')} label={t('recommend.similar.trial.button')} onClick={() => setOpen(true)} />

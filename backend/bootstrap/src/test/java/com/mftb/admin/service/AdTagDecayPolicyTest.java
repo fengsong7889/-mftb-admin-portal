@@ -76,6 +76,46 @@ class AdTagDecayPolicyTest {
     }
 
     @Test
+    void v2HasOnlyThreeScoringFieldsAndLegacyUpdatesPreserveThem() {
+        var root = AdTagDecayPolicy.upgrade(AdTagDecayPolicy.defaults());
+        assertEquals(3, root.get("scoringValues").size());
+        var changed = AdTagDecayPolicy.updateV2(root, "3", json.createObjectNode(),
+                json.createObjectNode().put("userFavoriteMerchantTagPoints", 4));
+        var legacy = AdTagDecayPolicy.update(changed, "3", json.createObjectNode().put("userDecayDays", 21));
+        assertEquals(changed.get("scoringValues"), legacy.get("scoringValues"));
+        assertEquals(changed.get("channelScoringOverrides"), legacy.get("channelScoringOverrides"));
+        assertEquals(4, AdTagDecayPolicy.effectiveScoring(legacy, 3).get("userFavoriteMerchantTagPoints").asInt());
+        assertEquals(1, AdTagDecayPolicy.effectiveScoring(legacy, 1).get("userFavoriteMerchantTagPoints").asInt());
+        assertEquals(root.get("scoringValues"), AdTagDecayPolicy.effectiveScoring(
+                AdTagDecayPolicy.updateV2(legacy, "3", json.createObjectNode(), json.createObjectNode()), 3));
+    }
+
+    @Test
+    void v2RejectsUnknownBehaviorsPartialDefaultsNullAndInvalidNumbers() {
+        for (String name : AdTagDecayPolicy.SCORING_DEFAULTS.keySet()) {
+            for (var value : new com.fasterxml.jackson.databind.JsonNode[]{json.valueToTree(0), json.valueToTree(-1),
+                    json.valueToTree(101), json.valueToTree(1.5), json.valueToTree("1"), json.nullNode(), json.valueToTree(true)}) {
+                assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validateScoringValues(json.createObjectNode().set(name, value), false));
+            }
+            assertDoesNotThrow(() -> AdTagDecayPolicy.validateScoringValues(json.createObjectNode().put(name, 100), false));
+        }
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validateScoringValues(json.createObjectNode().put("clickPoints", 1), false));
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validateScoringValues(json.createObjectNode(), true));
+        var incomplete = AdTagDecayPolicy.upgrade(AdTagDecayPolicy.defaults());
+        incomplete.remove("scoringValues");
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validate(incomplete));
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.parseStored(AdTagDecayPolicy.defaults().toString(), 2));
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.parseStored(AdTagDecayPolicy.upgrade(AdTagDecayPolicy.defaults()).toString(), 1));
+        var request = json.createObjectNode().put("expectedRevision", 1);
+        request.set("values", json.createObjectNode());
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.expectedRevision(request, true));
+        request.set("scoringValues", json.createObjectNode());
+        assertEquals(1, AdTagDecayPolicy.expectedRevision(request, true));
+        request.put("updatedBy", "spoofed");
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.expectedRevision(request, true));
+    }
+
+    @Test
     void persistedJsonRejectsDuplicatesTrailingDataAndUnknownChannels() {
         assertThrows(BusinessException.class, () -> AdTagDecayPolicy.parse("{\"values\":{},\"values\":{},\"channelOverrides\":{}}"));
         assertThrows(BusinessException.class, () -> AdTagDecayPolicy.parse(AdTagDecayPolicy.defaults() + " {}"));

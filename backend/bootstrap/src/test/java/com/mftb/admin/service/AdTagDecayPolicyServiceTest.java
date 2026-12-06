@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 
@@ -50,7 +51,9 @@ public class AdTagDecayPolicyServiceTest {
         jdbc.update("INSERT INTO biz_ad_tag_decay_revision SELECT id, revision, schema_version, config_json, 0, updated_by, updated_at FROM biz_ad_tag_decay_policy");
         operator = mock(OperatorResolver.class);
         when(operator.currentOperatorAccount()).thenReturn("test-operator");
-        ProxyFactory factory = new ProxyFactory(new AdTagDecayPolicyService(jdbc, operator));
+        AdTagDecayPolicyService target = new AdTagDecayPolicyService(jdbc, operator);
+        ReflectionTestUtils.setField(target, "v2Enabled", true);
+        ProxyFactory factory = new ProxyFactory(target);
         factory.setProxyTargetClass(true);
         factory.addAdvice(new TransactionInterceptor(new DataSourceTransactionManager(ds), new AnnotationTransactionAttributeSource()));
         service = (AdTagDecayPolicyService) factory.getProxy();
@@ -122,6 +125,114 @@ public class AdTagDecayPolicyServiceTest {
             assertEquals(2, service.current().revision());
             assertEquals(2, service.revisions().size());
         } finally { executor.shutdownNow(); }
+    }
+
+    private ObjectNode v2Request(int revision, ObjectNode values, ObjectNode scoring) {
+        ObjectNode node = request(revision, values);
+        node.set("scoringValues", scoring);
+        return node;
+    }
+
+    @Test
+    void migrationPreservesCustomValuesAndOldHistoryAndIsIdempotent() {
+        service.update("3", request(1, json.createObjectNode().put("userDecayDays", 45).putNull("userTagIdleClearDays")));
+        var before = service.current();
+        var oldHistory = jdbc.queryForList("SELECT config_json FROM biz_ad_tag_decay_revision ORDER BY revision", String.class);
+        service.upgradeStorageToV2();
+        var current = service.currentV2();
+        assertEquals(2, current.schemaVersion());
+        assertEquals(3, current.revision());
+        assertEquals(before.values(), current.values());
+        assertEquals(before.channelOverrides(), current.channelOverrides());
+        assertEquals(json.valueToTree(AdTagDecayPolicy.SCORING_DEFAULTS), current.scoringValues());
+        assertTrue(current.channelScoringOverrides().isEmpty());
+        assertEquals(oldHistory, jdbc.queryForList("SELECT config_json FROM biz_ad_tag_decay_revision WHERE schema_version = 1 ORDER BY revision", String.class));
+        service.upgradeStorageToV2();
+        assertEquals(3, service.currentV2().revision());
+        assertEquals(3, service.revisionsV2().size());
+        assertEquals(1, service.revisionsV2().get(2).scoringValues().get("merchantOrderItemPoints").asInt());
+    }
+
+    @Test
+    void legacyWritesPreserveAllScoringAndBothApisShareOneRevision() {
+        service.upgradeStorageToV2();
+        service.updateV2("3", v2Request(2, json.createObjectNode().put("userDecayDays", 21),
+                json.createObjectNode().put("userFavoriteMerchantTagPoints", 5)));
+        var changed = service.currentV2();
+        service.update("global", request(3, ((ObjectNode) changed.values()).deepCopy().put("merchantDecayDays", 10)));
+        service.update("3", request(4, json.createObjectNode()));
+        assertEquals(changed.scoringValues(), service.currentV2().scoringValues());
+        assertEquals(changed.channelScoringOverrides(), service.currentV2().channelScoringOverrides());
+        assertEquals(5, service.effectiveV2(3).scoringValues().get("userFavoriteMerchantTagPoints").asInt());
+        assertEquals(1, service.effectiveV2(1).scoringValues().get("userFavoriteMerchantTagPoints").asInt());
+        assertEquals("channel", service.effectiveV2(3).scoringSources().get("userFavoriteMerchantTagPoints").asText());
+        assertEquals(1, service.current().schemaVersion());
+        assertTrue(service.revisions().stream().allMatch(snapshot -> snapshot.schemaVersion() == 1));
+        service.updateV2("3", v2Request(5, json.createObjectNode(), json.createObjectNode()));
+        assertTrue(service.currentV2().channelScoringOverrides().isEmpty());
+        assertEquals(6, service.currentV2().revision());
+        service.updateV2("3", v2Request(6, json.createObjectNode(), json.createObjectNode()));
+        assertEquals(6, service.currentV2().revision());
+        assertEquals(6, service.revisionsV2().size());
+    }
+
+    @Test
+    void v2AuditFailureRollsBackBothGroupsAndInvalidScoringNeverWrites() {
+        service.upgradeStorageToV2();
+        var before = service.currentV2();
+        var values = json.createObjectNode().put("userDecayDays", 21);
+        assertEquals(422, assertThrows(BusinessException.class, () -> service.updateV2("1",
+                v2Request(2, values, json.createObjectNode().put("userOrderProductPoints", 0)))).getCode());
+        jdbc.execute("ALTER TABLE biz_ad_tag_decay_revision ADD CONSTRAINT reject_new_version CHECK (revision <= 2)");
+        assertThrows(RuntimeException.class, () -> service.updateV2("1",
+                v2Request(2, values, json.createObjectNode().put("userOrderProductPoints", 5))));
+        assertEquals(before, service.currentV2());
+        assertEquals(2, service.revisionsV2().size());
+    }
+
+    @Test
+    void migrationHistoryFailureLeavesTheOriginalV1Row() {
+        jdbc.execute("ALTER TABLE biz_ad_tag_decay_revision ADD CONSTRAINT reject_migration CHECK (revision = 1)");
+        assertThrows(RuntimeException.class, service::upgradeStorageToV2);
+        assertEquals(1, jdbc.queryForObject("SELECT schema_version FROM biz_ad_tag_decay_policy", Integer.class));
+        assertEquals(1, service.current().revision());
+    }
+
+    @Test
+    void v1AndV2ConcurrentWritesHaveOneWinner() throws Exception {
+        service.upgradeStorageToV2();
+        var executor = Executors.newFixedThreadPool(2);
+        var start = new CountDownLatch(1);
+        try {
+            var legacy = executor.submit(() -> {
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                try { service.update("1", request(2, json.createObjectNode().put("userDecayDays", 28))); return 200; }
+                catch (BusinessException ex) { return ex.getCode(); }
+            });
+            var modern = executor.submit(() -> {
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                try { service.updateV2("1", v2Request(2, json.createObjectNode(), json.createObjectNode().put("userOrderProductPoints", 3))); return 200; }
+                catch (BusinessException ex) { return ex.getCode(); }
+            });
+            start.countDown();
+            var outcomes = java.util.List.of(legacy.get(10, TimeUnit.SECONDS), modern.get(10, TimeUnit.SECONDS));
+            assertEquals(1, outcomes.stream().filter(code -> code == 200).count());
+            assertEquals(1, outcomes.stream().filter(code -> code == 409).count());
+            assertEquals(3, service.currentV2().revision());
+            assertEquals(3, service.revisionsV2().size());
+        } finally { executor.shutdownNow(); }
+    }
+
+    @Test
+    void v2IsFailClosedUntilEnabledAndMigrated() {
+        var disabled = new AdTagDecayPolicyService(jdbc, operator);
+        assertEquals(503, assertThrows(BusinessException.class, disabled::currentV2).getCode());
+        assertEquals(503, assertThrows(BusinessException.class, disabled::upgradeStorageToV2).getCode());
+        assertEquals(503, assertThrows(BusinessException.class, service::currentV2).getCode());
+        assertEquals(1, disabled.current().schemaVersion());
+        service.upgradeStorageToV2();
+        jdbc.update("UPDATE biz_ad_tag_decay_policy SET config_json = ?", AdTagDecayPolicy.defaults().toString());
+        assertEquals(503, assertThrows(BusinessException.class, service::currentV2).getCode());
     }
 
     @Test
