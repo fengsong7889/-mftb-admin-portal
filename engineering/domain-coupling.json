@@ -494,8 +494,8 @@
       "prefixes": [
         "Ad"
       ],
-      "classCount": 159,
-      "forwardClasses": 24,
+      "classCount": 166,
+      "forwardClasses": 26,
       "reverseClasses": 2,
       "reverseFiles": 1,
       "reverseEdges": [
@@ -519,25 +519,26 @@
       "prefixes": [
         "Doc"
       ],
-      "classCount": 73,
-      "forwardClasses": 3,
-      "reverseClasses": 11,
-      "reverseFiles": 6,
+      "classCount": 78,
+      "forwardClasses": 5,
+      "reverseClasses": 12,
+      "reverseFiles": 7,
       "reverseEdges": [
+        {
+          "class": "DocObjectStorage",
+          "referencingFiles": 3,
+          "examples": [
+            "LocalDocObjectStorage",
+            "MeetingMinutesAttachmentService",
+            "S3DocObjectStorage"
+          ]
+        },
         {
           "class": "DocIntegrationGrantService",
           "referencingFiles": 2,
           "examples": [
             "JwtAuthenticationFilter",
             "SecurityConfig"
-          ]
-        },
-        {
-          "class": "DocObjectStorage",
-          "referencingFiles": 2,
-          "examples": [
-            "LocalDocObjectStorage",
-            "MeetingMinutesAttachmentService"
           ]
         },
         {
@@ -602,6 +603,13 @@
           "examples": [
             "MeetingMinutesAttachmentService"
           ]
+        },
+        {
+          "class": "DocPrdReaderSchema",
+          "referencingFiles": 1,
+          "examples": [
+            "LegacyCoreContracts"
+          ]
         }
       ]
     },
@@ -612,15 +620,15 @@
       "classCount": 91,
       "forwardClasses": 21,
       "reverseClasses": 2,
-      "reverseFiles": 14,
+      "reverseFiles": 16,
       "reverseEdges": [
         {
           "class": "MeetingMinutesSchema",
-          "referencingFiles": 12,
+          "referencingFiles": 14,
           "examples": [
+            "AdTagDecaySchema",
             "AiSceneConfigSchemaInitializer",
-            "DocAckSchema",
-            "DocApiCatalogSchema"
+            "DocAckSchema"
           ]
         },
         {
