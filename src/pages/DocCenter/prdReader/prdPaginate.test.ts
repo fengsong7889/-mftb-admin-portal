@@ -147,4 +147,13 @@ describe('buildPages · 既有分块行为不回退', () => {
   it('预算未就绪时不切页（首帧由兜底渲染撑住探针）', () => {
     expect(buildPages(oneSection([para('a')]), [{ titleH: TITLE_H, blocks: [{ cost: 10 }] }], 0)).toEqual([])
   })
+
+  it('math 公式块按原子块参与预算：单块超整页也不拆片（与图片同残留桶）', () => {
+    const blocks = [para('a'), { id: 'm1', type: 'math', text: 'E = m c^2' } as PrdBlock, para('b')]
+    // 公式块无逐行几何（rows 为 undefined）：超高时独占一页，绝不能产出 rowFrom/rowTo 片段
+    const per: SectionMeasure[] = [{ titleH: TITLE_H, blocks: [{ cost: 40 }, { cost: 900 }, { cost: 40 }] }]
+    const pages = buildPages(oneSection(blocks), per, BUDGET)
+    expect(pages.map(p => p.items.map(it => it.bi))).toEqual([[0], [1], [2]])
+    expect(pages.every(p => p.items.every(it => it.rowTo === undefined))).toBe(true)
+  })
 })

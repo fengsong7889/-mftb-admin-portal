@@ -35,6 +35,7 @@ import {
 } from './api'
 import { ensurePrdVersion, hydratePrdBook, usePrdBook, usePrdVersion } from './book'
 import PrdFigure, { PrdCover } from './PrdFigure'
+import PrdFormula from './PrdFormula'
 import PrdImage, { usePrdImageSrc } from './PrdImage'
 import PrdImageLightbox from './PrdImageLightbox'
 import { boundaryPoints, formatsCovering, listKindAt, mergeStyle, normalizeFormats, normalizeLists } from './inlineFormat'
@@ -94,6 +95,8 @@ function renderBlockNode(block: PrdBlock, inner: ReactNode, key: string, onImgLo
       </figure>
     )
     case 'table': return renderTableRows(block, 1, block.rows?.length ?? 1, key)
+    // 公式块：不挂 data-block-id（与 table 同口径，v1 不可划线）；测量器同构渲染产出真实高度
+    case 'math': return <PrdFormula key={key} latex={block.text} display={block.mathDisplay !== false} />
     default: return null
   }
 }
@@ -112,7 +115,14 @@ function renderMarkedText(block: PrdBlock, anns: PrdAnnotation[], flashMark: str
   const fmts = normalizeFormats(block.formats ?? [], block.text.length)
   // li 块的标记是块级（listKind），行内 lists 不再叠加前缀，否则一个列表项会出现双重标记
   const lists = block.type === 'li' ? [] : normalizeLists(block.lists ?? [], block.text.length)
-  if (segs.length === 0 && fmts.length === 0 && lists.length === 0) return block.text
+  if (segs.length === 0 && fmts.length === 0 && lists.length === 0) {
+    // 无装饰的块过去直接返回整串文本，导致统一编辑器写下的块内软换行 '\n'
+    // 在 white-space:normal 下塌成空格（换行视觉丢失）；这里按行拆成块级 span
+    const lines = block.text.split('\n')
+    return lines.length > 1
+      ? lines.map((t, i) => <span className="prdr-rline" key={i}>{t || <br />}</span>)
+      : block.text
+  }
   const sorted = boundaryPoints(block.text.length, [...segs, ...fmts])
   const lines: { start: number; end: number; nodes: ReactNode[] }[] = []
   let cur: { start: number; end: number; nodes: ReactNode[] } = { start: 0, end: 0, nodes: [] }
@@ -127,6 +137,7 @@ function renderMarkedText(block: PrdBlock, anns: PrdAnnotation[], flashMark: str
     const css: CSSProperties = {}
     if (style.color) css.color = `var(--${style.color})`
     if (style.bold) css.fontWeight = 600
+    if (style.italic) css.fontStyle = 'italic'
     if (style.underline) css.textDecoration = 'underline'
     const wrapStyled = (text: string, k: number): ReactNode => ((cls || Object.keys(css).length > 0)
       ? <span key={k} className={cls || undefined} style={css}>{text}</span>

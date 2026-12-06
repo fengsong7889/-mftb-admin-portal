@@ -22,6 +22,7 @@ export type PrdListKind = 'ol' | 'ul'
 
 export interface InlineStyle {
   bold?: boolean
+  italic?: boolean
   underline?: boolean
   color?: PrdInlineColor
   size?: PrdInlineSize
@@ -56,11 +57,11 @@ export const INLINE_SIZE_META: { key: PrdInlineSize | 'md'; label: string }[] = 
 ]
 
 export function isEmptyStyle(s: InlineStyle): boolean {
-  return !s.bold && !s.underline && !s.color && !s.size
+  return !s.bold && !s.italic && !s.underline && !s.color && !s.size
 }
 
 function styleKey(s: InlineStyle): string {
-  return `${s.bold ? 1 : 0}|${s.underline ? 1 : 0}|${s.color ?? ''}|${s.size ?? ''}`
+  return `${s.bold ? 1 : 0}|${s.italic ? 1 : 0}|${s.underline ? 1 : 0}|${s.color ?? ''}|${s.size ?? ''}`
 }
 
 /** 裁剪越界 / 丢弃空区间 / 合并首尾相接的同样式区间 */
@@ -106,6 +107,7 @@ export function mergeStyle(list: InlineStyle[]): InlineStyle {
   const out: InlineStyle = {}
   for (const s of list) {
     if (s.bold) out.bold = true
+    if (s.italic) out.italic = true
     if (s.underline) out.underline = true
     if (s.color) out.color = s.color
     if (s.size) out.size = s.size
@@ -120,12 +122,13 @@ export function listKindAt(lists: PrdListLine[], lineStart: number): PrdListKind
 
 /* ── 编辑器 DOM ↔ 区间模型 ── */
 
-const MARK_ATTRS = ['b', 'u', 'color', 'size'] as const
+const MARK_ATTRS = ['b', 'i', 'u', 'color', 'size'] as const
 export type MarkAttr = typeof MARK_ATTRS[number]
 
 function styleToDataset(s: InlineStyle): Record<string, string> {
   const d: Record<string, string> = {}
   if (s.bold) d.b = '1'
+  if (s.italic) d.i = '1'
   if (s.underline) d.u = '1'
   if (s.color) d.color = s.color
   if (s.size) d.size = s.size
@@ -291,11 +294,13 @@ export function serializeEditable(root: HTMLElement): { text: string; formats: P
     if (el.tagName === 'BR') { if (!skipBr) text += '\n'; return }
     const next: InlineStyle = { ...style }
     if (el.dataset.b) next.bold = true
+    if (el.dataset.i) next.italic = true
     if (el.dataset.u) next.underline = true
     if (el.dataset.color) next.color = el.dataset.color as PrdInlineColor
     if (el.dataset.size) next.size = el.dataset.size as PrdInlineSize
     // 容忍浏览器/历史遗留标记
     if (el.tagName === 'B' || el.tagName === 'STRONG') next.bold = true
+    if (el.tagName === 'I' || el.tagName === 'EM') next.italic = true
     if (el.tagName === 'U') next.underline = true
     el.childNodes.forEach(c => walkInline(c, next, skipBr))
   }
@@ -424,7 +429,7 @@ export function applyMark(root: HTMLElement, attr: MarkAttr, value: string | nul
   }
   // 迭代清掉剥空后的残留 span（嵌套空壳一轮清不净），再合并相邻文本节点
   for (let i = 0; i < 32; i++) {
-    const empty = [...root.querySelectorAll('span[data-b],span[data-u],span[data-color],span[data-size]')].filter(sp => (sp.textContent ?? '') === '')
+    const empty = [...root.querySelectorAll('span[data-b],span[data-i],span[data-u],span[data-color],span[data-size]')].filter(sp => (sp.textContent ?? '') === '')
     if (empty.length === 0) break
     empty.forEach(sp => sp.remove())
   }

@@ -13,7 +13,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Empty, Input, Modal, Select, Tag, message } from 'antd'
-import { ArrowLeftOutlined, ArrowRightOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined, ArrowRightOutlined, EditOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons'
 import { useNavigate, useLocation } from 'react-router-dom'
 import dayjs from 'dayjs'
 import { useAuth } from '@/contexts/AuthContext'
@@ -311,6 +311,13 @@ export default function PrdVersions() {
                       </span>
                       <span>· {row.status === 'draft' ? '創建於' : '發布於'} {row.publishedAt ?? row.createdAt}</span>
                       <span className="prdr-ver-actions" onClick={e => e.stopPropagation()}>
+                        {/* 草稿是「正在写的东西」，直接给编辑入口；否则要先绕阅读页两跳 */}
+                        {canEdit && row.status === 'draft' && (
+                          <Button type="link" size="small" icon={<EditOutlined />}
+                            onClick={() => navigate(`/doc-prd-library/edit-doc?id=${row.id}`)}>
+                            編輯
+                          </Button>
+                        )}
                         <Button type="link" size="small"
                           onClick={() => navigate(`/doc-prd-library/read?id=${row.id}`)}>
                           閱讀 <ArrowRightOutlined style={{ fontSize: 10 }} />

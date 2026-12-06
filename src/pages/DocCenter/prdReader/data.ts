@@ -22,14 +22,17 @@ export type PrdVersionStatus = 'draft' | 'published' | 'archived'
 /** 变更类型：创建新版本时由作者标记，系统据此建议下一版本号 */
 export type PrdChangeKind = 'arch' | 'ui' | 'feature' | 'rule' | 'patch' | 'bugfix'
 
-export type PrdBlockType = 'h3' | 'p' | 'li' | 'quote' | 'table' | 'image'
+export type PrdBlockType = 'h3' | 'p' | 'li' | 'quote' | 'table' | 'image' | 'math'
 
-/** 正文块：文本块（h3/p/li/quote）支持划线批注；table 只读展示；image 为快照附图（只读） */
+/** 正文块：文本块（h3/p/li/quote）支持划线批注；table 只读展示；image 为快照附图（只读）；
+ *  math 为数学公式块（text 存 LaTeX 源码，KaTeX 渲染，v1 不开放划线） */
 export interface PrdBlock {
   id: string
   type: PrdBlockType
   text: string
   rows?: string[][]
+  /** math 块：块级居中独行公式（display mode）；缺省 true；false 预留行内语义，v1 不启用 */
+  mathDisplay?: boolean
   /** image 块：展示宽度百分比（相对右页正文宽），缺省 100；编辑页可调 */
   width?: number
   /** image 块：图注（来源系统·菜单 / 说明），阅读器渲染于图下方 */
@@ -949,6 +952,30 @@ export interface PrdBlockChange {
   after?: string
 }
 
+/** 块类型中文标签（diff 摘要用；type 变化时在修改记录里给出可读名） */
+const BLOCK_TYPE_LABEL: Record<PrdBlockType, string> = {
+  h3: '標題', p: '段落', li: '列表', quote: '引用', table: '表格', image: '圖片', math: '公式',
+}
+
+/**
+ * 块的结构/样式签名：text 未变但类型/行内格式/列表/表格行/图注变化时，用它做 diff 展示，
+ * 避免统一编辑器里「改了格式或表格却在修改记录看不见」。仅用于展示，不参与存储。
+ */
+function blockSignature(b: PrdBlock): string {
+  const head = BLOCK_TYPE_LABEL[b.type] ?? b.type
+  if (b.type === 'table') {
+    const rows = b.rows ?? []
+    const cols = rows.reduce((m, r) => Math.max(m, r.length), 0)
+    return `${head} ${rows.length}×${cols}`
+  }
+  if (b.type === 'image') return `${head}${b.caption ? ` · ${b.caption}` : ''} · 寬${b.width ?? 100}%`
+  const parts: string[] = [head]
+  if (b.listKind) parts.push(b.listKind === 'ol' ? '有序' : '無序')
+  if (b.formats?.length) parts.push(`行內格式×${b.formats.length}`)
+  if (b.lists?.length) parts.push(`行級列表×${b.lists.length}`)
+  return parts.join(' · ')
+}
+
 export function diffVersions(oldV: PrdDocVersion, newV: PrdDocVersion): PrdBlockChange[] {
   const oldBlocks = new Map<string, { block: PrdBlock; section: PrdSection }>()
   for (const s of oldV.sections) for (const b of s.blocks) oldBlocks.set(b.id, { block: b, section: s })
@@ -962,6 +989,13 @@ export function diffVersions(oldV: PrdDocVersion, newV: PrdDocVersion): PrdBlock
         changes.push({ kind: 'added', blockId: b.id, sectionTitle: s.title, type: b.type, after: b.text })
       } else if (old.block.text !== b.text) {
         changes.push({ kind: 'modified', blockId: b.id, sectionTitle: s.title, type: b.type, before: old.block.text, after: b.text })
+      } else {
+        // text 相同：仍可能改了类型 / 行内格式 / 列表 / 表格行 / 图注 —— 用签名摘要暴露出来
+        const os = blockSignature(old.block)
+        const ns = blockSignature(b)
+        if (os !== ns) {
+          changes.push({ kind: 'modified', blockId: b.id, sectionTitle: s.title, type: b.type, before: os, after: ns })
+        }
       }
     }
   }

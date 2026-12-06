@@ -373,8 +373,10 @@
 /* 有序列表块：编号取代圆点，gutter 与 ul 同宽（段落/列表同列约定）。
  * counter 挂在 .prdr-blocks 容器：连续 ol 块续号，被其他块打断才重新从 1 起
  * （counter-reset 写在非 ol 的直接子块上，作用域覆盖其后兄弟）。 */
-.prdr-blocks ol.prdr-list-ol { margin: 8px 0; padding: 0; list-style: none; }
-.prdr-blocks ol.prdr-list-ol > li { counter-increment: prdr-blk-ol; }
+.prdr-blocks ol.prdr-list-ol { margin: 8px 0; padding: 0; list-style: none; counter-increment: prdr-blk-ol; }
+/* 增量必须挂在 ol 包裹元素本身，不能挂在 li 上：同一元素自身声明里的 counter()
+ * 取的是**增量前**的值（元素 scope 从自身声明开始计数），所以上游每个独立
+ * <ol><li> 包都显示「1.」；挂到 ol 后它成为前兄弟的增量，对下一个 ol 的 ::before 可见 */
 .prdr-blocks ol.prdr-list-ol > li::before {
   content: counter(prdr-blk-ol) '.'; position: absolute; left: 0; top: 0;
   width: auto; height: auto; border-radius: 0; background: none;
@@ -651,9 +653,11 @@
   font-size: 13px; color: var(--text-2); transition: background 0.15s ease, color 0.15s ease;
 }
 .prdr-edit-side-row:hover { background: var(--surface-hover); color: var(--text-1); }
-.prdr-edit-side-row.is-active { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+.prdr-edit-side-row.is-active { background: var(--brand-soft); color: var(--brand-active); font-weight: 600; }
+/* 当前章节行是 13px 正文：--brand(#E8720C) 在 --brand-soft(#FFF7F0) 上只有 2.90:1，
+ * 深浅两套都不达 AA；改用加深档 --brand-active（浅 #CC6200 / 深 #D4670A） */
 .prdr-edit-side-no { font-size: 11px; font-weight: 700; color: var(--text-3); width: 20px; flex: none; }
-.prdr-edit-side-row.is-active .prdr-edit-side-no { color: var(--brand); }
+.prdr-edit-side-row.is-active .prdr-edit-side-no { color: var(--brand-active); }
 .prdr-edit-side-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prdr-edit-side-ops { display: flex; flex: none; opacity: 0; transition: opacity 0.15s ease; }
 .prdr-edit-side-row:hover .prdr-edit-side-ops, .prdr-edit-side-row.is-active .prdr-edit-side-ops { opacity: 1; }
@@ -704,6 +708,48 @@
 .prdr-edit-block-row { display: flex; align-items: flex-start; gap: 6px; }
 .prdr-edit-block-row .ant-input { flex: 1; min-width: 0; }
 .prdr-edit-block-body { flex: 1; min-width: 0; }
+/* ── M1 统一编辑器外壳：全局工具栏 + 连续正文 + 左侧按需手柄 ── */
+.prdr-edit-toolbar {
+  position: sticky; top: 8px; z-index: 6;
+  display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+  padding: 6px 10px; margin-bottom: 12px;
+  background: var(--surface-2); border: 1px solid var(--border-3);
+  border-radius: 10px; box-shadow: var(--shadow-1);
+}
+.prdr-edit-toolbar-type { width: 84px; flex: none; }
+.prdr-edit-toolbar-spacer { flex: 1 1 auto; }
+.prdr-edit-toolbar .prdr-rte-btn:disabled,
+.prdr-edit-toolbar .prdr-rte-color:disabled { opacity: .3; cursor: not-allowed; }
+/* 对象块（图片/表格/公式）内容容器 */
+.prdr-edit-block-content { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+/* 左侧按需手柄：hover / 聚焦 / 活动块时浮现，取代每块右侧常驻 ↑↓🗑 */
+.prdr-edit-block-handle {
+  display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px;
+  flex: none; width: 42px; opacity: 0; transition: opacity 0.15s ease;
+}
+.prdr-edit-block-row:hover .prdr-edit-block-handle,
+.prdr-edit-block-row:focus-within .prdr-edit-block-handle,
+.prdr-edit-block-row.is-active .prdr-edit-block-handle,
+.prdr-edit-img-block:hover .prdr-edit-block-handle,
+.prdr-edit-table-block:hover .prdr-edit-block-handle,
+.prdr-edit-math-block:hover .prdr-edit-block-handle,
+.prdr-edit-block-handle:focus-within { opacity: 1; }
+.prdr-edit-block-more {
+  width: 22px; height: 24px; padding: 0; border: 0; border-radius: 6px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; color: var(--text-4); font-size: 14px;
+}
+.prdr-edit-block-more:hover { background: var(--surface-hover); color: var(--text-1); }
+/* 活动文本块：左侧品牌色细条提示当前工具栏作用对象 */
+.prdr-edit-block-row.is-active .prdr-edit-block-body { box-shadow: inset 2px 0 0 0 var(--brand); }
+/* 公式块：点击预览即进入编辑（内联激活），hover 显示「編輯」提示 */
+.prdr-edit-math-preview { position: relative; cursor: pointer; border-radius: 6px; transition: background 0.15s ease; }
+.prdr-edit-math-preview:hover { background: var(--surface-hover); }
+.prdr-edit-math-edit-hint {
+  position: absolute; top: 2px; right: 6px; font-size: 11px; color: var(--text-3);
+  opacity: 0; transition: opacity 0.15s ease; pointer-events: none;
+}
+.prdr-edit-math-preview:hover .prdr-edit-math-edit-hint { opacity: 1; }
 /* 块排序操作簇：拖拽 grip + 上移/下移 + 删除，与章节导航同一套 24px 紧凑图标按钮 */
 .prdr-edit-block-ops { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .prdr-edit-block-ops .ant-btn { width: 24px; height: 24px; padding: 0; }
@@ -720,7 +766,7 @@
 .prdr-add-caret { font-size: 10px; color: var(--text-3); }
 /* 表格块编辑态：矩形网格 + 行/列手柄（上限与后端 DocPrdSections 校验同源） */
 .prdr-edit-table-block {
-  display: flex; flex-direction: column; gap: 6px;
+  display: flex; align-items: flex-start; gap: 6px;
   border: 1px dashed var(--border-1); border-radius: 8px; padding: 8px;
 }
 .prdr-edit-table-foot { display: flex; align-items: center; gap: 6px; }
@@ -772,7 +818,7 @@
   transition: background 0.12s ease, color 0.12s ease;
 }
 .prdr-rte-btn:hover { background: var(--surface-hover); color: var(--text-1); }
-.prdr-rte-btn.is-on { background: var(--brand-soft); color: var(--brand); }
+.prdr-rte-btn.is-on { background: var(--brand-soft); color: var(--brand-active); }
 .prdr-rte-sep { width: 1px; height: 14px; background: var(--border-1); margin: 0 2px; }
 .prdr-rte-colors { display: inline-flex; align-items: center; gap: 4px; }
 .prdr-rte-color {
@@ -840,7 +886,7 @@
 .prdr-edit-add-block { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
 /* 快照图块：宽度跟随插入设置，图注与宽度可在行内调整 */
 .prdr-edit-img-block {
-  display: flex; flex-direction: column; gap: 6px;
+  display: flex; align-items: flex-start; gap: 6px;
   border: 1px dashed var(--border-1); border-radius: 8px; padding: 8px;
 }
 .prdr-edit-img-block img {
@@ -996,6 +1042,9 @@
   .prdr-page-left { min-height: 340px; }
   .prdr-fig { max-width: 340px; }
   .prdr-panel { width: 300px; }
+  /* 编辑页：左栏 220 + 章节导航 280 会把正文压到 500px 以下（工具栏换 2–3 行、
+   * 表格/图片无容身处），中宽度先把章节导航收窄，900 以下仍整行折叠 */
+  .prdr-edit-side { width: 216px; }
 }
 @media (max-width: 900px) {
   .prdr-edit-layout { flex-direction: column; }
@@ -1025,3 +1074,150 @@
   .prdr-section-tools { width: 100%; }
   .prdr-section-tools .ant-input-affix-wrapper { flex: 1; width: auto; }
 }
+
+/* ── 数学公式块（KaTeX）：继承 currentColor 适配深浅主题，外边距与表格块同节奏 ── */
+.prdr-formula { margin: 10px 0; color: var(--text-1); overflow-x: auto; }
+.prdr-formula.is-display { text-align: center; }
+
+/* ── 编辑页：公式块行与编辑弹窗 ── */
+.prdr-edit-math-block {
+  display: flex; align-items: flex-start; gap: 6px;
+  border: 1px dashed var(--border-2);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--surface-2);
+}
+.prdr-edit-math-preview { min-height: 36px; }
+.prdr-edit-math-empty { color: var(--text-3); font-size: 12px; }
+.prdr-math-editor-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.prdr-math-editor-tip { color: var(--text-3); font-size: 12px; margin-left: auto; }
+.prdr-math-visual {
+  min-height: 88px;
+  border: 1px solid var(--border-1);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--surface-2);
+}
+.prdr-math-field-host math-field { width: 100%; }
+.prdr-math-loading { color: var(--text-3); font-size: 12px; }
+.prdr-math-source { display: flex; flex-direction: column; gap: 12px; }
+.prdr-math-preview {
+  border: 1px solid var(--border-1);
+  border-radius: 8px;
+  padding: 8px 12px;
+  min-height: 64px;
+  background: var(--surface-2);
+}
+/* 符号 / 结构调色板：普通 DOM 收口在弹窗内，点击只追加内容 */
+.prdr-math-palette { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.prdr-math-palette-group { display: flex; align-items: baseline; gap: 10px; }
+.prdr-math-palette-title { flex: none; width: 64px; color: var(--text-3); font-size: 12px; }
+.prdr-math-palette-keys { display: flex; flex-wrap: wrap; gap: 6px; }
+.prdr-math-palette-key {
+  min-width: 30px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+.prdr-math-palette-key:hover { border-color: var(--brand); color: var(--brand); }
+
+/* ══════════ 统一编辑器（Tiptap / ProseMirror）M2c ══════════ */
+.prdr-section-editor { display: flex; flex-direction: column; }
+.prdr-pm-container { position: relative; padding-left: 40px; }
+.prdr-pm {
+  min-height: 180px; outline: none;
+  /* 字号/行高与阅读页 .prdr-blocks 取齐（WYSIWYG）：14px / 1.95 */
+  font-size: 14px; line-height: 1.95; color: var(--text-1);
+  word-break: break-word;
+  /* 有序计数器必须在**共同父级**建域：写在 .prdr-pm-block 上时，它只在该块子树可见，
+   * 而每个 li 都是独立块，于是编号永远从同一值开起（实测三个连续 ol 块全显「1.」） */
+  counter-reset: prdr-pm-ol;
+}
+/* 文本块：标题 / 段落 / 引用 / 列表 */
+.prdr-pm-block { margin: 0 0 14px; }
+.prdr-pm-block[data-kind="h3"] { font-size: 15px; font-weight: 600; margin: 18px 0 8px; color: var(--text-1); }
+/* 标题前的小方块用绝对定位，不用 flex：一个 h3 块可能有多个 .prdr-pm-line（软换行），
+ * flex 会把它们排到同一行，与阅读页的多行表现不一致 */
+.prdr-pm-block[data-kind="h3"] { position: relative; padding-left: 14px; }
+.prdr-pm-block[data-kind="h3"]::before {
+  content: ''; position: absolute; left: 0; top: 0.6em; width: 6px; height: 6px;
+  border-radius: 2px; background: var(--brand-hover);
+}
+/* 引用块与阅读页 .prdr-quote 同构（橙软底 + 橙左边框）：
+ * 此前用 --surface-2 底 + --border-2 边框，两者与承载卡片几乎同色（对比 1.14:1），
+ * 编辑态看不出这是引用，且与阅读态是两套样式 */
+.prdr-pm-block[data-kind="quote"] {
+  border-left: 3px solid var(--warning); padding: 10px 14px; color: var(--text-2);
+  background: var(--warning-soft); border-radius: 0 8px 8px 0;
+}
+.prdr-pm-line { min-height: 1.6em; position: relative; }
+/* 行级列表标记（p/h3/quote 内混排的行） */
+.prdr-pm-line[data-list="ol"] { counter-increment: prdr-pm-ol; padding-left: 28px; }
+.prdr-pm-line[data-list="ol"]:not([data-list="ol"] + [data-list="ol"]) { counter-set: prdr-pm-ol 0; }
+.prdr-pm-line[data-list="ol"]::before {
+  content: counter(prdr-pm-ol) '.'; position: absolute; left: 6px; top: 0;
+  color: var(--text-2); font-variant-numeric: tabular-nums;
+}
+.prdr-pm-line[data-list="ul"] { padding-left: 24px; }
+.prdr-pm-line[data-list="ul"]::before { content: '•'; position: absolute; left: 8px; top: 0; color: var(--brand); }
+/* 块级列表（li 块）：首行一个标记，续行仅缩进 */
+.prdr-pm-block[data-listkind="ol"] .prdr-pm-line { padding-left: 28px; }
+.prdr-pm-block[data-listkind="ul"] .prdr-pm-line { padding-left: 24px; }
+/* 有序编号必须是真计数器：每个 li 块都是独立的 .prdr-pm-block，原先硬编码
+ * content:'1.' 会让连续三项恒显示「1.」，与阅读页的容器级 counter 连续编号不一致 */
+.prdr-pm-block[data-listkind="ol"] { counter-increment: prdr-pm-ol; }
+.prdr-pm-block[data-listkind="ol"] .prdr-pm-line:first-child::before {
+  content: counter(prdr-pm-ol) '.'; position: absolute; left: 6px; top: 0;
+  color: var(--text-2); font-size: 12.5px; font-variant-numeric: tabular-nums;
+}
+.prdr-pm-block[data-listkind="ul"] .prdr-pm-line:first-child::before { content: '•'; position: absolute; left: 8px; top: 0; color: var(--brand); }
+/* 连续 ol 段只在首块复位一次：:not(+ ol) 只匹配「前一个兄弟不是 ol」的那一块，
+ * 后续 ol 不被命中，因此不会每块 counter-set 导致编号重启（与阅读页容器级 counter 同口径） */
+.prdr-pm-block[data-listkind="ol"]:not(+ .prdr-pm-block[data-listkind="ol"]) { counter-set: prdr-pm-ol 0; }
+/* 行内格式（与阅读页同一套语义） */
+.prdr-pm [data-b] { font-weight: 600; }
+.prdr-pm [data-i] { font-style: italic; }
+.prdr-pm [data-u] { text-decoration: underline; text-underline-offset: 2px; }
+.prdr-pm [data-color='danger'] { color: var(--danger); }
+.prdr-pm [data-color='info'] { color: var(--info); }
+.prdr-pm [data-color='brand'] { color: var(--brand); }
+.prdr-pm [data-color='success'] { color: var(--success); }
+.prdr-pm [data-color='warning'] { color: var(--warning); }
+.prdr-pm [data-color='purple'] { color: var(--purple); }
+.prdr-pm [data-size='sm'] { font-size: 0.85em; }
+.prdr-pm [data-size='lg'] { font-size: 1.18em; }
+/* 选中态（atom 对象块） */
+.prdr-pm .ProseMirror-selectednode { border-radius: 8px; }
+/* 对象块（公式 / 表格 / 图片）内联入正文流 */
+.prdr-pm-math, .prdr-pm-table, .prdr-pm-image { margin: 6px 0; }
+.prdr-pm-math[data-selected="true"], .prdr-pm-table[data-selected="true"], .prdr-pm-image[data-selected="true"] {
+  outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 8px;
+}
+.prdr-pm-math .prdr-edit-math-preview { padding: 6px 8px; }
+.prdr-pm-image-img { max-width: 100%; border-radius: 6px; }
+/* 浮动块手柄：跟随光标块，容器 hover/聚焦时显现于左侧 gutter */
+.prdr-pm-handle {
+  position: absolute; left: 0; width: 36px; z-index: 3;
+  display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px;
+  opacity: 0; visibility: hidden; transition: opacity 0.15s ease, visibility 0.15s ease;
+  transform: translateY(2px);
+}
+/* 隐藏时连焦点序列一起摘掉：只写 opacity:0 会让 grip / 塊操作留在 Tab 链上 */
+.prdr-pm-container:hover .prdr-pm-handle,
+.prdr-pm-container:focus-within .prdr-pm-handle,
+.prdr-pm-handle:focus-within { opacity: 1; visibility: visible; }
+/* 表格行/列操作按钮：默认隐藏，hover 或选中该表才浮现（占位保留，避免浮现时布局跳动） */
+.prdr-pm-table .prdr-te-colops, .prdr-pm-table .prdr-te-gutter { opacity: 0; transition: opacity 0.15s ease; }
+.prdr-pm-table:hover .prdr-te-colops, .prdr-pm-table:hover .prdr-te-gutter,
+.prdr-pm-table[data-selected="true"] .prdr-te-colops, .prdr-pm-table[data-selected="true"] .prdr-te-gutter,
+.prdr-pm-table:focus-within .prdr-te-colops, .prdr-pm-table:focus-within .prdr-te-gutter { opacity: 1; }
+/* MathLive 自定义元素由 React 直接渲染，撑满视觉区避免塌陷 */
+.prdr-pm math-field, .prdr-math-field, .prdr-math-field-host math-field { display: block; width: 100%; min-height: 44px; }
+.prdr-math-field-host { display: block; min-height: 44px; }
+/* 拖拽落点线 */
+.prdr-pm-dropline { position: absolute; left: 40px; right: 0; height: 0; border-top: 2px solid var(--brand); pointer-events: none; z-index: 2; }

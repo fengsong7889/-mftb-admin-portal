@@ -6,38 +6,32 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 /**
- * 需求文档 · 独立编辑页（替代侧边抽屉，宽幅好操作）。
+ * 需求文档 · 独立编辑页（统一编辑器版）。
  * 左侧章节结构导航（增删 / 上下移 / 选中），右侧宽幅编辑区：
- * 文档标题 + 章节标题 / 章节配图（快照 / 上传 / 粘贴）/ 图注 + 正文块编辑。
- * 配图统一来自「页面快照」（截取其他业务系统真实菜单页）或本地截图上传/粘贴，
- * 不再提供内置插图选择；存量章节的旧内置插图仅保留渲染，可一键替换。
- * 「快照」入口为紧凑按钮：章节标题行（插入正文附图）与配图区 hover 工具栏（设为左页配图）。
+ * 文档标题 + 章节标题 / 章节配图（快照 / 上传 / 粘贴）/ 图注 + 连续正文编辑器（PrdSectionEditor）。
+ *
+ * 正文编辑已从「逐块独立工具条」升级为单一 Tiptap 连续编辑器（M2/M3）：全局工具栏、跨块选区、
+ * 统一撤销栈、公式/表格/图片作为内嵌对象、块操作收进左侧浮动 hover 手柄。本页只负责：
+ * 章节结构（增删移）、标题/图注/配图、图片上传与页面快照、保存与权限门禁；块的编辑全部委托编辑器。
  * 仅草稿可保存（原地覆盖）；发布/归档快照不可变，须回阅读页经编辑入口创新草稿。
  */
-import { useMemo, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Dropdown, Empty, Input, Popover, Select, Tag, Tooltip, message } from 'antd'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Alert, Button, Empty, Input, Tag, Tooltip, message } from 'antd'
 import {
-  ArrowDownOutlined, ArrowUpOutlined, CameraOutlined, DeleteOutlined, DownOutlined,
-  HolderOutlined, OrderedListOutlined, PictureOutlined, PlusOutlined, SaveOutlined,
-  TableOutlined, UnorderedListOutlined, UploadOutlined,
+  ArrowDownOutlined, ArrowUpOutlined, CameraOutlined, DeleteOutlined,
+  PictureOutlined, PlusOutlined, SaveOutlined, UploadOutlined,
 } from '@ant-design/icons'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import DetailPageHeader from '@/components/DetailPageHeader'
-import {
-  VERSION_STATUS_META,
-  type PrdBlock, type PrdSection,
-} from './data'
-import type { PrdListKind } from './inlineFormat'
+import { VERSION_STATUS_META, type PrdBlock, type PrdSection } from './data'
 import { persistImage, saveDraft } from './api'
 import { imageFileToBlob } from './pageSnapshot'
 import { ensurePrdVersion, invalidatePrdVersion, usePrdBook, usePrdVersion } from './book'
 import PrdFigure from './PrdFigure'
 import PrdImage from './PrdImage'
 import PageSnapshotModal from './PageSnapshotModal'
-import PrdTableEditor, { TableSizePicker } from './PrdTableEditor'
-import { emptyTableRows, type TableSize } from './prdTable'
-import RichBlockEditor from './RichBlockEditor'
+import PrdSectionEditor, { type PrdSectionEditorHandle } from './editor/PrdSectionEditor'
 import './prdReader.css'
 
 export default function PrdEdit() {
@@ -59,21 +53,18 @@ export default function PrdEdit() {
   const [saving, setSaving] = useState(false)
   /** 快照弹窗目标：figure=设为章节配图，block=插入正文附图，null=关闭 */
   const [snapTarget, setSnapTarget] = useState<'figure' | 'block' | null>(null)
-  /** 块拖拽排序：被拖块 id + 落点提示（只改数组顺序，不动块 id 与内容） */
-  const [dragBlockId, setDragBlockId] = useState<string | null>(null)
-  const [dropHint, setDropHint] = useState<{ id: string; pos: 'before' | 'after' } | null>(null)
-  /** 刚插入的表格块 id：只给它自动聚焦，打开存量文档时不抢焦点 */
-  const [justInsertedTable, setJustInsertedTable] = useState<string | null>(null)
-  const [addTableOpen, setAddTableOpen] = useState(false)
   const figFileRef = useRef<HTMLInputElement | null>(null)
   const blockFileRef = useRef<HTMLInputElement | null>(null)
+  /** 统一编辑器句柄：异步上传/快照完成后把图片插到当前光标块之后 */
+  const editorRef = useRef<PrdSectionEditorHandle | null>(null)
   /** 全局截图粘贴入口（零步骤）：实际处理函数每帧刷新，避开提前 return 的 hooks 顺序限制 */
   const docPasteRef = useRef<(e: ClipboardEvent) => void>(() => {})
 
   useEffect(() => {
     const onDocPaste = (e: ClipboardEvent) => docPasteRef.current(e)
-    document.addEventListener('paste', onDocPaste)
-    return () => document.removeEventListener('paste', onDocPaste)
+    // capture 阶段：先于 ProseMirror 的 paste 处理拦截「图片文件」粘贴；纯文本粘贴放行给编辑器
+    document.addEventListener('paste', onDocPaste, true)
+    return () => document.removeEventListener('paste', onDocPaste, true)
   }, [])
 
   /** 正文是异步取回的：到齐后一次性植入表单（否则首帧拿到空值就永远空着） */
@@ -148,95 +139,8 @@ export default function PrdEdit() {
     setSel(sections.length)
   }
 
-  /* ── 正文块操作 ── */
-  const addBlock = (type: PrdBlock['type'], listKind?: PrdListKind) => mutateSelected(s => ({
-    ...s, blocks: [...s.blocks, {
-      id: `blk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`, type, text: '',
-      ...(type === 'li' ? { listKind: listKind ?? 'ul' } : {}),
-    }],
-  }))
-  const removeBlock = (blockId: string) =>
-    mutateSelected(s => ({ ...s, blocks: s.blocks.filter(b => b.id !== blockId) }))
-  /** 上移/下移：只交换数组位置，块对象引用不变（id / formats / lists / 批注锚点全保留） */
-  const moveBlock = (blockId: string, dir: -1 | 1) => mutateSelected(s => {
-    const i = s.blocks.findIndex(b => b.id === blockId)
-    const j = i + dir
-    if (i < 0 || j < 0 || j >= s.blocks.length) return s
-    const blocks = [...s.blocks]
-    ;[blocks[i], blocks[j]] = [blocks[j], blocks[i]]
-    return { ...s, blocks }
-  })
-  /** 拖拽落点：把被拖块插到目标块前/后；同样只改顺序不改内容 */
-  const reorderBlock = (dragId: string, targetId: string, pos: 'before' | 'after') => mutateSelected(s => {
-    const from = s.blocks.findIndex(b => b.id === dragId)
-    let to = s.blocks.findIndex(b => b.id === targetId)
-    if (from < 0 || to < 0 || from === to) return s
-    const blocks = [...s.blocks]
-    const [moved] = blocks.splice(from, 1)
-    if (from < to) to -= 1
-    blocks.splice(pos === 'after' ? to + 1 : to, 0, moved)
-    return { ...s, blocks }
-  })
-  /** 插入空表格块：锚定块正下方（null = 章节末尾）。只新增块、不动现有块，
-   *  所以批注偏移 / formats / lists 均零影响；也不做「转表格」（那条路径会
-   *  被后端丢弃 formats/lists 并让旧批注静默不再渲染） */
-  const insertTableAfter = (anchorId: string | null, size: TableSize) => {
-    const block: PrdBlock = {
-      id: `tbl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-      type: 'table', text: '', rows: emptyTableRows(size),
-    }
-    mutateSelected(s => {
-      const i = anchorId ? s.blocks.findIndex(b => b.id === anchorId) : -1
-      if (i < 0) return { ...s, blocks: [...s.blocks, block] }
-      const blocks = [...s.blocks]
-      blocks.splice(i + 1, 0, block)
-      return { ...s, blocks }
-    })
-    setJustInsertedTable(block.id)
-  }
-  /** 拖拽事件挂在块行容器：只有 grip 可拖，不会劫持 contentEditable 内的文字选区拖拽 */
-  const dragRowProps = (b: PrdBlock) => ({
-    onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
-      if (!dragBlockId || dragBlockId === b.id) return
-      e.preventDefault()
-      e.dataTransfer.dropEffect = 'move'
-      const r = e.currentTarget.getBoundingClientRect()
-      const pos: 'before' | 'after' = e.clientY < r.top + r.height / 2 ? 'before' : 'after'
-      setDropHint(prev => (prev?.id === b.id && prev.pos === pos ? prev : { id: b.id, pos }))
-    },
-    onDrop: (e: React.DragEvent<HTMLDivElement>) => {
-      if (!dragBlockId) return
-      e.preventDefault()
-      reorderBlock(dragBlockId, b.id, dropHint?.id === b.id ? dropHint.pos : 'before')
-      setDragBlockId(null)
-      setDropHint(null)
-    },
-  })
-  const rowCls = (b: PrdBlock, base: string) =>
-    `${base}${dragBlockId === b.id ? ' is-dragging' : ''}${dropHint?.id === b.id ? (dropHint.pos === 'before' ? ' is-drop-before' : ' is-drop-after') : ''}`
-  /** 块操作簇：拖拽 grip + 上移/下移 + 删除，与章节导航同一套紧凑图标按钮 */
-  const blockOps = (b: PrdBlock, i: number, count: number) => (
-    <span className="prdr-edit-block-ops">
-      <Tooltip title="拖拽調整順序">
-        <span
-          className="prdr-edit-block-grip" draggable
-          onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', b.id); setDragBlockId(b.id) }}
-          onDragEnd={() => { setDragBlockId(null); setDropHint(null) }}
-        >
-          <HolderOutlined />
-        </span>
-      </Tooltip>
-      <Tooltip title="上移">
-        <Button size="small" type="text" aria-label="上移塊" icon={<ArrowUpOutlined />} disabled={i === 0} onClick={() => moveBlock(b.id, -1)} />
-      </Tooltip>
-      <Tooltip title="下移">
-        <Button size="small" type="text" aria-label="下移塊" icon={<ArrowDownOutlined />} disabled={i === count - 1} onClick={() => moveBlock(b.id, 1)} />
-      </Tooltip>
-      <Tooltip title="刪除塊">
-        <Button size="small" type="text" danger aria-label="刪除塊" icon={<DeleteOutlined />} onClick={() => removeBlock(b.id)} />
-      </Tooltip>
-    </span>
-  )
+  /** 编辑器 onUpdate：把 PM 文档序列化回的 PrdBlock[] 写回当前章节（供保存） */
+  const handleBlocksChange = (blocks: PrdBlock[]) => mutateSelected(s => ({ ...s, blocks }))
 
   /* ── 章节配图：快照 / 上传 / 粘贴 ── */
   const setFigureImage = (dataUrl: string, caption?: string) =>
@@ -252,23 +156,22 @@ export default function PrdEdit() {
     }
   }
 
-  /** 粘贴截图：编辑页任意位置 Ctrl/Cmd+V 零步骤插入——
-   *  焦点在配图区→设为左页配图；其余位置→追加为当前章节附图块；
-   *  文本输入面（contentEditable / input / textarea）内的粘贴不劫持 */
+  /** 粘贴截图：capture 阶段拦截图片文件——焦点在配图区→设为左页配图；否则→插入编辑器当前光标块之后。
+   *  纯文本粘贴不拦截，交给 ProseMirror 默认处理（按 schema 白名单，不会引入外部 HTML）。 */
   docPasteRef.current = (e: ClipboardEvent) => {
     if (e.defaultPrevented) return
-    const t = e.target as HTMLElement | null
-    if (!t || t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') return
     const file = Array.from(e.clipboardData?.items ?? []).find(i => i.kind === 'file' && i.type.startsWith('image/'))?.getAsFile()
     if (!file) return
     e.preventDefault()
-    const intoFigure = !!t.closest('.prdr-edit-fig-lg')
+    e.stopPropagation()
+    const t = e.target as HTMLElement | null
+    const intoFigure = !!t?.closest('.prdr-edit-fig-lg')
     void readImageFile(file, url => {
       if (intoFigure) {
         setFigureImage(url)
         message.success('章節配圖已更新')
       } else {
-        mutateSelected(s => ({ ...s, blocks: [...s.blocks, { id: `img-${Date.now().toString(36)}`, type: 'image', text: url, width: 100 }] }))
+        editorRef.current?.insertImage(url, 100, '')
         message.success('圖片已插入該章節正文')
       }
     })
@@ -282,23 +185,17 @@ export default function PrdEdit() {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (file) void readImageFile(file, url => {
-      mutateSelected(s => ({ ...s, blocks: [...s.blocks, { id: `img-${Date.now().toString(36)}`, type: 'image', text: url, width: 100 }] }))
+      editorRef.current?.insertImage(url, 100, '')
       message.success('圖片已插入該章節正文')
     })
   }
-  /** 粘贴截图统一由 docPasteRef 全局入口处理（见下方） */
 
   const handleSnapInsert = (result: { ref: string; caption: string; width: number }) => {
     if (snapTarget === 'figure') {
       setFigureImage(result.ref, result.caption)
       message.success('已設為章節配圖')
     } else {
-      mutateSelected(sec => ({
-        ...sec, blocks: [...sec.blocks, {
-          id: `img-${Date.now().toString(36)}`, type: 'image',
-          text: result.ref, width: result.width, caption: result.caption,
-        }],
-      }))
+      editorRef.current?.insertImage(result.ref, result.width, result.caption)
       message.success('快照已插入該章節正文')
     }
     setSnapTarget(null)
@@ -315,7 +212,9 @@ export default function PrdEdit() {
       invalidatePrdVersion(id)
       await ensurePrdVersion(id, true)
       message.success('草稿已保存')
-      backToRead()
+      // 保存后留在编辑页：统一编辑器面向「连续写文档」，回阅读页意味着每次保存
+      // 都要重新点进来并丢滚动位置。上面的 invalidate + ensure 已把新 rowVersion
+      // 拉回来，紧接着再保存不会被误判并发冲突
     } catch (err) {
       // 409 并发冲突、400 正文越界都要原样告知，不能假装已保存
       message.error(err instanceof Error && err.message ? err.message : '保存失敗，請稍後重試')
@@ -380,14 +279,6 @@ export default function PrdEdit() {
               <div className="prdr-edit-card-title">
                 章節 {String(selIdx + 1).padStart(2, '0')}
                 <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-3)' }}>標題 / 章節配圖 / 圖注 / 正文</span>
-                <Button
-                  size="small" icon={<CameraOutlined />}
-                  style={{ marginLeft: 'auto' }}
-                  title="截取業務系統頁面，作為附圖插入本章正文"
-                  onClick={() => setSnapTarget('block')}
-                >
-                  快照
-                </Button>
               </div>
               <Input value={selected.title} placeholder="章節標題" style={{ marginBottom: 12 }}
                 onChange={e => mutateSelected(s => ({ ...s, title: e.target.value }))} />
@@ -428,96 +319,15 @@ export default function PrdEdit() {
                 <input ref={figFileRef} type="file" accept="image/*" hidden onChange={onFigureFile} />
               </div>
 
-              {/* 正文块编辑（全局 Ctrl/Cmd+V 粘贴截图自动追加附图块） */}
-              <div className="prdr-edit-blocks">
-                {selected.blocks.map((b, i) => (
-                  b.type === 'image' ? (
-                    <div className={rowCls(b, 'prdr-edit-img-block')} key={b.id} {...dragRowProps(b)}>
-                      <PrdImage src={b.text} alt={b.caption || '快照附圖'} style={{ width: `${b.width ?? 100}%` }} />
-                      <div className="prdr-edit-img-meta">
-                        <Input size="small" value={b.caption ?? ''} placeholder="圖注（來源 / 說明）" maxLength={80}
-                          onChange={e => mutateSelected(s => ({ ...s, blocks: s.blocks.map(x => x.id === b.id ? { ...x, caption: e.target.value } : x) }))} />
-                        <Select size="small" value={b.width ?? 100} style={{ width: 92, flex: 'none' }}
-                          onChange={v => mutateSelected(s => ({ ...s, blocks: s.blocks.map(x => x.id === b.id ? { ...x, width: v } : x) }))}
-                          options={[{ value: 100, label: '寬 100%' }, { value: 75, label: '寬 75%' }, { value: 50, label: '寬 50%' }]} />
-                        {blockOps(b, i, selected.blocks.length)}
-                      </div>
-                    </div>
-                  ) : b.type === 'table' ? (
-                    <div className={rowCls(b, 'prdr-edit-table-block')} key={b.id} {...dragRowProps(b)}>
-                      <PrdTableEditor
-                        rows={b.rows ?? []}
-                        autoFocus={justInsertedTable === b.id}
-                        onChange={rows => mutateSelected(s => ({ ...s, blocks: s.blocks.map(x => x.id === b.id ? { ...x, rows } : x) }))}
-                      />
-                      <div className="prdr-edit-table-foot">
-                        <span className="prdr-edit-table-note">
-                          表格塊（{b.rows?.length ?? 0} 行 × {(b.rows ?? []).reduce((m, r) => Math.max(m, r.length), 0)} 列）
-                        </span>
-                        {blockOps(b, i, selected.blocks.length)}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className={rowCls(b, 'prdr-edit-block-row')} key={b.id} {...dragRowProps(b)}>
-                      <Select size="small" style={{ width: 86, flex: 'none' }} value={b.type}
-                        onChange={v => mutateSelected(s => ({ ...s, blocks: s.blocks.map(x => {
-                          if (x.id !== b.id) return x
-                          const next: PrdBlock = { ...x, type: v as PrdBlock['type'] }
-                          // 列表块标记是块级：进 li 补默认 ul 并清行级 lists；
-                          // 出 li 去掉块级标记，避免残留字段误导阅读页
-                          if (v === 'li') { next.listKind = x.listKind ?? 'ul'; next.lists = undefined }
-                          else { delete next.listKind; if (x.type === 'li') next.lists = undefined }
-                          return next
-                        }) }))}
-                        options={[{ value: 'h3', label: '標題' }, { value: 'p', label: '段落' }, { value: 'li', label: '列表' }, { value: 'quote', label: '引用' }]} />
-                      <div className="prdr-edit-block-body">
-                        <RichBlockEditor
-                          value={b.text}
-                          formats={b.formats}
-                          lists={b.lists}
-                          blockListKind={b.type === 'li' ? (b.listKind ?? 'ul') : undefined}
-                          onBlockListKind={k => mutateSelected(s => ({ ...s, blocks: s.blocks.map(x => x.id === b.id ? { ...x, listKind: k, lists: undefined } : x) }))}
-                          onInsertTable={b.type === 'h3' || b.type === 'p' || b.type === 'li' ? size => insertTableAfter(b.id, size) : undefined}
-                          placeholder={b.type === 'h3' ? '輸入標題…' : b.type === 'li' ? '輸入列表項…' : b.type === 'quote' ? '輸入引用內容…' : '輸入段落內容，選中文字可用工具欄加粗 / 變色 / 調字號 / 加編號…'}
-                          onChange={(text, formats, lists) => mutateSelected(s => ({ ...s, blocks: s.blocks.map(x => x.id === b.id ? { ...x, text, formats, lists: x.type === 'li' ? undefined : lists } : x) }))}
-                        />
-                      </div>
-                      {blockOps(b, i, selected.blocks.length)}
-                    </div>
-                  )
-                ))}
-                <div className="prdr-edit-add-block">
-                  <Button size="small" type="dashed" icon={<PlusOutlined />} onClick={() => addBlock('p')}>段落</Button>
-                  <Button size="small" type="dashed" icon={<PlusOutlined />} onClick={() => addBlock('h3')}>標題</Button>
-                  <Dropdown
-                    trigger={['click']}
-                    menu={{
-                      items: [
-                        { key: 'ol', icon: <OrderedListOutlined />, label: '有序編號列表（1. 2. 3.）' },
-                        { key: 'ul', icon: <UnorderedListOutlined />, label: '無序圓點列表（•）' },
-                      ],
-                      onClick: ({ key }) => addBlock('li', key as PrdListKind),
-                    }}
-                  >
-                    <Button size="small" type="dashed" icon={<PlusOutlined />}>
-                      列表 <DownOutlined className="prdr-add-caret" />
-                    </Button>
-                  </Dropdown>
-                  <Button size="small" type="dashed" icon={<PlusOutlined />} onClick={() => addBlock('quote')}>引用</Button>
-                  <Popover
-                    open={addTableOpen}
-                    onOpenChange={setAddTableOpen}
-                    trigger="click"
-                    placement="top"
-                    destroyOnHidden
-                    content={<TableSizePicker onOk={size => { setAddTableOpen(false); insertTableAfter(null, size) }} />}
-                  >
-                    <Button size="small" type="dashed" icon={<TableOutlined />}>表格</Button>
-                  </Popover>
-                  <Button size="small" type="dashed" icon={<PictureOutlined />} onClick={() => blockFileRef.current?.click()}>圖片</Button>
-                  <input ref={blockFileRef} type="file" accept="image/*" hidden onChange={onBlockFile} />
-                </div>
-              </div>
+              {/* 连续正文：单一 Tiptap 编辑器（全局工具栏 + 内嵌对象 + 浮动块手柄） */}
+              <PrdSectionEditor
+                ref={editorRef}
+                initialBlocks={selected.blocks}
+                onChange={handleBlocksChange}
+                onRequestImage={() => blockFileRef.current?.click()}
+                onRequestSnapshot={() => setSnapTarget('block')}
+              />
+              <input ref={blockFileRef} type="file" accept="image/*" hidden onChange={onBlockFile} />
             </div>
           ) : (
             <div className="prdr-edit-card">
