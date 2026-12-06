@@ -322,6 +322,10 @@ public class DocPrdBookService {
         guardSecrets(normalized.json(), body.title(), row.summary());
         // 正文里引用的资产必须真实存在：拒凭空编造的 assetId（否则阅读侧出现破图且无从追溯）
         assets.assertExist(normalized.assetIds());
+        // 批注锚点保护 + 版本行锁：与批注创建串行化，覆盖「编辑期间新建批注」的并发；
+        // 已锚定块被改字/拆合/删除则阻止原地保存（纯格式调整与搬移放行）。
+        store.jdbc().queryForList("SELECT id FROM doc_prd_version WHERE id=? FOR UPDATE", Long.class, row.id());
+        guardAnnotationAnchors(row.id(), read(row.contentJson()), read(normalized.json()));
         int updated = store.jdbc().update("UPDATE doc_prd_version SET title=?,content_json=?,"
                         + "row_version=row_version+1,updated_by=? WHERE id=? AND row_version=?",
                 body.title().trim(), normalized.json(), userOf(user), row.id(),
@@ -395,6 +399,52 @@ public class DocPrdBookService {
                 || DocContentValidation.looksLikeCredential(summary)) {
             throw new BusinessException(400, "正文或標題疑似包含憑據/私鑰，請移除敏感值後再保存");
         }
+    }
+
+    /**
+     * 批注锚点保护：本版本已被划线批注锚定的块，若被改字/拆合/删除（text 变化或块消失），
+     * 阻止原地保存——批注按 [blockId, 字符偏移) 锚定，文本一改偏移即失效且不可逆沉淀进快照。
+     * 纯格式调整与块搬移（text 不变）放行；调用方须先锁版本行以与批注创建串行化。
+     */
+    private void guardAnnotationAnchors(long versionId, JsonNode oldSections, JsonNode newSections) {
+        List<String> segJsons = store.jdbc().queryForList(
+                "SELECT segments_json FROM doc_prd_annotation WHERE version_id=?", String.class, versionId);
+        if (segJsons.isEmpty()) return;
+        Set<String> annotated = new LinkedHashSet<>();
+        for (String sj : segJsons) {
+            try {
+                for (JsonNode seg : mapper.readTree(sj)) {
+                    String bid = seg.path("blockId").asText("");
+                    if (!bid.isEmpty()) annotated.add(bid);
+                }
+            } catch (Exception ignore) {
+                // 损坏的 segments 不阻断保存（读取侧另行容错）
+            }
+        }
+        if (annotated.isEmpty()) return;
+        Map<String, String> oldText = blockTexts(oldSections);
+        Map<String, String> newText = blockTexts(newSections);
+        for (String bid : annotated) {
+            String nt = newText.get(bid);
+            if (nt == null || !nt.equals(oldText.get(bid))) {
+                throw new BusinessException(409,
+                        "本版本已有劃線批註錨定的內容被修改或刪除；為保留批註，請回閱讀頁「編輯」按變更類型另建新草稿後再修改");
+            }
+        }
+    }
+
+    /** 正文所有块的 id → text 映射（table/image 的 text 语义为空串，不影响批注锚点判定）。 */
+    private Map<String, String> blockTexts(JsonNode sections) {
+        Map<String, String> map = new java.util.HashMap<>();
+        if (sections == null || !sections.isArray()) return map;
+        for (JsonNode section : sections) {
+            JsonNode blocks = section.get("blocks");
+            if (blocks == null || !blocks.isArray()) continue;
+            for (JsonNode block : blocks) {
+                map.put(block.path("id").asText(""), block.path("text").asText(""));
+            }
+        }
+        return map;
     }
 
     /** 版本删除的连带清理：批注（点赞/回复由外键级联）与阅读态物理删，正文快照只软删留痕。 */

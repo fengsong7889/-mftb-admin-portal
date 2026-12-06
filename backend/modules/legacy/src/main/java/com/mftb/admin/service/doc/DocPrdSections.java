@@ -45,7 +45,7 @@ public final class DocPrdSections {
     /** 整棵章节树的字节上限（DB 列是 JSON，这里先拒以避免把请求体灌进 MEDIUMTEXT 边界）。 */
     public static final int MAX_CONTENT_BYTES = 4 * 1024 * 1024;
 
-    private static final Set<String> BLOCK_TYPES = Set.of("h3", "p", "li", "quote", "table", "image");
+    private static final Set<String> BLOCK_TYPES = Set.of("h3", "p", "li", "quote", "table", "image", "math");
     private static final Set<String> FIGURE_KINDS = Set.of(
             "cover", "chart", "flow", "phone", "formula", "form", "billing", "coldstart", "dashboard", "checklist");
     private static final Set<String> FORMAT_COLORS = Set.of("danger", "info", "brand", "success", "warning", "purple");
@@ -151,7 +151,9 @@ public final class DocPrdSections {
 
         String body = text(node, "text", MAX_TEXT_CHARS, false);
         out.put("text", body);
-        int length = body.codePointCount(0, body.length());
+        // 偏移一律按 UTF-16 code unit 计（= Java String.length()），与前端 JS string.length/indexOf
+        // 及划线批注校验同口径；此前用 codePointCount 会在 emoji 等代理对上少算，导致合法区间被误拒。
+        int length = body.length();
 
         if ("table".equals(type)) {
             JsonNode rows = node.get("rows");
@@ -176,6 +178,18 @@ public final class DocPrdSections {
                 }
             }
             out.set("rows", rowOut);
+            return out;
+        }
+
+        if ("math".equals(type)) {
+            // 公式块：text 即 LaTeX 源码（沿用 MAX_TEXT_CHARS 上限）；不接受行内格式 /
+            // 列表锚点 / 表格行——脏字段显式拒绝，避免阅读页与编辑页各解读一套
+            if (node.hasNonNull("formats") || node.hasNonNull("lists") || node.hasNonNull("rows")) {
+                throw new BusinessException(400, "公式塊不接受 formats / lists / rows 欄位");
+            }
+            if (node.hasNonNull("mathDisplay")) {
+                out.put("mathDisplay", node.get("mathDisplay").asBoolean(true));
+            }
             return out;
         }
 
@@ -204,6 +218,7 @@ public final class DocPrdSections {
             int end = intOr(item, "end", -1);
             requireRange(start, end, textLength, "行內格式");
             boolean bold = boolOr(item, "bold");
+            boolean italic = boolOr(item, "italic");
             boolean underline = boolOr(item, "underline");
             String color = optText(item, "color", 16);
             String size = optText(item, "size", 8);
@@ -214,11 +229,12 @@ public final class DocPrdSections {
                 throw new BusinessException(400, "行內字號僅支援 sm / lg");
             }
             // 空区间（无任何样式）不入库，避免累积无效锚点
-            if (!bold && !underline && isEmpty(color) && isEmpty(size)) continue;
+            if (!bold && !italic && !underline && isEmpty(color) && isEmpty(size)) continue;
             ObjectNode normalized = NODE_FACTORY.objectNode();
             normalized.put("start", start);
             normalized.put("end", end);
             if (bold) normalized.put("bold", true);
+            if (italic) normalized.put("italic", true);
             if (underline) normalized.put("underline", true);
             if (!isEmpty(color)) normalized.put("color", color);
             if (!isEmpty(size)) normalized.put("size", size);

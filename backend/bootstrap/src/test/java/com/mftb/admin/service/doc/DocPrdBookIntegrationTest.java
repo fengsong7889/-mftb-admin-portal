@@ -367,6 +367,42 @@ class DocPrdBookIntegrationTest {
         assertFalse(json(cleared.json()).get(0).has("figureAsset"), "清空展示字段不能被旧数字复活");
     }
 
+    @Test void mathBlockKeepsLatexAndRejectsDirtyFields() {
+        var normalized = DocPrdSections.normalize(json("""
+                [{"id":"s","title":"T","caption":"","blocks":[
+                  {"id":"m1","type":"math","text":"E = m c^2"},
+                  {"id":"m2","type":"math","text":"x","mathDisplay":false}]}]
+                """), true);
+        var blocks = json(normalized.json()).get(0).path("blocks");
+        assertEquals("math", blocks.get(0).path("type").asText());
+        assertEquals("E = m c^2", blocks.get(0).path("text").asText());
+        assertFalse(blocks.get(0).has("formats"), "公式块不得回填行内格式空锚点");
+        assertFalse(blocks.get(1).path("mathDisplay").asBoolean(true), "mathDisplay=false 必须原样持久化");
+        assertThrows(BusinessException.class, () -> DocPrdSections.normalize(json("""
+                [{"id":"s","title":"T","caption":"","blocks":[{"id":"m","type":"math","text":"x","rows":[]}]}]
+                """), true), "脏字段必须显式拒绝，不允许阅读页与编辑页各解读一套");
+    }
+
+    @Test void inlineFormatsSupportItalicAndUtf16Offsets() {
+        // italic 与 bold/underline 同口径持久化（统一编辑器新增的行内格式）
+        var normalized = DocPrdSections.normalize(json("""
+                [{"id":"s","title":"T","caption":"","blocks":[
+                  {"id":"b","type":"p","text":"abcd","formats":[{"start":0,"end":2,"italic":true}]}]}]
+                """), true);
+        var fmt = json(normalized.json()).get(0).path("blocks").get(0).path("formats").get(0);
+        assertTrue(fmt.path("italic").asBoolean(), "italic 必须原样持久化");
+
+        // UTF-16 偏移："a😀" 的 String.length()=3（emoji 占 2 个 code unit），codePointCount=2。
+        // 合法区间 [0,3) 在旧 codePointCount 口径下会因 end>2 被误拒；修正后必须通过。
+        var emoji = DocPrdSections.normalize(json("""
+                [{"id":"s","title":"T","caption":"","blocks":[
+                  {"id":"b","type":"p","text":"a\\ud83d\\ude00","formats":[{"start":0,"end":3,"bold":true}]}]}]
+                """), true);
+        var eFmt = json(emoji.json()).get(0).path("blocks").get(0).path("formats").get(0);
+        assertEquals(0, eFmt.path("start").asInt());
+        assertEquals(3, eFmt.path("end").asInt(), "偏移按 UTF-16 code unit 计，emoji 区间不得被误拒");
+    }
+
     @Test void apiDecorationDoesNotLeakLegacyNumericAssetFields() {
         long figureId = insertAssetRow("figure.png");
         long blockId = insertAssetRow("block.png");

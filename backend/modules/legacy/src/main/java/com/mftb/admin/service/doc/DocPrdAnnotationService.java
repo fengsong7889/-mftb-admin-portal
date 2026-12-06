@@ -95,6 +95,8 @@ public class DocPrdAnnotationService {
     public Annotation create(String versionKey, AnnotationCreate body) {
         SysUser user = writable();
         VersionRow version = store.versionByKey(versionKey);
+        // 锁版本行：与草稿保存（同样锁版本行并校验批注锚点）串行化，避免「保存改字」与「新建批注」交错
+        store.jdbc().queryForList("SELECT id FROM doc_prd_version WHERE id=? FOR UPDATE", Long.class, version.id());
         List<Segment> segments = validateSegments(version, body.segments());
         String quote = clamp(body.quote(), 1000);
         String comment = body.comment().trim();
