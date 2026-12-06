@@ -868,7 +868,7 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
     Modal.confirm({
       title: t('cpm.gantt.batch.confirmTitle', { count: ids.length, defaultValue: '確定對選中的 {{count}} 條執行批量操作？' }),
       className: 'custom-confirm-modal',
-      icon: <span className="confirm-icon-wrapper"><span className="confirm-icon-text">!</span></span>,
+      icon: <span className={`confirm-icon-wrapper${action === 'delete' ? ' confirm-icon-wrapper--danger' : ''}`}><span className="confirm-icon-text">!</span></span>,
       content: <p>{t('cpm.gantt.batch.confirmDesc', { defaultValue: '逐條處理：個別條目失敗不影響其它條目，失敗原因會逐條列出。' })}</p>,
       okText: t('common.confirm', { defaultValue: '確認' }),
       cancelText: t('common.cancel', { defaultValue: '取消' }),
