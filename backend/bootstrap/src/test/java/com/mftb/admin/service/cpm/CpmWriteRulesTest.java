@@ -50,6 +50,7 @@ import java.util.List;
 import java.util.HexFormat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -58,6 +59,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -338,13 +340,14 @@ class CpmWriteRulesTest {
 
     private CpmAiExtractionMapper extractionMapper;
     private LlmHttpClient llmClient;
+    private CpmItemService aiItemService;
     private CpmAiService aiService;
 
     private void setUpAi() throws Exception {
         extractionMapper = mock(CpmAiExtractionMapper.class);
         CpmItemMapper itemMapper = mock(CpmItemMapper.class);
         CpmAiPrompt prompt = mock(CpmAiPrompt.class);
-        CpmItemService itemService = mock(CpmItemService.class);
+        aiItemService = mock(CpmItemService.class);
         CpmSnapshotBuilder snapshotBuilder = mock(CpmSnapshotBuilder.class);
         CpmAccessGuard guard = mock(CpmAccessGuard.class);
         AiSceneService sceneService = mock(AiSceneService.class);
@@ -359,7 +362,7 @@ class CpmWriteRulesTest {
         when(guard.currentUser()).thenReturn(SELF);
         // 管理员分支跳过场景执行断言，本用例只关心 requestKey 幂等这一段
         when(operatorResolver.isAdmin(SELF)).thenReturn(true);
-        aiService = new CpmAiService(extractionMapper, itemMapper, prompt, itemService, snapshotBuilder,
+        aiService = new CpmAiService(extractionMapper, itemMapper, prompt, aiItemService, snapshotBuilder,
                 guard, sceneService, admissionService, outboundPolicyService, channelRouter, llmClient,
                 metering, budgetService, operatorResolver, periods);
     }
@@ -377,6 +380,7 @@ class CpmWriteRulesTest {
         setUpAi();
         CpmAiExtraction replay = new CpmAiExtraction();
         replay.setRequestKey("cpm-key-1");
+        replay.setUserId(SELF.getId());
         replay.setStatus(CpmAiExtraction.STATUS_SUCCEEDED);
         replay.setInputHash(sha256("上午完成XX評審"));
         replay.setPromptVersion(CpmAiPrompt.PROMPT_VERSION);
@@ -397,12 +401,83 @@ class CpmWriteRulesTest {
         setUpAi();
         CpmAiExtraction replay = new CpmAiExtraction();
         replay.setRequestKey("cpm-key-1");
+        replay.setUserId(SELF.getId());
         replay.setStatus(CpmAiExtraction.STATUS_SUCCEEDED);
         replay.setInputHash(sha256("原本的原文"));
         when(extractionMapper.findByRequest("cpm-key-1")).thenReturn(replay);
 
         assertThrows(BusinessException.class, () -> aiService.extract(aiForm("换了另一段原文")));
         verify(extractionMapper, never()).insert(any(CpmAiExtraction.class));
+    }
+
+    @Test
+    @DisplayName("requestKey 幂等：拿到别人的提取键不得回读其内容（防跨用户读取）")
+    void extractReplayRejectsOthersExtraction() throws Exception {
+        setUpAi();
+        CpmAiExtraction foreign = new CpmAiExtraction();
+        foreign.setRequestKey("cpm-key-1");
+        foreign.setUserId(999L); // 非本人（SELF=2）
+        foreign.setStatus(CpmAiExtraction.STATUS_SUCCEEDED);
+        foreign.setInputHash(sha256("上午完成XX評審"));
+        when(extractionMapper.findByRequest("cpm-key-1")).thenReturn(foreign);
+
+        assertThrows(BusinessException.class, () -> aiService.extract(aiForm("上午完成XX評審")));
+        verify(extractionMapper, never()).insert(any(CpmAiExtraction.class));
+    }
+
+    @Test
+    @DisplayName("confirm 归属：别人的 requestKey 不得往自己账上写条目")
+    void confirmRejectsOthersExtraction() throws Exception {
+        setUpAi();
+        CpmAiExtraction foreign = new CpmAiExtraction();
+        foreign.setRequestKey("cpm-key-1");
+        foreign.setUserId(999L);
+        foreign.setStatus(CpmAiExtraction.STATUS_SUCCEEDED);
+        when(extractionMapper.findByRequest("cpm-key-1")).thenReturn(foreign);
+
+        assertThrows(BusinessException.class,
+                () -> aiService.confirm(confirmForm(candidate("上午完成XX評審", "dev"))));
+        verify(aiItemService, never()).create(any(CpmDto.ItemForm.class));
+    }
+
+    @Test
+    @DisplayName("confirm 幂等：同一候选映射稳定 sourceRef，重放撞唯一键不再重复建条目")
+    void confirmWritesStableSourceRef() throws Exception {
+        setUpAi();
+        CpmAiExtraction mine = new CpmAiExtraction();
+        mine.setRequestKey("cpm-key-1");
+        mine.setUserId(SELF.getId());
+        mine.setStatus(CpmAiExtraction.STATUS_SUCCEEDED);
+        when(extractionMapper.findByRequest("cpm-key-1")).thenReturn(mine);
+
+        aiService.confirm(confirmForm(candidate("完成接口联调", "dev"), candidate("补充文档", "doc")));
+
+        ArgumentCaptor<CpmDto.ItemForm> cap = ArgumentCaptor.forClass(CpmDto.ItemForm.class);
+        verify(aiItemService, times(2)).create(cap.capture());
+        List<CpmDto.ItemForm> saved = cap.getAllValues();
+        // 与实现同源：hash("cpm-key-1#<序号>") 前 40 位；重放同 form 会算出同一 sourceRef 撞唯一键
+        assertEquals(sha256("cpm-key-1#0").substring(0, 40), saved.get(0).getSourceRef());
+        assertEquals(sha256("cpm-key-1#1").substring(0, 40), saved.get(1).getSourceRef());
+        assertEquals(CpmConstants.SOURCE_AI, saved.get(0).getSourceType());
+        // 同一批量内序号不同 → sourceRef 不同，不会互相撞键
+        assertNotEquals(saved.get(0).getSourceRef(), saved.get(1).getSourceRef());
+    }
+
+    private static CpmDto.AiCandidate candidate(String title, String category) {
+        CpmDto.AiCandidate c = new CpmDto.AiCandidate();
+        c.setTitle(title);
+        c.setCategory(category);
+        c.setStatus("doing");
+        c.setProgress(50);
+        return c;
+    }
+
+    private static CpmDto.AiConfirmForm confirmForm(CpmDto.AiCandidate... cs) {
+        CpmDto.AiConfirmForm form = new CpmDto.AiConfirmForm();
+        form.setRequestKey("cpm-key-1");
+        form.setWorkDate(LocalDate.of(2026, 11, 23).toString());
+        form.setSelected(List.of(cs));
+        return form;
     }
 
     @Test

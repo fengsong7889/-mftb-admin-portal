@@ -278,7 +278,7 @@ class CpmWorklogCapacityTest {
             when(workdays.load(anyLong(), any(), any())).thenReturn(new CpmWorkdays.Ledger(Map.of()));
             when(itemMapper.listBySource(7L, CpmConstants.SOURCE_MEETING)).thenReturn(List.of());
             when(groupMapper.listMine(7L)).thenReturn(List.<CpmWorklogGroup>of());
-            service = new CpmWorklogService(groupMapper, itemMapper, updateMapper, calendarMapper,workdays, guard, periods, meetingActions, mock(CpmEmployeeDirectory.class));
+            service = new CpmWorklogService(groupMapper, itemMapper, updateMapper, calendarMapper,workdays, guard, periods, meetingActions, mock(CpmEmployeeDirectory.class), mock(CpmRdmSyncService.class));
         }
     }
 

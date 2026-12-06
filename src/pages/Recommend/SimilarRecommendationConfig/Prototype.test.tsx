@@ -31,9 +31,18 @@ vi.mock('@/api/adPromotion', async original => ({
   updateWaterfallRecommendation: api.putBinding,
 }))
 vi.mock('@/hooks/useColumnConfig', () => ({ useColumnConfig: () => ({ configComponent: null, applyConfig: (c: unknown[]) => c }) }))
+vi.mock('@/api/tagDecay', async original => ({
+  ...await original<typeof import('@/api/tagDecay')>(),
+  fetchTagDecayPolicy: vi.fn(async () => ({
+    schemaVersion: 1, revision: 1, updatedBy: 'test', updatedAt: '2026-12-06T00:00:00Z', channelOverrides: {},
+    values: { merchantDecayDays: 7, merchantDecayPoints: 1, merchantTagIdleClearDays: 30,
+      userDecayDays: 14, userDecayPoints: 1, userTagIdleClearDays: 30, merchantSaturationCap: 50000, userSaturationCap: 1000 },
+  })),
+  updateTagDecayPolicy: vi.fn(),
+}))
 vi.mock('@/hooks/useCardOrder', () => ({ useCardOrder: () => ({ sortCards: (cards: unknown[]) => cards, getDragProps: () => ({}) }) }))
-vi.mock('@/components/BrandTag', () => ({ default: () => <span>品牌</span> }))
 vi.mock('@/components/HelpPopover', () => ({ default: () => <span>说明</span> }))
+vi.mock('@/components/BrandTag', () => ({ default: () => <span>品牌</span> }))
 // i18n 桩与真 i18next 对齐：取 defaultValue 兜底并对 {{var}} 插值（真源 stub 不插值会让参数化文案断言恒红）。
 // hoisted 供两个 vi.mock 工厂安全引用，避免 mock 工厂先于顶层 const 执行的 TDZ。
 const { stubT } = vi.hoisted(() => ({

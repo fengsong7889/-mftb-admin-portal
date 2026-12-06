@@ -353,7 +353,7 @@ class CpmWorklogLedgerTest {
         when(periods.today()).thenReturn(MON);
         when(workdays.load(anyLong(), any(), any())).thenReturn(new CpmWorkdays.Ledger(Map.of()));
         return new CpmWorklogService(
-                groupMapper, itemMapper, updateMapper, calendarMapper, workdays, guard, periods, meetingActions,mock(CpmEmployeeDirectory.class));
+                groupMapper, itemMapper, updateMapper, calendarMapper, workdays, guard, periods, meetingActions,mock(CpmEmployeeDirectory.class), mock(CpmRdmSyncService.class));
     }
 
     private static CpmItemUpdate trail(LocalDate date, int progress) {

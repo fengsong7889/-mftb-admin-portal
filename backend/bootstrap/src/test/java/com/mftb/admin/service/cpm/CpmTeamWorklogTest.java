@@ -68,7 +68,7 @@ class CpmTeamWorklogTest {
         MeetingActionSource meetingActions = mock(MeetingActionSource.class);
         CpmEmployeeDirectory directory = mock(CpmEmployeeDirectory.class);
         CpmWorklogService service = new CpmWorklogService(groupMapper, itemMapper, updateMapper,
-                calendarMapper, workdays, guard, periods, meetingActions, directory);
+                calendarMapper, workdays, guard, periods, meetingActions, directory, mock(CpmRdmSyncService.class));
 
         SysUser manager = user(9L, "manager", "管理者");
         SysUser owner = user(7L, "owner", "員工");
@@ -100,7 +100,7 @@ class CpmTeamWorklogTest {
         CpmWorklogService guarded = new CpmWorklogService(mock(CpmWorklogGroupMapper.class),
                 mock(CpmItemMapper.class), mock(CpmItemUpdateMapper.class), mock(CpmWorkCalendarMapper.class),
                 mock(CpmWorkdays.class), mock(CpmAccessGuard.class), mock(CpmPeriods.class),
-                mock(MeetingActionSource.class), directory);
+                mock(MeetingActionSource.class), directory, mock(CpmRdmSyncService.class));
 
         assertThatThrownBy(() -> guarded.employeeLedger(7L, null, null, null, null, null, null))
                 .isInstanceOf(BusinessException.class)

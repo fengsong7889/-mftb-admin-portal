@@ -62,6 +62,8 @@ public class LegacyCoreContracts implements SchemaContractProvider {
         combined.addAll(com.mftb.admin.config.DocAckSchema.contracts());
         // 文檔中心：學習路徑兩表（新人入職包/培訓清單）同為關鍵寫入路徑
         combined.addAll(docLearningContracts());
+        // 需求文档库原十表与阅读工具三表，批注/进度新增列合并到同表契约，避免重复登记。
+        combined.addAll(com.mftb.admin.config.DocPrdReaderSchema.contracts());
         // HR 入转调离：审批回调办理链路的关键写入表，启动自愈保证不因迁移漏执行而缺表
         combined.add(hrLifecycleRequestContract());
         // 自然流量評分規則：生產缺 multiplier_tiers/threshold_score/region_configs 導致規則列表查詢 500

@@ -5,7 +5,7 @@
  * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Checkbox, Drawer, Input, Segmented, Select, Slider, Space, Spin, Tabs, Tag, message } from 'antd'
 import { AudioOutlined, RobotOutlined, StopOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
@@ -73,6 +73,34 @@ export default function AiAssistantDrawer({ open, onClose, dateStr, templateKey,
     return () => { alive = false }
   }, [open])
 
+  /**
+   * 抽屉关闭/卸载时释放录音资源：MediaRecorder 的音轨不主动 stop，麦克风指示灯会
+   * 一直亮着（用户以为关了却在持续采集）；到点自动停的 timer 若不清掉，还会在关闭后
+   * 触发 stopRecording 把音频传去转写。这里在 open 变 false 时掐断音轨、清计时器并丢弃
+   * 未上传缓冲，走「取消即丢弃」而非「停止并转写」，与敏感正文不落盘的既定约束一致。
+   */
+  const stopRecorderDiscard = useCallback(() => {
+    if (autoStopTimerRef.current) {
+      window.clearTimeout(autoStopTimerRef.current)
+      autoStopTimerRef.current = null
+    }
+    const recorder = recorderRef.current
+    if (recorder && recorder.state !== 'inactive') {
+      // 先摘掉 onstop 再停：避免 stopRecording 里的转写 Promise 被 resolve 后把音频上传
+      recorder.onstop = null
+      recorder.stream.getTracks().forEach(tr => tr.stop())
+      try { recorder.stop() } catch { /* 已停止则忽略 */ }
+    }
+    recorderRef.current = null
+    chunksRef.current = []
+    setRecording(false)
+  }, [])
+
+  useEffect(() => {
+    if (!open) stopRecorderDiscard()
+    return () => { stopRecorderDiscard() }
+  }, [open, stopRecorderDiscard])
+
   const aiReady = !!status?.available
 
   const applyResult = (result: { candidates: CpmAiCandidate[]; summary?: string | null }) => {
@@ -132,6 +160,7 @@ export default function AiAssistantDrawer({ open, onClose, dateStr, templateKey,
     setCandidates(list => (list ?? []).map(c => (c.index === index ? { ...c, ...patch } : c)))
   }
 
+  const confirmingRef = useRef(false)
   const handleConfirm = async () => {
     if (!lastRequestKey) return
     const chosen = (candidates ?? []).filter(c => c.included)
@@ -139,6 +168,10 @@ export default function AiAssistantDrawer({ open, onClose, dateStr, templateKey,
       message.warning('請至少保留一條整理結果')
       return
     }
+    // React 状态是异步刷新的，同一 tick 内的连点会绕过 loading 再次提交；
+    // 用 ref 做同步闸门，配合后端确认幂等才是完整闭环（此处先堵前端重放）。
+    if (confirmingRef.current) return
+    confirmingRef.current = true
     setConfirming(true)
     try {
       await confirmCpmAi({
@@ -152,6 +185,7 @@ export default function AiAssistantDrawer({ open, onClose, dateStr, templateKey,
       setLastRequestKey(null)
       onConfirmed()
     } finally {
+      confirmingRef.current = false
       setConfirming(false)
     }
   }

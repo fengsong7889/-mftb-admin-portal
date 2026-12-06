@@ -256,7 +256,9 @@ public class MeetingMinutesAiService {
         payload.put("messages", List.of(
                 Map.of("role", "system", "content", prompt.systemPrompt()),
                 Map.of("role", "user", "content", userPrompt)));
-        AiOutboundPrepared prepared = admin ? new AiOutboundPrepared(true, null, payload)
+        // 管理员只豁免模型授权/额度/预算；急停与出域策略对所有角色一致（fail-closed）。
+        // 旧写法给管理员 new AiOutboundPrepared(true, null, payload) 直发原载荷，跳过了 checkContext（含急停）与 outboundPolicy。
+        AiOutboundPrepared prepared = admin ? preparePayloadIgnoringQuota(account, channel, payload)
                 : preparePayload(account, channel, payload);
         if (!prepared.allowed()) {
             extractionMapper.markFailed(row.getId(), prepared.errorKind(), channel.getDefaultModelKey(),
@@ -550,12 +552,24 @@ public class MeetingMinutesAiService {
     }
 
     private AiOutboundPrepared preparePayload(String account, LlmChannelRouter.Channel channel, Map<String, Object> payload) {
-        AiOutboundPolicyService.Prepared prepared = admissionService.prepare(account, channel, payload, "meeting");
+        return toOutboundPrepared(admissionService.prepare(account, channel, payload, "meeting"), payload);
+    }
+
+    /** 管理员专用：仍过急停+系统准入+出域策略，只豁免额度/模型授权（与 preparePayload 唯一差别在准入档）。 */
+    private AiOutboundPrepared preparePayloadIgnoringQuota(String account, LlmChannelRouter.Channel channel, Map<String, Object> payload) {
+        return toOutboundPrepared(admissionService.prepareIgnoringQuota(account, channel, payload, "meeting"), payload);
+    }
+
+    private static AiOutboundPrepared toOutboundPrepared(AiOutboundPolicyService.Prepared prepared, Map<String, Object> fallback) {
+        // prepared 为空一律视为不可放行（fail-closed），绝不因取不到出域裁决就把原载荷直发模型
+        if (prepared == null) {
+            return new AiOutboundPrepared(false, "admission_unavailable", fallback);
+        }
         AiModelAdmissionService.Decision decision = prepared.decision();
         Map<String, Object> checked = prepared.payload();
         return new AiOutboundPrepared(decision != null && decision.allowed(),
                 decision == null ? "outbound_unavailable" : decision.errorKind(),
-                checked == null || checked.isEmpty() ? payload : checked);
+                checked == null || checked.isEmpty() ? fallback : checked);
     }
 
     /**

@@ -13,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /** 模型准入决策必须在所有入口保持相同语义，异常默认拒绝。 */
@@ -107,5 +108,49 @@ class AiModelAdmissionServiceTest {
         assertFalse(service.check("alice", "model").allowed());
         quota.setOverLimit(false);
         assertTrue(service.check("alice", "model").allowed());
+    }
+
+    /* ==================== 超管豁免额度 ≠ 豁免急停/出域 ==================== */
+
+    @Test
+    void prepareIgnoringQuotaStillHonorsKillSwitch() {
+        when(killSwitchService.isEngaged()).thenReturn(true);
+        AiOutboundPolicyService.Prepared prepared = service.prepareIgnoringQuota(
+                "alice", mock(LlmChannelRouter.Channel.class), java.util.Map.of("model", "m"), "cpm");
+        assertEquals("kill_switch", prepared.decision().errorKind());
+        assertFalse(prepared.decision().allowed());
+        // 急停命中即返回：额度与出域都不该被触达（checkContext fail-closed 优先）
+        verifyNoInteractions(myCenterService, outbound);
+    }
+
+    @Test
+    void prepareIgnoringQuotaRunsOutboundPolicyButSkipsQuota() {
+        LlmChannelRouter.Channel channel = mock(LlmChannelRouter.Channel.class);
+        when(permissions.hasSystemAccess(any(), eq("cpm"))).thenReturn(true);
+        when(outbound.prepare(eq(channel), any(), eq("cpm"))).thenReturn(new AiOutboundPolicyService.Prepared(
+                new AiModelAdmissionService.Decision(null, null, 200), java.util.Map.of("sent", true)));
+
+        AiOutboundPolicyService.Prepared prepared = service.prepareIgnoringQuota(
+                "alice", channel, java.util.Map.of("model", "m"), "cpm");
+
+        assertTrue(prepared.decision().allowed());
+        assertEquals(java.util.Map.of("sent", true), prepared.payload());
+        // 关键差异：出域 prepare 跑了，但模型授权/额度（myCenterService）一次都不碰
+        verifyNoInteractions(myCenterService);
+    }
+
+    @Test
+    void prepareIgnoringQuotaHonorsOutboundDenial() {
+        LlmChannelRouter.Channel channel = mock(LlmChannelRouter.Channel.class);
+        when(permissions.hasSystemAccess(any(), eq("cpm"))).thenReturn(true);
+        when(outbound.prepare(eq(channel), any(), eq("cpm"))).thenReturn(new AiOutboundPolicyService.Prepared(
+                new AiModelAdmissionService.Decision("endpoint_unapproved", "端点未批准", 403), java.util.Map.of()));
+
+        AiOutboundPolicyService.Prepared prepared = service.prepareIgnoringQuota(
+                "alice", channel, java.util.Map.of("model", "m"), "cpm");
+
+        assertEquals("endpoint_unapproved", prepared.decision().errorKind());
+        assertFalse(prepared.decision().allowed());
+        verifyNoInteractions(myCenterService);
     }
 }

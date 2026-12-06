@@ -1,0 +1,86 @@
+/*
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ * 本文件属「MFTB 企业一体化管理平台软件」专有代码，完整许可见根目录 LICENSE。
+ */
+package com.mftb.admin.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.service.support.AdTagDecayPolicy;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class AdTagDecayPolicyTest {
+    private final ObjectMapper json = new ObjectMapper();
+
+    @Test
+    void defaultsAndChannelsHaveStableSemantics() {
+        var root = AdTagDecayPolicy.defaults();
+        assertEquals(8, root.get("values").size());
+        assertEquals(7, root.at("/values/merchantDecayDays").asInt());
+        assertEquals(14, root.at("/values/userDecayDays").asInt());
+        assertEquals(50000, root.at("/values/merchantSaturationCap").asInt());
+        for (int channel : new int[]{1, 2, 3}) assertEquals(root.get("values"), AdTagDecayPolicy.effective(root, channel));
+        for (int channel : new int[]{0, -1, 4}) assertThrows(BusinessException.class, () -> AdTagDecayPolicy.effective(root, channel));
+        for (String scope : new String[]{"", "01", "4", "home", "food"}) assertThrows(BusinessException.class, () -> AdTagDecayPolicy.scopeCode(scope));
+    }
+
+    @Test
+    void partialOverrideAndExplicitNullDoNotLeakAcrossChannels() {
+        var base = AdTagDecayPolicy.defaults();
+        var patch = json.createObjectNode().put("userDecayDays", 40).putNull("userTagIdleClearDays");
+        var changed = AdTagDecayPolicy.update(base, "3", patch);
+        assertEquals(40, AdTagDecayPolicy.effective(changed, 3).get("userDecayDays").intValue());
+        assertTrue(AdTagDecayPolicy.effective(changed, 3).get("userTagIdleClearDays").isNull());
+        assertEquals(base.get("values"), AdTagDecayPolicy.effective(changed, 1));
+        assertEquals(base.get("values"), AdTagDecayPolicy.effective(changed, 2));
+        assertTrue(base.get("channelOverrides").isEmpty());
+        var defaults = ((ObjectNode) base.get("values")).deepCopy().put("userDecayDays", 20);
+        changed = AdTagDecayPolicy.update(changed, "global", defaults);
+        assertEquals(40, AdTagDecayPolicy.effective(changed, 3).get("userDecayDays").intValue());
+        assertEquals(20, AdTagDecayPolicy.effective(changed, 1).get("userDecayDays").intValue());
+        var restored = AdTagDecayPolicy.update(changed, "3", json.createObjectNode());
+        assertFalse(restored.get("channelOverrides").has("3"));
+        assertEquals(defaults, AdTagDecayPolicy.effective(restored, 3));
+    }
+
+    @Test
+    void everyFieldRejectsWrongTypesAndBoundaryViolations() {
+        for (String key : AdTagDecayPolicy.DEFAULTS.keySet()) {
+            for (var value : new com.fasterxml.jackson.databind.JsonNode[]{json.valueToTree(-1), json.valueToTree(0),
+                    json.valueToTree(100001), json.valueToTree(1.5), json.valueToTree("14"), json.valueToTree(true), json.createArrayNode()}) {
+                var patch = json.createObjectNode().set(key, value);
+                assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validateValues(patch, false), key);
+            }
+            if (!key.endsWith("IdleClearDays")) assertThrows(BusinessException.class,
+                    () -> AdTagDecayPolicy.validateValues(json.createObjectNode().putNull(key), false));
+        }
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validateValues(json.createObjectNode().put("unknown", 1), false));
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validateValues(json.createObjectNode(), true));
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validateValues(null, false));
+    }
+
+    @Test
+    void requestRequiresStrictRevisionAndOnlyExpectedKeys() {
+        ObjectNode request = json.createObjectNode().put("expectedRevision", 1);
+        request.set("values", json.createObjectNode());
+        assertEquals(1, AdTagDecayPolicy.expectedRevision(request));
+        request.put("expectedRevision", 1.5);
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.expectedRevision(request));
+        request.put("expectedRevision", "1");
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.expectedRevision(request));
+        request.put("expectedRevision", 1).put("updatedBy", "spoofed");
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.expectedRevision(request));
+    }
+
+    @Test
+    void persistedJsonRejectsDuplicatesTrailingDataAndUnknownChannels() {
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.parse("{\"values\":{},\"values\":{},\"channelOverrides\":{}}"));
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.parse(AdTagDecayPolicy.defaults() + " {}"));
+        var root = AdTagDecayPolicy.defaults();
+        ((ObjectNode) root.get("channelOverrides")).set("4", json.createObjectNode());
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validate(root));
+    }
+}

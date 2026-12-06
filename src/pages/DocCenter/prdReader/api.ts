@@ -360,9 +360,9 @@ export async function listProgress(limit = 6): Promise<PrdProgressItem[]> {
   }
 }
 
-export async function saveProgress(versionId: string, pageIndex: number, totalPages?: number): Promise<void> {
+export async function saveProgress(versionId: string, pageIndex: number, totalPages?: number, anchorJson?: string, contentRevision?: string): Promise<void> {
   try {
-    await request.put(`${BASE}/versions/${encodeURIComponent(versionId)}/progress`, { pageIndex, totalPages })
+    await request.put(`${BASE}/versions/${encodeURIComponent(versionId)}/progress`, { pageIndex, totalPages, anchorJson, contentRevision })
   } catch (err) {
     // 进度是纯体验数据，后端异常时静默落本地即可，不打断阅读
     if (unavailable(err)) { local.saveProgress(versionId, pageIndex); return }
@@ -393,3 +393,44 @@ export async function setViewMode(mode: PrdViewMode): Promise<void> {
 }
 
 export { VERSION_KEY }
+
+/* ────────────────── 收藏与书签 ────────────────── */
+
+export interface PrdFavorite { productKey: string; productName: string; latestVersionKey: string }
+export interface PrdBookmark { id: number; anchorJson: string; label: string; createdAt: string }
+
+export async function listFavorites(): Promise<PrdFavorite[]> {
+  try {
+    return await request.get<unknown, PrdFavorite[]>(`${BASE}/favorites`)
+  } catch (err) {
+    if (unavailable(err)) return []
+    throw err
+  }
+}
+
+export async function toggleFavorite(productKey: string): Promise<void> {
+  await request.post(`${BASE}/favorites/toggle`, { productKey })
+}
+
+export async function listBookmarks(versionKey: string): Promise<PrdBookmark[]> {
+  try {
+    return await request.get<unknown, PrdBookmark[]>(`${BASE}/versions/${encodeURIComponent(versionKey)}/bookmarks`)
+  } catch (err) {
+    if (unavailable(err)) return []
+    throw err
+  }
+}
+
+export async function addBookmark(versionKey: string, anchorJson: string, label: string): Promise<number> {
+  const result = await request.post<unknown, { id: number }>(`${BASE}/versions/${encodeURIComponent(versionKey)}/bookmarks`, { anchorJson, label })
+  return result.id
+}
+
+export async function deleteBookmark(id: number): Promise<void> {
+  await request.delete(`${BASE}/bookmarks/${id}`)
+}
+
+/** 解决/重开批注：显式 PUT 状态，携带并发版本防旧请求覆盖。 */
+export async function resolveAnnotation(id: number | string, resolved: boolean, stateVersion: number): Promise<void> {
+  await request.put(`${BASE}/annotations/${id}/resolve`, { resolved, stateVersion })
+}

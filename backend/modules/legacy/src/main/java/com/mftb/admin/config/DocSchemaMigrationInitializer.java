@@ -108,6 +108,8 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
     static final String VERSION_MENU_V14 = "doc:menu:v1.4";
     /** 需求文档库（书架式 PRD）十表：分類/產品線/版本正文/批注/資產/閱讀態/審計。 */
     static final String VERSION_PRD_BOOK = "doc:prd-book-v1.0";
+    /** 阅读工具：收藏、书签、搜索索引、批注状态与稳定进度锚点。 */
+    static final String VERSION_PRD_READER = "doc:prd-reader-v1.0";
     /**
      * 需求文档库建档种子（内置产品线/版本快照/示例批注）。
      * 只走 applyOnce、不进每启动无条件重验：管理员清空示例数据是合法操作，
@@ -170,6 +172,7 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
         DocSystemPlanSchema.verify(jdbcTemplate);
         versionTracker.applyOnce(VERSION_PRD_BOOK, () -> DocPrdBookSchema.migrate(jdbcTemplate), () -> DocPrdBookSchema.verify(jdbcTemplate));
         DocPrdBookSchema.verify(jdbcTemplate);
+        migratePrdReader();
         versionTracker.applyOnce(VERSION_PRD_SEED, () -> DocPrdBookSeed.migrate(jdbcTemplate), () -> DocPrdBookSeed.verify(jdbcTemplate));
         versionTracker.applyOnce(VERSION_API_CATALOG, () -> DocApiCatalogSchema.migrate(jdbcTemplate), () -> DocApiCatalogSchema.verify(jdbcTemplate));
         DocApiCatalogSchema.verify(jdbcTemplate);
@@ -211,6 +214,15 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
             doPrdMenuAndRegroup();
         }
         verifyPrdMenuAndRegroup();
+    }
+
+    /** 已记账的环境仍幂等补缺并复验，避免历史版本键掩盖结构漂移。 */
+    void migratePrdReader() {
+        if (!versionTracker.applyOnce(VERSION_PRD_READER,
+                () -> DocPrdReaderSchema.migrate(jdbcTemplate), () -> DocPrdReaderSchema.verify(jdbcTemplate))) {
+            DocPrdReaderSchema.migrate(jdbcTemplate);
+            DocPrdReaderSchema.verify(jdbcTemplate);
+        }
     }
 
     private void doNativeMenus() {

@@ -81,6 +81,8 @@ public class CpmWorklogService {
      */
     private final MeetingActionSource meetingActions;
     private final CpmEmployeeDirectory employeeDirectory;
+    /** 台账进度回写 RDM：与条目侧 addProgress 走同一个 syncAfterProgress，不另建一套绕过 RDM 护栏的回写。 */
+    private final CpmRdmSyncService rdmSyncService;
 
     /* ==================== 读取 ==================== */
 
@@ -516,6 +518,21 @@ public class CpmWorklogService {
             itemMapper.updateLedgerHours(id, current.getId(), target.getWorkHours(),
                     target.getWorkHours() == null, current.getName());
         }
+        /*
+         * RDM 回写接回台账：之前只有条目侧 addProgress 会推 RDM，台账行内改进度不写回，
+         * 交付侧与过程侧从此分叉。syncAfterProgress 对非 rdm_task 来源直接返回 null（内部 syncable 守卫），
+         * 所以只在进度变化且是任务级来源时调。传「写入前」的 item（含 preStatus 与 rdm_progress_seen 基线），
+         * 与 CpmItemService.addProgress 同一口径；回写失败只记日志不回滚本人记录（尽力而为），
+         * 但结果落 rdm_sync_* 列后必须重取条目，否则返回的徽标停在回写前的旧状态。
+         */
+        if (progressChanged && item.getRdmTaskId() != null) {
+            try {
+                rdmSyncService.syncAfterProgress(item, statusOf(progress, start), progress, form.getNote(), current);
+            } catch (RuntimeException e) {
+                log.warn("[CpmWorklog] RDM 回写异常，不回滚本人记录 item={}: {}", id, e.toString());
+            }
+            finalItem = itemMapper.selectAliveById(id);
+        }
         return taskVO(finalItem,
                 workdays.load(current.getId(), start != null ? start : itemPeriodFrom(item),
                         currentPeriodAnchor().plusYears(1)), null, null, Map.of(), true);
@@ -890,6 +907,8 @@ public class CpmWorklogService {
         vo.setSourceType(item.getSourceType());
         vo.setSourceRef(item.getSourceRef());
         vo.setRdmSyncEnabled(item.getRdmSyncEnabled());
+        // 回写状态与条目侧同源：没有 rdmTaskId 时为 null，前端不渲染徒有壳的徽标
+        vo.setRdmSync(CpmRdmSyncService.viewOf(item));
         if (includeHistory && trails != null && item.getId() != null) {
             vo.setHistory(history);
         }

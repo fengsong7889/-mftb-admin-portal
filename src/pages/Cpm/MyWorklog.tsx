@@ -6,6 +6,7 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 import WorklogGantt from './WorklogGantt'
+import { useAuth } from '@/contexts/AuthContext'
 
 /**
  * 工作記錄（cpm-my）统一入口：一个视图，没有标签页。
@@ -16,11 +17,15 @@ import WorklogGantt from './WorklogGantt'
  * 快捷录入与「未完结带入今天」横幅按本轮要求直接撤掉——台账本身就是录入面。
  *
  * <p>不再保留任何一层容器：包一层 Tabs 就会重新长出「切走即销毁、回来重拉」的双份状态。
+ *
+ * <p>写向与 AI 入口按动作授权门控（前端只是 UX，真正的边界在服务端）：
+ * 只有 cpm-my:view 而无 cpm-my:edit 时，台账退化为只读展示，不再把可写入口摆给看不了写的用户。
  */
 export default function MyWorklog() {
+  const { hasPermission } = useAuth()
   return (
     <div className="content-area">
-      <WorklogGantt />
+      <WorklogGantt canEdit={hasPermission('cpm-my:edit')} canAi={hasPermission('cpm-my:ai_cpm')} />
     </div>
   )
 }

@@ -133,6 +133,11 @@ public class CpmAiService {
 
         CpmAiExtraction replay = extractionMapper.findByRequest(requestKey);
         if (replay != null) {
+            // requestKey 全局唯一但不是授权凭证：拿到别人的键不能回读别人的提取结果（候选/摘要是敏感正文）。
+            // 跨人命中一律拒绝，绝不 toVO 回传他人的台账内容。
+            if (!Objects.equals(replay.getUserId(), current.getId())) {
+                throw new BusinessException("提取識別碼已被使用，請換一個重試");
+            }
             if (!Objects.equals(replay.getInputHash(), inputHash)) {
                 throw new BusinessException("同一提取識別碼不可用於不同原文");
             }
@@ -170,7 +175,11 @@ public class CpmAiService {
             extractionMapper.insert(row);
         } catch (DuplicateKeyException e) {
             CpmAiExtraction other = extractionMapper.findByRequest(requestKey);
-            return other == null ? throwBusy() : toVO(other);
+            // 全局键冲突落在他人行上：不能把它当自己的幂等结果回传（会泄露对方提取内容）。
+            if (other == null || !Objects.equals(other.getUserId(), current.getId())) {
+                throw new BusinessException("提取識別碼已被使用，請換一個重試");
+            }
+            return toVO(other);
         }
         return runExtraction(row, rawText, segments, whitelist, existingTitles, current);
     }
@@ -198,10 +207,16 @@ public class CpmAiService {
                 Map.of("role", "system", "content", prompt.systemPrompt()),
                 Map.of("role", "user", "content", userPrompt)));
 
-        // 出域策略（端点批准/内容规则）与纪要同闸；管理员只豁免额度预算，不豁免「未登记的出域」
+        // 出域策略（端点批准/内容规则）与急停对所有角色一致：管理员只豁免额度预算，不豁免「未登记的出域」与急停。
+        // 旧写法给管理员直接 new Prepared(null, payload)，把 checkContext（含急停）与 outboundPolicy 一起跳过，
+        // 与本行注释的意图相反，等于在最需要熔断时给超管留了一条常开后门。prepared 为空一律 fail-closed。
         AiOutboundPolicyService.Prepared prepared = admin
-                ? new AiOutboundPolicyService.Prepared(null, payload)
+                ? admissionService.prepareIgnoringQuota(account, channel, payload, "cpm")
                 : admissionService.prepare(account, channel, payload, "cpm");
+        if (prepared == null) {
+            extractionMapper.markFailed(row.getId(), "admission_unavailable");
+            return toVO(extractionMapper.selectById(row.getId()));
+        }
         if (prepared.decision() != null && !prepared.decision().allowed()) {
             extractionMapper.markFailed(row.getId(),
                     prepared.decision().errorKind() == null ? "outbound_denied" : prepared.decision().errorKind());
@@ -362,13 +377,18 @@ public class CpmAiService {
                                 + "只允許概括給定事實，不得新增數字或事實；只輸出 JSON：{\"summary\": \"...\"}。"),
                 Map.of("role", "user", "content", context)));
         String requestId = "cpm-ai-" + requestKey;
+        // 出域策略与急停对所有角色一致：管理员只豁免额度/模型授权/预算。
+        // 旧写法：非管理员走 check(含急停) 但从不跑 outboundPolicy，管理员连 check 都跳过——两条角色都没过出域。
+        AiOutboundPolicyService.Prepared prepared = admin
+                ? admissionService.prepareIgnoringQuota(account, channel, payload, "cpm")
+                : admissionService.prepare(account, channel, payload, "cpm");
+        if (prepared == null || (prepared.decision() != null && !prepared.decision().allowed())) {
+            String kind = prepared == null || prepared.decision() == null
+                    || prepared.decision().errorKind() == null ? "admission_denied" : prepared.decision().errorKind();
+            extractionMapper.markFailed(row.getId(), kind);
+            throw new BusinessException("AI 當前不可用，本次未生成摘要");
+        }
         if (!admin) {
-            AiModelAdmissionService.Decision decision = admissionService.check(account, channel.getDefaultModelKey());
-            if (!decision.allowed()) {
-                extractionMapper.markFailed(row.getId(),
-                        decision.errorKind() == null ? "admission_denied" : decision.errorKind());
-                throw new BusinessException("AI 當前不可用：" + (decision.message() == null ? decision.errorKind() : decision.message()));
-            }
             try {
                 budgetService.reserve(requestId, account, channel.getDefaultModelKey(),
                         Math.max(1, context.length() / 4), 512,
@@ -382,8 +402,9 @@ public class CpmAiService {
                 throw new BusinessException("AI 服務暫時不可用，請稍後重試");
             }
         }
+        Map<String, Object> outbound = prepared.payload() == null || prepared.payload().isEmpty() ? payload : prepared.payload();
         JsonNode resp;
-        final Map<String, Object> outboundPayload = payload;
+        final Map<String, Object> outboundPayload = outbound;
         try {
             Future<JsonNode> future = POOL.submit(
                     () -> llmClient.chatCompletion(channel.getBaseUrl(), channel.getApiKey(), outboundPayload));
@@ -469,7 +490,12 @@ public class CpmAiService {
     public List<CpmDto.ItemVO> confirm(CpmDto.AiConfirmForm form) {
         SysUser current = guard.currentUser();
         CpmAiExtraction row = extractionMapper.findByRequest(form.getRequestKey());
-        if (row == null || !CpmAiExtraction.STATUS_SUCCEEDED.equals(row.getStatus())) {
+        // 归属硬校验：只认本人发起且已成功的提取，别人的 requestKey 换不来往自己账上写内容。
+        // edit 授权由控制器 @RequirePermission(ai_cpm) 承担（ai_cpm 与 edit 在种子层成对授予），
+        // 而落账永远写到 current 本人（itemService.create 只认登录人），不存在跨人写。
+        if (row == null
+                || !CpmAiExtraction.STATUS_SUCCEEDED.equals(row.getStatus())
+                || !Objects.equals(row.getUserId(), current.getId())) {
             throw new BusinessException("提取結果不存在或已過期，請重新整理");
         }
         if (form.getSelected() == null || form.getSelected().isEmpty()) {
@@ -479,6 +505,7 @@ public class CpmAiService {
             throw new BusinessException("單次確認最多 " + CpmConstants.AI_ITEMS_MAX + " 條");
         }
         List<CpmDto.ItemVO> out = new ArrayList<>();
+        int index = 0;
         for (CpmDto.AiCandidate candidate : form.getSelected()) {
             CpmDto.ItemForm itemForm = new CpmDto.ItemForm();
             itemForm.setTitle(candidate.getTitle());
@@ -488,6 +515,11 @@ public class CpmAiService {
             itemForm.setProgress(candidate.getProgress());
             itemForm.setWorkDate(StringUtils.hasText(form.getWorkDate()) ? form.getWorkDate() : rowWorkDate(row));
             itemForm.setSourceType(CpmConstants.SOURCE_AI);
+            // 稳定去重对象号：同一 requestKey 的第 index 条候选映射到唯一 sourceRef，
+            // 让既有唯一键 uk_cpm_item_source(user_id,source_type,source_ref) 成为确认幂等的最终裁判：
+            // 重放 confirm（双击/超时重试）会撞键被 create 拒为「該來源對象已導入過」，不再静默再造一份。
+            // 新一次提取用新 requestKey → sourceRef 不同 → 不受影响。前端另有 confirmingRef 同 tick 闸门。
+            itemForm.setSourceRef(aiSourceRef(row.getRequestKey(), index++));
             out.add(itemService.create(itemForm));
         }
         return out;
@@ -495,6 +527,12 @@ public class CpmAiService {
 
     private String rowWorkDate(CpmAiExtraction row) {
         return periods.today().toString();
+    }
+
+    /** AI 候选的稳定去重对象号：hash(requestKey + 序号)，定长≤ 40 字符（列宽 64），供唯一键裁决确认幂等。 */
+    private static String aiSourceRef(String requestKey, int index) {
+        String basis = (requestKey == null ? "" : requestKey) + "#" + index;
+        return sha256(basis).substring(0, 40);
     }
 
     /* ==================== 内部工具 ==================== */
@@ -578,9 +616,5 @@ public class CpmAiService {
             throw new BusinessException("請提供有效的本次操作識別碼");
         }
         return key;
-    }
-
-    private CpmDto.AiExtractionVO throwBusy() {
-        throw new BusinessException("提取請求處理中，請稍後重試");
     }
 }

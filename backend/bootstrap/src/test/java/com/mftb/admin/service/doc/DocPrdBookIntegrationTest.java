@@ -9,6 +9,8 @@ package com.mftb.admin.service.doc;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.config.DocPrdReaderSchema;
+import com.mftb.admin.dto.DocPrdBookDTO.ProgressSave;
 import com.mftb.admin.dto.DocPrdBookDTO.AnnotationCreate;
 import com.mftb.admin.dto.DocPrdBookDTO.CategorySave;
 import com.mftb.admin.dto.DocPrdBookDTO.DraftSave;
@@ -64,6 +66,10 @@ class DocPrdBookIntegrationTest {
 
     @Autowired private DocPrdBookService book;
     @Autowired private DocPrdAnnotationService annotations;
+    @Autowired private DocPrdFavoriteService favorites;
+    @Autowired private DocPrdReadingService reading;
+    @Autowired private DocPrdSearchService search;
+    @Autowired private DocPrdBookStore store;
     @Autowired private DocPrdAssetService assets;
     @Autowired private DocObjectStorage storage;
     @Autowired private JdbcTemplate jdbc;
@@ -105,11 +111,14 @@ class DocPrdBookIntegrationTest {
                         + "(SELECT id FROM doc_prd_annotation WHERE version_id IN (" + in + "))", args);
                 jdbc.update("DELETE FROM doc_prd_annotation_like WHERE annotation_id IN "
                         + "(SELECT id FROM doc_prd_annotation WHERE version_id IN (" + in + "))", args);
+                jdbc.update("DELETE FROM doc_prd_bookmark WHERE version_id IN (" + in + ")", args);
+                jdbc.update("DELETE FROM doc_prd_search_index WHERE version_id IN (" + in + ")", args);
                 jdbc.update("DELETE FROM doc_prd_reading_progress WHERE version_id IN (" + in + ")", args);
                 jdbc.update("DELETE FROM doc_prd_annotation WHERE version_id IN (" + in + ")", args);
                 jdbc.update("DELETE FROM doc_prd_version WHERE product_id IN (" + placeholders(products) + ")",
                         products.toArray());
             }
+            jdbc.update("DELETE FROM doc_prd_favorite WHERE product_id IN (" + placeholders(products) + ")", products.toArray());
             jdbc.update("DELETE FROM doc_prd_product WHERE code=?", productCode);
         }
         jdbc.update("DELETE FROM doc_prd_audit_event WHERE detail LIKE ?", "%" + marker + "%");
@@ -498,6 +507,71 @@ class DocPrdBookIntegrationTest {
     }
 
     private record TestAsset(long id, String objectKey, byte[] bytes) {}
+
+    @Test void readerMigrationReplaysWithoutOverwritingUserData() {
+        VersionDetail v = book.createVersion(new VersionCreate(
+                productCode, "V9.0.0", "阅读工具", "", "feature", null, sections("中文搜尋測試")));
+        String anchor = "{\"sectionId\":\"s\",\"blockId\":\"b\"}";
+        long bookmark = favorites.addBookmark(v.id(), anchor, "测试书签");
+        favorites.toggleFavorite(productCode);
+        reading.saveProgress(v.id(), new ProgressSave(2, 10, anchor, "revision-1"));
+        DocPrdReaderSchema.migrate(jdbc);
+        DocPrdReaderSchema.verify(jdbc);
+        DocPrdReaderSchema.migrate(jdbc);
+        DocPrdReaderSchema.verify(jdbc);
+        assertEquals(anchor, favorites.listBookmarks(v.id()).get(0).get("anchorJson"));
+        assertTrue(favorites.listFavorites().stream().anyMatch(f -> productCode.equals(f.get("productKey"))));
+        var progress = reading.recent(20).stream().filter(p -> p.versionId().equals(v.id())).findFirst().orElseThrow();
+        assertEquals(anchor, progress.anchorJson());
+        assertEquals("revision-1", progress.contentRevision());
+        assertEquals(2, progress.pageIndex());
+        // 即使猜到书签主键，另一个用户也不能读取或删除。
+        var other = org.mockito.Mockito.mock(DocNativeAccess.class);
+        org.mockito.Mockito.when(other.actor()).thenReturn(-1L);
+        var isolated = new DocPrdFavoriteService(store, other);
+        assertTrue(isolated.listBookmarks(v.id()).isEmpty());
+        assertEquals(404, assertThrows(BusinessException.class, () -> isolated.deleteBookmark(bookmark)).getCode());
+        favorites.deleteBookmark(bookmark);
+        assertTrue(favorites.listBookmarks(v.id()).isEmpty());
+        favorites.toggleFavorite(productCode);
+        assertFalse(favorites.listFavorites().stream().anyMatch(f -> productCode.equals(f.get("productKey"))));
+        reading.saveProgress(v.id(), new ProgressSave(3, 10, null, null));
+        assertEquals(3, reading.recent(20).stream().filter(p -> p.versionId().equals(v.id())).findFirst().orElseThrow().pageIndex());
+    }
+
+    @Test void annotationResolutionRoundTripsAndRejectsStaleOrUnauthorizedUpdates() {
+        VersionDetail v = book.createVersion(new VersionCreate(
+                productCode, "V9.1.0", "批注状态", "", "feature", null, sections("批注正文")));
+        var ann = annotations.create(v.id(), new AnnotationCreate(List.of(new Segment("b", 0, 2)), "批注", "待解决"));
+        annotations.resolve(ann.id(), true, 0);
+        var resolved = annotations.list(v.id()).get(0);
+        assertTrue(resolved.resolved());
+        assertEquals(1, resolved.stateVersion());
+        assertEquals(409, assertThrows(BusinessException.class, () -> annotations.resolve(ann.id(), false, 0)).getCode());
+        annotations.resolve(ann.id(), false, resolved.stateVersion());
+        assertFalse(annotations.list(v.id()).get(0).resolved());
+        assertEquals(2, annotations.list(v.id()).get(0).stateVersion());
+        var other = org.mockito.Mockito.mock(DocNativeAccess.class);
+        SysUser outsider = new SysUser();
+        outsider.setId(-1L);
+        org.mockito.Mockito.when(other.user()).thenReturn(outsider);
+        var isolated = new DocPrdAnnotationService(store, other, mapper);
+        assertEquals(403, assertThrows(BusinessException.class, () -> isolated.resolve(ann.id(), true, 2)).getCode());
+        assertEquals(2, annotations.list(v.id()).get(0).stateVersion());
+    }
+
+    @Test void ngramIndexSupportsParameterizedChineseSearch() {
+        VersionDetail v = book.createVersion(new VersionCreate(
+                productCode, "V9.2.0", "索引测试", "", "feature", null, sections("中文搜尋測試")));
+        search.reindexVersion(v.id(), List.of(java.util.Map.of(
+                "sectionTitle", "测试章节", "blockType", "p", "searchText", "中文搜尋測試",
+                "anchor", java.util.Map.of("sectionId", "s", "blockId", "b"))));
+        var result = search.search(new DocPrdSearchService.SearchRequest(
+                List.of(v.id()), "搜尋", "text", null, null, null, null, 10));
+        assertEquals(1, result.items().size());
+        assertEquals(v.id(), result.items().get(0).versionKey());
+        assertTrue(result.items().get(0).anchorJson().contains("sectionId"));
+    }
 
     /* ────────────────── 内部工具 ────────────────── */
 

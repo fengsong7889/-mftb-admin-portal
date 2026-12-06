@@ -52,14 +52,15 @@ public class DocPrdAnnotationService {
         VersionRow version = store.versionByKey(versionKey);
         long me = access.actor();
         List<Holder> holders = store.jdbc().query(
-                "SELECT a.id,a.segments_json,a.quote,a.content,a.author_name,a.created_at,"
+                "SELECT a.id,a.segments_json,a.quote,a.content,a.author_name,a.created_at,a.resolved,a.state_version,"
                         + "(SELECT COUNT(*) FROM doc_prd_annotation_like l WHERE l.annotation_id=a.id) AS like_count,"
                         + "EXISTS(SELECT 1 FROM doc_prd_annotation_like l WHERE l.annotation_id=a.id AND l.user_id=?) AS liked "
                         + "FROM doc_prd_annotation a WHERE a.version_id=? ORDER BY a.id",
                 (rs, i) -> new Holder(rs.getLong("id"), rs.getString("segments_json"), rs.getString("quote"),
                         rs.getString("content"), rs.getString("author_name"),
                         DocPrdBookStore.formatTs(rs.getTimestamp("created_at").toLocalDateTime()),
-                        rs.getInt("like_count"), rs.getInt("liked") == 1),
+                        rs.getInt("like_count"), rs.getInt("liked") == 1,
+                        rs.getInt("resolved") == 1, rs.getInt("state_version")),
                 me, version.id());
         if (holders.isEmpty()) return List.of();
         Map<Long, List<String>> likes = new HashMap<>();
@@ -86,7 +87,7 @@ public class DocPrdAnnotationService {
         for (Holder h : holders) {
             out.add(new Annotation(h.id, version.key(), readSegments(h.segmentsJson), h.quote, h.content,
                     h.author, h.createdAt, likes.getOrDefault(h.id, List.of()), h.liked, h.likeCount,
-                    replies.getOrDefault(h.id, List.of())));
+                    replies.getOrDefault(h.id, List.of()), h.resolved, h.stateVersion));
         }
         return out;
     }
@@ -107,7 +108,7 @@ public class DocPrdAnnotationService {
                     version.id(), writeSegments(segments), quote, comment, user.getId(), DocPrdBookStore.name(user));
             store.audit("annotation", id, user, "CREATE", "版本 " + version.version() + " 劃線 " + segments.size() + " 段");
             return new Annotation(id, version.key(), segments, quote, comment, DocPrdBookStore.name(user),
-                    DocPrdBookStore.formatTs(LocalDateTime.now()), List.of(), false, 0, List.of());
+                    DocPrdBookStore.formatTs(LocalDateTime.now()), List.of(), false, 0, List.of(), false, 0);
         } catch (org.springframework.dao.DataIntegrityViolationException e) {
             // 段数/长度由 DB CHECK 兜底，这里翻成人话而不是 500
             throw new BusinessException(400, "批注內容過長或劃線段數過多");
@@ -161,6 +162,22 @@ public class DocPrdAnnotationService {
     }
 
     /* ────────────────── 内部 ────────────────── */
+
+    /** 解决/重开批注：文档作者或 edit 权限者可执行；显式 PUT 状态而非 toggle。 */
+    @Transactional
+    public void resolve(long annotationId, boolean resolved, int expectedVersion) {
+        access.menu("doc-prd-library", "view");
+        access.human();
+        SysUser user = access.user();
+        Owner owner = requireOwner(annotationId);
+        boolean manager = access.hasMenu("doc-prd-library", "edit");
+        boolean versionAuthor = owner.versionAuthorUserId() != null && owner.versionAuthorUserId().equals(user.getId());
+        if (!manager && !versionAuthor) DocNativeAccess.deny();
+        int rows = store.jdbc().update("UPDATE doc_prd_annotation SET resolved=?, resolved_by=?, resolved_at=NOW(), state_version=state_version+1 "
+                        + "WHERE id=? AND state_version=?", resolved ? 1 : 0, user.getId(), annotationId, expectedVersion);
+        if (rows == 0) throw new BusinessException(409, "批注状态已变更，请重新载入后重试");
+        store.audit("annotation", annotationId, user, resolved ? "RESOLVE" : "REOPEN", resolved ? "标记已解决" : "重新开启");
+    }
 
     private SysUser writable() {
         access.menu("doc-prd-library", "edit");
@@ -249,7 +266,7 @@ public class DocPrdAnnotationService {
     }
 
     private record Holder(long id, String segmentsJson, String quote, String content, String author,
-                          String createdAt, int likeCount, boolean liked) {}
+                          String createdAt, int likeCount, boolean liked, boolean resolved, int stateVersion) {}
 
     /** versionAuthorUserId 由 SQL 第二列提供（别名区分，避免与批注作者同名列冲突）。 */
     private record Owner(long id, Long userId, Long versionAuthorUserId) {}

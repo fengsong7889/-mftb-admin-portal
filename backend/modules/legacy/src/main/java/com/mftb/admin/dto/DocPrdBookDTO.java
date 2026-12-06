@@ -90,7 +90,7 @@ public final class DocPrdBookDTO {
     public record Annotation(
             long id, String versionId, List<Segment> segments, String quote, String comment,
             String author, String createdAt, List<String> likes, boolean liked, int likeCount,
-            List<Reply> replies) {}
+            List<Reply> replies, boolean resolved, int stateVersion) {}
 
     public record AnnotationCreate(
             List<Segment> segments,
@@ -106,9 +106,10 @@ public final class DocPrdBookDTO {
 
     /* ── 閱讀態 ── */
 
-    public record Progress(String versionId, int pageIndex, Integer totalPages, double percent, String updatedAt) {}
+    public record Progress(String versionId, int pageIndex, Integer totalPages, double percent, String updatedAt,
+                           String anchorJson, String contentRevision) {}
 
-    public record ProgressSave(Integer pageIndex, Integer totalPages) {}
+    public record ProgressSave(Integer pageIndex, Integer totalPages, String anchorJson, String contentRevision) {}
 
     public record ReadingPrefs(String viewMode) {}
 }

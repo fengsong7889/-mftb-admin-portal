@@ -79,7 +79,7 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
   const canEdit = hasPermission('promotion-algorithm:edit')
   const disabled = readOnly || !canEdit || !loaded
   const sourceOptions = SOURCE_OPTIONS.filter(option => values.modes.includes(option.value))
-  const { policy } = useTagDecayPolicy()
+  const { policy, loadState: policyLoadState } = useTagDecayPolicy()
   // 公式试算复用投流同款试算弹层：把引擎字段映射到投流试算的字段名，数值口径不变、不另造一套数学。
   const trialValues = useMemo<Partial<TrafficAlgorithmValues>>(() => ({
     similarityMetric: values.metric,
@@ -314,7 +314,7 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
         </FieldGroup>
         {/* 带公式的参数项一律提供试算入口：形态与投流计分项试算一致（公式行 + 问号弹层 + 试算弹层）。 */}
         <FormulaRow formula={t('recommend.similar.form.formulaEffectiveScore', { defaultValue: '有效分 = max(0, 原始累計 − floor(經過天數 ÷ 衰變週期) × 每次減分)' })}
-          title={t('recommend.similar.form.decayTitle', { defaultValue: '標籤有效分與準入門檻' })} ariaLabel={t('recommend.similar.form.decayAria', { defaultValue: '標籤有效分口徑說明' })} trial={<DecayTrial values={trialValues} />} content={[
+          title={t('recommend.similar.form.decayTitle', { defaultValue: '標籤有效分與準入門檻' })} ariaLabel={t('recommend.similar.form.decayAria', { defaultValue: '標籤有效分口徑說明' })} trial={policyLoadState === 'ready' ? <DecayTrial values={trialValues} /> : undefined} content={[
             { label: t('recommend.similar.form.decayItemSource', { defaultValue: '計分來源' }), body: t('recommend.similar.form.decayBodySource', { defaultValue: '商家按完成訂單商品走量，每件其標準標籤 +1；用戶按不同商品類型計分（同訂單同類型多件不重複、不同類型同標籤各 +1）。僅已完成訂單，取消與全額退款不產生增量。' }), tone: 'info' },
             { label: t('recommend.similar.form.decayItemThreshold', { defaultValue: '門檻作用' }), body: t('recommend.similar.form.decayBodyThreshold', { defaultValue: '商家有效分 ≥ 商家門檻、用戶有效分 ≥ 用戶門檻才計入有效標籤；未達標標籤在向量中記 0，不參與匹配、覆蓋與相似度。兩側門檻獨立設定。' }), tone: 'warn' },
             { label: t('recommend.similar.form.decayItemScale', { defaultValue: '為何兩側量級不同' }), body: t('recommend.similar.form.decayBodyScale', { defaultValue: '商家標籤由眾多買家訂單聚合（賣 10 單=+10），用戶標籤僅本人訂單累加（買 10 次=+10），因此商家預設門檻（50）顯著高於用戶（10），不可互相沿用。' }), tone: 'neutral' },

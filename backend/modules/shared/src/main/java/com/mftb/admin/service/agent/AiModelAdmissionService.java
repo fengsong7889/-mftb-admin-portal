@@ -105,6 +105,28 @@ public class AiModelAdmissionService {
         }
     }
 
+    /**
+     * 超管专用的准入：仍过「身份 + 急停 + 系统准入 + 出域策略」，只豁免「模型授权 + 额度裁决」。
+     *
+     * <p>为什么必须和 {@link #prepare} 分开而不是让超管直接跳过整段 prepare：额度/预算是
+     * 「谁可以花钱」的权限，超管豁免合理；但急停（fail-closed）与「未登记的出域」是
+     * 运维熔断与数据驻留底线，一旦按角色旁路，就等于在最需要停用时给超管留了一条常开
+     * 的后门——与本系统「关掉就全站不可用、不留只读口子」的回滚口径相冲突。
+     */
+    public AiOutboundPolicyService.Prepared prepareIgnoringQuota(String account, LlmChannelRouter.Channel channel,
+                                                                 java.util.Map<String, Object> payload, String systemCode) {
+        Decision decision = checkContext(account, systemCode);
+        if (!decision.allowed()) return new AiOutboundPolicyService.Prepared(decision, java.util.Map.of());
+        if (channel == null) return new AiOutboundPolicyService.Prepared(unavailable(), java.util.Map.of());
+        try {
+            AiOutboundPolicyService.Prepared prepared = outboundPolicy.prepare(channel, payload, systemCode);
+            return prepared == null || prepared.decision() == null || prepared.payload() == null
+                    ? new AiOutboundPolicyService.Prepared(unavailable(), java.util.Map.of()) : prepared;
+        } catch (RuntimeException e) {
+            return new AiOutboundPolicyService.Prepared(unavailable(), java.util.Map.of());
+        }
+    }
+
     private static String message(AiMyCenterDTO.QuotaCheckVO quota, String fallback) {
         return StringUtils.hasText(quota.getMessage()) ? quota.getMessage() : fallback;
     }

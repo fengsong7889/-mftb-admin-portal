@@ -433,9 +433,10 @@
   margin-bottom: 12px; line-height: 18px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-/* 阅读排版舒适化（单页/双页阅读视图）：行距段距适当加大 + 逐层缩进。 */
+/* 阅读排版舒适化（单页/双页阅读视图）：行距段距适当加大 + 逐层缩进。
+ * 字号/行距通过 CSS 变量由阅读设置面板实时控制，默认值与原版一致。 */
 :is(.prdr-single, .prdr-spread, .prdr-measure) .prdr-blocks {
-  font-size: 14.5px; line-height: 2.05;
+  font-size: var(--prdr-font-size, 14.5px); line-height: var(--prdr-line-height, 2.05);
 }
 /* 基准缩进（相对章节标题 28px）。
  * 只能先给容器加 padding-left：实测 .prdr-blocks 是 flex 列的 stretch 子项，

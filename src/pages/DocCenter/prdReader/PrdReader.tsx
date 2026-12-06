@@ -12,55 +12,52 @@
  * 顶栏复用全局详情页头；编辑入口跳独立编辑页（草稿直达，发布快照经确认创新草稿）。
  * 面板推挤布局不遮正文；阅读进度按版本持久化，书架「繼續閱讀」回流。
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Alert, Badge, Button, Empty, Input, Modal, Select, Tag, Tooltip, message } from 'antd'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Alert, Badge, Button, Empty, Input, Modal, Select, Spin, Tag, Tooltip, message } from 'antd'
+import { isAxiosError } from 'axios'
 import {
-  CheckOutlined, CloseOutlined, CommentOutlined, DeleteOutlined, FileTextOutlined,
+  CheckOutlined, CloseOutlined, CommentOutlined, CopyOutlined, DeleteOutlined, FileTextOutlined,
   HighlightOutlined, HistoryOutlined, LeftOutlined, LikeOutlined, MenuOutlined,
-  MoonOutlined, ReadOutlined, RightOutlined, SunOutlined, ZoomInOutlined,
+  MoonOutlined, ReadOutlined, RightOutlined, SearchOutlined, SettingOutlined, SunOutlined, ZoomInOutlined,
 } from '@ant-design/icons'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { useTheme } from '@/theme/ThemeContext'
 import DetailPageHeader from '@/components/DetailPageHeader'
 import {
-  diffVersions, loadProgress, loadVersions,
+  diffVersions, loadVersions,
   splitDiff, suggestNextVersion, compareVersions,
   CHANGE_KIND_META, CHANGE_KIND_ORDER, VERSION_STATUS_META,
-  type PrdAnnotation, type PrdBlock, type PrdChangeKind,
+  type PrdAnnotation, type PrdChangeKind,
 } from './data'
 import {
   addAnnotationReply, createAnnotation, createVersion, deleteAnnotation, getViewMode,
-  listAnnotations, saveProgress, setViewMode as persistViewMode, toggleAnnotationLike,
+  listAnnotations, setViewMode as persistViewMode, toggleAnnotationLike,
 } from './api'
 import { ensurePrdVersion, hydratePrdBook, usePrdBook, usePrdVersion } from './book'
 import PrdFigure, { PrdCover } from './PrdFigure'
-import PrdFormula from './PrdFormula'
 import PrdImage, { usePrdImageSrc } from './PrdImage'
 import PrdImageLightbox from './PrdImageLightbox'
-import { boundaryPoints, formatsCovering, listKindAt, mergeStyle, normalizeFormats, normalizeLists } from './inlineFormat'
+import PrdSearchPanel from './PrdSearchPanel'
+import PrdReadingSettings from './PrdReadingSettings'
+import PrdOutlineTree from './PrdOutlineTree'
+import PrdPrintView from './PrdPrintView'
+import { renderBlockNode, renderMarkedText, renderTableRows } from './PrdBlockRenderer'
+import { usePrdSearch } from './search/usePrdSearch'
+import { useReaderNavigation } from './useReaderNavigation'
+import { readerAnchorPath } from './readerAnchor'
+import { PrdSearchHighlightedText } from './search/PrdSearchHighlight'
+import { buildSearchDecorations, decorationKey } from './search/decorations'
+import type { SearchOccurrence } from './search/types'
+import { consumesReaderWheel, findReaderTarget, readerSelectionOffset } from './readerDom'
+import { resolveReaderLayout } from './readerLayout'
+import { useReadingTime } from './useReadingTime'
 import { buildPages, type ReaderPage, type RowGeom, type SectionMeasure } from './prdPaginate'
 import './prdReader.css'
+import './prdReaderTools.css'
 
-type PanelKind = 'toc' | 'diff' | 'ann' | null
+type PanelKind = 'toc' | 'search' | 'settings' | 'diff' | 'ann' | null
 type ViewMode = 'single' | 'spread'
-
-/**
- * 表格渲染：整块 = 数据行 [1, rows.length)；跨页续排片段自带表头行（Word 式每页重复列标题）。
- * 只切片不复制数据——服务端表格上限（50 行 / 20 列 / 单元格 500 字）仍是唯一可信边界，
- * 分页层不靠改数据绕开它。
- */
-function renderTableRows(block: PrdBlock, rowFrom: number, rowTo: number, key: string) {
-  const rows = block.rows ?? []
-  const head = rows[0] ?? []
-  const body = rows.slice(Math.max(1, rowFrom), rowTo)
-  return (
-    <table key={key} className="prdr-table">
-      <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
-      <tbody>{body.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
-    </table>
-  )
-}
 
 /** 表格逐行几何（表头行 + 数据行，top 相对表格顶边），供超长表格续排时切片估高；
  *  不足「表头 + 2 行数据」的表切不出两片，返回 undefined 走整块逻辑 */
@@ -74,120 +71,11 @@ function measureRowGeom(el: HTMLElement, rect: DOMRect): RowGeom[] | undefined {
   })
 }
 
-/** 块节点渲染（页面与隐藏测量器共用，保证测量与呈现同构） */
-function renderBlockNode(block: PrdBlock, inner: ReactNode, key: string, onImgLoad?: () => void) {
-  switch (block.type) {
-    case 'h3': return <h3 key={key} data-block-id={block.id}>{inner}</h3>
-    case 'p': return <p key={key} data-block-id={block.id}>{inner}</p>
-    case 'li': {
-      // 列表块标记由 block.listKind 决定（新增时可选有序/无序）；缺省 ul 兼容存量。
-      // 有序编号用 .prdr-blocks 容器级 counter：连续的 ol 块续号，被其他块打断才重新从 1 起。
-      const ordered = block.listKind === 'ol'
-      return ordered
-        ? <ol key={key} className="prdr-list-ol"><li data-block-id={block.id}>{inner}</li></ol>
-        : <ul key={key}><li data-block-id={block.id}>{inner}</li></ul>
-    }
-    case 'quote': return <div key={key} className="prdr-quote" data-block-id={block.id}>{inner}</div>
-    case 'image': return (
-      <figure key={key} className="prdr-block-figure" style={{ width: `${block.width ?? 100}%` }}>
-        <PrdImage className="prdr-block-image" src={block.text} alt={block.caption || '章節快照附圖'} onLoad={onImgLoad} />
-        {block.caption ? <figcaption className="prdr-block-figcap">{block.caption}</figcaption> : null}
-      </figure>
-    )
-    case 'table': return renderTableRows(block, 1, block.rows?.length ?? 1, key)
-    // 公式块：不挂 data-block-id（与 table 同口径，v1 不可划线）；测量器同构渲染产出真实高度
-    case 'math': return <PrdFormula key={key} latex={block.text} display={block.mathDisplay !== false} />
-    default: return null
-  }
-}
-
 interface SelectPop {
   x: number
   y: number
   segments: { blockId: string; start: number; end: number }[]
   quote: string
-}
-
-/** 把文本块按「批注偏移 + 行内格式区间」统一切分，再按换行拆成行：
- *  格式还原样式，批注包 <mark>（支持跨块与重叠），列表行补编号/圆点前缀 */
-function renderMarkedText(block: PrdBlock, anns: PrdAnnotation[], flashMark: string | null, onMark: (annId: string) => void) {
-  const segs = anns.flatMap(a => a.segments.filter(s => s.blockId === block.id).map(s => ({ ...s, annId: a.id })))
-  const fmts = normalizeFormats(block.formats ?? [], block.text.length)
-  // li 块的标记是块级（listKind），行内 lists 不再叠加前缀，否则一个列表项会出现双重标记
-  const lists = block.type === 'li' ? [] : normalizeLists(block.lists ?? [], block.text.length)
-  if (segs.length === 0 && fmts.length === 0 && lists.length === 0) {
-    // 无装饰的块过去直接返回整串文本，导致统一编辑器写下的块内软换行 '\n'
-    // 在 white-space:normal 下塌成空格（换行视觉丢失）；这里按行拆成块级 span
-    const lines = block.text.split('\n')
-    return lines.length > 1
-      ? lines.map((t, i) => <span className="prdr-rline" key={i}>{t || <br />}</span>)
-      : block.text
-  }
-  const sorted = boundaryPoints(block.text.length, [...segs, ...fmts])
-  const lines: { start: number; end: number; nodes: ReactNode[] }[] = []
-  let cur: { start: number; end: number; nodes: ReactNode[] } = { start: 0, end: 0, nodes: [] }
-  let key = 0
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const s = sorted[i]
-    const e = sorted[i + 1]
-    if (e <= s) continue
-    const covering = segs.find(x => x.start <= s && x.end >= e)
-    const style = mergeStyle(formatsCovering(fmts, s, e))
-    const cls = style.size === 'sm' ? 'prdr-fs-sm' : style.size === 'lg' ? 'prdr-fs-lg' : ''
-    const css: CSSProperties = {}
-    if (style.color) css.color = `var(--${style.color})`
-    if (style.bold) css.fontWeight = 600
-    if (style.italic) css.fontStyle = 'italic'
-    if (style.underline) css.textDecoration = 'underline'
-    const wrapStyled = (text: string, k: number): ReactNode => ((cls || Object.keys(css).length > 0)
-      ? <span key={k} className={cls || undefined} style={css}>{text}</span>
-      : text)
-    const text = block.text.slice(s, e)
-    const parts = text.split('\n')
-    let off = s
-    parts.forEach((p, pi) => {
-      if (pi > 0) {
-        lines.push(cur)
-        off += 1
-        cur = { start: off, end: off, nodes: [] }
-      }
-      if (!p) return
-      const node = wrapStyled(p, key++)
-      cur.nodes.push(covering ? (
-        <mark
-          key={`m${key++}`} data-ann={covering.annId}
-          className={`prdr-mark${flashMark === covering.annId ? ' is-flash' : ''}`}
-          onClick={() => onMark(covering.annId)}
-        >{node}</mark>
-      ) : node)
-      cur.end = off + p.length
-      off += p.length
-    })
-  }
-  lines.push(cur)
-  let olCounter = 0
-  return lines.map((ln, li) => {
-    const kind = listKindAt(lists, ln.start)
-    olCounter = kind === 'ol' ? olCounter + 1 : 0
-    const body = ln.nodes.length > 0 ? ln.nodes : <br />
-    if (kind === 'ol') {
-      return (
-        <span className="prdr-rline prdr-rline-ol" key={li}>
-          <span className="prdr-rline-no">{olCounter}.</span>
-          <span className="prdr-rline-body">{body}</span>
-        </span>
-      )
-    }
-    if (kind === 'ul') {
-      return (
-        <span className="prdr-rline prdr-rline-ul" key={li}>
-          <span className="prdr-rline-dot" aria-hidden="true">•</span>
-          <span className="prdr-rline-body">{body}</span>
-        </span>
-      )
-    }
-    return <span className="prdr-rline" key={li}>{body}</span>
-  })
 }
 
 export default function PrdReader() {
@@ -199,7 +87,11 @@ export default function PrdReader() {
   const userName = user?.name || user?.username || '訪客'
   const { theme, setPreference, switchEnabled } = useTheme()
 
-  const version = usePrdVersion(id).version
+  const readerScope = `${user?.id ?? 'guest'}:doc-prd-library`
+  const accessKey = `${readerScope}:${id}`
+  const cachedVersion = usePrdVersion(id).version
+  const [readAccess, setReadAccess] = useState<{ key: string; error: boolean } | null>(null)
+  const version = readAccess?.key === accessKey && !readAccess.error ? cachedVersion : null
   const book = usePrdBook()
   const product = useMemo(() => book.products.find(p => p.key === version?.productKey), [version, book.products])
   const siblings = useMemo(() => version ? (book.versions[version.productKey] ?? loadVersions(version.productKey)) : [], [version, book.versions])
@@ -208,7 +100,20 @@ export default function PrdReader() {
   const [pageIndex, setPageIndex] = useState(0)
   const [dir, setDir] = useState<'next' | 'prev'>('next')
   const [panel, setPanel] = useState<PanelKind>(() => params.get('panel') === 'diff' ? 'diff' : null)
-  const [anns, setAnns] = useState<PrdAnnotation[]>([])
+  const [searchFocusRequest, setSearchFocusRequest] = useState(0)
+  const [layout, setLayout] = useState(() => resolveReaderLayout(0, 0, 'single', false))
+  const effectiveViewMode = layout.viewMode
+  const readerBodyRef = useRef<HTMLDivElement>(null)
+  const searchToolRef = useRef<HTMLButtonElement>(null)
+  const settingsToolRef = useRef<HTMLButtonElement>(null)
+  const [storedAnns, setAnns] = useState<PrdAnnotation[]>([])
+  const anns = useMemo(() => storedAnns.filter(annotation => annotation.versionId === id), [storedAnns, id])
+  const [annotationsStatus, setAnnotationsStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [previewOccurrence, setPreviewOccurrence] = useState<SearchOccurrence | null>(null)
+  const nativeFindOnce = useRef(false)
+  const searchSession = usePrdSearch(version, anns, readerScope)
+  const { moveOccurrence } = searchSession
+  const decorations = useMemo(() => buildSearchDecorations(searchSession.response, previewOccurrence?.id ?? searchSession.activeOccurrence?.id), [searchSession.response, searchSession.activeOccurrence?.id, previewOccurrence?.id])
   const [pop, setPop] = useState<SelectPop | null>(null)
   const [composing, setComposing] = useState(false)
   const [comment, setComment] = useState('')
@@ -217,12 +122,16 @@ export default function PrdReader() {
   const [diffTarget, setDiffTarget] = useState<string>('')
   const [openChanges, setOpenChanges] = useState<string[]>([])
   const [replyDraft, setReplyDraft] = useState<Record<string, string>>({})
+  const [annFilter, setAnnFilter] = useState<'open' | 'resolved' | null>(null)
   /** 快照大图全屏查看（仅 figureImage 启用；遗留 SVG 插图不弹窗） */
   const [lightbox, setLightbox] = useState<string | null>(null)
+  const [printOpen, setPrintOpen] = useState(false)
   /** 全屏器需要真正可访问地址：asset 引用在这里解成签名 URL/objectURL */
   const lightboxSrc = usePrdImageSrc(lightbox)
   /** 阅读视图模式：后端持久化（无后端时 api 层自动落本地） */
   const [viewMode, setViewMode] = useState<ViewMode>('single')
+  /** 排版偏好：字号/行距实时影响正文，变化后触发重测与锚点重投影 */
+  const [typo, setTypo] = useState({ fontSize: 14.5, lineHeight: 2.05 })
   /** 分页测量结果：每节标题占用高 + 各块占用高（含折叠外边距）+ 表格逐行几何 */
   const [measure, setMeasure] = useState<{ per: SectionMeasure[] } | null>(null)
   const [measureNonce, setMeasureNonce] = useState(0)
@@ -232,7 +141,7 @@ export default function PrdReader() {
   const measureRef = useRef<HTMLDivElement>(null)
   const wheelLockRef = useRef(0)
   const wheelAccRef = useRef(0)
-  const initPageRef = useRef<string | null>(null)
+  const chapterJumpMode = useRef(false)
   /**
    * 正文内容区可用高度（分页预算）。
    * 必须观察始终唯一的外层容器、每次重查内部卡片：之前用 callback ref 直接观察卡片，
@@ -257,17 +166,34 @@ export default function PrdReader() {
   // 正文/模式/测量结果变化都会改变内容区高度，主动重量一次，不依赖 observer 的挂载时机
   useEffect(() => { measureBudget() }, [version, viewMode, measure, measureNonce, budget, measureBudget])
 
-  const sections = version?.sections ?? []
+  const sections = useMemo(() => version?.sections ?? [], [version])
+  const sourceBlocks = useMemo(() => new Map(sections.flatMap(section => section.blocks.map(block => [block.id, block] as const))), [sections])
   const isAuthor = !!version && userName === version.author
 
   /** 取数：正文与书架级数据已在顶部订阅，这里只补批注与视图偏好 */
-  useEffect(() => { void ensurePrdVersion(id); void hydratePrdBook() }, [id])
   useEffect(() => {
     let alive = true
-    void listAnnotations(id).then(rows => { if (alive) setAnns(rows) }).catch(() => { /* 批注取数失败不阻断阅读 */ })
+    // 每次进入/切换账号先重新确认版本读取权限，不直接展示上一会话缓存。
+    void ensurePrdVersion(id, true).then(value => { if (alive) setReadAccess({ key: accessKey, error: !value }) })
+      .catch(() => { if (alive) { setReadAccess({ key: accessKey, error: true }); setAnns([]) } })
+    void hydratePrdBook()
     return () => { alive = false }
-    // 正文到齐后重取一次：服务端会校验划线偏移，取回真实可用列表
-  }, [id, book.detailCount])
+  }, [id, accessKey])
+  useEffect(() => {
+    let alive = true
+    setAnnotationsStatus('loading')
+    if (!version) { setAnns([]); return }
+    void listAnnotations(id).then(rows => {
+      if (alive) { setAnns(rows); setAnnotationsStatus('ready') }
+    }).catch(error => {
+      if (!alive) return
+      setAnns([])
+      setAnnotationsStatus('error')
+      const code = isAxiosError(error) ? error.response?.status : error instanceof Error && 'code' in error ? error.code : undefined
+      if (code === 401 || code === 403) setReadAccess({ key: accessKey, error: true })
+    })
+    return () => { alive = false }
+  }, [id, accessKey, book.detailCount, version])
   useEffect(() => { void getViewMode().then(setViewMode) }, [])
 
   /** 切换版本（URL id 变化）时重置阅读状态 */
@@ -276,7 +202,8 @@ export default function PrdReader() {
     setPop(null)
     setComposing(false)
     setDiffTarget('')
-    initPageRef.current = null
+    setSearchFocusRequest(0)
+    setPreviewOccurrence(null)
     setPageIndex(0)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
@@ -286,10 +213,12 @@ export default function PrdReader() {
     if (!version || !measure || budget <= 0) return []
     return buildPages(version.sections, measure.per, budget)
   }, [version, measure, budget])
+  const navigation = useReaderNavigation({ version, pages, scope: readerScope, search, ready: book.ready, setPageIndex })
+  const { commitAnchor, commitPage, previewAnchor, endSearchSession } = navigation
 
   const clampedPage = Math.max(0, Math.min(pageIndex, Math.max(0, pages.length - 1)))
   /** 双页模式：当前对组的左页页码（偶数对齐） */
-  const spreadBase = viewMode === 'spread' ? 2 * Math.floor(clampedPage / 2) : clampedPage
+  const spreadBase = effectiveViewMode === 'spread' ? 2 * Math.floor(clampedPage / 2) : clampedPage
   const page = pages[clampedPage]
   const sectionIdx = page?.sectionIdx ?? 0
   const section = sections[sectionIdx]
@@ -299,25 +228,6 @@ export default function PrdReader() {
     pages.forEach((p, i) => { if (map[p.sectionIdx] === undefined) map[p.sectionIdx] = i })
     return map
   }, [pages])
-
-  /** 首次拿到页表时恢复到上次的页位（进度按逻辑页序持久化） */
-  useEffect(() => {
-    if (!version || pages.length === 0 || initPageRef.current === version.id) return
-    initPageRef.current = version.id
-    setPageIndex(Math.max(0, Math.min(loadProgress(version.id), pages.length - 1)))
-     
-  }, [version, pages])
-
-  /** 页表变化（编辑后章节增删）时夹紧页码 */
-  useEffect(() => {
-    setPageIndex(i => Math.max(0, Math.min(i, Math.max(0, pages.length - 1))))
-  }, [pages.length])
-
-  /** 阅读进度持久化（按逻辑页；失败不阻断阅读） */
-  useEffect(() => {
-    if (!version || pages.length === 0) return
-    void saveProgress(version.id, Math.min(pageIndex, pages.length - 1), pages.length)
-  }, [version, pageIndex, pages.length])
 
   /** 分页测量：隐藏测量器与页面同宽同排版，读标题/各块占用高/表格逐行几何；图片加载完补测 */
   useLayoutEffect(() => {
@@ -359,19 +269,19 @@ export default function PrdReader() {
   const gotoPage = useCallback((next: number) => {
     if (pages.length === 0) return
     // 双页模式对齐到对组左页，保证翻一次进退一整组
-    const aligned = viewMode === 'spread' ? 2 * Math.floor(next / 2) : next
+    const aligned = effectiveViewMode === 'spread' ? 2 * Math.floor(next / 2) : next
     const clamped = Math.max(0, Math.min(aligned, pages.length - 1))
     if (clamped === pageIndex) return
     setDir(clamped > pageIndex ? 'next' : 'prev')
-    setPageIndex(clamped)
+    commitPage(clamped)
     setPop(null)
     setComposing(false)
-  }, [pages.length, pageIndex, viewMode])
+  }, [pages.length, pageIndex, effectiveViewMode, commitPage])
 
   /** 翻页步进：单页 1 页 / 双页 2 页（一整组对页） */
   const gotoStep = useCallback((delta: number) => {
-    gotoPage(spreadBase + delta * (viewMode === 'spread' ? 2 : 1))
-  }, [gotoPage, spreadBase, viewMode])
+    gotoPage(spreadBase + delta * (effectiveViewMode === 'spread' ? 2 : 1))
+  }, [gotoPage, spreadBase, effectiveViewMode])
 
   /** 切换单/双页：后端持久化 + 双页下对齐到对组左页 */
   const toggleViewMode = useCallback(() => {
@@ -382,27 +292,146 @@ export default function PrdReader() {
     })
   }, [])
 
-  useEffect(() => {
-    if (viewMode === 'spread') setPageIndex(i => 2 * Math.floor(i / 2))
-  }, [viewMode])
-
   const gotoSection = useCallback((si: number) => {
     const target = sectionFirstPage[si]
     if (target !== undefined) gotoPage(target)
   }, [sectionFirstPage, gotoPage])
 
-  /** 键盘翻页（输入框聚焦时不劫持） */
+  /** J/K 逐块导航：在当前页内前进/后退，跨页时自动翻页 */
+  const gotoBlockNav = useCallback((delta: number) => {
+    if (!version || !pages.length) return
+    const currentPage = pages[clampedPage]
+    if (!currentPage || currentPage.kind !== 'text') { gotoStep(delta); return }
+    const currentBlockIdx = currentPage.items.findIndex(it => it.bi === (navigation.committed?.blockId ? version.sections[currentPage.sectionIdx]?.blocks.findIndex(b => b.id === navigation.committed?.blockId) : -1))
+    const nextIdx = currentBlockIdx + delta
+    if (nextIdx >= 0 && nextIdx < currentPage.items.length) {
+      const item = currentPage.items[nextIdx]
+      const block = version.sections[currentPage.sectionIdx]?.blocks[item.bi]
+      if (block) commitAnchor({ versionId: version.id, revision: navigation.revision, sectionId: version.sections[currentPage.sectionIdx].id, targetKind: 'block', blockId: block.id, start: 0 })
+    } else {
+      gotoStep(delta)
+    }
+  }, [version, pages, clampedPage, navigation, commitAnchor, gotoStep])
+
+  /** [ ] 切换同产品线的上/下一个版本（不跳版本序，跳文档序） */
+  const navigateSibling = useCallback((delta: number) => {
+    if (!version || siblings.length <= 1) return
+    const idx = siblings.findIndex(v => v.id === id)
+    const next = siblings[Math.max(0, Math.min(idx + delta, siblings.length - 1))]
+    if (next && next.id !== id) {
+      if (pop) { message.warning('有未提交的批注，已取消切换'); return }
+      navigate(`/doc-prd-library/read?id=${next.id}`)
+    }
+  }, [version, siblings, id, pop, navigate])
+
+  const handleSearchCommit = useCallback((occurrence: SearchOccurrence) => {
+    setPreviewOccurrence(null)
+    if (!commitAnchor(occurrence.anchor, 'search')) return
+    if (occurrence.anchor.annotationId) { setPanel('ann'); setFlashAnn(occurrence.anchor.annotationId) }
+  }, [commitAnchor])
+  const handleSearchPreview = useCallback((occurrence: SearchOccurrence | null) => {
+    if (occurrence && (composing || pop || window.getSelection()?.isCollapsed === false)) return
+    setPreviewOccurrence(occurrence)
+    previewAnchor(occurrence?.anchor ?? null)
+  }, [previewAnchor, composing, pop])
+  const handleSearchMove = useCallback((delta: number) => {
+    const next = moveOccurrence(delta)
+    if (next) {
+      handleSearchCommit(next.occurrence)
+      if (next.wrapped) message.info(delta > 0 ? '已回到第一處命中' : '已回到最後一處命中')
+    }
+  }, [moveOccurrence, handleSearchCommit])
+  useEffect(() => {
+    if (!searchSession.options.query.trim()) endSearchSession()
+  }, [searchSession.options.query, endSearchSession])
+  useEffect(() => {
+    const location = navigation.location
+    if (!location || !spreadRef.current) return
+    let frame = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let node: HTMLElement | null = null
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
+      const root = spreadRef.current
+      if (!root) return
+      const occurrence = previewOccurrence ?? searchSession.activeOccurrence
+      const hitId = occurrence && readerAnchorPath(occurrence.anchor) === readerAnchorPath(location.value.anchor) ? occurrence.id : undefined
+      node = findReaderTarget(root, location.value.anchor, location.value.pageIndex, hitId)
+      node?.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'nearest' })
+      node?.classList.add('is-reader-located')
+      timer = setTimeout(() => node?.classList.remove('is-reader-located'), 1200)
+      if (panel === 'ann' && location.value.anchor.annotationId) {
+        const card = document.getElementById(`prdr-ann-${location.value.anchor.annotationId}`)
+        const reply = [...card?.querySelectorAll<HTMLElement>('[data-reader-reply]') ?? []].find(item => item.dataset.readerReply === location.value.anchor.replyId)
+        ;(reply ?? card)?.scrollIntoView({ behavior: 'auto', block: 'nearest' })
+      }
+    }) })
+    return () => { cancelAnimationFrame(frame); if (timer) clearTimeout(timer); node?.classList.remove('is-reader-located') }
+  }, [navigation.location, clampedPage, panel, previewOccurrence, searchSession.activeOccurrence])
+
+  const handleOpenSearch = useCallback(() => {
+    setPanel('search')
+    setSearchFocusRequest(value => value + 1)
+  }, [])
+  const handleClosePanel = useCallback(() => {
+    setPanel(null)
+    if (panel === 'search') searchToolRef.current?.focus({ preventScroll: true })
+    if (panel === 'settings') settingsToolRef.current?.focus({ preventScroll: true })
+  }, [panel])
+  const handleFinishSearch = () => {
+    searchSession.finish()
+    endSearchSession()
+    setPreviewOccurrence(null)
+    handleClosePanel()
+  }
+
+  // 按扣除壳层后的真实容器宽度决定覆盖态与临时单页；不改用户偏好及正文分页规则。
+  useEffect(() => {
+    const container = readerBodyRef.current
+    if (!container) return
+    const update = () => setLayout(resolveReaderLayout(container.clientWidth, container.clientHeight, viewMode, !!panel))
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [version?.id, viewMode, panel])
+
+  // 排版变化触发重新测量（字号/行距改变块高，分页结果随之更新）
+  useEffect(() => { setMeasureNonce(n => n + 1) }, [typo])
+
+  /** 键盘翻页与逐块导航（输入框聚焦时不劫持） */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || lightbox) return
       const t = e.target as HTMLElement
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+        if (nativeFindOnce.current) { nativeFindOnce.current = false; return }
+        // 只接管阅读器上下文；编辑输入、弹窗与壳层菜单保留各自的查找行为。
+        if (t.closest('.ant-modal, .ant-select-dropdown, [role="dialog"]')) return
+        if (t !== document.body && !t.closest('.prdr-reader')) return
+        if ((t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) && !t.closest('.prdr-search')) return
+        e.preventDefault()
+        handleOpenSearch()
+        return
+      }
       if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return
+      if (t.closest('.prdr-panel')) {
+        if (e.key === 'Escape') { e.preventDefault(); handleClosePanel() }
+        return
+      }
       if (e.key === 'ArrowRight' || e.key === 'PageDown') gotoStep(1)
       else if (e.key === 'ArrowLeft' || e.key === 'PageUp') gotoStep(-1)
-      else if (e.key === 'Escape') { setPop(null); setComposing(false); setPanel(null); setLightbox(null) }
+      else if (e.key === 'j' || e.key === 'J') { e.preventDefault(); gotoBlockNav(1) }
+      else if (e.key === 'k' || e.key === 'K') { e.preventDefault(); gotoBlockNav(-1) }
+      else if (e.key === '[') { e.preventDefault(); navigateSibling(-1) }
+      else if (e.key === ']') { e.preventDefault(); navigateSibling(1) }
+      else if (e.key === 'g' || e.key === 'G') { e.preventDefault(); chapterJumpMode.current = true; message.info('請輸入章號（1-' + sections.length + '）') }
+      else if (chapterJumpMode.current && /^[1-9]$/.test(e.key)) { chapterJumpMode.current = false; gotoSection(Math.min(parseInt(e.key, 10) - 1, sections.length - 1)) }
+      else if (chapterJumpMode.current) { chapterJumpMode.current = false }
+      else if (e.key === 'Escape') { setPop(null); setComposing(false); handleClosePanel(); setLightbox(null) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [gotoStep])
+  }, [gotoStep, handleOpenSearch, handleClosePanel, lightbox, sections, pages, commitAnchor, navigation.revision, gotoSection, siblings, id])
 
   /** 滚轮整页切换：累积阈值触发 + 动画锁；面板/浮层内滚动不劫持 */
   useEffect(() => {
@@ -411,6 +440,7 @@ export default function PrdReader() {
     const onWheel = (e: WheelEvent) => {
       if (lightbox) return
       if ((e.target as HTMLElement).closest?.('.prdr-panel, .prdr-select-pop')) return
+      if (consumesReaderWheel(e.target, wrap, e.deltaX, e.deltaY)) { wheelAccRef.current = 0; return }
       if (Date.now() < wheelLockRef.current) return
       wheelAccRef.current += e.deltaY
       if (Math.abs(wheelAccRef.current) < 120) return
@@ -436,6 +466,19 @@ export default function PrdReader() {
 
   const refreshAnns = () => { void listAnnotations(id).then(setAnns).catch(() => { /* 保留当前列表 */ }) }
 
+  /** 复制引用：纯文本 + 文档名/版本/章节/时间戳，不复制 HTML 标记。 */
+  const copyCitation = async (selection: SelectPop) => {
+    const timestamp = new Date().toISOString()
+    const citation = `「${selection.quote}」\n— ${version?.title ?? ''} · ${version?.version ?? ''} · ${section?.title ?? ''}\n引用時間：${timestamp}\n來源：${window.location.href}`
+    try {
+      await navigator.clipboard.writeText(citation)
+      message.success('引用已複製到剪貼板')
+    } catch {
+      message.error('複製失敗，請手動選取複製')
+    }
+    setPop(null)
+  }
+
   /** 选区 → 批注锚点：逐块计算字符偏移（mark 内文本也计入，偏移天然对齐）；
    *  容器取事件当前目标页卡，单页/双页任一页划选均可 */
   const handleMouseUp = (e: React.MouseEvent<HTMLElement>) => {
@@ -453,21 +496,9 @@ export default function PrdReader() {
         let intersects: boolean
         try { intersects = range.intersectsNode(el) } catch { intersects = false }
         if (!intersects) continue
-        const len = (el.textContent ?? '').length
-        let start = 0
-        let end = len
-        if (el.contains(range.startContainer)) {
-          const r = document.createRange()
-          r.selectNodeContents(el)
-          r.setEnd(range.startContainer, range.startOffset)
-          start = r.toString().length
-        }
-        if (el.contains(range.endContainer)) {
-          const r = document.createRange()
-          r.selectNodeContents(el)
-          r.setEnd(range.endContainer, range.endOffset)
-          end = r.toString().length
-        }
+        const len = sourceBlocks.get(el.dataset.blockId ?? '')?.text.length ?? 0
+        const start = Math.max(0, Math.min(len, readerSelectionOffset(el, range.startContainer, range.startOffset, 0)))
+        const end = Math.max(start, Math.min(len, readerSelectionOffset(el, range.endContainer, range.endOffset, len)))
         if (end > start && el.dataset.blockId) segments.push({ blockId: el.dataset.blockId, start, end })
       }
       if (segments.length === 0) return
@@ -642,7 +673,10 @@ export default function PrdReader() {
     return { count, minutes: Math.max(1, Math.round(count / 400)) }
   }, [version])
 
+  const readingTime = useReadingTime(version?.id ?? '', navigation.isPreview, true)
+
   if (!version || !product || !section) {
+    if (readAccess?.key !== accessKey || (!readAccess.error && !book.ready)) return <div className="prdr-reader prdr-reader--loading" role="status"><Spin size="large" /><span>正在載入文檔</span></div>
     return (
       <div className="prdr-reader">
         <div style={{ padding: 24 }}>
@@ -653,7 +687,8 @@ export default function PrdReader() {
     )
   }
 
-  const panelTitle = panel === 'toc' ? '目錄' : panel === 'diff' ? '修改記錄' : '劃線評價'
+  const panelTitle = panel === 'toc' ? '目錄' : panel === 'diff' ? '修改記錄' : panel === 'search' ? '搜尋文檔' : panel === 'settings' ? '閱讀設定' : '劃線評價'
+  const isToolsPanel = panel === 'search' || panel === 'settings'
 
   /** 单个逻辑页卡片（单页模式与双页模式共用；划选批注容器取事件目标页卡）。
    *  页表未就绪（首帧尚未测量）时兜底渲染当前节全文，保证高度探针挂载、预算可算 */
@@ -676,10 +711,11 @@ export default function PrdReader() {
     )
     if (p.kind === 'figure') {
       return (
-        <div className="prdr-page prdr-single-page">
-          <div className="prdr-single-content">
+        <div className="prdr-page prdr-single-page" data-reader-page-index={pi}>
+          <div className="prdr-single-content" tabIndex={0} aria-label={`${sec.title} · 配圖頁`}>
             <span className="prdr-page-kicker">第 {p.sectionIdx + 1} 節 · 圖示</span>
-            <div className="prdr-page-fig prdr-page-fig-fill">
+            <div className={`prdr-page-fig prdr-page-fig-fill${decorations.has(decorationKey('figureAlt', { sectionId: sec.id })) ? ' prdr-search-object' : ''}`} data-reader-figure-id={sec.id}
+              data-search-hit={decorations.get(decorationKey('figureAlt', { sectionId: sec.id }))?.[0]?.hitId}>
               {sec.figureImage ? (
                 <button
                   type="button"
@@ -691,7 +727,7 @@ export default function PrdReader() {
                   <PrdImage
                     className="prdr-page-fig-img"
                     src={sec.figureImage}
-                    alt={sec.caption || '章節配圖'}
+                    alt={sec.figureAlt || sec.caption || '章節配圖'}
                     onLoad={() => setMeasureNonce(n => n + 1)}
                   />
                   <span className="prdr-page-fig-badge"><ZoomInOutlined /> 放大</span>
@@ -702,19 +738,20 @@ export default function PrdReader() {
                 <div className="prdr-page-fig-empty">尚無配圖 · 可在編輯頁以快照或上傳補充</div>
               )}
             </div>
-            <div className="prdr-fig-caption">{sec.caption}</div>
+            <div className="prdr-fig-caption"><PrdSearchHighlightedText text={sec.caption} ranges={decorations.get(decorationKey('figureCaption', { sectionId: sec.id }))} /></div>
           </div>
           {foot}
         </div>
       )
     }
     return (
-      <div className="prdr-page prdr-single-page" onMouseUp={handleMouseUp}>
-        <div className="prdr-single-content">
+      <div className="prdr-page prdr-single-page" data-reader-page-index={pi} onMouseUp={handleMouseUp}
+        onPointerDown={() => { if (!navigation.isPreview && pi !== clampedPage) commitPage(pi) }}>
+        <div className="prdr-single-content" tabIndex={0} aria-label={`${sec.title} · 第 ${pi + 1} 頁`}>
           {p.first ? (
             <>
               <span className="prdr-page-secno">SECTION {String(p.sectionIdx + 1).padStart(2, '0')}</span>
-              <h2 className="prdr-page-title">{sec.title}</h2>
+              <h2 className="prdr-page-title" data-reader-section-id={sec.id}><PrdSearchHighlightedText text={sec.title} ranges={decorations.get(decorationKey('sectionTitle', { sectionId: sec.id }))} /></h2>
             </>
           ) : (
             <span className="prdr-single-cont">
@@ -726,8 +763,8 @@ export default function PrdReader() {
               const block = sec.blocks[it.bi]
               if (!block) return null
               // 表格续排片段：同一个块会出现在多页，key 带上行起点避免 React 复用错位
-              if (it.rowTo !== undefined) return renderTableRows(block, it.rowFrom ?? 1, it.rowTo, `${block.id}~${it.rowFrom}`)
-              return renderBlockNode(block, renderMarkedText(block, anns, flashMark, focusAnnotation), block.id)
+              if (it.rowTo !== undefined) return renderTableRows(block, it.rowFrom ?? 1, it.rowTo, `${block.id}~${it.rowFrom}`, decorations)
+              return renderBlockNode(block, renderMarkedText(block, anns, flashMark, focusAnnotation, decorations.get(decorationKey('text', { blockId: block.id }))), block.id, undefined, decorations)
             })}
           </div>
         </div>
@@ -737,20 +774,20 @@ export default function PrdReader() {
   }
 
   /** 翻页条进度口径：双页显示对组页码区间 */
-  const isLastGroup = viewMode === 'spread' ? spreadBase + 2 >= pages.length : clampedPage >= pages.length - 1
-  const progressLabel = viewMode === 'spread'
+  const isLastGroup = effectiveViewMode === 'spread' ? spreadBase + 2 >= pages.length : clampedPage >= pages.length - 1
+  const progressLabel = effectiveViewMode === 'spread'
     ? `${spreadBase + 1}–${Math.min(spreadBase + 2, pages.length)} / ${pages.length || '–'}`
     : `${clampedPage + 1} / ${pages.length || '–'}`
   const progressPct = pages.length
-    ? ((viewMode === 'spread' ? Math.min(spreadBase + 2, pages.length) : clampedPage + 1) / pages.length) * 100
+    ? ((effectiveViewMode === 'spread' ? Math.min(spreadBase + 2, pages.length) : clampedPage + 1) / pages.length) * 100
     : 0
 
   return (
-    <div className="prdr-reader">
+    <div className={`prdr-reader${searchSession.options.query.trim() ? ' prdr-reader--searching' : ''}`}>
       {/* 顶部横幅：复用全局详情页头（紫色渐变条 + 橙色返回 + 蓝色标题 + 紫色编辑，权限门控） */}
       <div className="prdr-topbar-wrap">
         <DetailPageHeader
-          title={version.title}
+          title={<span data-reader-document-title={version.id}><PrdSearchHighlightedText text={version.title} ranges={decorations.get(decorationKey('documentTitle', { versionId: version.id }))} /></span>}
           tags={
             <>
               <Tag color="blue">{version.version}</Tag>
@@ -764,10 +801,12 @@ export default function PrdReader() {
         />
       </div>
 
-      <div className="prdr-body">
+      <div className="prdr-body prdr-body--with-tools" ref={readerBodyRef} style={{ '--prdr-font-size': `${typo.fontSize}px`, '--prdr-line-height': String(typo.lineHeight) } as React.CSSProperties}>
         {/* 阅读视图：单页翻页 / 双页对开（模式持久化，工具栏切换） */}
-        <div className={`prdr-spread-wrap${viewMode === 'spread' ? ' is-spread' : ''}`} ref={spreadRef} style={{ position: 'relative' }}>
-          {viewMode === 'single' ? (
+        <div className={`prdr-spread-wrap${effectiveViewMode === 'spread' ? ' is-spread' : ''}`} ref={spreadRef} style={{ position: 'relative' }}>
+          {layout.temporarySingle && <div className="prdr-reader__layout-notice">雙頁空間不足，已臨時單頁顯示</div>}
+          {navigation.isPreview && <div className="prdr-reader__preview-badge" role="status">預覽中 · 不更新閱讀進度</div>}
+          {effectiveViewMode === 'single' ? (
             <div className={`prdr-single${dir === 'prev' ? ' is-prev' : ''}`} key={`${version.id}-s-${clampedPage}`}>
               {renderPageCard(clampedPage)}
             </div>
@@ -815,9 +854,24 @@ export default function PrdReader() {
             <span className="prdr-wordcount" title="全文字數與預估閱讀時長（400 字/分鐘）">
               全文 {wordStats.count} 字 · 約 {wordStats.minutes} 分鐘
             </span>
+            {readingTime.seconds > 10 && <span className="prdr-wordcount" title="實際閱讀時長（僅前台有交互時累計，不作签收依据）">
+              已讀 {readingTime.display}
+            </span>}
             <span className="prdr-pager-hint">← → 方向鍵 / 滾輪翻頁 · 選中文字可劃線批注</span>
           </div>
 
+          {(searchSession.options.query.trim() || navigation.origin) && <div className="prdr-reader__search-status">
+            {!!searchSession.options.query.trim() && <>
+              <Button size="small" type="text" icon={<SearchOutlined />} onClick={handleOpenSearch}>搜尋</Button>
+              <span>{Math.max(0, searchSession.response.occurrences.findIndex(item => item.id === searchSession.activeOccurrence?.id) + 1)} / {searchSession.response.occurrenceTotal}</span>
+              <Button size="small" aria-label="上一處正文命中" disabled={!searchSession.response.occurrenceTotal} onClick={() => handleSearchMove(-1)}>↑</Button>
+              <Button size="small" aria-label="下一處正文命中" disabled={!searchSession.response.occurrenceTotal} onClick={() => handleSearchMove(1)}>↓</Button>
+              <Button size="small" type="text" aria-label="結束全文搜尋" icon={<CloseOutlined />} onClick={handleFinishSearch} />
+            </>}
+            {navigation.origin && <Button size="small" type="text" onClick={() => { navigation.returnToOrigin(); searchSession.setActiveOccurrence(null); setPreviewOccurrence(null) }}>返回搜尋前位置</Button>}
+          </div>}
+          {navigation.location?.value.fallback !== undefined && navigation.location.value.fallback !== 'none' && <div className="prdr-reader__location-notice" role="status">原位置已變更，已回到仍可定位的內容。</div>}
+          {navigation.saveFailed && <div className="prdr-reader__location-notice" role="status">閱讀進度暫未同步，請檢查網路或權限。</div>}
           {/* 划选浮动工具条 / 批注编辑器 */}
           {pop && (
             <div className={`prdr-select-pop${composing ? ' prdr-composer' : ''}`} style={{ left: pop.x, top: pop.y }}>
@@ -834,44 +888,51 @@ export default function PrdReader() {
                   </div>
                 </>
               ) : (
-                <button type="button" className="prdr-select-btn" onClick={() => setComposing(true)}>
-                  <HighlightOutlined /> 劃線批註
-                </button>
+                <div className="prdr-select-actions">
+                  <button type="button" className="prdr-select-btn" onClick={() => setComposing(true)}>
+                    <HighlightOutlined /> 劃線批註
+                  </button>
+                  <button type="button" className="prdr-select-btn" onClick={() => { void copyCitation(pop) }}>
+                    <CopyOutlined /> 複製引用
+                  </button>
+                </div>
               )}
             </div>
           )}
         </div>
 
         {/* 侧栏面板槽位（推挤布局，不遮挡正文） */}
-        {panel && (
-          <div className="prdr-panel">
+        {/* 工具原型保留挂载以记住本次搜索；窄容器仅新工具面板覆盖，关闭即可继续阅读。 */}
+          <div id="prdr-reader-tools" hidden={!panel} role="complementary" aria-label={panelTitle}
+            className={`prdr-panel${isToolsPanel ? ' prdr-panel--tools' : ''}${isToolsPanel && layout.overlay ? ' prdr-panel--overlay' : ''}`}>
             <div className="prdr-panel-head">
-              <span>{panelTitle}{panel === 'ann' ? `（${anns.length}）` : ''}</span>
-              <button type="button" className="prdr-panel-close" aria-label="關閉面板" onClick={() => setPanel(null)}>
-                <CloseOutlined />
-              </button>
+              <span className="prdr-panel-head__title">
+                {panel === 'search' ? <SearchOutlined /> : panel === 'settings' ? <SettingOutlined /> : null}
+                {panelTitle}{panel === 'ann' ? `（${anns.length}）` : ''}
+              </span>
+              <div className="prdr-panel-head__actions">
+                {panel === 'search' && <span className="prdr-panel-head__shortcut">⌘ / Ctrl F</span>}
+                {searchFocusRequest > 0 && panel !== 'search' && <Tooltip title="返回搜尋" placement="bottom">
+                  <button type="button" className="prdr-panel-close" aria-label="返回搜尋" onClick={handleOpenSearch}><SearchOutlined /></button>
+                </Tooltip>}
+                <button type="button" className="prdr-panel-close" aria-label="關閉面板" onClick={handleClosePanel}>
+                  <CloseOutlined />
+                </button>
+              </div>
             </div>
             <div className="prdr-panel-body">
+              <PrdSearchPanel key={`search-${user?.id ?? 'guest'}-${id}`} active={panel === 'search'} focusRequest={searchFocusRequest}
+                session={searchSession} sections={sections} currentSectionId={section.id} annotationsStatus={annotationsStatus} offline={book.offline}
+                previewAllowed={!composing && !pop} onClose={handleClosePanel} onFinish={handleFinishSearch}
+                onCommit={handleSearchCommit} onPreview={handleSearchPreview} onMoveOccurrence={handleSearchMove}
+                onNativeFind={() => { nativeFindOnce.current = true; handleClosePanel(); message.info('請再按 ⌘F / Ctrl+F 使用瀏覽器查找；僅查找目前呈現的內容。') }} />
+              <PrdReadingSettings key={`settings-${user?.id ?? 'guest'}-${id}`} active={panel === 'settings'} viewMode={viewMode}
+                onViewModeChange={mode => { if (mode !== viewMode) toggleViewMode() }} onShowDiff={() => setPanel('diff')}
+                typo={typo} onTypoChange={setTypo} onPrint={() => setPrintOpen(true)}
+                onFavorite={() => { void import('./api').then(m => m.toggleFavorite(version.productKey)).then(() => message.success('收藏已更新')).catch(() => message.error('收藏操作失敗')) }}
+                onBookmark={() => { const anchor = navigation.committed; if (!anchor) return; void import('./api').then(m => m.addBookmark(id, JSON.stringify(anchor), section?.title ?? '')).then(() => message.success('書籤已新增')).catch(() => message.error('書籤操作失敗')) }} />
               {panel === 'toc' && (
-                <>
-                  <div className="prdr-toc-book">
-                    <span className="prdr-toc-book-cover"><PrdCover product={product} /></span>
-                    <div>
-                      <div className="prdr-toc-book-name">{product.name}</div>
-                      <div className="prdr-toc-book-sub">{version.version} · {version.author}</div>
-                    </div>
-                  </div>
-                  {sections.map((s, i) => (
-                    <button
-                      key={s.id} type="button"
-                      className={`prdr-toc-row${i === sectionIdx ? ' is-active' : ''}`}
-                      onClick={() => gotoSection(i)}
-                    >
-                      <span className="prdr-toc-no">{String(i + 1).padStart(2, '0')}</span>
-                      <span>{s.title}</span>
-                    </button>
-                  ))}
-                </>
+                <PrdOutlineTree sections={sections} activeSectionIdx={sectionIdx} gotoSection={gotoSection} gotoPage={gotoPage} pages={pages} />
               )}
 
               {panel === 'diff' && (
@@ -941,17 +1002,22 @@ export default function PrdReader() {
 
               {panel === 'ann' && (
                 <>
+                  {anns.length > 0 && <div className="prdr-ann-filter">
+                    <button type="button" aria-pressed={!annFilter} onClick={() => setAnnFilter(null)}>全部（{anns.length}）</button>
+                    <button type="button" aria-pressed={annFilter === 'open'} onClick={() => setAnnFilter('open')}>未解决（{anns.filter(a => !a.resolved).length}）</button>
+                    <button type="button" aria-pressed={annFilter === 'resolved'} onClick={() => setAnnFilter('resolved')}>已解决（{anns.filter(a => a.resolved).length}）</button>
+                  </div>}
                   {anns.length === 0 && (
                     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
                       description="還沒有批注，選中右頁文字即可劃線" style={{ padding: '32px 0' }} />
                   )}
-                  {anns.map(ann => (
+                  {(annFilter === null ? anns : annFilter === 'resolved' ? anns.filter(a => a.resolved) : anns.filter(a => !a.resolved)).map(ann => (
                     <div key={ann.id} id={`prdr-ann-${ann.id}`}
-                      className={`prdr-ann-card${flashAnn === ann.id ? ' is-flash' : ''}`}>
+                      className={`prdr-ann-card${flashAnn === ann.id ? ' is-flash' : ''}${ann.resolved ? ' is-resolved' : ''}`}>
                       <div className="prdr-ann-quote" onClick={() => jumpToAnnotation(ann)} title="跳轉到原文">
                         「{ann.quote}」
                       </div>
-                      <div className="prdr-ann-comment">{ann.comment}</div>
+                      <div className="prdr-ann-comment"><PrdSearchHighlightedText text={ann.comment} ranges={decorations.get(decorationKey('comment', { annotationId: ann.id }))} /></div>
                       <div className="prdr-ann-meta">
                         <span className="prdr-avatar">{ann.author.slice(0, 1)}</span>
                         <span>{ann.author}</span>
@@ -974,11 +1040,11 @@ export default function PrdReader() {
                       {ann.replies.length > 0 && (
                         <div className="prdr-replies">
                           {ann.replies.map(r => (
-                            <div key={r.id} className="prdr-reply-item">
+                            <div key={r.id} className="prdr-reply-item" data-reader-reply={r.id}>
                               <span className="prdr-reply-meta">
                                 {r.author}{r.isAuthor && <span className="prdr-author-tag">作者</span>} · {r.createdAt}
                               </span>
-                              <div>{r.text}</div>
+                              <div><PrdSearchHighlightedText text={r.text} ranges={decorations.get(decorationKey('reply', { annotationId: ann.id, replyId: r.id }))} /></div>
                             </div>
                           ))}
                         </div>
@@ -996,21 +1062,33 @@ export default function PrdReader() {
                       ) : (
                         <div className="prdr-reply-hint">僅文檔作者（{version.author}）可回覆批注</div>
                       )}
+                      {isAuthor && (
+                        <Button size="small" type="text" className="prdr-ann-resolve"
+                          onClick={() => { void import('./api').then(m => m.resolveAnnotation(ann.id, !ann.resolved, ann.stateVersion ?? 0)).then(refreshAnns).catch(err => message.error(err instanceof Error ? err.message : '狀態更新失敗')) }}>
+                          {ann.resolved ? '重新開啟' : '標記已解決'}
+                        </Button>
+                      )}
                     </div>
                   ))}
                 </>
               )}
             </div>
           </div>
-        )}
 
         {/* 右侧圆形工具栏 */}
-        <div className="prdr-toolbar">
+        <div className="prdr-toolbar prdr-toolbar--enhanced">
           <Tooltip title="目錄" placement="left">
             <button type="button" aria-label="目錄"
               className={`prdr-tool${panel === 'toc' ? ' is-active' : ''}`}
               onClick={() => setPanel(panel === 'toc' ? null : 'toc')}>
               <MenuOutlined />
+            </button>
+          </Tooltip>
+          <Tooltip title="搜尋文檔（⌘ / Ctrl + F）" placement="left">
+            <button type="button" ref={searchToolRef} aria-label="搜尋文檔" aria-expanded={panel === 'search'} aria-controls="prdr-reader-tools"
+              className={`prdr-tool${panel === 'search' ? ' is-active' : ''}`}
+              onClick={() => panel === 'search' ? handleClosePanel() : handleOpenSearch()}>
+              <SearchOutlined />
             </button>
           </Tooltip>
           {switchEnabled && (
@@ -1044,6 +1122,14 @@ export default function PrdReader() {
               </button>
             </Badge>
           </Tooltip>
+          <span className="prdr-toolbar__separator" aria-hidden="true" />
+          <Tooltip title="更多與閱讀設定" placement="left">
+            <button type="button" ref={settingsToolRef} aria-label="更多與閱讀設定" aria-expanded={panel === 'settings'} aria-controls="prdr-reader-tools"
+              className={`prdr-tool${panel === 'settings' ? ' is-active' : ''}`}
+              onClick={() => panel === 'settings' ? handleClosePanel() : setPanel('settings')}>
+              <SettingOutlined />
+            </button>
+          </Tooltip>
         </div>
       </div>
 
@@ -1051,6 +1137,8 @@ export default function PrdReader() {
       {lightbox && lightboxSrc && (
         <PrdImageLightbox src={lightboxSrc} caption={section?.caption} onClose={() => setLightbox(null)} />
       )}
+      {/* 全文列印视图 */}
+      <PrdPrintView open={printOpen} version={version} product={product} onClose={() => setPrintOpen(false)} />
     </div>
   )
 }

@@ -200,6 +200,28 @@ public class CpmRdmSyncService {
         return sync;
     }
 
+    /**
+     * 条目/台账共享的回写状态只读映射（单一真源，避免 item 侧与 ledger 侧各写一份）。
+     *
+     * <p>没有 rdmTaskId 返回 null 而不是一个 pending 空壳：需求级/手工/会议来源的条目
+     * 永远不可能回写，给它们一个「未回寫」徽标等于制造一个点不动还一直在的假状态。
+     * syncedAt 取条目已落库的回写时间（非 now），只有成功态该有时间戳。
+     */
+    public static CpmDto.RdmSyncVO viewOf(CpmItem item) {
+        if (item.getRdmTaskId() == null) {
+            return null;
+        }
+        CpmDto.RdmSyncVO sync = new CpmDto.RdmSyncVO();
+        sync.setEnabled(Integer.valueOf(1).equals(item.getRdmSyncEnabled()));
+        sync.setState(item.getRdmSyncState() == null ? CpmConstants.SYNC_PENDING : item.getRdmSyncState());
+        sync.setMessage(item.getRdmSyncMessage());
+        sync.setSyncedAt(item.getRdmSyncedAt() == null ? null
+                : item.getRdmSyncedAt().withNano(0).toString().replace('T', ' '));
+        sync.setTaskId(item.getRdmTaskId());
+        sync.setRdmProgress(item.getRdmProgressSeen());
+        return sync;
+    }
+
     private static boolean hasText(String value) {
         return value != null && !value.isBlank();
     }

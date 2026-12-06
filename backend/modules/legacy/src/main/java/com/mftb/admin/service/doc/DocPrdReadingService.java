@@ -58,7 +58,7 @@ public class DocPrdReadingService {
         access.menu("doc-prd-library", "view");
         int size = Math.max(1, Math.min(limit, 20));
         return store.jdbc().query(
-                "SELECT LOWER(CONCAT(p.code,'-',v.version)) AS biz_key,r.page_index,r.total_pages,r.percent,r.updated_at "
+                "SELECT LOWER(CONCAT(p.code,'-',v.version)) AS biz_key,r.page_index,r.total_pages,r.percent,r.updated_at,r.anchor_json,r.content_revision "
                         + "FROM doc_prd_reading_progress r "
                         + "JOIN doc_prd_version v ON v.id=r.version_id AND v.deleted_at=" + DocPrdBookStore.NOT_DELETED
                         + " JOIN doc_prd_product p ON p.id=v.product_id AND p.deleted_at=" + DocPrdBookStore.NOT_DELETED
@@ -66,7 +66,8 @@ public class DocPrdReadingService {
                 (rs, i) -> new Progress(rs.getString("biz_key"), rs.getInt("page_index"),
                         rs.getObject("total_pages") == null ? null : rs.getInt("total_pages"),
                         rs.getBigDecimal("percent").doubleValue(),
-                        DocPrdBookStore.formatTs(rs.getTimestamp("updated_at").toLocalDateTime())),
+                        DocPrdBookStore.formatTs(rs.getTimestamp("updated_at").toLocalDateTime()),
+                        rs.getString("anchor_json"), rs.getString("content_revision")),
                 access.actor());
     }
 
@@ -79,15 +80,19 @@ public class DocPrdReadingService {
         Integer total = body.totalPages() == null || body.totalPages() <= 0 ? null : Math.min(body.totalPages(), 100_000);
         if (total != null && pageIndex >= total) pageIndex = total - 1;
         double percent = total == null || total <= 1 ? 0 : Math.min(100, Math.round((double) pageIndex / (total - 1) * 10000) / 100);
+        // 可选锚点与修订标识：旧客户端不传则为 null，不影响现有逻辑。
+        String anchorJson = body.anchorJson() == null || body.anchorJson().length() > 2000 ? null : body.anchorJson();
+        String revision = body.contentRevision() == null || body.contentRevision().length() > 64 ? null : body.contentRevision();
         try {
-            store.jdbc().update("INSERT INTO doc_prd_reading_progress(user_id,version_id,page_index,total_pages,percent) "
-                            + "VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE page_index=VALUES(page_index),"
-                            + "total_pages=VALUES(total_pages),percent=VALUES(percent),updated_at=CURRENT_TIMESTAMP",
-                    access.actor(), version.id(), pageIndex, total, percent);
+            store.jdbc().update("INSERT INTO doc_prd_reading_progress(user_id,version_id,page_index,total_pages,percent,anchor_json,content_revision) "
+                            + "VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE page_index=VALUES(page_index),"
+                            + "total_pages=VALUES(total_pages),percent=VALUES(percent),anchor_json=VALUES(anchor_json),"
+                            + "content_revision=VALUES(content_revision),updated_at=CURRENT_TIMESTAMP",
+                    access.actor(), version.id(), pageIndex, total, percent, anchorJson, revision);
         } catch (DataIntegrityViolationException e) {
             throw new BusinessException(409, "版本已變更，請重新載入後再試");
         }
         return new Progress(version.key(), pageIndex, total, percent,
-                DocPrdBookStore.formatTs(java.time.LocalDateTime.now()));
+                DocPrdBookStore.formatTs(java.time.LocalDateTime.now()), anchorJson, revision);
     }
 }

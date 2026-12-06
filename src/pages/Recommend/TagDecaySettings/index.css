@@ -180,3 +180,160 @@
   .tag-decay-fields { grid-template-columns: 1fr; }
   .tag-decay-fields .ant-form-item-label { flex-basis: auto; max-width: none; min-width: 0; text-align: left; }
 }
+
+/* 频道原型采用自适应栅格；参数、继承开关及来源保持在同一字段容器内。 */
+.tag-decay-settings .tag-decay-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: 12px 16px;
+}
+
+.tag-decay-settings .tag-decay-scopes .ant-tabs-nav { margin-bottom: 14px; }
+.tag-decay-scopes__badge {
+  margin-left: 8px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.tag-decay-scope-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.tag-decay-scope-summary strong { color: var(--text-1); font-size: 14px; }
+.tag-decay-scope-summary p,
+.tag-decay-preview__hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+.tag-decay-scope-summary__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tag-decay-side + .tag-decay-side { margin-top: 24px; }
+.tag-decay-side__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tag-decay-side__title .anticon { color: var(--info); }
+.tag-decay-param {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  background: var(--surface-3);
+}
+
+.tag-decay-param--override {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+}
+
+.tag-decay-param__input {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.tag-decay-settings .tag-decay-param .ant-form-item.ant-form-item {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.tag-decay-settings .tag-decay-param .ant-form-item .ant-form-item-row {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.tag-decay-settings .tag-decay-param .ant-form-item-label {
+  flex: 0 0 132px;
+  min-width: 132px;
+  max-width: 132px;
+  padding: 0;
+  text-align: right;
+}
+
+.tag-decay-settings .tag-decay-param .ant-form-item-control {
+  flex: 0 1 148px;
+  min-width: 0;
+}
+
+.tag-decay-param__input > .ant-checkbox-wrapper {
+  flex-shrink: 0;
+  margin-inline-start: 0;
+  font-size: 12px;
+}
+
+.tag-decay-param__source {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+.tag-decay-param--override .tag-decay-param__source > span:first-child { color: var(--brand); }
+.tag-decay-previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.tag-decay-preview {
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  background: var(--surface-3);
+}
+
+.tag-decay-preview__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: var(--text-1);
+  font-size: 14px;
+}
+
+.tag-decay-preview__head .ant-tag { margin-inline-end: 0; }
+.tag-decay-preview__head > .ant-btn { margin-inline-start: auto; }
+.tag-decay-preview__side { display: flex; gap: 12px; margin-top: 10px; }
+.tag-decay-preview__side > span { flex-shrink: 0; font-size: 12px; color: var(--text-3); }
+.tag-decay-preview__side b { font-size: 13px; font-weight: 500; color: var(--text-1); }
+.tag-decay-preview__side p { margin: 4px 0 0; font-size: 12px; line-height: 1.7; color: var(--text-2); }
+.tag-decay-preview__invalid { font-size: 12px; color: var(--danger); }
+.tag-decay-impact {
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-3);
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+.tag-decay-reference__scope { width: 180px; }
+.tag-decay-confirm__changes { margin: 8px 0; font-size: 12px; line-height: 1.7; color: var(--text-2); }
+.tag-decay-loading { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 200px; color: var(--text-2); }

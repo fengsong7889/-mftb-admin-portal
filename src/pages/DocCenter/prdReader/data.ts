@@ -30,6 +30,10 @@ export interface PrdBlock {
   id: string
   type: PrdBlockType
   text: string
+  /** 兼容旧 h3 类型；未设置时仍为三级标题，已发布快照不做批量回写。 */
+  headingLevel?: 1 | 2 | 3 | 4 | 5 | 6
+  /** 图片替代文字与图注独立；缺省回退 caption，不包含资产地址。 */
+  alt?: string
   rows?: string[][]
   /** math 块：块级居中独行公式（display mode）；缺省 true；false 预留行内语义，v1 不启用 */
   mathDisplay?: boolean
@@ -65,6 +69,8 @@ export interface PrdSection {
   figure?: PrdFigureKind
   /** 章节配图（左页大图）：页面快照 / 本地上传粘贴的 PNG dataURL；优先级高于 legacy figure */
   figureImage?: string
+  /** 章节配图的替代文字；未设置时回退 caption。 */
+  figureAlt?: string
   caption: string
   blocks: PrdBlock[]
 }
@@ -136,6 +142,9 @@ export interface PrdAnnotation {
   /** 后端回传「我是否已点过」；本地层无此字段时用 likes 比对姓名 */
   liked?: boolean
   replies: { id: string; author: string; text: string; createdAt: string; isAuthor: boolean }[]
+  /** 解决状态：0 未解决 / 1 已解决；并发版本防旧请求覆盖。 */
+  resolved?: boolean
+  stateVersion?: number
 }
 
 export const VERSION_STATUS_META: Record<PrdVersionStatus, { label: string; color: string }> = {
@@ -958,21 +967,26 @@ const BLOCK_TYPE_LABEL: Record<PrdBlockType, string> = {
 }
 
 /**
- * 块的结构/样式签名：text 未变但类型/行内格式/列表/表格行/图注变化时，用它做 diff 展示，
+ * 块的结构/样式签名：text 未变但类型/行内格式/列表/表格行/图注/标题级别变化时，用它做 diff 展示，
  * 避免统一编辑器里「改了格式或表格却在修改记录看不见」。仅用于展示，不参与存储。
+ * Spec 验收要求：同尺寸表格改字、标题/格式值变更均须进入 diff。
  */
 function blockSignature(b: PrdBlock): string {
   const head = BLOCK_TYPE_LABEL[b.type] ?? b.type
   if (b.type === 'table') {
     const rows = b.rows ?? []
     const cols = rows.reduce((m, r) => Math.max(m, r.length), 0)
-    return `${head} ${rows.length}×${cols}`
+    // 单元格内容摘要：同尺寸但改字必须检出；取每行首尾单元格拼接作为轻量指纹。
+    const fingerprint = rows.map(r => `${r[0] ?? ''}|${r[r.length - 1] ?? ''}`).join(';')
+    return `${head} ${rows.length}×${cols} · ${fingerprint}`
   }
-  if (b.type === 'image') return `${head}${b.caption ? ` · ${b.caption}` : ''} · 寬${b.width ?? 100}%`
+  if (b.type === 'image') return `${head}${b.caption ? ` · ${b.caption}` : ''}${b.alt ? ` · alt:${b.alt}` : ''} · 寬${b.width ?? 100}%`
   const parts: string[] = [head]
+  if (b.type === 'h3' && b.headingLevel) parts.push(`H${b.headingLevel}`)
   if (b.listKind) parts.push(b.listKind === 'ol' ? '有序' : '無序')
-  if (b.formats?.length) parts.push(`行內格式×${b.formats.length}`)
-  if (b.lists?.length) parts.push(`行級列表×${b.lists.length}`)
+  // 格式值变更（颜色/字号/粗体等）须检出，不仅计数段数。
+  if (b.formats?.length) parts.push(`行內格式[${b.formats.map(f => `${f.start}-${f.end}:${f.bold ? 'B' : ''}${f.italic ? 'I' : ''}${f.underline ? 'U' : ''}${f.color ?? ''}${f.size ?? ''}`).join(',')}]`)
+  if (b.lists?.length) parts.push(`行級列表[${b.lists.map(l => `${l.start}-${l.end}:${l.kind}`).join(',')}]`)
   return parts.join(' · ')
 }
 

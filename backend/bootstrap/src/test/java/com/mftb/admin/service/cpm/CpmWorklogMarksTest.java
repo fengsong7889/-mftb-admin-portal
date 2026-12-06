@@ -204,6 +204,86 @@ class CpmWorklogMarksTest {
         assertThat(report.getPlan()).noneMatch(r -> r.getTaskId() == 3L || r.getTaskId() == 4L);
     }
 
+    @Test
+    @DisplayName("每日工时均摊守恒：跨多个工作日的本期工时逐日相加等于本期总工时（余数只落首个工作日）")
+    void dailyHoursDistributionConservesTotal() {
+        CpmItemMapper itemMapper = mock(CpmItemMapper.class);
+        CpmItemUpdateMapper updateMapper = mock(CpmItemUpdateMapper.class);
+        CpmWorklogGroupMapper groupMapper = mock(CpmWorklogGroupMapper.class);
+        CpmWorkdays workdays = mock(CpmWorkdays.class);
+        CpmPeriods periods = mock(CpmPeriods.class);
+        CpmAccessGuard guard = mock(CpmAccessGuard.class);
+        SysUser current = new SysUser();
+        current.setId(7L);
+        when(guard.currentUser()).thenReturn(current);
+        when(periods.today()).thenReturn(MON.plusDays(2));
+        when(periods.resolve(eq("week"), any())).thenReturn(new CpmPeriods.Period("week", MON, MON.plusDays(6)));
+        when(workdays.load(anyLong(), any(), any())).thenReturn(new CpmWorkdays.Ledger(Map.of()));
+        when(updateMapper.listByUserAndRange(eq(7L), any(), any())).thenReturn(List.of());
+        when(groupMapper.listMine(7L)).thenReturn(List.<CpmWorklogGroup>of());
+
+        // 手工 10h，排期跨 Mon/Tue/Wed 三个工作日：10 ÷ 3 除不尽，余数 1 只能落首日。
+        // 旧实现把 base+余 摊到每一天（4+4+4=12h），逐日合计 ≠ 顶部总工时，正是本用例要拦的缺陷。
+        CpmItem row = item(9L, "手工耗时项", 50, MON, MON.plusDays(2));
+        row.setWorkHours(new java.math.BigDecimal("10"));
+        row.setWorkHoursSource(CpmConstants.WORKLOG_HOURS_SOURCE_MANUAL);
+        when(itemMapper.listAllForUser(7L)).thenReturn(List.of(row));
+
+        CpmWorklogReportService service = new CpmWorklogReportService(itemMapper, updateMapper, groupMapper, workdays, periods, guard);
+        CpmWorklogDto.ReportVO report = service.report("week", MON.toString());
+
+        assertThat(report.getTotals().getHours()).isEqualTo(10);
+        int daySum = report.getDaily().stream().mapToInt(CpmWorklogDto.ReportDayVO::getHours).sum();
+        assertThat(daySum).isEqualTo(10);
+        // 只取真正摊到工时的日子（本期覆盖的三个工作日），断言余数只落首日
+        assertThat(report.getDaily().stream()
+                .mapToInt(CpmWorklogDto.ReportDayVO::getHours).filter(h -> h > 0).boxed().toList())
+                .containsExactly(4, 3, 3);
+    }
+
+    @Test
+    @DisplayName("台账进度回写 RDM：任务级来源且进度变化时调 syncAfterProgress，传写入前 item")
+    void ledgerProgressSyncsRdmForTaskSource() {
+        Fixture f = new Fixture();
+        CpmItem pre = f.item();
+        pre.setRdmTaskId(777L);
+        pre.setRdmSyncEnabled(1);
+        when(f.guard.requireOwnedItemForUpdate(1L, f.current)).thenReturn(pre);
+        when(f.itemMapper.updateLedgerFields(anyLong(), anyLong(), anyInt(), any(), any(), any(), any(), any(),
+                anyBoolean(), anyBoolean(), any(), any(), anyBoolean(), any(), any(), any(), any(), any())).thenReturn(1);
+        CpmItem after = f.item();
+        after.setVersion(1);
+        after.setProgress(80);
+        after.setRdmTaskId(777L);
+        when(f.itemMapper.selectAliveById(1L)).thenReturn(after);
+
+        CpmWorklogDto.TaskForm form = new CpmWorklogDto.TaskForm();
+        form.setProgress(80);
+        f.service.updateTask(1L, form);
+
+        // 必须把「写入前」的 pre 传进去（含 preStatus 与 rdm_progress_seen 基线），新进度 80
+        verify(f.rdmSync).syncAfterProgress(eq(pre), any(), eq(80), any(), eq(f.current));
+    }
+
+    @Test
+    @DisplayName("台账进度回写：非任务级来源（无 rdmTaskId）不触发 RDM 回写")
+    void ledgerProgressSkipsRdmForNonTaskSource() {
+        Fixture f = new Fixture();
+        when(f.guard.requireOwnedItemForUpdate(1L, f.current)).thenReturn(f.item());
+        when(f.itemMapper.updateLedgerFields(anyLong(), anyLong(), anyInt(), any(), any(), any(), any(), any(),
+                anyBoolean(), anyBoolean(), any(), any(), anyBoolean(), any(), any(), any(), any(), any())).thenReturn(1);
+        CpmItem after = f.item();
+        after.setVersion(1);
+        after.setProgress(80);
+        when(f.itemMapper.selectAliveById(1L)).thenReturn(after);
+
+        CpmWorklogDto.TaskForm form = new CpmWorklogDto.TaskForm();
+        form.setProgress(80);
+        f.service.updateTask(1L, form);
+
+        verify(f.rdmSync, never()).syncAfterProgress(any(), any(), anyInt(), any(), any());
+    }
+
     private static boolean anyBoolean() {
         return org.mockito.ArgumentMatchers.anyBoolean();
     }
@@ -233,6 +313,7 @@ class CpmWorklogMarksTest {
         final CpmAccessGuard guard = mock(CpmAccessGuard.class);
         final CpmPeriods periods = mock(CpmPeriods.class);
         final MeetingActionSource meetingActions = mock(MeetingActionSource.class);
+        final CpmRdmSyncService rdmSync = mock(CpmRdmSyncService.class);
         final SysUser current = new SysUser();
         final CpmWorklogService service;
 
@@ -243,7 +324,7 @@ class CpmWorklogMarksTest {
             when(guard.currentUser()).thenReturn(current);
             when(periods.today()).thenReturn(MON);
             when(workdays.load(anyLong(), any(), any())).thenReturn(new CpmWorkdays.Ledger(Map.of()));
-            service = new CpmWorklogService(mock(CpmWorklogGroupMapper.class), itemMapper, updateMapper, calendarMapper,workdays, guard, periods, meetingActions, mock(CpmEmployeeDirectory.class));
+            service = new CpmWorklogService(mock(CpmWorklogGroupMapper.class), itemMapper, updateMapper, calendarMapper,workdays, guard, periods, meetingActions, mock(CpmEmployeeDirectory.class), rdmSync);
         }
 
         CpmItem item() {

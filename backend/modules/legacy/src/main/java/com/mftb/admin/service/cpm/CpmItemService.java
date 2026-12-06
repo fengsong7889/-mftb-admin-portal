@@ -385,23 +385,11 @@ public class CpmItemService {
     }
 
     /**
-     * 条目上的回写状态。
-     *
-     * <p>没有 taskId 就返回 null 而不是一个 pending 空壳：需求级/手工/会议来源的条目
-     * 永远不可能回写，给它们一个「未回寫」徽标等于制造一个点不动还一直在的假状态。
+     * 条目上的回写状态。真源已上收到 {@link CpmRdmSyncService#viewOf}，台账侧与条目侧共用同一映射，
+     * 不再各写一份（否则一边改了徽标口径、另一边还留在旧状态）。
      */
     private static CpmDto.RdmSyncVO rdmSyncOf(CpmItem item) {
-        if (item.getRdmTaskId() == null) {
-            return null;
-        }
-        CpmDto.RdmSyncVO sync = new CpmDto.RdmSyncVO();
-        sync.setEnabled(Integer.valueOf(1).equals(item.getRdmSyncEnabled()));
-        sync.setState(item.getRdmSyncState() == null ? CpmConstants.SYNC_PENDING : item.getRdmSyncState());
-        sync.setMessage(item.getRdmSyncMessage());
-        sync.setSyncedAt(text(item.getRdmSyncedAt()));
-        sync.setTaskId(item.getRdmTaskId());
-        sync.setRdmProgress(item.getRdmProgressSeen());
-        return sync;
+        return CpmRdmSyncService.viewOf(item);
     }
 
     private static String text(java.time.LocalDateTime value) {

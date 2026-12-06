@@ -114,6 +114,9 @@ public final class DocPrdSections {
             out.put("figureAsset", figureAsset);
             assets.add(figureAsset);
         }
+        // 章节配图替代文字：与 caption 独立，缺省回退 caption。
+        String figureAlt = optText(node, "figureAlt", 300);
+        if (figureAlt != null && !figureAlt.isEmpty()) out.put("figureAlt", figureAlt);
         JsonNode blocks = node.get("blocks");
         ArrayNode blockOut = NODE_FACTORY.arrayNode();
         if (blocks != null && !blocks.isNull()) {
@@ -146,6 +149,9 @@ public final class DocPrdSections {
             if (width < 10 || width > 100) throw new BusinessException(400, "圖片寬度只能在 10%~100% 之間");
             out.put("width", width);
             out.put("caption", optText(node, "caption", 300));
+            // 图片替代文字：与 caption 独立，缺省回退 caption；不包含资产地址。
+            String alt = optText(node, "alt", 300);
+            if (alt != null && !alt.isEmpty()) out.put("alt", alt);
             return out;
         }
 
@@ -195,6 +201,12 @@ public final class DocPrdSections {
 
         out.set("formats", normalizeFormats(node.get("formats"), length));
         out.set("lists", normalizeLists(node.get("lists"), length));
+        // h3 块的标题级别：兼容存量无 headingLevel 的块（缺省 3）；新编辑器可写 1-6。
+        if ("h3".equals(type) && node.hasNonNull("headingLevel")) {
+            int level = node.get("headingLevel").asInt(3);
+            if (level < 1 || level > 6) throw new BusinessException(400, "標題級別僅支援 1~6");
+            out.put("headingLevel", level);
+        }
         // li 块的块级标记（新增列表块时选定的有序/无序）：只认 ol/ul；
         // 其他块类型丢弃该字段，避免残留字段误导阅读页；缺省即 ul（兼容存量）
         if ("li".equals(type)) {

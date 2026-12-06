@@ -6,61 +6,63 @@
 import { afterEach, beforeEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { configure, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ConfigProvider, Modal } from 'antd'
 import { MemoryRouter } from 'react-router-dom'
 import TagDecaySettings from './index'
 import { TAG_DECAY_FIELDS } from './store'
+import i18n from '@/i18n'
+import { fetchTagDecayPolicy, updateTagDecayPolicy, type TagDecayValues } from '@/api/tagDecay'
+import { clearSessionCaches } from '@/utils/sessionCaches'
+import { policyFixture } from './testFixtures'
 
 const auth = vi.hoisted(() => ({ user: { username: 'tag-decay-test' }, hasPermission: vi.fn(() => true), hasMenuPermission: vi.fn(() => true) }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
-// store.ts 的校验消息走 i18n 实例（测试环境默认 lng=en），按繁中真源口径固定回落 defaultValue。
-vi.mock('@/i18n', () => ({ default: { t: (key: string, opts?: { defaultValue?: string }) => opts?.defaultValue ?? key } }))
-vi.mock('@/components/HelpPopover', () => ({ default: () => <span>说明</span> }))
-// t 返回 defaultValue（繁中原文）；Trans 替身解析 defaults 里的 <c>…</c> 并按 components 映射，
-// 保证句中高亮仍是独立文本节点（加分规则断言依赖它），与真实 react-i18next 行为一致。
-vi.mock('react-i18next', async () => {
-  const React = await import('react')
-  const t = (key: string, opts?: { defaultValue?: string }) => opts?.defaultValue ?? key
-  const Trans = ({ i18nKey, defaults, components }: { i18nKey?: string; defaults?: string; components?: Record<string, React.ReactElement> }) => {
-    const text = defaults ?? ''
-    const nodes: React.ReactNode[] = []
-    const pattern = /<(\w+)>([\s\S]*?)<\/\1>/g
-    let cursor = 0
-    let matched: RegExpExecArray | null
-    let index = 0
-    while ((matched = pattern.exec(text)) !== null) {
-      if (matched.index > cursor) nodes.push(text.slice(cursor, matched.index))
-      const slot = components?.[matched[1]]
-      nodes.push(slot ? React.cloneElement(slot, { key: `c${index++}` }, matched[2]) : matched[2])
-      cursor = matched.index + matched[0].length
-    }
-    if (cursor < text.length) nodes.push(text.slice(cursor))
-    return React.createElement(React.Fragment, { key: i18nKey }, ...nodes)
-  }
-  return { useTranslation: () => ({ t }), Trans, initReactI18next: { type: '3rdParty', init: () => {} } }
+// 使用真实语言包与插值，API 保持隔离，不能由 defaultValue 替身掩盖缺译。
+vi.mock('@/api/tagDecay', async original => ({ ...await original<typeof import('@/api/tagDecay')>(), fetchTagDecayPolicy: vi.fn(), updateTagDecayPolicy: vi.fn() }))
+let server = policyFixture()
+beforeAll(async () => { configure({ asyncUtilTimeout: 5000 }); await i18n.changeLanguage('zh-TW') })
+beforeEach(() => {
+  // 命令式确认框挂在独立 Portal 上，RTL 清理不会卸载它；每个用例开始前必须显式销毁。
+  Modal.destroyAll()
+  clearSessionCaches()
+  server = policyFixture()
+  auth.hasPermission.mockReturnValue(true)
+  vi.mocked(fetchTagDecayPolicy).mockReset().mockImplementation(async () => structuredClone(server))
+  vi.mocked(updateTagDecayPolicy).mockReset().mockImplementation(async (scope, request) => {
+    if (server.revision !== request.expectedRevision) throw new Error('規則已更新')
+    server = scope === 'global' ? { ...server, revision: server.revision + 1, values: request.values as TagDecayValues }
+      : { ...server, revision: server.revision + 1, channelOverrides: { ...server.channelOverrides, [scope]: request.values } }
+    return structuredClone(server)
+  })
 })
-
-beforeAll(() => configure({ asyncUtilTimeout: 5000 }))
-// 默认恢复编辑权限，避免某个用例改写共享 mock 后污染后续用例。
-beforeEach(() => auth.hasPermission.mockReturnValue(true))
 afterEach(() => Modal.destroyAll())
 afterAll(() => configure({ asyncUtilTimeout: 1000 }))
 
-function mount() {
-  return render(<ConfigProvider theme={{ token: { motion: false } }}>
+async function mount() {
+  const view = render(<ConfigProvider theme={{ token: { motion: false } }}>
     <MemoryRouter initialEntries={['/promotion-algorithm?settings=tag-decay']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <TagDecaySettings />
     </MemoryRouter>
   </ConfigProvider>)
+  await screen.findByRole('spinbutton', { name: '商家衰變週期' })
+  return view
+}
+
+/** 命令式确认框关闭时有退场动画残留，按标题取当前那一个，避免命中上一个用例的离场节点。 */
+async function dialogOf(title: string) {
+  const titles = await screen.findAllByText(title)
+  const dialog = titles.at(-1)?.closest('.ant-modal-confirm') as HTMLElement
+  expect(dialog).not.toBeNull()
+  return within(dialog)
 }
 
 describe('全局标签衰变页 UI', () => {
-  it('加分规则双栏展示商家/用户口径并凸显关键数字', () => {
-    mount()
+  it('加分规则双栏展示商家/用户口径并凸显关键数字', async () => {
+    await mount()
     expect(screen.getByRole('heading', { name: '標籤加分規則' })).toBeInTheDocument()
-    expect(screen.getByText('商家側・供給熱度')).toBeInTheDocument()
-    expect(screen.getByText('用戶側・偏好強度')).toBeInTheDocument()
+    expect(screen.getAllByText('商家側・供給熱度')).toHaveLength(2)
+    expect(screen.getAllByText('用戶側・偏好強度')).toHaveLength(2)
     expect(screen.getByText('供給畫像')).toBeInTheDocument()
     expect(screen.getByText('偏好畫像')).toBeInTheDocument()
     // +1／僅已完成／線性 等关键口径以品牌色数字徽标凸显，商家与用户各一组
@@ -72,27 +74,28 @@ describe('全局标签衰变页 UI', () => {
     expect(screen.getByText('+3')).toBeInTheDocument()
     expect(screen.getByText('每件完成商品')).toBeInTheDocument()
     expect(screen.getByText('每種商品')).toBeInTheDocument()
-    expect(screen.getByText(/原始累計與衰減後有效分分離儲存/)).toBeInTheDocument()
+    expect(screen.getByText(/原始累計與推薦有效分分離/)).toBeInTheDocument()
   })
 
-  it('衰变参数三列对齐栅格，闲置项留空不启用', () => {
-    const { container } = mount()
+  it('两侧分别配置完整参数，闲置项留空不启用', async () => {
+    const { container } = await mount()
     const grids = container.querySelectorAll('.tag-decay-fields')
-    expect(grids.length).toBe(3) // 商家 / 用户 两组衰变参数 + 饱和上限（B）一组
+    expect(grids.length).toBe(2)
+    expect(container.querySelectorAll('.tag-decay-param')).toHaveLength(8)
     expect(screen.getByRole('spinbutton', { name: '商家衰變週期' })).toBeInTheDocument()
     expect(screen.getByRole('spinbutton', { name: '商家無新增清理' })).toBeInTheDocument()
     expect(screen.getByRole('spinbutton', { name: '用戶衰變週期' })).toBeInTheDocument()
     // B 饱和上限作为可配置项显式展示
     expect(screen.getByRole('spinbutton', { name: '商家有效分上限' })).toBeInTheDocument()
     expect(screen.getByRole('spinbutton', { name: '用戶有效分上限' })).toBeInTheDocument()
-    expect(screen.getByText('飽和壓縮上限')).toBeInTheDocument()
-    expect(screen.getAllByPlaceholderText('留空不啟用').length).toBe(2)
+    expect(screen.getByText(/飽和壓縮上限已作為配置保存/)).toBeInTheDocument()
+    expect(screen.getAllByPlaceholderText('不啟用清理')).toHaveLength(2)
   })
 
   it('试算弹窗为宽敞模块化弹层，快捷案例与重置即时重算', async () => {
-    mount()
-    fireEvent.click(screen.getByRole('button', { name: '衰减试算' }))
-    expect(await screen.findByText('标签有效分衰减试算')).toBeInTheDocument()
+    await mount()
+    fireEvent.click(screen.getAllByRole('button', { name: '衰變試算' })[0])
+    expect(await screen.findByText('標籤有效分衰變試算 · 美食外賣')).toBeInTheDocument()
     // 三个模块分区（对齐自然流量计分面板），而非单行拥挤输入
     expect(screen.getByRole('heading', { name: '試算輸入' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '衰減推演' })).toBeInTheDocument()
@@ -103,14 +106,14 @@ describe('全局标签衰变页 UI', () => {
     expect(screen.getByRole('spinbutton', { name: '距最後有效訂單新增' })).toBeInTheDocument()
     // 快捷案例：闲置清理边界 → 清零口径
     fireEvent.click(screen.getByRole('button', { name: '閒置清理邊界' }))
-    await waitFor(() => expect(screen.getByText(/闲置达到 30 天，清零后/)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(/閒置達到 30 天，清零後/)).toBeInTheDocument())
     // 重置 → 回到周期衰减口径
     fireEvent.click(screen.getByRole('button', { name: '重置試算' }))
-    await waitFor(() => expect(screen.getByText(/周期衰减后有效分/)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(/週期衰減後.*有效分/)).toBeInTheDocument())
   })
 
-  it('默认只读，持编辑权限者点「编辑」后方可调整', () => {
-    mount()
+  it('默认只读，持编辑权限者点「编辑」后方可调整', async () => {
+    await mount()
     const decayField = screen.getByRole('spinbutton', { name: '商家衰變週期' })
     expect(decayField).toBeDisabled()
     expect(screen.queryByRole('button', { name: /保\s*存/ })).not.toBeInTheDocument()
@@ -119,20 +122,54 @@ describe('全局标签衰变页 UI', () => {
     expect(screen.getByRole('button', { name: /保\s*存/ })).toBeInTheDocument()
   })
 
-  it('无编辑权限时不显示编辑入口，字段保持只读', () => {
+  it('无编辑权限时不显示编辑入口，字段保持只读', async () => {
     auth.hasPermission.mockReturnValue(false)
-    mount()
+    await mount()
     expect(screen.queryByRole('button', { name: /編輯/ })).not.toBeInTheDocument()
     expect(screen.getByRole('spinbutton', { name: '商家衰變週期' })).toBeDisabled()
   })
 
   it('保存前先弹二次确认', async () => {
-    mount()
-    fireEvent.click(screen.getByRole('button', { name: /編輯/ }))
+    await mount()
+    fireEvent.click(screen.getByRole('button', { name: /編\s*輯/ }))
+    fireEvent.change(screen.getByRole('spinbutton', { name: '商家衰變週期' }), { target: { value: '12' } })
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
-    expect((await screen.findAllByText('確認更新全局標籤衰變規則？')).length).toBeGreaterThan(0)
-    // 点取消关闭确认，不触发保存（命令式 Modal.confirm 由 afterEach destroyAll 兵底清理）
-    fireEvent.click(screen.getByRole('button', { name: /返回編輯/ }))
+    expect((await screen.findAllByText('確認保存全局預設？')).length).toBeGreaterThan(0)
+    expect(updateTagDecayPolicy).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '返回編輯' }))
+  })
+
+  it('频道覆盖只提交差量，保存后重载仍保留，并可恢复继承', async () => {
+    await mount()
+    fireEvent.click(screen.getByRole('tab', { name: /團購到店/ }))
+    fireEvent.click(screen.getByRole('button', { name: /編\s*輯團購到店/ }))
+    const field = screen.getByRole('spinbutton', { name: '用戶衰變週期' })
+    expect(field).toBeDisabled()
+    fireEvent.click(screen.getByRole('checkbox', { name: '覆寫用戶衰變週期' }))
+    fireEvent.change(field, { target: { value: '45' } })
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存團購到店/ }))
+    const confirm = await dialogOf('確認保存團購到店？')
+    fireEvent.click(confirm.getByRole('button', { name: /確認保存/ }))
+    await waitFor(() => expect(updateTagDecayPolicy).toHaveBeenCalledWith(3, { expectedRevision: 1, values: { userDecayDays: 45 } }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /編\s*輯團購到店/ })).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+    await waitFor(() => expect(fetchTagDecayPolicy).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByRole('spinbutton', { name: '用戶衰變週期' })).toHaveValue('45'))
+    fireEvent.click(screen.getByRole('button', { name: /編\s*輯團購到店/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '覆寫用戶衰變週期' }))
+    expect(screen.getByRole('spinbutton', { name: '用戶衰變週期' })).toHaveValue('14')
+  })
+
+  it('切换频道有未保存提醒，取消后保留草稿且不写 API', async () => {
+    await mount()
+    fireEvent.click(screen.getByRole('button', { name: /編\s*輯全局預設/ }))
+    fireEvent.change(screen.getByRole('spinbutton', { name: '用戶衰變週期' }), { target: { value: '28' } })
+    fireEvent.click(screen.getByRole('tab', { name: /超市百貨/ }))
+    const dialog = await dialogOf('放棄尚未保存的變更？')
+    expect(dialog.getByText(/全局預設有 1 項變更尚未保存/)).toBeInTheDocument()
+    fireEvent.click(dialog.getByRole('button', { name: '繼續編輯' }))
+    expect(screen.getByRole('spinbutton', { name: '用戶衰變週期' })).toHaveValue('28')
+    expect(updateTagDecayPolicy).not.toHaveBeenCalled()
   })
 
   it('衰变菜单用到的每个 i18n key 都已同时收录进 zh-TW 与 en', () => {

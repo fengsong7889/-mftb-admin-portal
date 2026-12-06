@@ -16,14 +16,15 @@ export default function SimilarTrialButton({ values, binding, columns, disabled 
   values: PrototypeValues; binding: PreviewBinding; columns?: 1 | 2; disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
-  const { policy } = useTagDecayPolicy()
+  const { policy, loadState } = useTagDecayPolicy()
   const { t } = useTranslation()
   return <>
-    <Button type="link" size="small" disabled={disabled} aria-label={t('recommend.similar.trial.aria', { defaultValue: '相似推薦試算' })} icon={<CalculatorOutlined aria-hidden />} onClick={() => setOpen(true)}>{t('recommend.similar.trial.button', { defaultValue: '試算' })}</Button>
+    <Button type="link" size="small" disabled={disabled || loadState !== 'ready'} aria-label={t('recommend.similar.trial.aria', { defaultValue: '相似推薦試算' })} icon={<CalculatorOutlined aria-hidden />} onClick={() => setOpen(true)}>{t('recommend.similar.trial.button', { defaultValue: '試算' })}</Button>
     <Modal open={open} title={t('recommend.similar.trial.aria', { defaultValue: '相似推薦試算' })} onCancel={() => setOpen(false)} footer={null} width={960} destroyOnClose>
       <ConfigProvider componentDisabled={false}>
-        {open && <div className="traffic-trial similar-prototype__trial-modal">
-          <p className="traffic-config__hint">{t('recommend.similar.trial.note', { defaultValue: `匿名示例，不產生標籤增量或真實曝光。共用全局衰變規則 V${policy.revision}；本例使用已生效標籤，不再重複衰變。` })}</p>
+        {open && loadState !== 'ready' && <p>{t('recommend.tagDecay.loadRequired')}</p>}
+        {open && loadState === 'ready' && <div className="traffic-trial similar-prototype__trial-modal">
+          <p className="traffic-config__hint">{t('recommend.similar.trial.note', { revision: policy.revision })}</p>
           <ReturnPreview key={policy.revision} values={values} binding={binding} columns={columns} />
         </div>}
       </ConfigProvider>

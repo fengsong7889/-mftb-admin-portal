@@ -24,9 +24,11 @@ interface PrdFormulaProps {
   /** 块级居中独行（display mode）；缺省 true */
   display?: boolean
   className?: string
+  readerBlockId?: string
+  searchHitId?: string
 }
 
-export default function PrdFormula({ latex, display = true, className }: PrdFormulaProps) {
+export default function PrdFormula({ latex, display = true, className, readerBlockId, searchHitId }: PrdFormulaProps) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = ref.current
@@ -45,6 +47,8 @@ export default function PrdFormula({ latex, display = true, className }: PrdForm
   return (
     <div
       ref={ref}
+      data-reader-block-id={readerBlockId}
+      data-search-hit={searchHitId}
       className={`prdr-formula${display ? ' is-display' : ''}${className ? ` ${className}` : ''}`}
     />
   )

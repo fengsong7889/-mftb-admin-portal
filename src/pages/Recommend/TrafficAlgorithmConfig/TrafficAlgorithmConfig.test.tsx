@@ -9,18 +9,22 @@ import useTrafficAlgorithmForm from './useTrafficAlgorithmForm'
 import { readTrafficParams, TRAFFIC_FIELD_NAMES, TRAFFIC_FIELDS, type TrafficFieldName } from './config'
 import { getTagDecayPolicy, saveTagDecayPolicy, TAG_DECAY_FIELDS } from '../TagDecaySettings/store'
 import type { AdAlgorithm } from '@/api/adPromotion'
+import { fetchTagDecayPolicy, updateTagDecayPolicy } from '@/api/tagDecay'
+import { clearSessionCaches } from '@/utils/sessionCaches'
+import { policyFixture } from '../TagDecaySettings/testFixtures'
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(), create: vi.fn(), update: vi.fn(), saved: vi.fn(), warn: vi.fn(),
   // 与真 i18next 对齐：除 defaultValue 外的选项当作插值变量，否则带 {{var}} 的文案（如衰变引用版本号）会原样输出。
   t: (key: string, opts?: Record<string, unknown>) => {
-    const text = typeof opts?.defaultValue === 'string' ? opts.defaultValue : key
+    const text = typeof opts?.defaultValue === 'string' ? opts.defaultValue : key === 'recommend.tagDecay.referenceLabel' ? '標籤衰變策略預覽 · V{{revision}}' : key
     return Object.entries(opts ?? {}).reduce((acc, [name, value]) =>
       (name === 'defaultValue' ? acc : acc.split(`{{${name}}}`).join(String(value))), text)
   },
 }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: mocks.t }), initReactI18next: { type: '3rdParty', init: () => {} } }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { username: 'traffic-test' } }) }))
+vi.mock('@/api/tagDecay', async original => ({ ...await original<typeof import('@/api/tagDecay')>(), fetchTagDecayPolicy: vi.fn(), updateTagDecayPolicy: vi.fn() }))
 vi.mock('antd', async importOriginal => ({
   ...await importOriginal<typeof import('antd')>(),
   message: { success: vi.fn(), error: vi.fn(), warning: mocks.warn },
@@ -77,6 +81,9 @@ const fixture = (params: Record<string, unknown> = {}): AdAlgorithm => ({
 
 beforeAll(async () => { await i18n.changeLanguage('zh-CN') })
 beforeEach(() => {
+  clearSessionCaches()
+  vi.mocked(fetchTagDecayPolicy).mockReset().mockResolvedValue(policyFixture())
+  vi.mocked(updateTagDecayPolicy).mockReset().mockResolvedValue({ ...policyFixture(), revision: 2, values: { ...policyFixture().values, merchantDecayDays: 12 } })
   mocks.fetch.mockReset().mockResolvedValue(fixture())
   mocks.create.mockReset().mockResolvedValue(fixture())
   mocks.update.mockReset().mockResolvedValue(fixture())
@@ -103,9 +110,9 @@ describe('投流配置交互与保存', () => {
     await waitFor(() => expect(screen.getByLabelText('投流配置概览')).toHaveTextContent('同店 2 小时 / 7 次'))
     // 衰变只引用全局来源，原有后端数据保留但没有可编辑控件。
     expect(screen.queryByRole('spinbutton', { name: '商家标签衰减周期' })).not.toBeInTheDocument()
-    expect(screen.getByLabelText('全局標籤衰變規則引用')).toBeInTheDocument()
+    expect(await screen.findByLabelText('全局標籤衰變規則引用')).toBeInTheDocument()
     const policy = getTagDecayPolicy('traffic-test')
-    act(() => saveTagDecayPolicy('traffic-test', { ...policy.values, merchantDecayDays: 12 }, policy.revision))
+    await act(async () => { await saveTagDecayPolicy('traffic-test', { ...policy.values, merchantDecayDays: 12 }, policy.revision) })
     expect(screen.getByLabelText('全局標籤衰變規則引用')).toHaveTextContent(`V${policy.revision + 1}`)
     fireEvent.click(heading)
     expect(view.form.getFieldValue('merchantDecayDays')).toBe(7)

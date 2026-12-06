@@ -656,8 +656,32 @@ export function seedData(): GanttData {
 
 /* ==================== 导出 CSV（Excel 可直接打开） ==================== */
 
-export function exportCsv(groups: GanttGroup[], data: GanttData): void {
-  const esc = (v: string | number): string => `"${String(v).replace(/"/g, '""')}"`
+/**
+ * 导出 CSV（Excel 可直接打开）。
+ *
+ * <p>关键：数值必须跟随屏幕当前的周期投影，不能一律取实时值——历史周期（如上周）
+ * 下页面展示的是服务端期末快照（periodProgress/periodState）与区间工时，而旧实现
+ * 导出的是今天的 progress、整段 taskHours 与当前 taskStatus，用户查看上周却导出一
+ * 份「今天的状态」，与周报口径对不上账。
+ * <p>文本单元格额外防公式注入：以 =,+,-,@,tab 开头的标题/备注会被 Excel 当公式求值，
+ * 前置一个单引号强制成文本（不影响数字列）。
+ */
+export function exportCsv(
+  groups: GanttGroup[],
+  data: GanttData,
+  view?: { rangeStart?: string | null; rangeEnd?: string | null; isPastView?: boolean },
+): void {
+  const esc = (v: string | number): string => {
+    let s = String(v)
+    if (/^[=+\-@\t]/.test(s)) s = `'${s}`
+    return `"${s.replace(/"/g, '""')}"`
+  }
+  const rangeActive = !!view?.rangeStart && !!view?.rangeEnd
+  const hoursOf = (t: GanttTask): number => (rangeActive
+    ? hoursInPeriod(t, view!.rangeStart!, view!.rangeEnd!, data)
+    : taskHours(t, data))
+  const progressOf = (t: GanttTask): number => periodProgressOfTask(t).value
+  const statusOf = (t: GanttTask): TaskStatus => (view?.isPastView ? periodStatusOfTask(t) : taskStatus(t))
   const lines: string[] = [
     [
       i18n.t('cpm.gantt.csv.colGroup', { defaultValue: '工作項' }),
@@ -673,8 +697,8 @@ export function exportCsv(groups: GanttGroup[], data: GanttData): void {
   groups.forEach(g => g.tasks.forEach(t => {
     lines.push([
       g.title, t.title, t.start ?? '', t.end ?? '',
-      taskHours(t, data), `${t.progress}%`,
-      TASK_STATUS_META[taskStatus(t)].label, noteToText(t.note),
+      hoursOf(t), `${progressOf(t)}%`,
+      TASK_STATUS_META[statusOf(t)].label, noteToText(t.note),
     ].map(esc).join(','))
   }))
   const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' })

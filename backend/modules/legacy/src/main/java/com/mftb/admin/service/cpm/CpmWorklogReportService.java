@@ -261,7 +261,7 @@ public class CpmWorklogReportService {
                     if (row.getStart().compareTo(key) > 0 || row.getEnd().compareTo(key) < 0) {
                         continue;
                     }
-                    hours += perDayHours(row, calendar, from, to);
+                    hours += perDayHours(row, calendar, from, to, cur);
                 }
             }
             CpmWorklogDto.ReportDayVO day = new CpmWorklogDto.ReportDayVO(key0(cur), hours, rest);
@@ -274,14 +274,17 @@ public class CpmWorklogReportService {
     }
 
     /**
-     * 一行落在某一天的工时：本期工时 ÷ 本期交集工作日，除不尽时把余数给首日。
+     * 一行落在某一天的工时：本期工时 ÷ 本期交集工作日，除不尽时把余数只给首个计入工作日。
      *
      * <p>余数不能丢也不四舍五入：逐日四舍五入后加起来会与顶部总工时差 1h，
      * 而那种差值永远需要有人来解释。首日多一分，两边就永远相等。
+     * <p>余数只能落一天：把它 `base + 余` 摊到每一个工作日会让逐日合计 = 天数×base + 天数×余，
+     * 远超本期总工时（10h 摊 3 个工作日曾被算成 4+4+4=12h）。只有首日吃余数，
+     * 其余日取 base，合计才恒等于 row.getHours()。
      * <p>交集工作日为 0（区间内全是休息日）时归零：宁可不摊，也不除出 Infinity 或堆到区间外。
      */
     private int perDayHours(CpmWorklogDto.ReportRowVO row, CpmWorkdays.Ledger calendar,
-                            LocalDate from, LocalDate to) {
+                            LocalDate from, LocalDate to, LocalDate cur) {
         if (row.getHours() <= 0) {
             return 0;
         }
@@ -292,7 +295,19 @@ public class CpmWorklogReportService {
             return 0;
         }
         int base = (int) (row.getHours() / days);
-        return base + (int) (row.getHours() % days);
+        int remainder = (int) (row.getHours() % days);
+        LocalDate first = firstWorkday(calendar, start, end);
+        return (first != null && first.equals(cur)) ? base + remainder : base;
+    }
+
+    /** 区间内第一个计入工时的工作日；用于承接均摊除不尽的余数（区间内无工作日返回 null）。 */
+    private static LocalDate firstWorkday(CpmWorkdays.Ledger calendar, LocalDate start, LocalDate end) {
+        for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
+            if (!calendar.isRestDay(d)) {
+                return d;
+            }
+        }
+        return null;
     }
 
     private static LocalDate maxDate(LocalDate a, LocalDate b) {

@@ -133,6 +133,8 @@ public final class CpmWorklogDto {
         private String sourceType;
         private String sourceRef;
         private Integer rdmSyncEnabled;
+        /** RDM 回写状态（仅任务级来源 rdm_task 有值）：与条目侧共用 {@code CpmRdmSyncService.viewOf}，台账徽标据此渲染。 */
+        private CpmDto.RdmSyncVO rdmSync;
     }
 
     @Data
@@ -270,6 +272,50 @@ public final class CpmWorklogDto {
         /** 来源对象主键（字符串形状落 source_ref）；重复导入由条目唯一键裁决 */
         @Size(max = 64)
         private String sourceRef;
+    }
+
+    /* ==================== 批量操作 ==================== */
+
+    /** 批量操作的单项：只传 id，归属/版本由服务端逐项复核（表单不出现任何身份字段）。 */
+    @Data
+    public static class BatchItemForm {
+        @NotNull
+        private Long id;
+    }
+
+    /**
+     * 批量操作表单。
+     *
+     * <p>action 白名单：complete（进度→100）/ restore（恢复取消态）/ followUp / inserted / delete。
+     * 幂等与并发：逐项复用单条 @Transactional 入口，各自走条目版本乐观锁；
+     * 重放 complete 对已是 100 的行是 no-op，冲突项逐项回报失败而不影响其它项。
+     */
+    @Data
+    public static class BatchForm {
+        @NotBlank
+        @Size(max = 32)
+        private String action;
+        @NotNull
+        private List<BatchItemForm> items = new ArrayList<>();
+        /** followUp/inserted 的目标值；缺省 true（标记），false=取消标记 */
+        private Boolean value;
+    }
+
+    @Data
+    public static class BatchItemResultVO {
+        private long id;
+        private boolean ok;
+        /** 失败原因（可直接展示）；成功为 null */
+        private String error;
+        /** 成功时回传最新任务；delete 无返回体 */
+        private TaskVO task;
+    }
+
+    @Data
+    public static class BatchResultVO {
+        private int success;
+        private int failed;
+        private List<BatchItemResultVO> results = new ArrayList<>();
     }
 
     /** 日历登记：type 传 null 表示恢复该天默认口径（周末休/工作日班） */

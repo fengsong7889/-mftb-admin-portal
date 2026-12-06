@@ -128,6 +128,10 @@ function toTask(t: TaskDTO): GanttTask {
     hours: t.hours,
     workdays: t.workdays,
     cancelled: t.cancelled ?? false,
+    // RDM 回写徽标的显示条件是 task.sourceType === 'rdm_task'，sourceType/sourceRef 不映射→徽标永远不出；
+    // rdmSync 已带，但来源标记同样必须回传，与后端 TaskVO 字段对齐
+    sourceType: t.sourceType ?? null,
+    sourceRef: t.sourceRef ?? null,
     rdmSync: t.rdmSync ?? null,
   }
 }
@@ -322,6 +326,23 @@ export function restoreTask(id: number): Promise<void> {
 /** 恢复取消态（与软删 restoreTask 分开）：清 cancelled/cancel_reason，status 按进度重算 */
 export function restoreTaskState(id: number): Promise<TaskDTO> {
   return request.post<unknown, TaskDTO>(`/cpm/worklog/tasks/${id}/restore-state`)
+}
+
+/** 批量动作白名单（与后端 CpmWorklogBatchService.ACTIONS 逐字一致） */
+export type BatchAction = 'complete' | 'restore' | 'followUp' | 'inserted' | 'delete'
+export interface BatchItemResult { id: number; ok: boolean; error?: string | null; task?: TaskDTO | null }
+export interface BatchResult { success: number; failed: number; results: BatchItemResult[] }
+
+/**
+ * 批量操作：服务端逐项复用单条入口并逐项回报成败（不整批抛错）。
+ * 失败项的 error 可直接展示；成功项的 task 是最新行（delete 无返回体）。
+ */
+export function batchTasks(action: BatchAction, ids: number[], value?: boolean): Promise<BatchResult> {
+  return request.post<unknown, BatchResult>('/cpm/worklog/tasks/batch', {
+    action,
+    items: ids.map(id => ({ id })),
+    ...(value === undefined ? {} : { value }),
+  })
 }
 
 /** 日历登记：type 传 null 表示恢复该天默认口径 */

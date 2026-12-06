@@ -17,10 +17,10 @@ import { RANK_TIE_BREAK_OPTIONS, TRAFFIC_FIELDS, rankField, trafficOptionKey, tr
 import { computeCoverage, decayState, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, normalizeRank, rankScore, tieBreakOrder, type RankNorms, type TagScore, type TrialMerchant, type RankInput, type Neighbor } from './trialCalcMath'
 
 /** 试算触发按钮：只读态父 Form disabled 会连带禁用按钮，试算必须保留可用（对齐自然流量面板）。 */
-function TrialTrigger({ aria, onClick }: { aria: string; onClick: () => void }) {
+function TrialTrigger({ aria, onClick, label = '试算' }: { aria: string; onClick: () => void; label?: string }) {
   return (
     <Button type="link" size="small" disabled={false} aria-label={aria} icon={<CalculatorOutlined aria-hidden />} onClick={onClick}>
-      试算
+      {label}
     </Button>
   )
 }
@@ -80,18 +80,21 @@ export function CoverageTrial({ values }: { values: Partial<TrafficAlgorithmValu
 
 /** 衰减试算：对齐自然流量计分面板的宽敞弹层（760 居中 + 模块分区 + 快捷案例 + 统一宽输入）。
  * 选商家/用户侧读当前全局配置，输入初始分/经过天数/闲置天数即时重算；只读态仍可用。 */
-const DECAY_CASES = [
-  { name: '新商家・7 天', side: 'merchant' as const, initial: 12, elapsed: 7, idle: 0 },
-  { name: '復購用戶・30 天', side: 'user' as const, initial: 40, elapsed: 30, idle: 2 },
-  { name: '閒置清理邊界', side: 'merchant' as const, initial: 12, elapsed: 30, idle: 30 },
-]
-export function DecayTrial({ values }: { values: Partial<TrafficAlgorithmValues> }) {
+export function DecayTrial({ values, scopeLabel, showQualification = true }: {
+  values: Partial<TrafficAlgorithmValues>; scopeLabel?: string; showQualification?: boolean
+}) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [side, setSide] = useState<'merchant' | 'user'>('merchant')
   const [initial, setInitial] = useState(12)
   const [elapsed, setElapsed] = useState(30)
   const [idleDays, setIdleDays] = useState(0)
+  const policyName = scopeLabel ?? t('recommend.tagDecay.scopeGlobal')
+  const cases = [
+    { name: t('recommend.tagDecay.trial.newMerchant'), side: 'merchant' as const, initial: 12, elapsed: 7, idle: 0 },
+    { name: t('recommend.tagDecay.trial.repeatUser'), side: 'user' as const, initial: 40, elapsed: 30, idle: 2 },
+    { name: t('recommend.tagDecay.trial.idleBoundary'), side: 'merchant' as const, initial: 12, elapsed: 30, idle: 30 },
+  ]
   const decayDays = (side === 'merchant' ? values.merchantDecayDays : values.userDecayDays) ?? 7
   const decayPoints = (side === 'merchant' ? values.merchantDecayPoints : values.userDecayPoints) ?? 1
   const clearDays = (side === 'merchant' ? values.merchantTagIdleClearDays : values.userTagIdleClearDays) ?? null
@@ -103,38 +106,39 @@ export function DecayTrial({ values }: { values: Partial<TrafficAlgorithmValues>
   )
   return (
     <>
-      <TrialTrigger aria="衰减试算" onClick={() => setOpen(true)} />
-      <TrialModal open={open} onClose={() => setOpen(false)} title="标签有效分衰减试算" width={760} centered maxHeight="70vh"
-        footer={<Space><Button onClick={reset}>重置試算</Button><Button onClick={() => setOpen(false)}>關閉</Button></Space>}>
-        <AlgorithmSection title="試算輸入" icon={<CalculatorOutlined />} tone="info">
+      <TrialTrigger aria={t('recommend.tagDecay.trial.aria')} label={t('recommend.similar.trial.button')} onClick={() => setOpen(true)} />
+      <TrialModal open={open} onClose={() => setOpen(false)} title={t('recommend.tagDecay.trial.title', { name: policyName })} width={760} centered maxHeight="70vh"
+        footer={<Space><Button onClick={reset}>{t('recommend.tagDecay.trial.reset')}</Button><Button onClick={() => setOpen(false)}>{t('recommend.tagDecay.trial.close')}</Button></Space>}>
+        <AlgorithmSection title={t('recommend.tagDecay.trial.input')} icon={<CalculatorOutlined />} tone="info">
           <div className="decay-trial-grid">
-            {field('側', <Select value={side} onChange={setSide} options={[{ label: t('recommend.trafficCfg.merchant', { defaultValue: '商家' }), value: 'merchant' }, { label: t('recommend.trafficCfg.user', { defaultValue: '用户' }), value: 'user' }]} />)}
-            {field('初始分', <InputNumber aria-label="初始分" value={initial} min={0} max={1000} addonAfter={t(trafficUnitKey('分'), { defaultValue: '分' })} onChange={v => setInitial(typeof v === 'number' ? v : 0)} />)}
-            {field('經過天數 t', <InputNumber aria-label="經過天數 t" value={elapsed} min={0} max={365} addonAfter={t(trafficUnitKey('天'), { defaultValue: '天' })} onChange={v => setElapsed(typeof v === 'number' ? v : 0)} />)}
-            {field('距最後有效訂單新增', <InputNumber aria-label="距最後有效訂單新增" value={idleDays} min={0} max={365} addonAfter="天" onChange={v => setIdleDays(typeof v === 'number' ? v : 0)} />)}
+            {field(t('recommend.tagDecay.trial.side'), <Select value={side} onChange={setSide} options={[{ label: t('recommend.trafficCfg.merchant', { defaultValue: '商家' }), value: 'merchant' }, { label: t('recommend.trafficCfg.user', { defaultValue: '用户' }), value: 'user' }]} />)}
+            {field(t('recommend.tagDecay.trial.initial'), <InputNumber aria-label={t('recommend.tagDecay.trial.initial')} value={initial} min={0} max={1000} suffix={<span className="traffic-config__unit">{t(trafficUnitKey('分'), { defaultValue: '分' })}</span>} onChange={v => setInitial(typeof v === 'number' ? v : 0)} />)}
+            {field(t('recommend.tagDecay.trial.elapsed'), <InputNumber aria-label={t('recommend.tagDecay.trial.elapsed')} value={elapsed} min={0} max={365} suffix={<span className="traffic-config__unit">{t(trafficUnitKey('天'), { defaultValue: '天' })}</span>} onChange={v => setElapsed(typeof v === 'number' ? v : 0)} />)}
+            {field(t('recommend.tagDecay.trial.idle'), <InputNumber aria-label={t('recommend.tagDecay.trial.idle')} value={idleDays} min={0} max={365} suffix={<span className="traffic-config__unit">{t('recommend.dayUnit')}</span>} onChange={v => setIdleDays(typeof v === 'number' ? v : 0)} />)}
           </div>
-          <p className="decay-trial-hint">讀取當前全局配置：每 {decayDays} 天減 {decayPoints} 分；閒置清理天數：{clearDays ?? '不啟用'}。</p>
+          <p className="decay-trial-hint">{t('recommend.tagDecay.trial.scope', { name: policyName, days: decayDays, points: decayPoints, clearDays: clearDays ?? t('recommend.tagDecay.noCleanup') })}</p>
           <div className="decay-trial-cases">
-            {DECAY_CASES.map(c => <Button key={c.name} size="small" aria-label={c.name}
+            {cases.map(c => <Button key={c.name} size="small" aria-label={c.name}
               onClick={() => { setSide(c.side); setInitial(c.initial); setElapsed(c.elapsed); setIdleDays(c.idle) }}>{c.name}</Button>)}
           </div>
         </AlgorithmSection>
-        <AlgorithmSection title="衰減推演" icon={<LineChartOutlined />} tone="strategy">
+        <AlgorithmSection title={t('recommend.tagDecay.trial.result')} icon={<LineChartOutlined />} tone="strategy">
           <div className="decay-trial-calc">
-            <div className="traffic-trial__formula">score = max(0, {initial} − {steps} × {decayPoints})；{expired ? `闲置达到 ${clearDays} 天，清零后` : '周期衰减后'}有效分 = {score}</div>
+            <div className="traffic-trial__formula">score = max(0, {initial} − {steps} × {decayPoints})；{expired ? t('recommend.tagDecay.trial.afterIdle', { days: clearDays }) : t('recommend.tagDecay.trial.afterDecay')} {t('recommend.tagDecay.trial.effective')} = {score}</div>
             <div className="traffic-trial__result">
-              <span className={`organic-score-value ${qualified ? 'organic-score-value--bonus' : 'organic-score-value--disabled'}`}>
-                <span className="organic-score-value__badge">有效分</span>
+              <span className={`organic-score-value ${(showQualification ? qualified : score > 0) ? 'organic-score-value--bonus' : 'organic-score-value--disabled'}`}>
+                <span className="organic-score-value__badge">{t('recommend.tagDecay.trial.effective')}</span>
                 <span className="organic-score-value__number">{score}</span>
               </span>
-              <Tag color={qualified ? 'success' : 'default'}>{expired ? '无新增到期，退出有效标签' : score === 0 ? '已归零，不参与匹配' : qualified ? '仍达到偏好门槛' : '有正分，但未达偏好门槛'}</Tag>
+              <Tag color={(showQualification ? qualified : score > 0) ? 'success' : 'default'}>{expired ? t('recommend.tagDecay.trial.expired') : score === 0 ? t('recommend.tagDecay.trial.zero') : !showQualification ? t('recommend.tagDecay.trial.positive') : qualified ? t('recommend.tagDecay.trial.qualified') : t('recommend.tagDecay.trial.below')}</Tag>
             </div>
-            <p className="traffic-trial__note">偏好门槛：{minimum} 分；达到门槛才进入标签匹配候选。</p>
+            <p className="traffic-trial__note">{showQualification ? t('recommend.tagDecay.trial.threshold', { minimum }) : t('recommend.tagDecay.trial.noThreshold')}</p>
           </div>
         </AlgorithmSection>
-        <AlgorithmSection title="口徑說明" icon={<QuestionCircleOutlined />} tone="info">
-          <p className="algorithm-form__hint">有效分 = max(0, 初始分 − floor(經過天數 / 週期) × 每次減分)；閒置達清理天數則清零退出有效標籤。</p>
-          <p className="algorithm-form__hint">闲置计时不因定时衰减重置；清理只影响推荐有效分，不删除原始订单历史。清理天数：{clearDays ?? '不启用'}。</p>
+        <AlgorithmSection title={t('recommend.tagDecay.trial.notes')} icon={<QuestionCircleOutlined />} tone="info">
+          <p className="algorithm-form__hint">{t('recommend.tagDecay.trial.formula')}</p>
+          <p className="algorithm-form__hint">{t('recommend.tagDecay.trial.idleNote', { days: clearDays ?? t('recommend.tagDecay.noCleanup') })}</p>
+          <p className="algorithm-form__hint">{t('recommend.tagDecay.trial.boundary')}</p>
         </AlgorithmSection>
       </TrialModal>
     </>

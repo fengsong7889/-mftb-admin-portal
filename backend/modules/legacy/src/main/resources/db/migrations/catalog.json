@@ -3,6 +3,18 @@
   "comment": "运行时数据库迁移登记表：唯一登记在启动期被自动执行的迁移。backend/sql/ 下的历史脚本为参考文档，不在此表者不参与自动执行。执行阶段与顺序由 SchemaPhase 决定，同阶段内按 dependencies 排序。",
   "migrations": [
     {
+      "versionKey": "adpromo:tag-decay-policy-v1.0",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adTagDecaySchema",
+      "status": "ACTIVE",
+      "dependencies": ["core:schema-v10"],
+      "scriptFiles": ["366_ad_tag_decay_policy.sql"],
+      "author": "fengsong7889",
+      "comment": "标签策略中心：全局默认与三个业务频道差量覆盖，当前版本及不可变历史两表。命名锁内建表、补空种子及后置校验；已有配置不覆盖。每次启动检查列、主键、FK/CHECK 与当前版本快照一致。仅配置管理，不伪造消费者订单或线上画像接入；回滚应用保留两表与历史，配置回退通过预期版本校验生成新版本。"
+    },
+    {
       "versionKey": "core:schema-v10",
       "module": "core",
       "phase": "BASE_STRUCTURE",
@@ -2402,6 +2414,26 @@
       "intent": "需求文档库（书架式 PRD）十表：分類頁簽字典/產品線/版本正文/批注/點讚/回覆/快照資產/閱讀進度/閱讀偏好/追加式審計",
       "author": "Qoder",
       "comment": "契约由 DocPrdBookSchema 从 351 脚本切片派生（与 298/350 同构）；正文以 sections 树入 JSON 列（行内格式与列表行是按 block.text 偏移锚定的区间数组，拆表会破坏批注与 diff）；图片只存本站资产引用，禁 dataURL 与外链；软删用 deleted_at 哨兵并入唯一键以允许删除后重建同号。本键取代已 RETIRED 的 doc:ad-prd-v1.0（属不同表域，故用新键而非 SUPERSEDED 链）。"
+    },
+    {
+      "versionKey": "doc:prd-reader-v1.0",
+      "module": "doc",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "docSchemaMigrationInitializer",
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "362_prd_favorite_bookmark.sql",
+        "363_prd_search_index.sql",
+        "364_prd_annotation_resolved.sql",
+        "365_prd_progress_anchor.sql"
+      ],
+      "dependencies": [
+        "doc:prd-book-v1.0"
+      ],
+      "intent": "需求文档阅读工具：收藏、书签、ngram 搜索索引三表，批注解决状态四列与阅读进度锚点两列",
+      "author": "Qoder",
+      "comment": "DocPrdReaderSchema 从随包脚本派生 DDL 与契约；补列先查 INFORMATION_SCHEMA，失败抛出。applyOnce(task,verify) 校验全部列、外键、索引后才记账，已记账环境仍幂等补缺并复验。依赖 MySQL ngram，不支持时拒绝就绪而非移除索引降级。回滚只回退应用代码，保留新增表列与用户数据，不整脚本重放 ALTER。"
     },
     {
       "versionKey": "doc:prd-seed-v1.0",

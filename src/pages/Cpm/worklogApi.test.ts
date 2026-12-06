@@ -7,7 +7,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import request from '@/api/request'
-import { fetchCpmEmployeeOptions, fetchEmployeeLedger, toWorkReport, type ReportDTO } from './worklogApi'
+import { fetchCpmEmployeeOptions, fetchEmployeeLedger, fetchLedger, toWorkReport, type ReportDTO } from './worklogApi'
 
 vi.mock('@/api/request', () => ({ default: { get: vi.fn() } }))
 
@@ -52,5 +52,25 @@ describe('服务端汇报 DTO 适配', () => {
 
     expect(request.get).toHaveBeenCalledWith('/cpm/worklog/employees', { params: { keyword: '張三' } })
     expect(rows).toEqual([{ id: 7, name: '張三', empId: 'MF00007' }])
+  })
+
+  it('台账把 sourceType/sourceRef/rdmSync 映射进 GanttTask（RDM 徽标靠 sourceType===rdm_task 才渲染）', async () => {
+    vi.mocked(request.get).mockResolvedValueOnce({
+      groups: [{ id: 1, title: '工作項', hue: 0, sortOrder: 0, tasks: [{
+        id: 5, title: '回写任务', start: '2026-11-23', end: '2026-11-25', progress: 60,
+        hours: 24, periodHours: 24, workdays: 3, state: 'doing',
+        sourceType: 'rdm_task', sourceRef: '777',
+        rdmSync: { enabled: true, state: 'success', taskId: 777, rdmProgress: 60 },
+      }] }],
+      holidays: [], makeups: [], compOffs: [], leaves: [],
+      loadedTaskCount: 1, matchingTaskCount: 1, truncated: false, hasEarlierArchive: false, earlierArchiveCount: 0,
+    })
+
+    const res = await fetchLedger({})
+    const task = res.data.groups[0].tasks[0]
+
+    expect(task.sourceType).toBe('rdm_task')
+    expect(task.sourceRef).toBe('777')
+    expect(task.rdmSync?.state).toBe('success')
   })
 })

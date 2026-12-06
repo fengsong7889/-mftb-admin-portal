@@ -29,7 +29,9 @@ import com.mftb.admin.common.Result;
 import com.mftb.admin.service.doc.DocPrdAnnotationService;
 import com.mftb.admin.service.doc.DocPrdAssetService;
 import com.mftb.admin.service.doc.DocPrdBookService;
+import com.mftb.admin.service.doc.DocPrdFavoriteService;
 import com.mftb.admin.service.doc.DocPrdReadingService;
+import com.mftb.admin.service.doc.DocPrdSearchService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -66,6 +68,8 @@ public class DocPrdBookController {
     private final DocPrdAnnotationService annotations;
     private final DocPrdAssetService assets;
     private final DocPrdReadingService reading;
+    private final DocPrdFavoriteService favorites;
+    private final DocPrdSearchService search;
 
     /* ── 分類頁簽字典（書架頁簽與空間管理共用同一字典） ── */
 
@@ -219,6 +223,16 @@ public class DocPrdBookController {
         return Result.success(annotations.reply(id, body));
     }
 
+    @PutMapping("/annotations/{id}/resolve")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "解決/重開批注（作者或edit權限者，并發版本控制）")
+    public Result<Void> resolveAnnotation(@PathVariable long id, @RequestBody Map<String, Object> body) {
+        boolean resolved = Boolean.TRUE.equals(body.get("resolved"));
+        int version = body.get("stateVersion") instanceof Number n ? n.intValue() : 0;
+        annotations.resolve(id, resolved, version);
+        return Result.success(null);
+    }
+
     /* ── 圖片資產 ── */
 
     @PostMapping("/assets")
@@ -287,5 +301,54 @@ public class DocPrdBookController {
     @Operation(summary = "保存單頁/雙頁視圖偏好")
     public Result<ReadingPrefs> savePrefs(@RequestBody Map<String, String> body) {
         return Result.success(reading.savePrefs(body.get("viewMode")));
+    }
+
+    /* ── 收藏與書籤 ── */
+
+    @GetMapping("/favorites")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "使用者收藏清單")
+    public Result<List<Map<String, Object>>> listFavorites() {
+        return Result.success(favorites.listFavorites());
+    }
+
+    @PostMapping("/favorites/toggle")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "收藏/取消收藏產品線")
+    public Result<Void> toggleFavorite(@RequestBody Map<String, String> body) {
+        favorites.toggleFavorite(body.get("productKey"));
+        return Result.success(null);
+    }
+
+    @GetMapping("/versions/{versionKey}/bookmarks")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "指定版本的書籤列表")
+    public Result<List<Map<String, Object>>> listBookmarks(@PathVariable String versionKey) {
+        return Result.success(favorites.listBookmarks(versionKey));
+    }
+
+    @PostMapping("/versions/{versionKey}/bookmarks")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "新增書籤")
+    public Result<Map<String, Long>> addBookmark(@PathVariable String versionKey, @RequestBody Map<String, String> body) {
+        long id = favorites.addBookmark(versionKey, body.get("anchorJson"), body.get("label"));
+        return Result.success(Map.of("id", id));
+    }
+
+    @DeleteMapping("/bookmarks/{id}")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "刪除書籤")
+    public Result<Void> deleteBookmark(@PathVariable long id) {
+        favorites.deleteBookmark(id);
+        return Result.success(null);
+    }
+
+    /* ── 跨文檔搜尋 ── */
+
+    @PostMapping("/search")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "跨文檔 PRD 搜尋（权限先过滤再计数）")
+    public Result<DocPrdSearchService.SearchResponse> crossSearch(@RequestBody DocPrdSearchService.SearchRequest body) {
+        return Result.success(search.search(body));
     }
 }

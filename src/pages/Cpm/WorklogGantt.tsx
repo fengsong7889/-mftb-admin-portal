@@ -7,7 +7,7 @@
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Alert, Button, DatePicker, Dropdown, Form, Input, InputNumber, Modal, Popover, Segmented, Select, Slider, Switch, Tag, Tooltip, message, type MenuProps } from 'antd'
+import { Alert, Button, Checkbox, DatePicker, Dropdown, Form, Input, InputNumber, Modal, Popover, Segmented, Select, Slider, Switch, Tag, Tooltip, message, type MenuProps } from 'antd'
 import {
   AimOutlined, CalendarOutlined, CaretDownOutlined, CaretUpOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseCircleOutlined, DashboardOutlined,
   DeleteOutlined, DownloadOutlined, EditOutlined, FieldTimeOutlined, FileExcelOutlined, FileImageOutlined,
@@ -33,9 +33,10 @@ import {
   deleteTask as apiDeleteTask, fetchLedger, fetchTaskHistory, importLocalLedger, isVirtualGroup,
   reorderGroups as apiReorderGroups,
   restoreGroup as apiRestoreGroup, restoreTask as apiRestoreTask, restoreTaskState as apiRestoreState, toImportPayload,
-  updateGroup as apiUpdateGroup, updateTask as apiUpdateTask, type LedgerCapacityMeta, type LedgerQuery, type LedgerResult,
+  updateGroup as apiUpdateGroup, updateTask as apiUpdateTask, batchTasks as apiBatchTasks, type BatchAction, type LedgerCapacityMeta, type LedgerQuery, type LedgerResult,
 } from './worklogApi'
 import WorklogArchiveDrawer from './WorklogArchiveDrawer'
+import WorklogCalendar from './WorklogCalendar'
 import { doneAtOf } from './worklogReport'
 import { noteToDisplayHtml, noteToText, sanitizeNoteHtml } from './noteRich'
 // 日视图并入后的三项能力：它们都打在 biz_cpm_item 同一张表上，不是另一套数据
@@ -124,10 +125,18 @@ interface WorklogGanttProps {
   emptyState?: ReactNode
   /** 管理者台账注入受权限校验的读取函数；与 dataOverride 二选一 */
   loadLedger?: (query: LedgerQuery) => Promise<LedgerResult>
+  /** 是否拥有写动作（cpm-my:edit）。默认 true 以保持既有直接挂载/只读预览调用方不破；
+   *  个人台账页由 MyWorklog 传入真实授权，缺 edit 时退化为只读展示（后端仍独立裁决）。 */
+  canEdit?: boolean
+  /** 是否拥有 AI 整理动作（cpm-my:ai_cpm）：仅在可写时才可能生效，与后端 edit+ai_cpm 成对口径一致。 */
+  canAi?: boolean
 }
 
-export default function WorklogGantt({ readOnly = false, dataOverride, leadingFilter, hideFilters = false, emptyState, loadLedger }: WorklogGanttProps) {
+export default function WorklogGantt({ readOnly = false, dataOverride, leadingFilter, hideFilters = false, emptyState, loadLedger, canEdit = true, canAi = true }: WorklogGanttProps) {
   const { t } = useTranslation()
+  // 写向 UI（新增/编辑/拖拽/导入/AI）的总开关：只读视图或无 edit 授权都进只读态；
+  // 数据读取与更早归档等只读能力仍按 readOnly 判定，避免 view-only 个人用户连自己的台账都读不到。
+  const viewOnly = readOnly || !canEdit
   const [data, setData] = useState<GanttData>(dataOverride ?? EMPTY_LEDGER)
   const [loading, setLoading] = useState(!dataOverride)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -143,7 +152,7 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
   const [showWeekends, setShowWeekends] = useState(true)
   const [colW, setColW] = useState(34)
   const [collapsed, setCollapsed] = useState(false)
-  const [viewMode, setViewMode] = useState<'gantt' | 'list'>('gantt')
+  const [viewMode, setViewMode] = useState<'gantt' | 'list' | 'calendar'>('gantt')
   const [timePreset, setTimePreset] = useState<'lastWeek' | 'week' | 'lastMonth' | 'month' | 'all' | 'custom'>('week')
   const [customRange, setCustomRange] = useState<[dayjs.Dayjs | null, dayjs.Dayjs | null] | null>(null)
   const [periodOffset, setPeriodOffset] = useState(0)
@@ -179,6 +188,9 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
     loadedTaskCount: 0, matchingTaskCount: 0, truncated: false, hasEarlierArchive: false, earlierArchiveCount: 0,
   })
   const [archiveOpen, setArchiveOpen] = useState(false)
+  /** 批量选择：存 task id（字符串，与行 key 同源）；批量提交成功后清空 */
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [batchBusy, setBatchBusy] = useState(false)
   const [historyCache, setHistoryCache] = useState<Record<string, { history: { at: string; progress: number }[]; truncated: boolean }>>({})
   const [historyLoading, setHistoryLoading] = useState<Record<string, boolean>>({})
   const historyCacheRef = useRef<Record<string, { history: { at: string; progress: number }[]; truncated: boolean }>>({})
@@ -274,7 +286,8 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
 
   /* ---------- 冻结左栏分档：拿实测容器宽度给时间轴让位（判据与降级顺序见 leftFitClass）---------- */
   const fitClass = useMemo(
-    () => leftFitClass({ viewMode, collapsed, paneClientW, dayCount: visibleDays.length, dayFloorW: GANTT_DAY_MIN_W }),
+    // 月历态不渲染台账表体，分档按列表态算（leftFitClass 只认 gantt/list）
+    () => leftFitClass({ viewMode: viewMode === 'calendar' ? 'list' : viewMode, collapsed, paneClientW, dayCount: visibleDays.length, dayFloorW: GANTT_DAY_MIN_W }),
     [viewMode, collapsed, paneClientW, visibleDays.length],
   )
 
@@ -333,13 +346,23 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
   }), [rangeStartStr, rangeEndStr, keyword, statusFilter, planFilter, groupFilter])
 
   /* ---------- 读取：服务端台账是唯一真源；只读预览由 dataOverride 注入 ---------- */
+  /**
+   * 请求序号：只让「最新一次 reload」的结果落 state。
+   *
+   * <p>切换周期/筛选会连续触发 reload，慢的先回会把快的盖掉，出现「筛的是本周、
+   * 数据却是上周」。用递增序号在回包处比对即可，绝不用 effect cleanup 翻 cancelled——
+   * StrictMode 下 setup→cleanup→setup 会把唯一那次真实请求的结果一起丢弃（面板永久 loading）。
+   */
+  const reqSeqRef = useRef(0)
   const reload = useCallback(async () => {
     if (dataOverride || (readOnly && !loadLedger)) {
       setLoading(false)
       return
     }
+    const seq = ++reqSeqRef.current
     try {
       const res = loadLedger ? await loadLedger(ledgerQuery) : await fetchLedger(ledgerQuery)
+      if (seq !== reqSeqRef.current) return
       setData(res.data)
       const loaded = res.loadedTaskCount ?? res.data.groups.reduce((sum, g) => sum + g.tasks.length, 0)
       setCapacity({
@@ -361,9 +384,10 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
         }
       }
     } catch (e) {
+      if (seq !== reqSeqRef.current) return
       setLoadError(e instanceof Error ? e.message : t('cpm.gantt.loadFailed', { defaultValue: '台账載入失敗' }))
     } finally {
-      setLoading(false)
+      if (seq === reqSeqRef.current) setLoading(false)
     }
   }, [ledgerQuery, t, readOnly, dataOverride, loadLedger])
 
@@ -498,6 +522,14 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
       onOk: () => { setTimePreset('all'); setPeriodOffset(0) },
     })
   }
+  /**
+   * AI 整理/关联导入落的新记录默认无排期（只带 workDate，不带计划起止），
+   * 在周期档下会被时间筛选过滤掉。写完给一句提示，复用 offerLocateHidden 已登记的
+   * 同一句口径文案，不新增 i18n key；不静默给记录编造排期。
+   */
+  const notifyUnscheduledHidden = useCallback(() => {
+    if (timeRange) message.info(t('cpm.gantt.locate.desc', { defaultValue: '新任務還沒有排期，當前週期篩選不到它；切到「全部」就能改名與排期。' }))
+  }, [timeRange, t])
   const addGroup = () => {
     if (readOnly) return
     void (async () => {
@@ -817,6 +849,51 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
     patchTask(gid, tid, { start: key, end: key })
   }, [patchTask, readOnly])
   const reloadLedger = useCallback(async () => { await reloadRef.current() }, [])
+  const toggleSelect = useCallback((id: string) => {
+    setSelected(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
+  /**
+   * 批量操作：确认后一次提交，服务端逐项复用单条入口并逐项回报成败。
+   * 不整批抛错——个别失败（如已取消不可编辑/版本冲突/RDM 拒写）只影响那一条。
+   */
+  const runBatch = useCallback((action: BatchAction, value?: boolean) => {
+    if (viewOnly) return
+    const ids = [...selected].map(Number).filter(n => Number.isFinite(n))
+    if (ids.length === 0) return
+    Modal.confirm({
+      title: t('cpm.gantt.batch.confirmTitle', { count: ids.length, defaultValue: '確定對選中的 {{count}} 條執行批量操作？' }),
+      className: 'custom-confirm-modal',
+      icon: <span className="confirm-icon-wrapper"><span className="confirm-icon-text">!</span></span>,
+      content: <p>{t('cpm.gantt.batch.confirmDesc', { defaultValue: '逐條處理：個別條目失敗不影響其它條目，失敗原因會逐條列出。' })}</p>,
+      okText: t('common.confirm', { defaultValue: '確認' }),
+      cancelText: t('common.cancel', { defaultValue: '取消' }),
+      okButtonProps: action === 'delete' ? { danger: true } : undefined,
+      onOk: async () => {
+        setBatchBusy(true)
+        try {
+          const res = await apiBatchTasks(action, ids, value)
+          const firstError = res.results.find(r => !r.ok)?.error
+          if (res.failed > 0) {
+            message.warning(t('cpm.gantt.batch.partial', {
+              success: res.success, failed: res.failed, reason: firstError ?? '',
+              defaultValue: '成功 {{success}} 條，失敗 {{failed}} 條（{{reason}}）',
+            }))
+          } else {
+            message.success(t('cpm.gantt.batch.done', { success: res.success, defaultValue: '已完成 {{success}} 條' }))
+          }
+          setSelected(new Set())
+          await reloadRef.current()
+        } finally {
+          setBatchBusy(false)
+        }
+      },
+    })
+  }, [viewOnly, selected, t])
   const loadTaskHistory = useCallback(async (tid: string) => {
     if (readOnly) return
     if (historyCacheRef.current[tid] || historyLoading[tid]) return
@@ -918,7 +995,8 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
 
   const runExport = async (kind: DocumentExportKind | 'csv') => {
     if (kind === 'csv') {
-      exportCsv(filteredGroups, data)
+      // 传入当前周期上下文，让 CSV 的进度/状态/工时与屏幕同一投影（历史周期不再导出今天的实时值）
+      exportCsv(filteredGroups, data, { rangeStart: rangeStartStr, rangeEnd: rangeEndStr, isPastView })
       message.success(t('cpm.gantt.msg.csvDone', { defaultValue: '已導出 CSV，Excel 可直接打開' }))
       return
     }
@@ -1058,7 +1136,7 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
           color: progressColor(view.value),
         }
       })
-      const height = rowsTop + (readOnly ? 0 : ADD_ROW_H)
+      const height = rowsTop + (viewOnly ? 0 : ADD_ROW_H)
       topCursor += height
       return { group: g, rows, top: groupTop, startRow, endRow: rowCursor, height }
     })
@@ -1232,7 +1310,7 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
       {/* 操作區：功能全左、新增右（時間查詢已移入搜索區） */}
       <div className="action-section wg-actions">
         <div className="wg-actions__row">
-            {!readOnly && <Button type="primary" icon={<PlusOutlined />} onClick={addGroup}>{t('cpm.gantt.action.addItem', { defaultValue: '新增工作項' })}</Button>}
+            {!viewOnly && <Button type="primary" icon={<PlusOutlined />} onClick={addGroup}>{t('cpm.gantt.action.addItem', { defaultValue: '新增工作項' })}</Button>}
             <Tooltip title={t('cpm.gantt.action.ganttSwitchTip', { defaultValue: '開啟顯示甘特圖，關閉切換為列表' })}>
               <Switch
                 checked={viewMode === 'gantt'}
@@ -1241,6 +1319,15 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
                 unCheckedChildren={t('cpm.gantt.action.list', { defaultValue: '列表' })}
               />
             </Tooltip>
+            {/* 月历：只读俯瞰，与列表/甘特共用同一份已过滤数据；再点一次回到甘特 */}
+            <Button
+              size="small"
+              icon={<CalendarOutlined />}
+              type={viewMode === 'calendar' ? 'primary' : 'default'}
+              onClick={() => setViewMode(m => (m === 'calendar' ? 'gantt' : 'calendar'))}
+            >
+              {t('cpm.gantt.calendar.title', { defaultValue: '日曆' })}
+            </Button>
             {viewMode === 'gantt' && (
               <>
                 <Button
@@ -1269,11 +1356,13 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
             </Dropdown>
             {/* 日视图并进来的三个录入入口：都在功能区，因为它们都是「新建一批子任務」的动作，
                 放在列表里就会被当成行内操作，而它们一次可能写好几行；只读视图不展示 */}
-            {!readOnly && (
+            {!viewOnly && (
               <>
-                <Tooltip title={t('cpm.gantt.action.aiTip', { defaultValue: '把流水账粘进来，系统拆成子任務草稿供你勾选' })}>
-                  <Button icon={<RobotOutlined />} onClick={() => setAiOpen(true)}>{t('cpm.gantt.action.ai', { defaultValue: 'AI 助手' })}</Button>
-                </Tooltip>
+                {canAi && (
+                  <Tooltip title={t('cpm.gantt.action.aiTip', { defaultValue: '把流水账粘进来，系统拆成子任務草稿供你勾选' })}>
+                    <Button icon={<RobotOutlined />} onClick={() => setAiOpen(true)}>{t('cpm.gantt.action.ai', { defaultValue: 'AI 助手' })}</Button>
+                  </Tooltip>
+                )}
                 <Tooltip title={t('cpm.sourceImport.tip', { defaultValue: '一键带入本人的需求、任务、会议本体与会议行动项' })}>
                   <Button icon={<ImportOutlined />} onClick={() => setSourceOpen(true)}>{t('cpm.sourceImport.button', { defaultValue: '關聯導入' })}</Button>
                 </Tooltip>
@@ -1284,7 +1373,7 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
                 在两个入口之间猜「该从哪边进」。節假日配置已升为独立菜单，也不在这跳转。 */}
             {/* 导入本地台账：以前只空状态里才出现，台账已有数据的人永远看不到迁移入口，
                 旧账就永远留在浏览器里——它在功能区里就该看得见，没东西可导时整不出现 */}
-            {!readOnly && localBackup && (
+            {!viewOnly && localBackup && (
               <Tooltip title={t('cpm.gantt.import.tip', { defaultValue: '把这台浏览器里记的旧台账一次性搬进服务端' })}>
                 <Button icon={<ImportOutlined />} loading={importing} onClick={runLocalImport}>
                   {t('cpm.gantt.import.button', { defaultValue: '導入本地台账' })}
@@ -1292,6 +1381,38 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
               </Tooltip>
             )}
         </div>
+        {/* 批量操作条：仅在有选中时出现；写向 UI 一律走 viewOnly 门控（缺 edit 授权不出现） */}
+        {!viewOnly && selected.size > 0 && (
+          <div className="wg-actions__row wg-batch">
+            <span className="wg-batch__count">
+              {t('cpm.gantt.batch.selected', { count: selected.size, defaultValue: '已選 {{count}} 條' })}
+            </span>
+            <Button size="small" loading={batchBusy} onClick={() => runBatch('complete')}>
+              {t('cpm.gantt.batch.complete', { defaultValue: '批量完成' })}
+            </Button>
+            <Button size="small" loading={batchBusy} onClick={() => runBatch('restore')}>
+              {t('cpm.gantt.batch.restore', { defaultValue: '批量恢復' })}
+            </Button>
+            <Button size="small" loading={batchBusy} onClick={() => runBatch('followUp', true)}>
+              {t('cpm.gantt.batch.followOn', { defaultValue: '標記跟進' })}
+            </Button>
+            <Button size="small" loading={batchBusy} onClick={() => runBatch('followUp', false)}>
+              {t('cpm.gantt.batch.followOff', { defaultValue: '取消跟進' })}
+            </Button>
+            <Button size="small" loading={batchBusy} onClick={() => runBatch('inserted', true)}>
+              {t('cpm.gantt.batch.insertedOn', { defaultValue: '標記臨時' })}
+            </Button>
+            <Button size="small" loading={batchBusy} onClick={() => runBatch('inserted', false)}>
+              {t('cpm.gantt.batch.insertedOff', { defaultValue: '取消臨時' })}
+            </Button>
+            <Button size="small" danger loading={batchBusy} onClick={() => runBatch('delete')}>
+              {t('cpm.gantt.batch.delete', { defaultValue: '批量刪除' })}
+            </Button>
+            <Button size="small" type="link" onClick={() => setSelected(new Set())}>
+              {t('cpm.gantt.batch.clear', { defaultValue: '取消選擇' })}
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* 台账主体 */}
@@ -1305,7 +1426,7 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
           <EmptyArt />
           <h3>{readOnly ? t('cpm.teamWorklog.empty.title', { defaultValue: '該員工暫無工作記錄' }) : t('cpm.gantt.empty.title', { defaultValue: '還沒有工作項台账' })}</h3>
           <p>{readOnly ? t('cpm.teamWorklog.empty.desc', { defaultValue: '目前沒有可查看的工作項與子任務。' }) : t('cpm.gantt.empty.desc', { defaultValue: '新增一個工作項標題，拆分子任務並排期，甘特圖會按工作日自動鋪開。' })}</p>
-          {!readOnly && (
+          {!viewOnly && (
             <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
               <Button type="primary" icon={<PlusOutlined />} onClick={addGroup}>{t('cpm.gantt.action.addItem', { defaultValue: '新增工作項' })}</Button>
               {localBackup && (
@@ -1320,8 +1441,10 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
           <p>{t('cpm.gantt.emptyFiltered.desc', { defaultValue: '調整關鍵詞或狀態篩選，或清除篩選查看全部工作項。' })}</p>
           <Button onClick={resetSearch}>{t('cpm.gantt.emptyFiltered.clear', { defaultValue: '清除篩選' })}</Button>
         </div>
+      ) : viewMode === 'calendar' ? (
+        <WorklogCalendar groups={filteredGroups} data={data} anchor={timeRange?.start ?? dayjs()} />
       ) : (
-        <div className={`wg-sheet${readOnly ? ' wg-sheet--readonly' : ''}${collapsed && viewMode === 'gantt' ? ' wg-sheet--collapsed' : ''}${viewMode === 'list' ? ' wg-sheet--list' : ''}${fitClass}`} ref={sheetRef}>
+        <div className={`wg-sheet${viewOnly ? ' wg-sheet--readonly' : ''}${collapsed && viewMode === 'gantt' ? ' wg-sheet--collapsed' : ''}${viewMode === 'list' ? ' wg-sheet--list' : ''}${fitClass}`} ref={sheetRef}>
           <div className="wg-scroll" ref={scrollRef}>
             <div className="wg-body">
               {/* 左側冻结窗格（可收合） */}
@@ -1338,7 +1461,7 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
                     [t('common.colStatus', { defaultValue: '狀態' }), 'var(--wg-status)', 'wg-h--status'],
                     [t('cpm.gantt.col.note', { defaultValue: '備註原因' }), 'var(--wg-note)', 'wg-h--note'],
                     [t('cpm.gantt.col.ops', { defaultValue: '操作' }), 'var(--wg-ops)', 'wg-h--ops'],
-                  ] as const).filter(([, , cls]) => !readOnly || cls !== 'wg-h--ops').map(([label, w, cls]) => {
+                  ] as const).filter(([, , cls]) => !viewOnly || cls !== 'wg-h--ops').map(([label, w, cls]) => {
                     const sortKey = cls === 'wg-h--start' ? 'start' as const : cls === 'wg-h--prog' ? 'progress' as const : cls === 'wg-h--hours' ? 'hours' as const : null
                     const sortable = sortKey !== null && viewMode === 'list'
                     return (
@@ -1349,7 +1472,7 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
                         onClick={sortable && sortKey ? () => toggleSort(sortKey) : undefined}
                       >
                         {cls === 'wg-h--prog' && isPastView
-                          ? <Tooltip title={readOnly
+                          ? <Tooltip title={viewOnly
                               ? t('cpm.teamWorklog.progress.readonlyTip', { defaultValue: '顯示該查詢周期期末的落定進度；只讀查看，不可修改。' })
                               : t('cpm.gantt.col.progressEndTip', { defaultValue: '顯示該查詢周期期末的落定值；期內無更新沿用期前最後一筆，從未更新為 0%。點擊行內進度可更新最新值。' })}>{label}</Tooltip>
                           : label}
@@ -1378,10 +1501,10 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
                               <span className="wg-inline">{t('cpm.gantt.req.ungroupedTitle', { defaultValue: '未分組記錄' })}</span>
                             </Tooltip>
                           ) : (
-                            <InlineText value={g.title} autoEdit={freshId === g.id} editable={!readOnly} onSave={v => patchGroup(g.id, { title: v })} />
+                            <InlineText value={g.title} autoEdit={freshId === g.id} editable={!viewOnly} onSave={v => patchGroup(g.id, { title: v })} />
                           )}
                         </div>
-                        {!readOnly && (
+                        {!viewOnly && (
                           <div className="wg-req__ops">
                             <Tooltip title={t('cpm.gantt.req.addTask', { defaultValue: '添加子任務' })}>
                               <Button type="link" size="small" icon={<PlusOutlined />} onClick={() => addTask(g.id)} />
@@ -1429,14 +1552,16 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
                               historyLoading={!!historyLoading[meta.task.id]}
                               historyTruncated={!!historyCache[meta.task.id]?.truncated}
                               onLoadHistory={loadTaskHistory}
-                              readOnly={readOnly}
+                              readOnly={viewOnly}
+                              selected={selected.has(meta.task.id)}
+                              onToggleSelect={toggleSelect}
                               viewEnd={viewEndStr}
                               viewLabel={rangeLabel}
                               isPastView={isPastView}
                             />
                           )
                         })}
-                        {!readOnly && (
+                        {!viewOnly && (
                           <div className={`wg-addrow${virtualize ? ' wg-addrow--virtual' : ''}`}>
                             <Button type="link" size="small" icon={<PlusOutlined />} onClick={() => addTask(g.id)}>{t('cpm.gantt.req.addTask', { defaultValue: '添加子任務' })}</Button>
                           </div>
@@ -1504,13 +1629,13 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
                             historyLoading={!!historyLoading[meta.task.id]}
                             historyTruncated={!!historyCache[meta.task.id]?.truncated}
                             onLoadHistory={loadTaskHistory}
-                            readOnly={readOnly}
+                            readOnly={viewOnly}
                             viewEnd={viewEndStr}
                             viewLabel={rangeLabel}
                           />
                         )
                       })}
-                      {!readOnly && <div className={`wg-addrow-r${virtualize ? ' wg-addrow-r--virtual' : ''}`} />}
+                      {!viewOnly && <div className={`wg-addrow-r${virtualize ? ' wg-addrow-r--virtual' : ''}`} />}
                     </div>
                   )
                 })}
@@ -1589,7 +1714,7 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
       )}
         </>
       )}
-      {!readOnly && (
+      {!viewOnly && (
         <NoteEditorModal
           target={noteTarget}
           onClose={() => setNoteTarget(null)}
@@ -1598,7 +1723,7 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
       )}
 
       {/* 阻塞/取消原因面板：原因必填（确认时非空校验），两档共用按 kind 切文案 */}
-      {!readOnly && (
+      {!viewOnly && (
         <Modal
           open={!!markTarget}
           title={markTarget?.kind === 'block'
@@ -1633,7 +1758,7 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
 
       {/* 日视图并入：三个面板都落同一批 biz_cpm_item，导入后统一重拉台账而不本地拼行，
           否则服务端写的 group/排期/流水与界面看到的会飘开 */}
-      {!readOnly && (
+      {!viewOnly && (
         <>
           <AiAssistantDrawer
             open={aiOpen}
@@ -1641,7 +1766,7 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
             dateStr={fmt(dayjs())}
             templateKey={LEDGER_TEMPLATE_KEY}
             categories={[{ key: LEDGER_TEMPLATE_KEY, label: t('cpm.gantt.category.general', { defaultValue: '通用' }) }]}
-            onConfirmed={() => { setAiOpen(false); void reload() }}
+            onConfirmed={() => { setAiOpen(false); void reload(); notifyUnscheduledHidden() }}
           />
           <SourceImportModal
             open={sourceOpen}
@@ -1649,7 +1774,7 @@ export default function WorklogGantt({ readOnly = false, dataOverride, leadingFi
             dateStr={fmt(dayjs())}
             templateKey={LEDGER_TEMPLATE_KEY}
             categories={[{ key: LEDGER_TEMPLATE_KEY, label: t('cpm.gantt.category.general', { defaultValue: '通用' }) }]}
-            onImported={() => void reload()}
+            onImported={() => { void reload(); notifyUnscheduledHidden() }}
             /** 会议本体必须走台账写入而不是条目侧 createCpmItem：它带的是区间，不是单日 */
             onImportMeeting={importMeeting}
           />
@@ -1745,9 +1870,12 @@ interface LeftRowProps {
   viewLabel: string
   isPastView?: boolean
   readOnly?: boolean
+  /** 批量选择：只读视图不渲染勾选框，也不需要传 */
+  selected?: boolean
+  onToggleSelect?: (id: string) => void
 }
 
-const LeftRow = memo(function LeftRow({ group, meta, hover, top, firstRow, virtualized, onHover, fresh, dropTarget, onDropTarget, onReorder, onPatchTask, onPreviewTask, onStartTask, onEndTask, onDeleteTask, onEditNote, onToggleInserted, onToggleFollowUp, onToggleBlock, onToggleCancel, onRestore, syncGateOpen, onReload, history, historyLoading, historyTruncated, onLoadHistory, viewEnd, viewLabel, isPastView = false, readOnly = false }: LeftRowProps) {
+const LeftRow = memo(function LeftRow({ group, meta, hover, top, firstRow, virtualized, onHover, fresh, dropTarget, onDropTarget, onReorder, onPatchTask, onPreviewTask, onStartTask, onEndTask, onDeleteTask, onEditNote, onToggleInserted, onToggleFollowUp, onToggleBlock, onToggleCancel, onRestore, syncGateOpen, onReload, history, historyLoading, historyTruncated, onLoadHistory, viewEnd, viewLabel, isPastView = false, readOnly = false, selected = false, onToggleSelect }: LeftRowProps) {
   const { t } = useTranslation()
   const task = meta.task
   const status = isPastView ? periodStatusOfTask(task) : taskStatus(task)
@@ -1799,6 +1927,15 @@ const LeftRow = memo(function LeftRow({ group, meta, hover, top, firstRow, virtu
       }}
     >
       <div className="wg-c wg-c--task">
+        {!readOnly && onToggleSelect && (
+          <Checkbox
+            className="wg-task__select"
+            checked={selected}
+            onChange={() => onToggleSelect(task.id)}
+            onClick={e => e.stopPropagation()}
+            aria-label={t('cpm.gantt.batch.selectRow', { defaultValue: '選擇此子任務' })}
+          />
+        )}
         {!readOnly && (
           <HolderOutlined
             className="wg-task__grip"
@@ -2430,19 +2567,18 @@ const RightRow = memo(function RightRow({ group, meta, data, days, colW, hover, 
       else if (e.clientX > leftEdge && e.clientX < leftEdge + 32) el.scrollLeft -= 14
     }
   }
-  const onCommitDates = (s: string | null, e: string | null) => {
-    if (s !== null) handleStart(s)
-    if (e !== null) handleEnd(e)
-  }
   const endDrag = () => {
     if (!dragging || !drag) return
     if (drag.delta !== 0) {
+      /* 一次拖动 = 一次整行更新：move 把 start/end 一起交出去。
+         若拆成 handleStart + handleEnd 两次 persistTask，同一事件里 dataRef 尚未刷新，
+         第二次的 merged 会带旧的另一侧日期回灌整行，最终只落上一侧改动（用户感知：拖动只挪半边）。 */
       if (drag.mode === 'move') {
-        onCommitDates(shiftDate(drag.originStart, drag.delta), shiftDate(drag.originEnd, drag.delta))
+        patch({ start: shiftDate(drag.originStart, drag.delta), end: shiftDate(drag.originEnd, drag.delta) })
       } else {
         let end = shiftDate(drag.originEnd, drag.delta)
-        if (end && end < drag.originStart) end = drag.originStart
-        onCommitDates(null, end)
+        if (end && drag.originStart && end < drag.originStart) end = drag.originStart
+        patch({ end })
       }
     }
     onDrag(null)

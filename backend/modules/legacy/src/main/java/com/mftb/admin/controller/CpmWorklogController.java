@@ -12,6 +12,7 @@ import com.mftb.admin.common.Result;
 import com.mftb.admin.constant.CpmConstants;
 import com.mftb.admin.dto.CpmWorklogDto;
 import com.mftb.admin.service.cpm.CpmEmployeeDirectory;
+import com.mftb.admin.service.cpm.CpmWorklogBatchService;
 import com.mftb.admin.service.cpm.CpmWorklogReportService;
 import com.mftb.admin.service.cpm.CpmWorklogService;
 import jakarta.servlet.http.HttpServletResponse;
@@ -54,6 +55,7 @@ public class CpmWorklogController {
     private final CpmWorklogService worklogService;
     private final CpmWorklogReportService reportService;
     private final CpmEmployeeDirectory employeeDirectory;
+    private final CpmWorklogBatchService batchService;
 
     /* ==================== 台账 ==================== */
 
@@ -186,6 +188,15 @@ public class CpmWorklogController {
                                                      HttpServletResponse response) {
         noStore(response);
         return Result.success("已恢復", worklogService.restoreState(id));
+    }
+
+    /** 批量操作：逐项复用单条入口（归属/版本/流水/RDM 回写同口径），逐项回报成功或失败原因；写走 cpm-my:edit。 */
+    @PostMapping("/tasks/batch")
+    @RequirePermission(menu = MY, action = EDIT)
+    public Result<CpmWorklogDto.BatchResultVO> batch(@RequestBody @Valid CpmWorklogDto.BatchForm form,
+                                                    HttpServletResponse response) {
+        noStore(response);
+        return Result.success("已處理", batchService.batch(form));
     }
 
     /** 进度弹层打开时才读取单条任务流水；列表响应不再批量携带全部历史。 */

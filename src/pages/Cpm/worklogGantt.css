@@ -1996,3 +1996,115 @@
     display: none;
   }
 }
+
+/* ==================== 月历视图（只读俯瞰） ==================== */
+.wg-cal {
+  border: 1px solid var(--border-1);
+  border-radius: 10px;
+  background: var(--surface-2);
+  box-shadow: var(--shadow-card-soft), var(--card-outline);
+  padding: 12px;
+}
+.wg-cal__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.wg-cal__nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.wg-cal__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+  min-width: 96px;
+  text-align: center;
+}
+.wg-cal__hint {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.wg-cal__weekdays,
+.wg-cal__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+.wg-cal__weekday {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+  padding: 4px 0;
+}
+.wg-cal__cell {
+  min-height: 96px;
+  border: 1px solid var(--border-1);
+  border-radius: 8px;
+  background: var(--surface-2);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: hidden;
+}
+.wg-cal__cell.is-out {
+  opacity: 0.45;
+}
+.wg-cal__cell.is-rest {
+  background: var(--surface-3);
+}
+.wg-cal__cell.is-today {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 1px var(--brand-border);
+}
+.wg-cal__date {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.wg-cal__date small {
+  font-size: 10px;
+  color: var(--text-3);
+}
+.wg-cal__chips {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.wg-cal__chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  border-left: 3px solid var(--cal-color, var(--text-2));
+  font-size: 11px;
+  color: var(--text-1);
+  cursor: default;
+}
+.wg-cal__chip-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wg-cal__chip-pct {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+.wg-cal__more {
+  font-size: 11px;
+  color: var(--text-3);
+  padding-left: 4px;
+}
