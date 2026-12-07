@@ -112,4 +112,12 @@ public final class DocPrdBookDTO {
     public record ProgressSave(Integer pageIndex, Integer totalPages, String anchorJson, String contentRevision) {}
 
     public record ReadingPrefs(String viewMode) {}
+
+    /* ── 瀏覽記錄 ── */
+
+    /** 单条浏览流水：姓名 / 工号 / 浏览时间（viewedAt 为 yyyy-MM-dd HH:mm:ss，服务端格式化）。 */
+    public record ViewRecord(String name, String empId, String viewedAt) {}
+
+    /** 分页结果：total 为累计浏览次数（PV），records 按浏览时间倒序。 */
+    public record ViewPage(long total, List<ViewRecord> records) {}
 }

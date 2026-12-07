@@ -16,7 +16,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Alert, Badge, Button, Empty, Input, Modal, Select, Spin, Tag, Tooltip, message } from 'antd'
 import { isAxiosError } from 'axios'
 import {
-  CheckOutlined, CloseOutlined, CommentOutlined, CopyOutlined, DeleteOutlined, FileTextOutlined,
+  CheckOutlined, CloseOutlined, CommentOutlined, CopyOutlined, DeleteOutlined, EyeOutlined, FileTextOutlined,
   HighlightOutlined, HistoryOutlined, LeftOutlined, LikeOutlined, MenuOutlined,
   MoonOutlined, ReadOutlined, RightOutlined, SearchOutlined, SettingOutlined, SunOutlined, ZoomInOutlined,
 } from '@ant-design/icons'
@@ -33,6 +33,7 @@ import {
 import {
   addAnnotationReply, createAnnotation, createVersion, deleteAnnotation, getViewMode,
   listAnnotations, setViewMode as persistViewMode, toggleAnnotationLike,
+  fetchVersionViews, recordVersionView,
 } from './api'
 import { ensurePrdVersion, hydratePrdBook, usePrdBook, usePrdVersion } from './book'
 import PrdFigure, { PrdCover } from './PrdFigure'
@@ -42,6 +43,7 @@ import PrdSearchPanel from './PrdSearchPanel'
 import PrdReadingSettings from './PrdReadingSettings'
 import PrdOutlineTree from './PrdOutlineTree'
 import PrdPrintView from './PrdPrintView'
+import PrdViewHistoryModal from './PrdViewHistoryModal'
 import { renderBlockNode, renderMarkedText, renderTableRows } from './PrdBlockRenderer'
 import { usePrdSearch } from './search/usePrdSearch'
 import { useReaderNavigation } from './useReaderNavigation'
@@ -126,6 +128,9 @@ export default function PrdReader() {
   /** 快照大图全屏查看（仅 figureImage 启用；遗留 SVG 插图不弹窗） */
   const [lightbox, setLightbox] = useState<string | null>(null)
   const [printOpen, setPrintOpen] = useState(false)
+  /** 浏览计数与浏览记录弹窗（第一阶段以本地演示数据驱动，第二阶段接后端 /view、/views） */
+  const [viewOpen, setViewOpen] = useState(false)
+  const [viewTotal, setViewTotal] = useState(0)
   /** 全屏器需要真正可访问地址：asset 引用在这里解成签名 URL/objectURL */
   const lightboxSrc = usePrdImageSrc(lightbox)
   /** 阅读视图模式：后端持久化（无后端时 api 层自动落本地） */
@@ -214,6 +219,29 @@ export default function PrdReader() {
     return buildPages(version.sections, measure.per, budget)
   }, [version, measure, budget])
   const navigation = useReaderNavigation({ version, pages, scope: readerScope, search, ready: book.ready, setPageIndex })
+
+  /**
+   * 浏览计数：进入阅读页向服务端记一次（服务端 5 分钟窗口去重），ref 守卫再挡一层 StrictMode 双调用。
+   * 预览态（分享链接）只读累计、不上报，避免把「点开看看」计入真实阅读量。
+   */
+  const viewRecordedRef = useRef('')
+  useEffect(() => {
+    if (!id) { setViewTotal(0); return }
+    let alive = true
+    if (!navigation.isPreview && viewRecordedRef.current !== id) {
+      viewRecordedRef.current = id
+      void recordVersionView(id, { name: userName, empId: user?.empId })
+        .then(count => { if (alive && count != null) setViewTotal(count) })
+        .catch(() => { /* 计数失败不打断阅读 */ })
+    } else {
+      void fetchVersionViews(id, 1, 1)
+        .then(page => { if (alive) setViewTotal(page.total) })
+        .catch(() => { /* 无后端时静默 */ })
+    }
+    return () => { alive = false }
+  }, [id, navigation.isPreview, userName, user?.empId])
+  const viewLoader = useCallback(
+    (page: number, pageSize: number) => fetchVersionViews(id, page, pageSize), [id])
   const { commitAnchor, commitPage, previewAnchor, endSearchSession } = navigation
 
   const clampedPage = Math.max(0, Math.min(pageIndex, Math.max(0, pages.length - 1)))
@@ -792,6 +820,11 @@ export default function PrdReader() {
             <>
               <Tag color="blue">{version.version}</Tag>
               <Tag color={VERSION_STATUS_META[version.status].color}>{VERSION_STATUS_META[version.status].label}</Tag>
+              <Tooltip title="点击查看浏览记录">
+                <Tag className="prdr-view-count" icon={<EyeOutlined />} onClick={() => setViewOpen(true)}>
+                  {viewTotal.toLocaleString('zh-Hant')} 次浏览
+                </Tag>
+              </Tooltip>
             </>
           }
           meta={`${product.name} · ${version.author}`}
@@ -1139,6 +1172,14 @@ export default function PrdReader() {
       )}
       {/* 全文列印视图 */}
       <PrdPrintView open={printOpen} version={version} product={product} onClose={() => setPrintOpen(false)} />
+      {/* 浏览记录弹窗（姓名/工号/浏览时间，倒序分页） */}
+      <PrdViewHistoryModal
+        open={viewOpen}
+        versionLabel={`${product.name} · ${version.version}`}
+        total={viewTotal}
+        loader={viewLoader}
+        onClose={() => setViewOpen(false)}
+      />
     </div>
   )
 }

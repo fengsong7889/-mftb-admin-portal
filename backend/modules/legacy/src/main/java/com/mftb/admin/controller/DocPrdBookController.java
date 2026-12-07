@@ -25,6 +25,7 @@ import com.mftb.admin.dto.DocPrdBookDTO.StatusChange;
 import com.mftb.admin.dto.DocPrdBookDTO.VersionCreate;
 import com.mftb.admin.dto.DocPrdBookDTO.VersionDetail;
 import com.mftb.admin.dto.DocPrdBookDTO.VersionMeta;
+import com.mftb.admin.dto.DocPrdBookDTO.ViewPage;
 import com.mftb.admin.common.Result;
 import com.mftb.admin.service.doc.DocPrdAnnotationService;
 import com.mftb.admin.service.doc.DocPrdAssetService;
@@ -32,6 +33,7 @@ import com.mftb.admin.service.doc.DocPrdBookService;
 import com.mftb.admin.service.doc.DocPrdFavoriteService;
 import com.mftb.admin.service.doc.DocPrdReadingService;
 import com.mftb.admin.service.doc.DocPrdSearchService;
+import com.mftb.admin.service.doc.DocPrdViewService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -70,6 +72,7 @@ public class DocPrdBookController {
     private final DocPrdReadingService reading;
     private final DocPrdFavoriteService favorites;
     private final DocPrdSearchService search;
+    private final DocPrdViewService views;
 
     /* ── 分類頁簽字典（書架頁簽與空間管理共用同一字典） ── */
 
@@ -301,6 +304,24 @@ public class DocPrdBookController {
     @Operation(summary = "保存單頁/雙頁視圖偏好")
     public Result<ReadingPrefs> savePrefs(@RequestBody Map<String, String> body) {
         return Result.success(reading.savePrefs(body.get("viewMode")));
+    }
+
+    /* ── 瀏覽記錄 ── */
+
+    @PostMapping("/versions/{key}/view")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "記錄一次瀏覽（服務端窗口去重，回傳累計次數）")
+    public Result<Map<String, Object>> recordView(@PathVariable String key) {
+        return Result.success(Map.of("viewCount", views.record(key)));
+    }
+
+    @GetMapping("/versions/{key}/views")
+    @RequirePermission(menu = "doc-prd-library", action = "view")
+    @Operation(summary = "瀏覽人明細分頁（按瀏覽時間倒序）")
+    public Result<ViewPage> viewRecords(@PathVariable String key,
+                                        @RequestParam(required = false, defaultValue = "1") int page,
+                                        @RequestParam(required = false, defaultValue = "20") int pageSize) {
+        return Result.success(views.page(key, page, pageSize));
     }
 
     /* ── 收藏與書籤 ── */

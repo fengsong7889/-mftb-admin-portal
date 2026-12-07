@@ -110,6 +110,8 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
     static final String VERSION_PRD_BOOK = "doc:prd-book-v1.0";
     /** 阅读工具：收藏、书签、搜索索引、批注状态与稳定进度锚点。 */
     static final String VERSION_PRD_READER = "doc:prd-reader-v1.0";
+    /** 版本浏览记录（368）：阅读页浏览次数与浏览人明细的追加式流水。 */
+    static final String VERSION_PRD_VIEW = "doc:prd-view-v1.0";
     /**
      * 需求文档库建档种子（内置产品线/版本快照/示例批注）。
      * 只走 applyOnce、不进每启动无条件重验：管理员清空示例数据是合法操作，
@@ -173,6 +175,7 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
         versionTracker.applyOnce(VERSION_PRD_BOOK, () -> DocPrdBookSchema.migrate(jdbcTemplate), () -> DocPrdBookSchema.verify(jdbcTemplate));
         DocPrdBookSchema.verify(jdbcTemplate);
         migratePrdReader();
+        migratePrdView();
         versionTracker.applyOnce(VERSION_PRD_SEED, () -> DocPrdBookSeed.migrate(jdbcTemplate), () -> DocPrdBookSeed.verify(jdbcTemplate));
         versionTracker.applyOnce(VERSION_API_CATALOG, () -> DocApiCatalogSchema.migrate(jdbcTemplate), () -> DocApiCatalogSchema.verify(jdbcTemplate));
         DocApiCatalogSchema.verify(jdbcTemplate);
@@ -222,6 +225,15 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
                 () -> DocPrdReaderSchema.migrate(jdbcTemplate), () -> DocPrdReaderSchema.verify(jdbcTemplate))) {
             DocPrdReaderSchema.migrate(jdbcTemplate);
             DocPrdReaderSchema.verify(jdbcTemplate);
+        }
+    }
+
+    /** 浏览记录表与 reader 同法：记账后仍每启动幂等重跑建表与复验，缺结构即阻断启动。 */
+    void migratePrdView() {
+        if (!versionTracker.applyOnce(VERSION_PRD_VIEW,
+                () -> DocPrdViewSchema.migrate(jdbcTemplate), () -> DocPrdViewSchema.verify(jdbcTemplate))) {
+            DocPrdViewSchema.migrate(jdbcTemplate);
+            DocPrdViewSchema.verify(jdbcTemplate);
         }
     }
 

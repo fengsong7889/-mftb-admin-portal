@@ -17,7 +17,7 @@
  * 图片走 assetId 引用而不是 dataURL：`figureImage` / 图片块的 `text` 形如 `asset:12`，
  * 渲染由 PrdImage 解析（签名 URL 优先，失败退回 blob→objectURL）。
  */
-import request, { isBackendUnavailable, resolveApiBaseUrl } from '@/api/request'
+import request, { isBackendUnavailable, resolveApiBaseUrl, SILENT_HEADER } from '@/api/request'
 import * as local from './data'
 import type { PrdAnnotation, PrdCategory, PrdDocVersion, PrdProduct, PrdSection, PrdVersionStatus } from './data'
 
@@ -31,6 +31,11 @@ function markOnline(online: boolean) {
 }
 function unavailable(err: unknown) {
   const down = isBackendUnavailable(err)
+  // 5xx = 后端可达、只是瞬时错误：本次按不可用降级，但不翻转全局在线标记。
+  // 否则一次抖动（重启窗口 / 连接池陈旧连接）会把整个会话「粘住」判离线，后续读全部回落本地种子，
+  // 表现为偶发「文档版本不存在」或「版本已被删除」。仅无响应(断线/超时)与 404(静态部署无路由)才判离线。
+  const status = (err as { response?: { status?: number } })?.response?.status
+  if (status !== undefined && status >= 500) return down
   markOnline(!down)
   return down
 }
@@ -51,6 +56,7 @@ const toCategory = (c: WireCategory): PrdCategory => ({ key: c.code, name: c.nam
 export async function listCategories(): Promise<PrdCategory[]> {
   try {
     const rows = await request.get<unknown, WireCategory[]>(`${BASE}/categories`)
+    markOnline(true)
     return rows.map(toCategory)
   } catch (err) {
     if (unavailable(err)) return local.loadCategories()
@@ -105,6 +111,7 @@ const toProduct = (p: ProductWire): PrdProduct => ({
 export async function listProducts(includeRemoved = false): Promise<PrdProduct[]> {
   try {
     const rows = await request.get<unknown, ProductWire[]>(`${BASE}/products`, { params: { includeRemoved } })
+    markOnline(true)
     return rows.map(toProduct)
   } catch (err) {
     if (unavailable(err)) return local.loadProducts()
@@ -156,6 +163,7 @@ export async function restoreProduct(code: string): Promise<boolean> {
 export async function listVersions(productKey: string): Promise<PrdDocVersion[]> {
   try {
     const rows = await request.get<unknown, PrdVersionPayload[]>(`${BASE}/versions`, { params: { product: productKey } })
+    markOnline(true)
     return rows.map(v => ({ ...v, sections: v.sections ?? [] }))
   } catch (err) {
     if (unavailable(err)) return local.loadVersions(productKey)
@@ -164,9 +172,25 @@ export async function listVersions(productKey: string): Promise<PrdDocVersion[]>
 }
 
 export async function getVersion(id: string): Promise<PrdDocVersion | null> {
+  const fetchOnce = () => request.get<unknown, PrdVersionPayload>(`${BASE}/versions/${encodeURIComponent(id)}`)
   try {
-    return await request.get<unknown, PrdVersionPayload>(`${BASE}/versions/${encodeURIComponent(id)}`)
+    const version = await fetchOnce()
+    markOnline(true)
+    return version
   } catch (err) {
+    // 5xx/无响应可能是重启或连接池瞬时抖动：退避重试一次再判定，避免把可读版本误报成「不存在」。
+    const status = (err as { response?: { status?: number } })?.response?.status
+    if (status === undefined || status >= 500) {
+      await new Promise(resolve => setTimeout(resolve, 350))
+      try {
+        const retry = await fetchOnce()
+        markOnline(true)
+        return retry
+      } catch (retryErr) {
+        if (unavailable(retryErr)) return local.getVersion(id)
+        throw retryErr
+      }
+    }
     if (unavailable(err)) return local.getVersion(id)
     throw err
   }
@@ -353,7 +377,9 @@ export interface PrdProgressItem { versionId: string; pageIndex: number; totalPa
 
 export async function listProgress(limit = 6): Promise<PrdProgressItem[]> {
   try {
-    return await request.get<unknown, PrdProgressItem[]>(`${BASE}/reading/progress`, { params: { limit } })
+    const rows = await request.get<unknown, PrdProgressItem[]>(`${BASE}/reading/progress`, { params: { limit } })
+    markOnline(true)
+    return rows
   } catch (err) {
     if (unavailable(err)) return local.loadProgressList(limit).map(p => ({ versionId: p.versionId, pageIndex: p.section }))
     throw err
@@ -433,4 +459,76 @@ export async function deleteBookmark(id: number): Promise<void> {
 /** 解决/重开批注：显式 PUT 状态，携带并发版本防旧请求覆盖。 */
 export async function resolveAnnotation(id: number | string, resolved: boolean, stateVersion: number): Promise<void> {
   await request.put(`${BASE}/annotations/${id}/resolve`, { resolved, stateVersion })
+}
+
+/* ────────────────── 瀏覽記錄 ────────────────── */
+
+export interface PrdViewRecord { name: string; empId: string; viewedAt: string }
+export interface PrdViewPage { total: number; records: PrdViewRecord[] }
+
+/**
+ * 浏览计数是体验型副作用，刻意不走共享的 {@code unavailable()}：后者会翻转全局 backendOnline，
+ * 而灰度期前端（Pages）先于后端镜像上线时，旧后端对 /view 返回 404 会把整个会话误判成离线，
+ * 连带批注/正文都退回本地降级。这里只用 isBackendUnavailable 判「是否真的不可达」并本地兜底，
+ * 权限/业务错误（403/400）不兜底也不翻转，交调用方静默处理。
+ *
+ * <p>离线兜底为「本浏览器自身访问流水」（localStorage），与全模块「静态部署仍可操作」的降级口径一致；
+ * 跨员工真实浏览明细只有接后端后才存在，静态演示下自然只剩自己，这是诚实而非缺陷。</p>
+ */
+const VIEW_LOG_KEY = (versionKey: string) => `prd-views:${versionKey}`
+const VIEW_DEDUP_MS = 5 * 60 * 1000
+const VIEW_LOG_CAP = 500
+
+function readLocalViewLog(versionKey: string): PrdViewRecord[] {
+  try {
+    const rows = JSON.parse(localStorage.getItem(VIEW_LOG_KEY(versionKey)) || '[]')
+    return Array.isArray(rows) ? rows as PrdViewRecord[] : []
+  } catch { return [] }
+}
+
+function localViewStamp(): string {
+  const d = new Date()
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
+/** 本地 5 分钟窗口去重后追加一条，返回本地累计（仅离线兜底用）。 */
+function bumpLocalView(versionKey: string, actor: { name: string; empId?: string }): number {
+  const rows = readLocalViewLog(versionKey)
+  const head = rows[0]
+  const within = !!head && head.name === actor.name &&
+    Date.now() - new Date(head.viewedAt.replace(' ', 'T')).getTime() < VIEW_DEDUP_MS
+  if (!within) {
+    const next = [{ name: actor.name, empId: actor.empId ?? '', viewedAt: localViewStamp() }, ...rows].slice(0, VIEW_LOG_CAP)
+    try { localStorage.setItem(VIEW_LOG_KEY(versionKey), JSON.stringify(next)) } catch { /* 配额满即放弃本地兜底 */ }
+    return next.length
+  }
+  return rows.length
+}
+
+/** 记录一次浏览并回传累计次数；后端返回 null 表示权限/业务错误，交页面静默处理。 */
+export async function recordVersionView(versionKey: string, actor: { name: string; empId?: string }): Promise<number | null> {
+  try {
+    const result = await request.post<unknown, { viewCount: number }>(
+      `${BASE}/versions/${encodeURIComponent(versionKey)}/view`, undefined, { headers: { [SILENT_HEADER]: '1' } })
+    return typeof result?.viewCount === 'number' ? result.viewCount : null
+  } catch (err) {
+    if (isBackendUnavailable(err)) return bumpLocalView(versionKey, actor)
+    return null
+  }
+}
+
+/** 分页取浏览明细：在线走后端（服务端倒序），断线/静态退化为本地流水切片。 */
+export async function fetchVersionViews(versionKey: string, page: number, pageSize: number): Promise<PrdViewPage> {
+  try {
+    const result = await request.get<unknown, PrdViewPage>(
+      `${BASE}/versions/${encodeURIComponent(versionKey)}/views`,
+      { params: { page, pageSize }, headers: { [SILENT_HEADER]: '1' } })
+    return { total: result?.total ?? 0, records: result?.records ?? [] }
+  } catch (err) {
+    if (!isBackendUnavailable(err)) throw err
+    const rows = readLocalViewLog(versionKey)
+    const start = (Math.max(1, page) - 1) * pageSize
+    return { total: rows.length, records: rows.slice(start, start + pageSize) }
+  }
 }

@@ -2448,6 +2448,23 @@
       "comment": "DocPrdReaderSchema 从随包脚本派生 DDL 与契约；补列先查 INFORMATION_SCHEMA，失败抛出。applyOnce(task,verify) 校验全部列、外键、索引后才记账，已记账环境仍幂等补缺并复验。依赖 MySQL ngram，不支持时拒绝就绪而非移除索引降级。回滚只回退应用代码，保留新增表列与用户数据，不整脚本重放 ALTER。"
     },
     {
+      "versionKey": "doc:prd-view-v1.0",
+      "module": "doc",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "docSchemaMigrationInitializer",
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "368_prd_version_view.sql"
+      ],
+      "dependencies": [
+        "doc:prd-book-v1.0"
+      ],
+      "intent": "需求文档库·版本浏览记录：doc_prd_version_view 一张追加式流水表，支撑阅读页浏览次数与浏览人明细",
+      "author": "Qoder",
+      "comment": "独立 Schema 类 DocPrdViewSchema（不并入被结构测试锁死的 DocPrdReaderSchema）；与 migratePrdReader 同法，applyOnce 记账后仍每启动幂等重跑 CREATE IF NOT EXISTS 与 verify，缺表/列/外键/索引即抛错阻断启动。姓名/工号服务端从 sys_user 快照落库；计数 COUNT(*) 走 (version_id,viewed_at,id) 覆盖索引；回滚仅回退应用代码，保留流水表不删。"
+    },
+    {
       "versionKey": "doc:prd-seed-v1.0",
       "module": "doc",
       "phase": "DATA_MIGRATION",

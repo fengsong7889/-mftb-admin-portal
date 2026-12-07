@@ -221,3 +221,28 @@
 .prdr-outline__row--l0 > .prdr-outline__label { font-size: 13px; font-weight: 500; color: var(--text-1); }
 .prdr-outline__row--l1 > .prdr-outline__label, .prdr-outline__row--l2 > .prdr-outline__label { font-size: 12.5px; }
 .prdr-outline__row--l4 > .prdr-outline__label, .prdr-outline__row--l5 > .prdr-outline__label, .prdr-outline__row--l6 > .prdr-outline__label { font-size: 12px; color: var(--text-3); }
+
+/* ════════════ 浏览计数徽章 + 浏览记录弹窗 ════════════ */
+/* 标题旁可点击胶囊：静默态与既有 Tag 同族（surface-3 底 / border-2 边），hover 转品牌色。 */
+.ant-tag.prdr-view-count {
+  display: inline-flex; align-items: center; gap: 5px; margin-inline-end: 0;
+  cursor: pointer; user-select: none; color: var(--text-2);
+  background: var(--surface-3); border-color: var(--border-2);
+  font-variant-numeric: tabular-nums; transition: color .15s ease, border-color .15s ease, background .15s ease;
+}
+.ant-tag.prdr-view-count:hover { color: var(--brand); border-color: var(--brand-border); background: var(--brand-soft); }
+.ant-tag.prdr-view-count .anticon { color: inherit; font-size: 12px; }
+
+/* 弹窗整体（Modal 挂到 body，样式一律顶层，不收在 .prdr-reader 下）。 */
+.prdr-view-modal__title { font-size: 16px; font-weight: 700; color: var(--text-1); }
+.prdr-view-modal .ant-modal-body { padding-top: 4px; }
+.prdr-view-modal__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.prdr-view-modal__summary { font-size: 13px; color: var(--text-2); }
+.prdr-view-modal__summary b { color: var(--brand); font-variant-numeric: tabular-nums; }
+.prdr-view-modal__order { font-size: 12px; color: var(--text-3); }
+.prdr-view-table__rank { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.prdr-view-table__name { display: inline-flex; align-items: center; gap: 7px; color: var(--text-1); }
+.prdr-view-table__avatar { color: var(--text-3); font-size: 13px; }
+.prdr-view-table__emp.ant-tag { margin-inline-end: 0; font-family: ui-monospace, monospace; color: var(--text-2); background: var(--surface-3); border-color: var(--border-2); }
+.prdr-view-table__time { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.prdr-view-table .ant-table-cell { vertical-align: middle; }
