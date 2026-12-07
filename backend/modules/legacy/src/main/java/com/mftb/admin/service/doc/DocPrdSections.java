@@ -100,6 +100,7 @@ public final class DocPrdSections {
         String id = text(node, "id", 64, true);
         String title = text(node, "title", 200, true);
         requireUnique(id, ids, "章節");
+        ids.add(id);
         out.put("id", id);
         out.put("title", title);
         out.put("caption", optText(node, "caption", 300));

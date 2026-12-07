@@ -2465,6 +2465,31 @@
       "comment": "独立 Schema 类 DocPrdViewSchema（不并入被结构测试锁死的 DocPrdReaderSchema）；与 migratePrdReader 同法，applyOnce 记账后仍每启动幂等重跑 CREATE IF NOT EXISTS 与 verify，缺表/列/外键/索引即抛错阻断启动。姓名/工号服务端从 sys_user 快照落库；计数 COUNT(*) 走 (version_id,viewed_at,id) 覆盖索引；回滚仅回退应用代码，保留流水表不删。"
     },
     {
+      "versionKey": "doc:prd-revision-v1.0",
+      "module": "doc",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "docSchemaMigrationInitializer",
+      "status": "ACTIVE",
+      "scriptFiles": ["369_prd_revision_history.sql"],
+      "dependencies": ["doc:prd-book-v1.0"],
+      "intent": "发布后同版本修订快照、基线引用、历史资产引用、幂等回执与来源修订",
+      "author": "Qoder",
+      "comment": "五张新表，不删除旧数据；结构契约由SQL派生并每启动验证。回滚保留历史与图片保护，禁止回退至不识别历史引用的清理逻辑。"
+    },
+    {
+      "versionKey": "doc:prd-revision-baseline-v1.0",
+      "module": "doc",
+      "phase": "DATA_MIGRATION",
+      "executionType": "JAVA",
+      "executor": "docSchemaMigrationInitializer",
+      "status": "ACTIVE",
+      "dependencies": ["doc:prd-revision-v1.0", "doc:prd-seed-v1.0"],
+      "intent": "只为已发布及曾发布归档版本建立存量接入基线，草稿不生成修订",
+      "author": "Qoder",
+      "comment": "服务端事务及产品/版本锁下建r0，不伪造过去的快照和时间；基线接入失败不得记账或就绪。"
+    },
+    {
       "versionKey": "doc:prd-seed-v1.0",
       "module": "doc",
       "phase": "DATA_MIGRATION",

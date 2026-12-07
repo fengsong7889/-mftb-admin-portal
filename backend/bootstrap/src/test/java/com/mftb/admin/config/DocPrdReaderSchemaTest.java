@@ -52,8 +52,9 @@ class DocPrdReaderSchemaTest {
     @Test void contractsIncludeAllColumnsAndIndexesWithoutDuplicateTables() {
         var contracts = new LegacyCoreContracts().contracts();
         var prd = contracts.stream().filter(c -> c.table().startsWith("doc_prd_")).toList();
-        assertEquals(13, prd.size());
-        assertEquals(13, prd.stream().map(ContractSpec::table).distinct().count());
+        assertEquals(18, prd.size());
+        assertEquals(18, prd.stream().map(ContractSpec::table).distinct().count());
+        assertEquals(5, prd.stream().filter(c -> c.name().startsWith("doc-prd-revision:")).count());
         assertEquals(List.of(3, 6, 7), DocPrdReaderSchema.newTableContracts().stream()
                 .map(c -> c.requiredColumns().size()).toList());
         for (var addition : DocPrdReaderSchema.additions()) {
@@ -118,7 +119,8 @@ class DocPrdReaderSchemaTest {
     @Test void initializerPassesBothCallbacksAndRechecksPreviouslyAppliedMigration() {
         JdbcTemplate jdbc = readyMetadata();
         SchemaVersionTracker tracker = mock(SchemaVersionTracker.class);
-        var initializer = new DocSchemaMigrationInitializer(jdbc, tracker, mock(PermissionService.class));
+        var initializer = new DocSchemaMigrationInitializer(jdbc, tracker, mock(PermissionService.class),
+                mock(com.mftb.admin.service.doc.DocPrdRevisionService.class));
         when(tracker.applyOnce(eq(DocSchemaMigrationInitializer.VERSION_PRD_READER), any(Runnable.class), any(Runnable.class)))
                 .thenAnswer(call -> {
                     call.<Runnable>getArgument(1).run();

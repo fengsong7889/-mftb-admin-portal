@@ -104,6 +104,16 @@ export function invalidatePrdVersion(id: string): void {
   setPrdCache(cache)
 }
 
+/** 写成功后直接接纳服务端回执；不能紧接着用失败降级的读取覆盖并发令牌。 */
+export function acceptPrdVersion(version: PrdDocVersion): void {
+  const cache = blank()
+  cache.details = { ...cache.details, [version.id]: version }
+  const rows = cache.versions[version.productKey]
+  if (rows) cache.versions = { ...cache.versions, [version.productKey]: rows.map(row => row.id === version.id ? version : row) }
+  setPrdCache(cache)
+  bump()
+}
+
 /** 写完成 → 重取书架数据并通知订阅者。 */
 export async function afterPrdMutation(mutate: () => Promise<unknown>): Promise<unknown> {
   const result = await mutate()

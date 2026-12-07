@@ -24,6 +24,12 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.scheduling.annotation.Async;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -69,6 +75,7 @@ public class DocPrdAssetService {
     private final DocNativeAccess access;
     private final DocObjectStorage storage;
     private final ObjectMapper mapper;
+    private final ApplicationEventPublisher events;
 
     @Value("${doc.prd.max-image-bytes:5242880}")
     private long maxBytes;
@@ -165,6 +172,7 @@ public class DocPrdAssetService {
     /** JWT 通道：取原始字节（前端 objectURL 与导出场景用）。 */
     public ResponseEntity<InputStreamResource> openAuthenticated(long assetId) {
         access.menu("doc-prd-library", "view");
+        guardHistoryVisibility(assetId);
         return stream(assetId);
     }
 
@@ -178,6 +186,7 @@ public class DocPrdAssetService {
     /** 签发短期只读 URL（绑 id + 到期，不含身分，因此不可提权也不可控范围）。 */
     public String grant(long assetId) {
         access.menu("doc-prd-library", "view");
+        guardHistoryVisibility(assetId);
         Row row = requireAssetRow(assetId);
         requireReadable(assetId, row.objectKey());
         long exp = Instant.now().getEpochSecond() + Math.max(60, grantTtlSeconds);
@@ -195,6 +204,12 @@ public class DocPrdAssetService {
     public void assertExist(Set<Long> assetIds) {
         if (assetIds == null || assetIds.isEmpty()) return;
         if (assetIds.size() > 200) throw new BusinessException(400, "單份正文引用的圖片過多（上限 200 張）");
+        lockExisting(assetIds);
+    }
+
+    /** 内部锁协议允许旧/新正文资产并集；单份正文的200张上限仍由 assertExist 校验。 */
+    void lockExisting(Set<Long> assetIds) {
+        if (assetIds == null || assetIds.isEmpty()) return;
         List<Long> ids = assetIds.stream().filter(Objects::nonNull).distinct().sorted().toList();
         String placeholders = String.join(",", ids.stream().map(id -> "?").toList());
         // 与删除共用同一把行锁：要么保存先锁住资产、删除看到新引用后跳过；要么删除先提交、
@@ -215,7 +230,18 @@ public class DocPrdAssetService {
     @Transactional
     public void deleteUnreferenced(Set<Long> assetIds, SysUser user) {
         if (assetIds == null || assetIds.isEmpty()) return;
-        List<Long> ids = assetIds.stream().filter(Objects::nonNull).distinct().sorted().toList();
+        // 正文或修订事务回滚时不会投递清理，绝不先删字节再等待快照落库。
+        events.publishEvent(new CleanupRequested(Set.copyOf(assetIds), user));
+    }
+
+    public record CleanupRequested(Set<Long> assetIds, SysUser user) {}
+
+    @Async
+    @TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation=Propagation.REQUIRES_NEW, isolation=Isolation.READ_COMMITTED)
+    public void cleanupAfterCommit(CleanupRequested request) {
+        SysUser user = request.user();
+        List<Long> ids = request.assetIds().stream().filter(Objects::nonNull).distinct().sorted().toList();
         if (ids.isEmpty()) return;
         String placeholders = String.join(",", ids.stream().map(id -> "?").toList());
         List<AssetObject> rows = store.jdbc().query(
@@ -225,7 +251,10 @@ public class DocPrdAssetService {
 
         Set<Long> referenced;
         try {
-            referenced = new LinkedHashSet<>();
+            // 历史引用不按版本软删过滤：保留修订就必须连带保留它引用的图片。
+            referenced = new LinkedHashSet<>(store.jdbc().queryForList(
+                    "SELECT asset_id FROM doc_prd_revision_asset WHERE asset_id IN (" + placeholders + ")",
+                    Long.class, ids.toArray()));
             List<String> contents = store.jdbc().queryForList(
                     "SELECT content_json FROM doc_prd_version WHERE deleted_at=" + DocPrdBookStore.NOT_DELETED,
                     String.class);
@@ -240,15 +269,10 @@ public class DocPrdAssetService {
 
         for (AssetObject row : rows) {
             if (referenced.contains(row.id())) continue;
-            try {
-                storage.delete(row.objectKey());
-            } catch (RuntimeException e) {
-                // 对象删除失败时保留数据库行，后续保存可重试；不制造「行还在但字节已被删」的中间态。
-                log.warn("需求文檔庫資產对象删除失败，保留资产行待重试: id={}, key={}", row.id(), row.objectKey(), e);
-                continue;
-            }
+            // 先让数据库外键及审计写入裁决，再触碰字节；删除失败抛出以回滚资产行。
             store.jdbc().update("DELETE FROM doc_prd_asset WHERE id=?", row.id());
-            store.audit("asset", row.id(), user, "DELETE", "no remaining document references");
+            store.audit("asset", row.id(), user, "DELETE", "no current or historical references");
+            storage.delete(row.objectKey());
         }
     }
 
@@ -270,6 +294,23 @@ public class DocPrdAssetService {
         return access.user();
     }
 
+    /** 仅存于历史的图片不得通过普通读权限绕过历史正文的编辑权限门禁。 */
+    private void guardHistoryVisibility(long assetId) {
+        Long historical = store.jdbc().queryForObject("SELECT COUNT(*) FROM doc_prd_revision_asset WHERE asset_id=?", Long.class, assetId);
+        if (historical == null || historical == 0) return;
+        List<String> current = store.jdbc().queryForList("SELECT v.content_json FROM doc_prd_version v JOIN doc_prd_product p ON p.id=v.product_id "
+                + "WHERE v.deleted_at=" + DocPrdBookStore.NOT_DELETED + " AND p.deleted_at=" + DocPrdBookStore.NOT_DELETED + " AND p.status=1", String.class);
+        for (String content : current) {
+            if (DocPrdSections.collectAssetIds(DocPrdRevisionContent.read(content)).contains(assetId)) return;
+        }
+        access.menu("doc-prd-library", "edit");
+        access.human();
+        Long visible = store.jdbc().queryForObject("SELECT COUNT(*) FROM doc_prd_revision_asset a JOIN doc_prd_revision r ON r.id=a.revision_id "
+                + "JOIN doc_prd_version v ON v.id=r.version_id JOIN doc_prd_product p ON p.id=v.product_id WHERE a.asset_id=? "
+                + "AND v.deleted_at=" + DocPrdBookStore.NOT_DELETED + " AND p.deleted_at=" + DocPrdBookStore.NOT_DELETED + " AND p.status=1", Long.class, assetId);
+        if (visible == null || visible == 0) throw new BusinessException(404, "圖片不存在或不可讀取");
+    }
+
     private ResponseEntity<InputStreamResource> stream(long assetId) {
         Row row = requireAssetRow(assetId);
         requireReadable(assetId, row.objectKey());
@@ -288,7 +329,7 @@ public class DocPrdAssetService {
     private ExistingAsset findExisting(String sha, long size) {
         List<ExistingAsset> rows = store.jdbc().query(
                 "SELECT id,object_key,storage_provider,mime,size_bytes,pixel_width,pixel_height,source "
-                        + "FROM doc_prd_asset WHERE sha256=? AND size_bytes=?",
+                        + "FROM doc_prd_asset WHERE sha256=? AND size_bytes=? FOR UPDATE",
                 (rs, i) -> new ExistingAsset(
                         new Asset(rs.getLong("id"), urlOf(rs.getLong("id")), rs.getString("mime"),
                                 rs.getLong("size_bytes"),

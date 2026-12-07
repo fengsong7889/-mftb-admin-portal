@@ -8,8 +8,8 @@
 /**
  * 需求文档 · 三级双页阅读器（微信读书横屏双页式）。
  * 左页图（原型 / 流程 / 封面）右页文，按节翻页；右侧圆形工具栏：
- * 目录树 / 深浅色（记忆偏好）/ 修改记录（块级 diff）/ 划线评价（选区批注 + 点赞 + 作者回复）。
- * 顶栏复用全局详情页头；编辑入口跳独立编辑页（草稿直达，发布快照经确认创新草稿）。
+ * 目录树 / 深浅色（记忆偏好）/ 同版本修订历史 / 划线评价（选区批注 + 点赞 + 作者回复）。
+ * 顶栏复用全局详情页头；已发布版本可原地编辑并留痕，归档版本只读。
  * 面板推挤布局不遮正文；阅读进度按版本持久化，书架「繼續閱讀」回流。
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -22,11 +22,12 @@ import {
 } from '@ant-design/icons'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
+import { useTranslation } from 'react-i18next'
 import { useTheme } from '@/theme/ThemeContext'
 import DetailPageHeader from '@/components/DetailPageHeader'
 import {
   diffVersions, loadVersions,
-  splitDiff, suggestNextVersion, compareVersions,
+  splitDiff, suggestNextVersion,
   CHANGE_KIND_META, CHANGE_KIND_ORDER, VERSION_STATUS_META,
   type PrdAnnotation, type PrdChangeKind,
 } from './data'
@@ -44,6 +45,7 @@ import PrdReadingSettings from './PrdReadingSettings'
 import PrdOutlineTree from './PrdOutlineTree'
 import PrdPrintView from './PrdPrintView'
 import PrdViewHistoryModal from './PrdViewHistoryModal'
+import PrdRevisionHistory from './PrdRevisionHistory'
 import { renderBlockNode, renderMarkedText, renderTableRows } from './PrdBlockRenderer'
 import { usePrdSearch } from './search/usePrdSearch'
 import { useReaderNavigation } from './useReaderNavigation'
@@ -81,11 +83,19 @@ interface SelectPop {
 }
 
 export default function PrdReader() {
+  const { search } = useLocation()
+  // 修订历史是独立宽幅视图，不挂载阅读器，避免历史回看写入当前阅读状态。
+  return new URLSearchParams(search).get('panel') === 'history' ? <PrdRevisionHistory /> : <PrdReaderContent />
+}
+
+function PrdReaderContent() {
   const navigate = useNavigate()
   const { search } = useLocation()
   const params = new URLSearchParams(search)
   const id = params.get('id') ?? ''
-  const { user } = useAuth()
+  const { user, hasPermission } = useAuth()
+  const canViewHistory = hasPermission('doc-prd-library:edit')
+  const { t } = useTranslation()
   const userName = user?.name || user?.username || '訪客'
   const { theme, setPreference, switchEnabled } = useTheme()
 
@@ -628,11 +638,11 @@ export default function PrdReader() {
     setReplyDraft(prev => ({ ...prev, [ann.id]: '' }))
   }
 
-  /* ── 编辑入口：跳独立编辑页；发布/归档快照不可变 → 按变更类型建议版本号创新草稿 ── */
+  /* ── 草稿与已发布版本直接编辑；归档版可显式创建新草稿 ── */
 
   const openEdit = () => {
     if (!version) return
-    if (version.status === 'draft') {
+    if (version.status !== 'archived') {
       navigate(`/doc-prd-library/edit-doc?id=${version.id}`)
       return
     }
@@ -640,7 +650,7 @@ export default function PrdReader() {
     const renderContent = () => (
       <div className="confirm-info-card">
         <p style={{ margin: '0 0 10px', color: 'var(--text-2)' }}>
-          {version.status === 'published' ? '已發布' : '已歸檔'}快照不可變。編輯將基於 {version.version} 創建新草稿 <b>{suggestNextVersion(version.version, kind)}</b>，正文繼承該版本全部章節。
+          {t('prdRevision.archivedNewDraft', { version: version.version, next: suggestNextVersion(version.version, kind) })}
         </p>
         <Select
           style={{ width: '100%' }} value={kind}
@@ -673,13 +683,10 @@ export default function PrdReader() {
     })
   }
 
-  /** 修改记录：默认对比最近一个更早版本 */
+  /** 跨版本对比仅保留在“更多”内，必须手选基线，不再冒充同版本修订记录。 */
   const olderVersions = useMemo(() => siblings.filter(v => v.id !== id), [siblings, id])
-  const diffBase = useMemo(() => {
-    if (diffTarget) return siblings.find(v => v.id === diffTarget) ?? null
-    if (!version) return null
-    return olderVersions.find(v => compareVersions(v.version, version.version) < 0) ?? null
-  }, [diffTarget, siblings, olderVersions, version])
+  const diffBase = useMemo(() => siblings.find(v => v.id === diffTarget) ?? null, [diffTarget, siblings])
+  const openHistory = () => navigate(`/doc-prd-library/read?id=${encodeURIComponent(id)}&panel=history`)
   const changes = useMemo(() => {
     if (!version || !diffBase) return []
     return diffVersions(diffBase, version)
@@ -715,7 +722,7 @@ export default function PrdReader() {
     )
   }
 
-  const panelTitle = panel === 'toc' ? '目錄' : panel === 'diff' ? '修改記錄' : panel === 'search' ? '搜尋文檔' : panel === 'settings' ? '閱讀設定' : '劃線評價'
+  const panelTitle = panel === 'toc' ? '目錄' : panel === 'diff' ? t('prdRevision.crossCompare') : panel === 'search' ? '搜尋文檔' : panel === 'settings' ? '閱讀設定' : '劃線評價'
   const isToolsPanel = panel === 'search' || panel === 'settings'
 
   /** 单个逻辑页卡片（单页模式与双页模式共用；划选批注容器取事件目标页卡）。
@@ -961,6 +968,7 @@ export default function PrdReader() {
                 onNativeFind={() => { nativeFindOnce.current = true; handleClosePanel(); message.info('請再按 ⌘F / Ctrl+F 使用瀏覽器查找；僅查找目前呈現的內容。') }} />
               <PrdReadingSettings key={`settings-${user?.id ?? 'guest'}-${id}`} active={panel === 'settings'} viewMode={viewMode}
                 onViewModeChange={mode => { if (mode !== viewMode) toggleViewMode() }} onShowDiff={() => setPanel('diff')}
+                onShowHistory={openHistory} canViewHistory={canViewHistory}
                 typo={typo} onTypoChange={setTypo} onPrint={() => setPrintOpen(true)}
                 onFavorite={() => { void import('./api').then(m => m.toggleFavorite(version.productKey)).then(() => message.success('收藏已更新')).catch(() => message.error('收藏操作失敗')) }}
                 onBookmark={() => { const anchor = navigation.committed; if (!anchor) return; void import('./api').then(m => m.addBookmark(id, JSON.stringify(anchor), section?.title ?? '')).then(() => message.success('書籤已新增')).catch(() => message.error('書籤操作失敗')) }} />
@@ -981,7 +989,7 @@ export default function PrdReader() {
                     <Tag color="blue" style={{ margin: 0 }}>{version.version}</Tag>
                   </div>
                   {!diffBase ? (
-                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="首個版本，無更早版本可對比" style={{ padding: '32px 0' }} />
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('prdRevision.crossCompareHint')} style={{ padding: '32px 0' }} />
                   ) : (
                     <>
                       <div className="prdr-diff-stats">
@@ -1139,13 +1147,11 @@ export default function PrdReader() {
               {viewMode === 'single' ? <ReadOutlined /> : <FileTextOutlined />}
             </button>
           </Tooltip>
-          <Tooltip title="修改記錄" placement="left">
-            <button type="button" aria-label="修改記錄"
-              className={`prdr-tool${panel === 'diff' ? ' is-active' : ''}`}
-              onClick={() => setPanel(panel === 'diff' ? null : 'diff')}>
+          {canViewHistory && <Tooltip title={t('prdRevision.title')} placement="left">
+            <button type="button" aria-label={t('prdRevision.title')} className="prdr-tool" onClick={openHistory}>
               <HistoryOutlined />
             </button>
-          </Tooltip>
+          </Tooltip>}
           <Tooltip title="劃線評價" placement="left">
             <Badge count={anns.length} size="small" offset={[-2, 4]}>
               <button type="button" aria-label="劃線評價"

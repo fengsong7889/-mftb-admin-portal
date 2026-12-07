@@ -41,11 +41,15 @@ public class DocPrdBookStore {
         return value == null ? null : TS.format(value);
     }
 
-    /** 追加式审计：本表只 INSERT，任何业务路径都不得 UPDATE/DELETE 它。 */
+    /** 追加式审计：本表只 INSERT，任何业务路径都不得 UPDATE/DELETE 它。
+     *  <p>启动期自动迁移（如存量发布基线接入）没有真人的身份，不得塑成 actor_user_id=0 假归属，
+     *  否则外键直接报错拖垮 Spring Boot 启动。这类系统迁移的可见证据在
+     *  sys_schema_migration_log，本处安全跳过。 */
     public void audit(String entityType, long entityId, SysUser actor, String action, String detail) {
+        if (actor == null || actor.getId() == null) return;
         jdbc.update("INSERT INTO doc_prd_audit_event(entity_type,entity_id,actor_user_id,actor_name,action,detail) "
                         + "VALUES(?,?,?,?,?,?)",
-                entityType, entityId, actor == null ? 0L : actor.getId(), name(actor), action,
+                entityType, entityId, actor.getId(), name(actor), action,
                 detail == null ? "" : truncate(detail, 500));
     }
 
@@ -62,13 +66,24 @@ public class DocPrdBookStore {
 
     /** 按业务键解析版本主行（含产品编码与状态），不存在即 404——与无权访问同文案，避免版本枚举。 */
     public VersionRow versionByKey(String key) {
+        return versionByKey(key, null);
+    }
+
+    /** 全部正文/生命周期写入遵循产品线→版本→资产的锁顺序，锁后必须用当前读重取。 */
+    public VersionRow lockVersion(String key) {
+        VersionRow initial = versionByKey(key);
+        jdbc.queryForList("SELECT id FROM doc_prd_product WHERE id=? FOR UPDATE", Long.class, initial.productId());
+        return versionByKey(key, initial.id());
+    }
+
+    private VersionRow versionByKey(String key, Long lockedId) {
         List<VersionRow> rows = jdbc.query(
                 "SELECT v.id,v.product_id,p.code,LOWER(CONCAT(p.code,'-',v.version)) AS biz_key,v.version,v.title,v.summary,"
                         + "v.change_kind,v.status,v.author_name,v.published_at,v.created_at,v.updated_at,v.row_version,"
                         + "v.base_version_id,v.content_json "
                         + "FROM doc_prd_version v JOIN doc_prd_product p ON p.id=v.product_id "
                         + "WHERE v.deleted_at=" + NOT_DELETED + " AND p.deleted_at=" + NOT_DELETED
-                        + " AND p.status=1 AND LOWER(CONCAT(p.code,'-',v.version))=?",
+                        + " AND p.status=1 AND " + (lockedId == null ? "LOWER(CONCAT(p.code,'-',v.version))=?" : "v.id=? FOR UPDATE"),
                 (rs, i) -> new VersionRow(
                         rs.getLong("id"), rs.getLong("product_id"), rs.getString("code"), rs.getString("biz_key"),
                         rs.getString("version"), rs.getString("title"), rs.getString("summary"),
@@ -78,19 +93,28 @@ public class DocPrdBookStore {
                         rs.getInt("row_version"),
                         rs.getObject("base_version_id") == null ? null : rs.getLong("base_version_id"),
                         rs.getString("content_json")),
-                key == null ? "" : key.trim().toLowerCase());
+                lockedId == null ? (key == null ? "" : key.trim().toLowerCase(java.util.Locale.ROOT)) : lockedId);
         if (rows.isEmpty()) throw new BusinessException(404, "版本不存在或已刪除");
         return rows.get(0);
     }
 
     public VersionRow versionById(long id) {
+        return versionById(id, false);
+    }
+
+    /** 只供启动接入：已下架产品线同样保留历史，绝不借迁移更改其可见性。 */
+    public VersionRow migrationVersion(long id) {
+        return versionById(id, true);
+    }
+
+    private VersionRow versionById(long id, boolean migration) {
         List<VersionRow> rows = jdbc.query(
                 "SELECT v.id,v.product_id,p.code,LOWER(CONCAT(p.code,'-',v.version)) AS biz_key,v.version,v.title,v.summary,"
                         + "v.change_kind,v.status,v.author_name,v.published_at,v.created_at,v.updated_at,v.row_version,"
                         + "v.base_version_id,v.content_json "
                         + "FROM doc_prd_version v JOIN doc_prd_product p ON p.id=v.product_id "
-                        + "WHERE v.id=? AND v.deleted_at=" + NOT_DELETED + " AND p.deleted_at=" + NOT_DELETED
-                        + " AND p.status=1",
+                        + "WHERE v.id=? AND v.deleted_at=" + NOT_DELETED
+                        + (migration ? " FOR UPDATE" : " AND p.deleted_at=" + NOT_DELETED + " AND p.status=1"),
                 (rs, i) -> new VersionRow(
                         rs.getLong("id"), rs.getLong("product_id"), rs.getString("code"), rs.getString("biz_key"),
                         rs.getString("version"), rs.getString("title"), rs.getString("summary"),

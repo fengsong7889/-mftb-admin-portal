@@ -13,24 +13,28 @@
  * 正文编辑已从「逐块独立工具条」升级为单一 Tiptap 连续编辑器（M2/M3）：全局工具栏、跨块选区、
  * 统一撤销栈、公式/表格/图片作为内嵌对象、块操作收进左侧浮动 hover 手柄。本页只负责：
  * 章节结构（增删移）、标题/图注/配图、图片上传与页面快照、保存与权限门禁；块的编辑全部委托编辑器。
- * 仅草稿可保存（原地覆盖）；发布/归档快照不可变，须回阅读页经编辑入口创新草稿。
+ * 草稿保存不产生修订；已发布正文通过受控保存追加修订，归档版本只读。
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, Empty, Input, Tag, Tooltip, message } from 'antd'
+import { Alert, Button, Empty, Input, Modal, Tag, Tooltip, message } from 'antd'
 import {
-  ArrowDownOutlined, ArrowUpOutlined, CameraOutlined, DeleteOutlined,
+  ArrowDownOutlined, ArrowUpOutlined, CameraOutlined, DeleteOutlined, HistoryOutlined,
   PictureOutlined, PlusOutlined, SaveOutlined, UploadOutlined,
 } from '@ant-design/icons'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
+import { useTranslation } from 'react-i18next'
+import RemarkTextArea from '@/components/RemarkTextArea'
 import DetailPageHeader from '@/components/DetailPageHeader'
-import { VERSION_STATUS_META, type PrdBlock, type PrdSection } from './data'
+import { VERSION_STATUS_META, type PrdBlock, type PrdSection, type PrdDocVersion } from './data'
 import { persistImage, saveDraft } from './api'
 import { imageFileToBlob } from './pageSnapshot'
-import { ensurePrdVersion, invalidatePrdVersion, usePrdBook, usePrdVersion } from './book'
+import { acceptPrdVersion, hydratePrdBook, usePrdBook } from './book'
+import { fetchRevisionVersion, newPrdOperationId, savePublishedContent } from './revisionApi'
 import PrdFigure from './PrdFigure'
 import PrdImage from './PrdImage'
 import PageSnapshotModal from './PageSnapshotModal'
+import { PrdRevisionHistoryView } from './PrdRevisionHistory'
 import PrdSectionEditor, { type PrdSectionEditorHandle } from './editor/PrdSectionEditor'
 import './prdReader.css'
 
@@ -38,19 +42,30 @@ export default function PrdEdit() {
   const navigate = useNavigate()
   const { search } = useLocation()
   const id = new URLSearchParams(search).get('id') ?? ''
-  const { hasPermission } = useAuth()
+  const { hasPermission, user } = useAuth()
+  const { t } = useTranslation()
   const canEdit = hasPermission('doc-prd-library:edit')
-
+  const editKey = `${user?.id ?? 'guest'}:${id}`
   const book = usePrdBook()
-  const version = usePrdVersion(id).version
+  const [version, setVersion] = useState<PrdDocVersion | null>(null)
+  const [loadedKey, setLoadedKey] = useState('')
+  const [loadError, setLoadError] = useState(false)
+  const [rowVersion, setRowVersion] = useState<number>()
   const product = useMemo(() => book.products.find(p => p.key === version?.productKey), [version, book.products])
-  useEffect(() => { void ensurePrdVersion(id) }, [id])
-
-  const [title, setTitle] = useState(version?.title ?? '')
-  const [sections, setSections] = useState<PrdSection[]>(() => version ? structuredClone(version.sections) : [])
+  const [title, setTitle] = useState('')
+  const [summary, setSummary] = useState('')
+  const [note, setNote] = useState('')
+  const [sections, setSections] = useState<PrdSection[]>([])
+  const [editorEpoch, setEditorEpoch] = useState(0)
+  const baseline = useRef('')
+  const operation = useRef<{ signature: string; id: string }>()
+  const inFlight = useRef(false)
+  const contentKey = useMemo(() => JSON.stringify({ title: title.trim(), summary, sections }), [title, summary, sections])
+  const hasUnsavedChanges = !!baseline.current && baseline.current !== contentKey
   const [sel, setSel] = useState(0)
   /** 保存中标记：提到组件顶部——Hook 不能跟在提前 return 之后，否则少一个钩子直接渲染崩溃 */
   const [saving, setSaving] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   /** 快照弹窗目标：figure=设为章节配图，block=插入正文附图，null=关闭 */
   const [snapTarget, setSnapTarget] = useState<'figure' | 'block' | null>(null)
   const figFileRef = useRef<HTMLInputElement | null>(null)
@@ -61,25 +76,54 @@ export default function PrdEdit() {
   const docPasteRef = useRef<(e: ClipboardEvent) => void>(() => {})
 
   useEffect(() => {
-    const onDocPaste = (e: ClipboardEvent) => docPasteRef.current(e)
+    const onDocPaste = (e: ClipboardEvent) => { if (!historyOpen) docPasteRef.current(e) }
     // capture 阶段：先于 ProseMirror 的 paste 处理拦截「图片文件」粘贴；纯文本粘贴放行给编辑器
     document.addEventListener('paste', onDocPaste, true)
     return () => document.removeEventListener('paste', onDocPaste, true)
-  }, [])
+  }, [historyOpen])
 
-  /** 正文是异步取回的：到齐后一次性植入表单（否则首帧拿到空值就永远空着） */
   useEffect(() => {
-    if (!version) return
-    setTitle(version.title)
-    setSections(structuredClone(version.sections))
-    setSel(0)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 故意只跟版本 id：编辑中的草稿不被同版本的后台刷新覆盖
-  }, [version?.id])
+    if (!canEdit) return
+    let active = true
+    setLoadError(false)
+    void hydratePrdBook()
+    // 编辑起点必须来自服务端，不允许拿本机种子或旧账号缓存的 rowVersion 开始写入。
+    void fetchRevisionVersion(id).then(value => {
+      if (!active) return
+      setVersion(value); setRowVersion(value.rowVersion); setTitle(value.title); setSummary(value.summary)
+      setSections(structuredClone(value.sections)); setSel(0); setNote(''); setHistoryOpen(false)
+      baseline.current = JSON.stringify({ title: value.title, summary: value.summary, sections: value.sections })
+      operation.current = undefined; setLoadedKey(editKey); setEditorEpoch(epoch => epoch + 1)
+    }).catch(() => { if (active) { setLoadError(true); setLoadedKey(editKey) } })
+    return () => { active = false }
+  }, [id, editKey, canEdit])
 
-  const backToRead = () => navigate(`/doc-prd-library/read?id=${id}`)
+  useEffect(() => {
+    const protect = (event: BeforeUnloadEvent) => { if (hasUnsavedChanges) { event.preventDefault(); event.returnValue = '' } }
+    window.addEventListener('beforeunload', protect)
+    return () => window.removeEventListener('beforeunload', protect)
+  }, [hasUnsavedChanges])
+
+  const handleRestored = (value: PrdDocVersion) => {
+    setVersion(value); setRowVersion(value.rowVersion); setTitle(value.title); setSummary(value.summary)
+    setSections(structuredClone(value.sections)); setSel(0); setNote(''); setEditorEpoch(epoch => epoch + 1)
+    baseline.current = JSON.stringify({ title: value.title, summary: value.summary, sections: value.sections })
+    operation.current = undefined
+  }
+
+  const backToRead = () => {
+    const leave = () => navigate(`/doc-prd-library/read?id=${encodeURIComponent(id)}`)
+    if (!hasUnsavedChanges) { leave(); return }
+    Modal.confirm({
+      title: t('prdRevision.unsavedTitle'), className: 'custom-confirm-modal',
+      icon: <div className="confirm-icon-wrapper"><span className="confirm-icon-text">!</span></div>,
+      content: <div className="confirm-info-card">{t('prdRevision.leaveHint')}</div>,
+      okText: t('prdRevision.leaveWithoutSave'), cancelText: t('prdRevision.keepEditing'), onOk: leave,
+    })
+  }
 
   /** 正文尚未取回：不能当成「版本不存在」报错，先给加载态 */
-  if (!version && !book.offline) {
+  if (canEdit && (loadedKey !== editKey || (!loadError && !book.ready))) {
     return (
       <div className="content-area">
         <Alert type="info" showIcon message="正在載入文檔正文…" />
@@ -87,10 +131,10 @@ export default function PrdEdit() {
     )
   }
 
-  if (!version || !product) {
+  if (loadError || !version || !product) {
     return (
       <div className="content-area">
-        <Alert type="error" showIcon message="文檔版本不存在或链接無效"
+        <Alert type="error" showIcon message={t('prdRevision.loadFailed')}
           action={<Button size="small" onClick={() => navigate('/doc-prd-library')}>返回書架</Button>} />
       </div>
     )
@@ -103,12 +147,14 @@ export default function PrdEdit() {
       </div>
     )
   }
-  if (version.status !== 'draft') {
+  // 草稿编辑器在页面底部以隐藏方式保留挂载，避免回看历史清空撤销栈与光标位置。
+  if (historyOpen && version.status === 'archived') return <PrdRevisionHistoryView key={version.id} version={version} onBack={() => setHistoryOpen(false)} />
+  if (version.status === 'archived') {
     return (
       <div className="content-area">
-        <Alert type="error" showIcon message="已發布 / 已歸檔快照不可變"
-          description="請回閱讀頁點擊「編輯」，系統將按變更類型建議版本號創建新草稿後再編輯。"
-          action={<Button size="small" onClick={backToRead}>返回閱讀</Button>} />
+        <DetailPageHeader title="編輯文檔" meta={`${version.title} · ${version.version}`} onBack={backToRead} />
+        <Alert type="info" showIcon message={t('prdRevision.archivedHint')}
+          action={<Button icon={<HistoryOutlined />} onClick={() => setHistoryOpen(true)}>{t('prdRevision.title')}</Button>} />
       </div>
     )
   }
@@ -205,26 +251,31 @@ export default function PrdEdit() {
     if (!title.trim()) { message.warning('請填寫文檔標題'); return }
     if (sections.length === 0) { message.warning('至少保留一個章節'); return }
     if (sections.some(s => !s.title.trim())) { message.warning('章節標題不能為空'); return }
-    if (version.status !== 'draft') { message.error('僅草稿可編輯'); return }
-    setSaving(true)
+    if (inFlight.current) return
+    if (rowVersion === undefined) { message.error(t('prdRevision.loadFailed')); return }
+    const body = { title: title.trim(), summary, sections, expectedRowVersion: rowVersion, note }
+    const signature = JSON.stringify(body)
+    if (operation.current?.signature !== signature) operation.current = { signature, id: newPrdOperationId() }
+    const operationId = operation.current.id
+    inFlight.current = true; setSaving(true)
     try {
-      await saveDraft(id, { title: title.trim(), sections, rowVersion: version.rowVersion })
-      invalidatePrdVersion(id)
-      await ensurePrdVersion(id, true)
-      message.success('草稿已保存')
-      // 保存后留在编辑页：统一编辑器面向「连续写文档」，回阅读页意味着每次保存
-      // 都要重新点进来并丢滚动位置。上面的 invalidate + ensure 已把新 rowVersion
-      // 拉回来，紧接着再保存不会被误判并发冲突
+      const result = version.status === 'draft'
+        ? { version: await saveDraft(id, { title: body.title, summary, sections, rowVersion, operationId }), revisionNo: null, changed: true }
+        : await savePublishedContent(id, { ...body, operationId })
+      acceptPrdVersion(result.version); setVersion(result.version); setRowVersion(result.version.rowVersion)
+      // 保存期间新增的输入继续保留；只推进已提交基线和令牌，不能覆盖用户正在编辑的文字。
+      baseline.current = contentKey; operation.current = undefined
+      message.success(version.status === 'draft' ? t('prdRevision.draftSaved') : result.changed ? t('prdRevision.saved', { no: result.revisionNo }) : t('prdRevision.noChanges'))
     } catch (err) {
-      // 409 并发冲突、400 正文越界都要原样告知，不能假装已保存
-      message.error(err instanceof Error && err.message ? err.message : '保存失敗，請稍後重試')
+      message.error(err instanceof Error && err.message !== 'PRD_REVISION_INVALID_RESPONSE' ? err.message : t('prdRevision.saveFailed'))
     } finally {
-      setSaving(false)
+      inFlight.current = false; setSaving(false)
     }
   }
 
   return (
-    <div className="content-area">
+    <>
+    <div className="content-area" hidden={historyOpen} style={historyOpen ? { display: 'none' } : undefined}>
       <DetailPageHeader
         title="編輯文檔"
         tags={
@@ -236,6 +287,10 @@ export default function PrdEdit() {
         meta={`${product.name} · ${version.author}`}
         onBack={backToRead}
       />
+      <Alert type="info" showIcon message={version.status === 'draft' ? t('prdRevision.draftRule') : t('prdRevision.afterRule')}
+        description={version.status === 'draft' ? t('prdRevision.draftEmpty') : t('prdRevision.publishedEditHint')}
+        action={<Button icon={<HistoryOutlined />} disabled={saving} onClick={() => setHistoryOpen(true)}>{t('prdRevision.title')}</Button>}
+        style={{ marginBottom: 16 }} />
 
       <div className="prdr-edit-layout">
         {/* 左：章节结构导航 */}
@@ -272,10 +327,12 @@ export default function PrdEdit() {
           <div className="prdr-edit-card">
             <div className="prdr-edit-card-title">文檔標題</div>
             <Input value={title} maxLength={120} onChange={e => setTitle(e.target.value)} placeholder="如：無敵星星廣告產品需求文檔" />
+            <label style={{ display: 'block', marginTop: 12 }}>{t('prdRevision.summary')}<Input.TextArea rows={3} maxLength={500} showCount value={summary} onChange={event => setSummary(event.target.value)} /></label>
+            {version.status === 'published' && <label style={{ display: 'block', marginTop: 20 }}>{t('prdRevision.note')}<RemarkTextArea value={note} onChange={event => setNote(event.target.value)} /></label>}
           </div>
 
           {selected ? (
-            <div className="prdr-edit-card" key={selected.id}>
+            <div className="prdr-edit-card" key={`${selected.id}:${editorEpoch}`}>
               <div className="prdr-edit-card-title">
                 章節 {String(selIdx + 1).padStart(2, '0')}
                 <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-3)' }}>標題 / 章節配圖 / 圖注 / 正文</span>
@@ -351,8 +408,10 @@ export default function PrdEdit() {
 
       <div className="form-footer">
         <Button onClick={backToRead}>取消</Button>
-        <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={handleSave}>保存草稿</Button>
+        <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={handleSave}>{version.status === 'draft' ? t('prdRevision.saveDraft') : t('prdRevision.saveRevision')}</Button>
       </div>
     </div>
+    {historyOpen && <PrdRevisionHistoryView key={version.id} version={version} hasUnsavedChanges={hasUnsavedChanges} onRestored={handleRestored} onBack={() => setHistoryOpen(false)} />}
+    </>
   )
 }

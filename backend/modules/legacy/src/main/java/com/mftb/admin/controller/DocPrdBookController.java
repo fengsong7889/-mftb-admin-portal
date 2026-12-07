@@ -27,6 +27,10 @@ import com.mftb.admin.dto.DocPrdBookDTO.VersionDetail;
 import com.mftb.admin.dto.DocPrdBookDTO.VersionMeta;
 import com.mftb.admin.dto.DocPrdBookDTO.ViewPage;
 import com.mftb.admin.common.Result;
+import com.mftb.admin.dto.DocPrdRevisionDTO;
+import com.mftb.admin.service.doc.DocPrdRevisionService;
+import org.springframework.format.annotation.DateTimeFormat;
+import java.time.LocalDate;
 import com.mftb.admin.service.doc.DocPrdAnnotationService;
 import com.mftb.admin.service.doc.DocPrdAssetService;
 import com.mftb.admin.service.doc.DocPrdBookService;
@@ -73,6 +77,7 @@ public class DocPrdBookController {
     private final DocPrdFavoriteService favorites;
     private final DocPrdSearchService search;
     private final DocPrdViewService views;
+    private final DocPrdRevisionService revisions;
 
     /* ── 分類頁簽字典（書架頁簽與空間管理共用同一字典） ── */
 
@@ -177,7 +182,7 @@ public class DocPrdBookController {
     @RequirePermission(menu = "doc-prd-library", action = "edit")
     @Operation(summary = "狀態流轉：發布時同產品線其餘已發布版本自動歸檔")
     public Result<VersionDetail> changeStatus(@PathVariable String key, @Valid @RequestBody StatusChange body) {
-        return Result.success(book.changeStatus(key, body.status()));
+        return Result.success(book.changeStatus(key, body));
     }
 
     @DeleteMapping("/versions/{key}")
@@ -186,6 +191,56 @@ public class DocPrdBookController {
     public Result<Map<String, Object>> deleteVersion(@PathVariable String key) {
         book.deleteVersion(key);
         return Result.success(Map.of("deleted", true));
+    }
+
+    /* ── 发布后同版本修订：所有读写均需要编辑权限，不能把历史正文开放给普通读者 ── */
+
+    @PutMapping("/versions/{key}/content")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "已发布正文保存：实际变化与不可变修订同事务追加，必填并发令牌及幂等键")
+    public Result<DocPrdRevisionDTO.WriteResult> saveContent(@PathVariable String key, @Valid @RequestBody DocPrdRevisionDTO.ContentSave body) {
+        return Result.success(revisions.savePublished(key, body));
+    }
+
+    @GetMapping("/versions/{key}/revisions")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "修订时间线：UTC日期筛选，固定查询上界，pageSize最大100")
+    public Result<DocPrdRevisionDTO.Page> revisions(@PathVariable String key,
+            @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize,
+            @RequestParam(required=false) Integer upperRevisionNo, @RequestParam(required=false) String keyword,
+            @RequestParam(required=false) Integer action,
+            @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate start,
+            @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate end) {
+        return Result.success(revisions.page(key,page,pageSize,upperRevisionNo,keyword,action,start,end));
+    }
+
+    @GetMapping("/versions/{key}/revisions/compare")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "同一业务版本任选两次修订对比：按修订号定位，较早在前")
+    public Result<DocPrdRevisionDTO.Comparison> compare(@PathVariable String key, @RequestParam int from, @RequestParam int to) {
+        return Result.success(revisions.compare(key,from,to));
+    }
+
+    @GetMapping("/versions/{key}/revisions/{revisionNo}")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "读取完整不可变修订快照；校验版本与修订归属")
+    public Result<DocPrdRevisionDTO.Detail> revision(@PathVariable String key, @PathVariable int revisionNo) {
+        return Result.success(revisions.detail(key,revisionNo));
+    }
+
+    @GetMapping("/versions/{key}/revisions/{revisionNo}/restore-preview")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "还原影响预览：当前内容到所选修订")
+    public Result<DocPrdRevisionDTO.Comparison> previewRestore(@PathVariable String key, @PathVariable int revisionNo) {
+        return Result.success(revisions.previewRestore(key,revisionNo));
+    }
+
+    @PostMapping("/versions/{key}/revisions/{revisionNo}/restore")
+    @RequirePermission(menu = "doc-prd-library", action = "edit")
+    @Operation(summary = "整份还原：已发布且真人编辑权限，追加新修订，不删除后续历史")
+    public Result<DocPrdRevisionDTO.WriteResult> restoreRevision(@PathVariable String key, @PathVariable int revisionNo,
+            @Valid @RequestBody DocPrdRevisionDTO.Restore body) {
+        return Result.success(revisions.restore(key,revisionNo,body));
     }
 
     /* ── 批注 ── */

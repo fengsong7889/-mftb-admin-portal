@@ -112,6 +112,8 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
     static final String VERSION_PRD_READER = "doc:prd-reader-v1.0";
     /** 版本浏览记录（368）：阅读页浏览次数与浏览人明细的追加式流水。 */
     static final String VERSION_PRD_VIEW = "doc:prd-view-v1.0";
+    static final String VERSION_PRD_REVISION = "doc:prd-revision-v1.0";
+    static final String VERSION_PRD_REVISION_BASELINE = "doc:prd-revision-baseline-v1.0";
     /**
      * 需求文档库建档种子（内置产品线/版本快照/示例批注）。
      * 只走 applyOnce、不进每启动无条件重验：管理员清空示例数据是合法操作，
@@ -152,6 +154,7 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
     private final JdbcTemplate jdbcTemplate;
     private final SchemaVersionTracker versionTracker;
     private final PermissionService permissionService;
+    private final com.mftb.admin.service.doc.DocPrdRevisionService prdRevisions;
 
     @Override
     public void run(String... args) {
@@ -177,6 +180,7 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
         migratePrdReader();
         migratePrdView();
         versionTracker.applyOnce(VERSION_PRD_SEED, () -> DocPrdBookSeed.migrate(jdbcTemplate), () -> DocPrdBookSeed.verify(jdbcTemplate));
+        migratePrdRevision();
         versionTracker.applyOnce(VERSION_API_CATALOG, () -> DocApiCatalogSchema.migrate(jdbcTemplate), () -> DocApiCatalogSchema.verify(jdbcTemplate));
         DocApiCatalogSchema.verify(jdbcTemplate);
         versionTracker.applyOnce(VERSION_API_DOC, () -> DocApiCatalogSchema.addDocumentationColumns(jdbcTemplate),
@@ -235,6 +239,18 @@ public class DocSchemaMigrationInitializer implements CommandLineRunner {
             DocPrdViewSchema.migrate(jdbcTemplate);
             DocPrdViewSchema.verify(jdbcTemplate);
         }
+    }
+
+    /** 结构与存量接入分别记账，失败不放行；每启动仍检查关键约束。 */
+    void migratePrdRevision() {
+        if (!versionTracker.applyOnce(VERSION_PRD_REVISION,
+                () -> DocPrdRevisionSchema.migrate(jdbcTemplate), () -> DocPrdRevisionSchema.verify(jdbcTemplate))) {
+            DocPrdRevisionSchema.migrate(jdbcTemplate);
+            DocPrdRevisionSchema.verify(jdbcTemplate);
+        }
+        versionTracker.applyOnce(VERSION_PRD_REVISION_BASELINE, prdRevisions::backfillLegacy,
+                () -> DocPrdRevisionSchema.verifyBaseline(jdbcTemplate));
+        DocPrdRevisionSchema.verifyBaseline(jdbcTemplate);
     }
 
     private void doNativeMenus() {

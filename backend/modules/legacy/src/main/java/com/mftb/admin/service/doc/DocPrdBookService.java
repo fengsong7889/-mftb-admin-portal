@@ -14,6 +14,7 @@ import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.dto.DocPrdBookDTO.Category;
 import com.mftb.admin.dto.DocPrdBookDTO.CategorySave;
 import com.mftb.admin.dto.DocPrdBookDTO.DraftSave;
+import com.mftb.admin.dto.DocPrdBookDTO.StatusChange;
 import com.mftb.admin.dto.DocPrdBookDTO.Product;
 import com.mftb.admin.dto.DocPrdBookDTO.ProductSave;
 import com.mftb.admin.dto.DocPrdBookDTO.VersionCreate;
@@ -41,7 +42,7 @@ import java.util.UUID;
  *
  * <p>鉴权口径：读 {@code doc-prd-library:view}、写 {@code doc-prd-library:edit} 且必须是真人
  * （集成令牌只允许写文档草稿，不参与需求文档库）；服务层校验优先于注解，注解不替代资源归属判断。
- * <p>不可变快照：{@code status != 草稿} 的版本拒改正文；发布同产品其余生效版本在同事务内归档，
+ * <p>草稿不留修订，发布后同版本保存由修订服务原子留痕；发布同产品其余生效版本在同事务内归档，
  * 保证「一个产品线只有一个已發布」的读侧假设成立。
  */
 @Slf4j
@@ -52,8 +53,6 @@ public class DocPrdBookService {
     private static final int STATUS_DRAFT = 1;
     private static final int STATUS_PUBLISHED = 2;
     private static final int STATUS_ARCHIVED = 3;
-    private static final Map<String, Integer> STATUS_CODES =
-            Map.of("draft", STATUS_DRAFT, "published", STATUS_PUBLISHED, "archived", STATUS_ARCHIVED);
     private static final Map<Integer, String> STATUS_NAMES =
             Map.of(STATUS_DRAFT, "draft", STATUS_PUBLISHED, "published", STATUS_ARCHIVED, "archived");
     private static final Map<String, Integer> ACCENT_CODES =
@@ -68,6 +67,7 @@ public class DocPrdBookService {
     private final DocNativeAccess access;
     private final DocPrdAssetService assets;
     private final ObjectMapper mapper;
+    private final DocPrdRevisionService revisions;
 
     /* ────────────────── 分類頁簽字典 ────────────────── */
 
@@ -278,6 +278,7 @@ public class DocPrdBookService {
     public VersionDetail createVersion(VersionCreate body) {
         SysUser user = writable();
         long productId = store.productIdByCode(body.productKey());
+        store.jdbc().queryForList("SELECT id FROM doc_prd_product WHERE id=? FOR UPDATE", Long.class, productId);
         String version = body.version().trim().toUpperCase(Locale.ROOT);
         if (!version.matches("^V\\d+\\.\\d+\\.\\d+$")) {
             throw new BusinessException(400, "版本號格式應為 V1.0.0");
@@ -288,6 +289,10 @@ public class DocPrdBookService {
         if (base != null && base.productId() != productId) throw new BusinessException(400, "基線版本不屬於該產品線");
         sectionsJson = base != null ? base.contentJson() : null;
         if (base == null) sectionsJson = write(body.sections());
+        if (body.baseRevisionNo() != null) {
+            if (base == null) throw new BusinessException(400, "指定來源修訂時必須提供基線版本");
+            sectionsJson = write(revisions.sourceSections(base.key(), body.baseRevisionNo()));
+        }
         // 继承基线时同样重走校验：基线可能来自更早的版本口径，落库前必须满足当前约束
         DocPrdSections.Normalized normalized = DocPrdSections.normalize(read(sectionsJson), false);
         String title = body.title().trim();
@@ -301,6 +306,9 @@ public class DocPrdBookService {
                     base == null ? null : base.id(),
                     user.getId(), DocPrdBookStore.name(user), normalized.json(), userOf(user), userOf(user));
             assets.attach(normalized.assetIds(), user);
+            if (body.baseRevisionNo() != null) store.jdbc().update(
+                    "INSERT INTO doc_prd_version_origin(version_id,base_version_id,base_revision_no) VALUES(?,?,?)",
+                    id, base.id(), body.baseRevisionNo());
             store.audit("version", id, user, "CREATE", version + " of " + body.productKey());
             return detail(store.versionById(id));
         } catch (DuplicateKeyException e) {
@@ -308,71 +316,21 @@ public class DocPrdBookService {
         }
     }
 
-    /** 草稿保存：仅草稿可覆盖，rowVersion 不一致拒绝，避免两人同改一份草稿互相覆盖。 */
-    @Transactional
+    /** 事务由修订服务开启，统一并发协议；草稿只保存当前内容及审计，不生成修订。 */
     public VersionDetail saveDraft(String key, DraftSave body) {
-        SysUser user = writable();
-        VersionRow row = store.versionByKey(key);
-        if (row.status() != STATUS_DRAFT) throw new BusinessException(409, "已發布/歸檔快照不可變，請新建版本後編輯");
-        if (body.rowVersion() != null && body.rowVersion() != row.rowVersion()) {
-            throw new BusinessException(409, "草稿已被他人修改，請重新載入後再保存");
-        }
-        Set<Long> previousAssets = DocPrdSections.collectAssetIds(read(row.contentJson()));
-        DocPrdSections.Normalized normalized = DocPrdSections.normalize(body.sections(), true);
-        guardSecrets(normalized.json(), body.title(), row.summary());
-        // 正文里引用的资产必须真实存在：拒凭空编造的 assetId（否则阅读侧出现破图且无从追溯）
-        assets.assertExist(normalized.assetIds());
-        // 批注锚点保护 + 版本行锁：与批注创建串行化，覆盖「编辑期间新建批注」的并发；
-        // 已锚定块被改字/拆合/删除则阻止原地保存（纯格式调整与搬移放行）。
-        store.jdbc().queryForList("SELECT id FROM doc_prd_version WHERE id=? FOR UPDATE", Long.class, row.id());
-        guardAnnotationAnchors(row.id(), read(row.contentJson()), read(normalized.json()));
-        int updated = store.jdbc().update("UPDATE doc_prd_version SET title=?,content_json=?,"
-                        + "row_version=row_version+1,updated_by=? WHERE id=? AND row_version=?",
-                body.title().trim(), normalized.json(), userOf(user), row.id(),
-                body.rowVersion() == null ? row.rowVersion() : body.rowVersion());
-        if (updated == 0) throw new BusinessException(409, "草稿已被他人修改，請重新載入後再保存");
-        assets.attach(normalized.assetIds(), user);
-        Set<Long> removedAssets = new LinkedHashSet<>(previousAssets);
-        removedAssets.removeAll(normalized.assetIds());
-        assets.deleteUnreferenced(removedAssets, user);
-        store.audit("version", row.id(), user, "SAVE_DRAFT",
-                "章節 " + normalized.sectionCount() + " 節, 資產 " + normalized.assetIds().size() + " 張");
-        return detail(store.versionById(row.id()));
+        return revisions.saveDraft(key, body).version();
     }
 
-    /**
-     * 状态流转：发布 / 归档 / 恢复草稿。
-     * <p>发布在同一事务里把同产品其余「已發布」版本归档——读侧（书架默认版本、
-     * 继续阅读）依赖「最多一个生效版本」这一不变式，不能靠前端自觉。
-     */
-    @Transactional
-    public VersionDetail changeStatus(String key, String status) {
-        SysUser user = writable();
-        Integer code = STATUS_CODES.get(status);
-        if (code == null) throw new BusinessException(400, "狀態只能是 draft/published/archived");
-        VersionRow row = store.versionByKey(key);
-        if (code == STATUS_PUBLISHED) {
-            // 先锁住产品线行再改状态：两个版本并发发布时，各自“把其他已发布版本归档”都看不到对方
-            // 尚未提交的新状态（写偏斜），结果同产品线留下两个生效版本——集成测试实测重现过。
-            store.jdbc().queryForList(
-                    "SELECT id FROM doc_prd_product WHERE id=? FOR UPDATE", Long.class, row.productId());
-            DocPrdSections.Normalized normalized = DocPrdSections.normalize(read(row.contentJson()), false);
-            if (normalized.sectionCount() == 0) throw new BusinessException(400, "正文為空，不能發布");
-            store.jdbc().update("UPDATE doc_prd_version SET status=?,updated_by=? WHERE product_id=? AND status=? "
-                            + "AND id<>? AND deleted_at=" + DocPrdBookStore.NOT_DELETED,
-                    STATUS_ARCHIVED, userOf(user), row.productId(), STATUS_PUBLISHED, row.id());
-        }
-        store.jdbc().update("UPDATE doc_prd_version SET status=?,published_at=CASE WHEN ?=? THEN CURRENT_TIMESTAMP "
-                        + "ELSE published_at END,row_version=row_version+1,updated_by=? WHERE id=?",
-                code, code, STATUS_PUBLISHED, userOf(user), row.id());
-        store.audit("version", row.id(), user, "STATUS_" + status.toUpperCase(Locale.ROOT), row.version());
-        return detail(store.versionById(row.id()));
+    /** 发布原子建立 r0；归档/恢复沿用原链；禁止退回草稿绕过留痕。 */
+    public VersionDetail changeStatus(String key, StatusChange body) {
+        return revisions.changeStatus(key, body).version();
     }
 
     @Transactional
     public void deleteVersion(String key) {
         SysUser user = writable();
-        VersionRow row = store.versionByKey(key);
+        VersionRow row = store.lockVersion(key);
+        if (row.status() == STATUS_PUBLISHED) throw new BusinessException(409, "請先歸檔已發布版本再刪除");
         Set<Long> assetIds = DocPrdSections.collectAssetIds(read(row.contentJson()));
         purgeVersions(List.of(row.id()), userOf(user));
         store.jdbc().update("UPDATE doc_prd_version SET deleted_at=CURRENT_TIMESTAMP,updated_by=? WHERE id=?",
@@ -393,7 +351,7 @@ public class DocPrdBookService {
      * 凭据外泄拦截：需求文档会截图贴入后台界面、也会粘贴连接串示例，一旦入库就是向
      * 所有持有查看权的人扩散。只拒写入并报类型，不把命中内容回显到错误信息里。
      */
-    private static void guardSecrets(String sectionsJson, String title, String summary) {
+    static void guardSecrets(String sectionsJson, String title, String summary) {
         if (DocContentValidation.looksLikeCredential(sectionsJson)
                 || DocContentValidation.looksLikeCredential(title)
                 || DocContentValidation.looksLikeCredential(summary)) {
@@ -406,7 +364,7 @@ public class DocPrdBookService {
      * 阻止原地保存——批注按 [blockId, 字符偏移) 锚定，文本一改偏移即失效且不可逆沉淀进快照。
      * 纯格式调整与块搬移（text 不变）放行；调用方须先锁版本行以与批注创建串行化。
      */
-    private void guardAnnotationAnchors(long versionId, JsonNode oldSections, JsonNode newSections) {
+    static void guardAnnotationAnchors(DocPrdBookStore store, ObjectMapper mapper, long versionId, JsonNode oldSections, JsonNode newSections) {
         List<String> segJsons = store.jdbc().queryForList(
                 "SELECT segments_json FROM doc_prd_annotation WHERE version_id=?", String.class, versionId);
         if (segJsons.isEmpty()) return;
@@ -428,13 +386,13 @@ public class DocPrdBookService {
             String nt = newText.get(bid);
             if (nt == null || !nt.equals(oldText.get(bid))) {
                 throw new BusinessException(409,
-                        "本版本已有劃線批註錨定的內容被修改或刪除；為保留批註，請回閱讀頁「編輯」按變更類型另建新草稿後再修改");
+                        "本版本已有劃線批註錨定的內容被修改或刪除；為保留批註，請從版本列表新建草稿，或從修訂歷史基於該修訂新建草稿");
             }
         }
     }
 
     /** 正文所有块的 id → text 映射（table/image 的 text 语义为空串，不影响批注锚点判定）。 */
-    private Map<String, String> blockTexts(JsonNode sections) {
+    private static Map<String, String> blockTexts(JsonNode sections) {
         Map<String, String> map = new java.util.HashMap<>();
         if (sections == null || !sections.isArray()) return map;
         for (JsonNode section : sections) {

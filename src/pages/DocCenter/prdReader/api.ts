@@ -198,36 +198,26 @@ export async function getVersion(id: string): Promise<PrdDocVersion | null> {
 
 export async function createVersion(input: {
   productKey: string; version: string; title: string; summary: string
-  changeKind: PrdDocVersion['changeKind']; author?: string; baseId?: string; sections?: PrdSection[]
+  changeKind: PrdDocVersion['changeKind']; author?: string; baseId?: string; baseRevisionNo?: number; sections?: PrdSection[]
 }): Promise<PrdDocVersion | null> {
   try {
     return await request.post<unknown, PrdVersionPayload>(`${BASE}/versions`, {
       productKey: input.productKey, version: input.version, title: input.title,
-      summary: input.summary, changeKind: input.changeKind, baseId: input.baseId, sections: input.sections,
+      summary: input.summary, changeKind: input.changeKind, baseId: input.baseId, baseRevisionNo: input.baseRevisionNo, sections: input.sections,
     })
   } catch (err) {
-    if (unavailable(err)) return local.createVersion({ ...input, author: input.author ?? local.currentUserName() })
+    if (input.baseRevisionNo === undefined && unavailable(err)) return local.createVersion({ ...input, author: input.author ?? local.currentUserName() })
     throw err
   }
 }
 
-/** 草稿保存：rowVersion 不一致时后端 409，错误信息由页面直接提示（不降级，避免假装保存成功）。 */
-export async function saveDraft(id: string, patch: { title: string; sections: PrdSection[]; rowVersion?: number }): Promise<PrdDocVersion | null> {
-  try {
-    return await request.put<unknown, PrdVersionPayload>(`${BASE}/versions/${encodeURIComponent(id)}/draft`, patch)
-  } catch (err) {
-    if (unavailable(err)) return local.updateVersionDraft(id, patch) ? getVersionLocal(id) : null
-    throw err
-  }
+/** 草稿不生成修订；保存/发布不再降级本机，失败不能冒充服务端提交成功。 */
+export async function saveDraft(id: string, patch: { title: string; summary: string; sections: PrdSection[]; rowVersion: number; operationId: string }): Promise<PrdDocVersion> {
+  return request.put<unknown, PrdVersionPayload>(`${BASE}/versions/${encodeURIComponent(id)}/draft`, patch, { headers: { [SILENT_HEADER]: '1' } })
 }
 
-export async function setVersionStatus(id: string, status: PrdVersionStatus): Promise<void> {
-  try {
-    await request.post(`${BASE}/versions/${encodeURIComponent(id)}/status`, { status })
-  } catch (err) {
-    if (unavailable(err)) { local.setVersionStatus(id, status); return }
-    throw err
-  }
+export async function setVersionStatus(id: string, status: PrdVersionStatus, rowVersion: number, operationId: string): Promise<void> {
+  await request.post(`${BASE}/versions/${encodeURIComponent(id)}/status`, { status, rowVersion, operationId }, { headers: { [SILENT_HEADER]: '1' } })
 }
 
 export async function deleteVersion(id: string): Promise<boolean> {
@@ -239,8 +229,6 @@ export async function deleteVersion(id: string): Promise<boolean> {
     throw err
   }
 }
-
-const getVersionLocal = (id: string): PrdDocVersion | null => local.getVersion(id)
 
 /* ────────────────── 批注 ────────────────── */
 

@@ -14,6 +14,13 @@ import com.mftb.admin.dto.DocPrdBookDTO.ProgressSave;
 import com.mftb.admin.dto.DocPrdBookDTO.AnnotationCreate;
 import com.mftb.admin.dto.DocPrdBookDTO.CategorySave;
 import com.mftb.admin.dto.DocPrdBookDTO.DraftSave;
+import com.mftb.admin.dto.DocPrdBookDTO.StatusChange;
+import com.mftb.admin.dto.DocPrdRevisionDTO.ContentSave;
+import com.mftb.admin.dto.DocPrdRevisionDTO.Restore;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.TransactionDefinition;
+import java.util.UUID;
 import com.mftb.admin.dto.DocPrdBookDTO.ProductSave;
 import com.mftb.admin.dto.DocPrdBookDTO.Segment;
 import com.mftb.admin.dto.DocPrdBookDTO.VersionCreate;
@@ -65,6 +72,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DocPrdBookIntegrationTest {
 
     @Autowired private DocPrdBookService book;
+    @Autowired private DocPrdRevisionService revisions;
+    @Autowired private PlatformTransactionManager transactions;
     @Autowired private DocPrdAnnotationService annotations;
     @Autowired private DocPrdFavoriteService favorites;
     @Autowired private DocPrdReadingService reading;
@@ -115,6 +124,12 @@ class DocPrdBookIntegrationTest {
                 jdbc.update("DELETE FROM doc_prd_search_index WHERE version_id IN (" + in + ")", args);
                 jdbc.update("DELETE FROM doc_prd_reading_progress WHERE version_id IN (" + in + ")", args);
                 jdbc.update("DELETE FROM doc_prd_annotation WHERE version_id IN (" + in + ")", args);
+                jdbc.update("DELETE FROM doc_prd_version_origin WHERE version_id IN (" + in + ")", args);
+                jdbc.update("DELETE FROM doc_prd_write_receipt WHERE version_id IN (" + in + ")", args);
+                jdbc.update("DELETE FROM doc_prd_revision_head WHERE version_id IN (" + in + ")", args);
+                jdbc.update("DELETE FROM doc_prd_revision_asset WHERE revision_id IN (SELECT id FROM doc_prd_revision WHERE version_id IN (" + in + "))", args);
+                for (Long revisionId : jdbc.queryForList("SELECT id FROM doc_prd_revision WHERE version_id IN (" + in + ") ORDER BY revision_no DESC", Long.class, args))
+                    jdbc.update("DELETE FROM doc_prd_revision WHERE id=?", revisionId);
                 jdbc.update("DELETE FROM doc_prd_version WHERE product_id IN (" + placeholders(products) + ")",
                         products.toArray());
             }
@@ -218,7 +233,7 @@ class DocPrdBookIntegrationTest {
         VersionDetail saved = book.saveDraft(v.id(), new DraftSave("新标题", sections("第二段"), v.rowVersion()));
         assertEquals(v.rowVersion() + 1, saved.rowVersion());
 
-        book.changeStatus(v.id(), "published");
+        publish(book.version(v.id()));
         BusinessException immutable = assertThrows(BusinessException.class,
                 () -> book.saveDraft(v.id(), new DraftSave("想改已发布", sections("x"), saved.rowVersion())));
         assertEquals(409, immutable.getCode());
@@ -229,8 +244,8 @@ class DocPrdBookIntegrationTest {
                 productCode, "V3.0.0", "甲版", "", "feature", null, sections("甲")));
         VersionDetail b = book.createVersion(new VersionCreate(
                 productCode, "V3.1.0", "乙版", "", "feature", null, sections("乙")));
-        book.changeStatus(a.id(), "published");
-        book.changeStatus(b.id(), "published");
+        publish(a);
+        publish(b);
         long published = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM doc_prd_version v JOIN doc_prd_product p ON p.id=v.product_id "
                         + "WHERE p.code=? AND v.status=2 AND v.deleted_at='1970-01-01 00:00:00'",
@@ -245,13 +260,15 @@ class DocPrdBookIntegrationTest {
                 productCode, "V4.1.0", "并发乙", "", "feature", null, sections("乙")));
         List<String> results = runConcurrently(6, index -> {
             try {
-                book.changeStatus(index % 2 == 0 ? a.id() : b.id(), "published");
+                publish(index % 2 == 0 ? a : b);
                 return "ok";
             } catch (Exception e) {
                 return e.getClass().getSimpleName() + ":" + (e instanceof BusinessException be ? be.getCode() : "");
             }
         });
-        assertTrue(results.stream().allMatch("ok"::equals), "并发发布不应抛出: " + results);
+        assertEquals(2, results.stream().filter("ok"::equals).count(), "两个不同草稿各成功一次: " + results);
+        assertTrue(results.stream().allMatch(value -> value.equals("ok") || value.equals("BusinessException:409")),
+                "其余过期发布请求必须返回409，不能覆盖已变更状态: " + results);
         long published = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM doc_prd_version v JOIN doc_prd_product p ON p.id=v.product_id "
                         + "WHERE p.code=? AND v.status=2 AND v.deleted_at='1970-01-01 00:00:00'",
@@ -502,8 +519,10 @@ class DocPrdBookIntegrationTest {
     }
 
     private void assertAssetGone(TestAsset asset) {
-        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM doc_prd_asset WHERE id=?", Integer.class, asset.id()));
-        assertThrows(RuntimeException.class, () -> storage.size(asset.objectKey()));
+        org.awaitility.Awaitility.await().atMost(10, TimeUnit.SECONDS).untilAsserted(() -> {
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM doc_prd_asset WHERE id=?", Integer.class, asset.id()));
+            assertThrows(RuntimeException.class, () -> storage.size(asset.objectKey()));
+        });
     }
 
     private record TestAsset(long id, String objectKey, byte[] bytes) {}
@@ -571,6 +590,136 @@ class DocPrdBookIntegrationTest {
         assertEquals(1, result.items().size());
         assertEquals(v.id(), result.items().get(0).versionKey());
         assertTrue(result.items().get(0).anchorJson().contains("sectionId"));
+    }
+
+    /* ────────────────── 发布后同版本修订 ────────────────── */
+
+    @Test void draftsNeverCreateRevisionsAndFirstPublicationOnlyCreatesBaseline() {
+        VersionDetail v = newVersion("V10.0.0", "草稿");
+        for (int i=0;i<4;i++) v = book.saveDraft(v.id(),new DraftSave("修訂測試",sections("草稿"+i),v.rowVersion()));
+        assertEquals(0, revisionCount(v));
+        VersionDetail published = publish(v);
+        assertEquals(1, revisionCount(v));
+        var baseline = revisions.detail(v.id(),0);
+        assertEquals(DocPrdRevisionService.PUBLISH,baseline.meta().action());
+        assertEquals("草稿3",baseline.snapshot().sections().get(0).path("blocks").get(0).path("text").asText());
+        assertEquals(0,revisions.page(v.id(),1,20,null,null,null,null,null).currentNo());
+        book.changeStatus(v.id(),new StatusChange("published",published.rowVersion(),UUID.randomUUID().toString()));
+        assertEquals(1,revisionCount(v));
+    }
+
+    @Test void publishedSaveDeduplicatesUnchangedContentAndReplaysOriginalReceipt() {
+        VersionDetail v = publish(newVersion("V10.1.0","原文"));
+        ContentSave request = new ContentSave("新標題","新簡介",sections("新正文"),v.rowVersion(),UUID.randomUUID().toString(),"原因");
+        var saved = revisions.savePublished(v.id(),request);
+        assertEquals(1,saved.revisionNo());
+        assertEquals(2,revisionCount(v));
+        var same = revisions.savePublished(v.id(),new ContentSave("新標題","新簡介",sections("新正文"),saved.version().rowVersion(),UUID.randomUUID().toString(),"不同備註"));
+        assertFalse(same.changed());
+        assertEquals(saved.version().rowVersion(),same.version().rowVersion());
+        assertEquals(2,revisionCount(v));
+        var later = revisions.savePublished(v.id(),new ContentSave("再改標題","新簡介",sections("再改"),saved.version().rowVersion(),UUID.randomUUID().toString(),""));
+        assertEquals(2,later.revisionNo());
+        assertEquals(saved,revisions.savePublished(v.id(),request),"重试必须返回原回执，不是后来的内容");
+        assertEquals(3,revisionCount(v));
+        assertEquals(409,assertThrows(BusinessException.class,() -> revisions.savePublished(v.id(),new ContentSave("另一份請求","",sections("y"),v.rowVersion(),request.operationId(),""))).getCode());
+    }
+
+    @Test void restoreAppendsWithoutDeletingHistoryAndPreservesPublicationBaseline() {
+        VersionDetail v = publish(newVersion("V10.2.0","發布原文"));
+        var baseline = revisions.detail(v.id(),0);
+        var saved = revisions.savePublished(v.id(),new ContentSave("修訂測試","",sections("修改後"),v.rowVersion(),UUID.randomUUID().toString(),""));
+        var restored = revisions.restore(v.id(),0,new Restore(saved.version().rowVersion(),UUID.randomUUID().toString(),"恢復原文"));
+        assertEquals(2,restored.revisionNo());
+        assertEquals(3,revisionCount(v));
+        assertEquals(baseline,revisions.detail(v.id(),0));
+        assertEquals("修改後",revisions.detail(v.id(),1).snapshot().sections().get(0).path("blocks").get(0).path("text").asText());
+        assertEquals(0,revisions.detail(v.id(),2).meta().restoredFromNo());
+        assertEquals(v.publishedAt(),restored.version().publishedAt());
+        assertEquals(409,assertThrows(BusinessException.class,() -> book.changeStatus(v.id(),new StatusChange("draft",restored.version().rowVersion(),UUID.randomUUID().toString()))).getCode());
+        VersionDetail archived = book.changeStatus(v.id(),new StatusChange("archived",restored.version().rowVersion(),UUID.randomUUID().toString()));
+        assertEquals(409,assertThrows(BusinessException.class,() -> revisions.restore(v.id(),1,new Restore(archived.rowVersion(),UUID.randomUUID().toString(),""))).getCode());
+        VersionDetail active = publish(archived);
+        assertEquals(v.publishedAt(),active.publishedAt());
+        assertEquals(3,revisionCount(v));
+    }
+
+    @Test void rollbackUndoesBothContentAndRevision() {
+        VersionDetail v = publish(newVersion("V10.3.0","事務原文"));
+        TransactionTemplate tx = new TransactionTemplate(transactions);
+        tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        assertThrows(IllegalStateException.class,() -> tx.execute(status -> {
+            revisions.savePublished(v.id(),new ContentSave("修訂測試","",sections("應回滾"),v.rowVersion(),UUID.randomUUID().toString(),""));
+            throw new IllegalStateException("模拟整个业务事务失败");
+        }));
+        assertEquals(1,revisionCount(v));
+        assertEquals(v.rowVersion(),book.version(v.id()).rowVersion());
+        assertEquals("事務原文",book.version(v.id()).sections().get(0).path("blocks").get(0).path("text").asText());
+    }
+
+    @Test void publishedEditsKeepHistoricalImagesAndAnnotationProtection() throws Exception {
+        TestAsset old = uploadAsset("history-old.png");
+        TestAsset next = uploadAsset("history-next.png");
+        VersionDetail v = publish(book.createVersion(new VersionCreate(productCode,"V10.4.0","圖片歷史","","feature",null,figureSections(old.id()))));
+        var saved = revisions.savePublished(v.id(),new ContentSave(v.title(),v.summary(),figureSections(next.id()),v.rowVersion(),UUID.randomUUID().toString(),"替換配圖"));
+        // 显式跑回收复查，不能靠异步任务尚未执行碰巧通过。
+        assets.cleanupAfterCommit(new DocPrdAssetService.CleanupRequested(Set.of(old.id()),((SysUser)SecurityContextHolder.getContext().getAuthentication().getDetails())));
+        assertAssetPresent(old);
+        assertTrue(revisions.detail(v.id(),0).snapshot().sections().get(0).path("figureImage").asText().endsWith(":"+old.id()));
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM doc_prd_revision_asset WHERE asset_id=?",Integer.class,old.id()));
+        VersionDetail annotated = newVersion("V10.4.1","不可改的批註文字");
+        annotations.create(annotated.id(),new AnnotationCreate(List.of(new Segment("b",0,2)),"不可","保留"));
+        VersionDetail published = publish(annotated);
+        assertEquals(409,assertThrows(BusinessException.class,() -> revisions.savePublished(published.id(),new ContentSave(published.title(),"",sections("破壞批註"),published.rowVersion(),UUID.randomUUID().toString(),""))).getCode());
+        assertEquals(1,revisionCount(annotated));
+        assertEquals(1,saved.revisionNo());
+    }
+
+    @Test void staleConcurrentSaveCannotOverwritePublicationOrCreateDraftRevision() throws Exception {
+        VersionDetail v = newVersion("V10.5.0","競爭前");
+        List<String> result = runConcurrently(2,index -> {
+            try {
+                if (index==0) publish(v);
+                else book.saveDraft(v.id(),new DraftSave(v.title(),sections("草稿改動"),v.rowVersion()));
+                return "ok";
+            } catch (BusinessException e) { return String.valueOf(e.getCode()); }
+        });
+        assertEquals(1,result.stream().filter("ok"::equals).count());
+        assertEquals(1,result.stream().filter("409"::equals).count());
+        assertEquals(book.version(v.id()).status().equals("draft") ? 0 : 1,revisionCount(v));
+    }
+
+    @Test void filteredPagesKeepUpperBoundAndCompareUsesRealPredecessor() {
+        VersionDetail v = publish(newVersion("V10.6.0","r0"));
+        var one = revisions.savePublished(v.id(),new ContentSave(v.title(),"",sections("r1"),v.rowVersion(),UUID.randomUUID().toString(),"one"));
+        var page = revisions.page(v.id(),1,1,null,null,null,null,null);
+        revisions.savePublished(v.id(),new ContentSave(v.title(),"",sections("r2"),one.version().rowVersion(),UUID.randomUUID().toString(),"two"));
+        var next = revisions.page(v.id(),2,1,page.upperRevisionNo(),null,null,null,null);
+        assertEquals(2,next.total());
+        assertEquals(0,next.records().get(0).no());
+        var filtered = revisions.page(v.id(),1,20,null,"two",null,null,null);
+        assertEquals(1,filtered.records().get(0).previousNo());
+        assertEquals(1,revisions.compare(v.id(),2,1).from().meta().no());
+        VersionDetail other = newVersion("V10.6.1","另一版本");
+        assertEquals(404,assertThrows(BusinessException.class,() -> revisions.detail(other.id(),1)).getCode());
+    }
+
+    @Test void newDraftFromRevisionKeepsSourceButDoesNotCreateOwnHistory() {
+        VersionDetail v = publish(newVersion("V10.7.0","來源快照"));
+        VersionDetail clone = book.createVersion(new VersionCreate(productCode,"V10.7.1","繼承草稿","","patch",v.id(),null,0));
+        assertEquals(0,revisionCount(clone));
+        assertEquals("來源快照",clone.sections().get(0).path("blocks").get(0).path("text").asText());
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM doc_prd_version_origin WHERE version_id=?",Integer.class,clone.dbId()));
+    }
+
+    private VersionDetail newVersion(String number,String text) {
+        return book.createVersion(new VersionCreate(productCode,number,"修訂測試","","feature",null,sections(text)));
+    }
+    private VersionDetail publish(VersionDetail version) {
+        return book.changeStatus(version.id(),new StatusChange("published",version.rowVersion(),UUID.randomUUID().toString()));
+    }
+    private int revisionCount(VersionDetail version) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM doc_prd_revision WHERE version_id=?",Integer.class,version.dbId());
     }
 
     /* ────────────────── 内部工具 ────────────────── */

@@ -8,17 +8,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Slider, Switch, message } from 'antd'
 import {
-  BookOutlined, ExpandOutlined, FileTextOutlined, FontSizeOutlined, HistoryOutlined,
+  BookOutlined, DiffOutlined, ExpandOutlined, FileTextOutlined, FontSizeOutlined, HistoryOutlined,
   LinkOutlined, MoonOutlined, PrinterOutlined, ReadOutlined, ReloadOutlined,
   StarOutlined, SunOutlined,
 } from '@ant-design/icons'
 import { useTheme } from '@/theme/ThemeContext'
+import { useTranslation } from 'react-i18next'
 
 interface PrdReadingSettingsProps {
   active: boolean
   viewMode: 'single' | 'spread'
   onViewModeChange: (mode: 'single' | 'spread') => void
   onShowDiff: () => void
+  onShowHistory?: () => void
+  canViewHistory?: boolean
   typo: { fontSize: number; lineHeight: number }
   onTypoChange: (typo: { fontSize: number; lineHeight: number }) => void
   onPrint: () => void
@@ -27,8 +30,9 @@ interface PrdReadingSettingsProps {
 }
 
 /** 第一阶段排版只应用于试读卡片，避免尚未接入稳定锚点时改变正文分页及阅读进度。 */
-export default function PrdReadingSettings({ active, viewMode, onViewModeChange, onShowDiff, typo, onTypoChange, onPrint, onFavorite, onBookmark }: PrdReadingSettingsProps) {
+export default function PrdReadingSettings({ active, viewMode, onViewModeChange, onShowDiff, onShowHistory, canViewHistory = false, typo, onTypoChange, onPrint, onFavorite, onBookmark }: PrdReadingSettingsProps) {
   const { preference, setPreference, switchEnabled } = useTheme()
+  const { t } = useTranslation()
   const panelRef = useRef<HTMLElement>(null)
   const fontSize = typo.fontSize
   const lineHeight = typo.lineHeight
@@ -111,7 +115,8 @@ export default function PrdReadingSettings({ active, viewMode, onViewModeChange,
 
       <div className="prdr-settings__section">
         <h3><FileTextOutlined /> 閱讀工具</h3>
-        <Button block icon={<HistoryOutlined />} onClick={onShowDiff}>開啟目前文檔的修改記錄</Button>
+        {canViewHistory && onShowHistory && <Button block icon={<HistoryOutlined />} onClick={onShowHistory}>{t('prdRevision.title')}</Button>}
+        <Button block icon={<DiffOutlined />} onClick={onShowDiff} style={{ marginTop: 8 }}>{t('prdRevision.crossCompare')}</Button>
         <div className="prdr-settings__future-actions">
           <Button icon={<PrinterOutlined />} className="btn-export" onClick={onPrint}>列印／另存 PDF</Button>
           <Button icon={<LinkOutlined />} onClick={() => { void navigator.clipboard.writeText(window.location.href).then(() => message.success('位置連結已複製')) }}>複製位置連結</Button>

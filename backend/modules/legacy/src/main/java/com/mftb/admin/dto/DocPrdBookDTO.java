@@ -9,6 +9,9 @@ package com.mftb.admin.dto;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
@@ -70,15 +73,29 @@ public final class DocPrdBookDTO {
             @NotBlank @Size(max = 16) String changeKind,
             @Size(max = 64) String baseId,
             /** 首版（无基线）时的初始章节树：版式真源在前端，服务端只做校验与存储，不另存一份骨架。 */
-            JsonNode sections) {}
+            JsonNode sections,
+            @Min(0) Integer baseRevisionNo) {
+        public VersionCreate(String productKey, String version, String title, String summary,
+                             String changeKind, String baseId, JsonNode sections) {
+            this(productKey, version, title, summary, changeKind, baseId, sections, null);
+        }
+    }
 
-    /** 草稿保存：sections 原样回传（前端编辑器持有整棵章节树），rowVersion 缺省表示不做并发校验。 */
+    /** 草稿不生成修订，但仍必须校验并发起点并持久化成功操作回执。 */
     public record DraftSave(
             @NotBlank @Size(max = 200) String title,
-            JsonNode sections,
-            Integer rowVersion) {}
+            @NotNull JsonNode sections,
+            @NotNull @Min(0) Integer rowVersion,
+            @NotBlank @Pattern(regexp="[A-Za-z0-9_-]{16,64}") String operationId,
+            @Size(max=500) String summary) {
+        public DraftSave(String title, JsonNode sections, Integer rowVersion) {
+            this(title, sections, rowVersion, java.util.UUID.randomUUID().toString(), null);
+        }
+    }
 
-    public record StatusChange(@NotBlank @Size(max = 16) String status) {}
+    public record StatusChange(@NotBlank @Size(max = 16) String status,
+                               @NotNull @Min(0) Integer rowVersion,
+                               @NotBlank @Pattern(regexp="[A-Za-z0-9_-]{16,64}") String operationId) {}
 
     /* ── 批注 ── */
 

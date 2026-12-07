@@ -20,6 +20,8 @@ import {
 } from '@ant-design/icons'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
+import { useTranslation } from 'react-i18next'
+import { fetchRevision } from './revisionApi'
 import {
   compareVersions, loadVersions, parseVersion, suggestNextVersion, starterSections,
   CHANGE_KIND_META, CHANGE_KIND_ORDER, type PrdChangeKind,
@@ -60,7 +62,11 @@ function cardTitle(icon: ReactNode, bg: string, title: string, extra?: string) {
 export default function PrdNewVersion() {
   const navigate = useNavigate()
   const { search } = useLocation()
-  const productKey = new URLSearchParams(search).get('product') ?? ''
+  const params = new URLSearchParams(search)
+  const productKey = params.get('product') ?? ''
+  const sourceBase = params.get('base') ?? ''
+  const sourceNo = params.get('revision')
+  const { t } = useTranslation()
   const { hasPermission } = useAuth()
   const canEdit = hasPermission('doc-prd-library:edit')
   const book = usePrdBook()
@@ -74,10 +80,28 @@ export default function PrdNewVersion() {
 
   const [kind, setKind] = useState<PrdChangeKind>('feature')
   const [override, setOverride] = useState('')
-  const [baseId, setBaseId] = useState<string>(defaultBase?.id ?? '')
+  const [baseId, setBaseId] = useState<string>(sourceBase || defaultBase?.id || '')
+  const [baseRevisionNo, setBaseRevisionNo] = useState<number | undefined>(sourceNo === null ? undefined : Number(sourceNo))
+  const [sourceLoading, setSourceLoading] = useState(sourceNo !== null)
+  const [sourceError, setSourceError] = useState(false)
   const [title, setTitle] = useState(defaultBase?.title ?? '')
   const [summary, setSummary] = useState('')
   const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    if (sourceNo === null) return
+    const no = Number(sourceNo)
+    if (!sourceBase || !Number.isSafeInteger(no) || no < 0) { setSourceError(true); setSourceLoading(false); return }
+    const controller = new AbortController()
+    setSourceLoading(true); setSourceError(false)
+    void fetchRevision(sourceBase, no, controller.signal).then(value => {
+      if (controller.signal.aborted) return
+      setBaseId(sourceBase); setBaseRevisionNo(no); setTitle(value.snapshot.title)
+      setSummary(value.snapshot.summary || t('prdRevision.sourceSummary', { no }))
+    }).catch(() => { if (!controller.signal.aborted) setSourceError(true) })
+      .finally(() => { if (!controller.signal.aborted) setSourceLoading(false) })
+    return () => controller.abort()
+  }, [sourceBase, sourceNo, t])
 
   const suggested = suggestNextVersion(latest?.version ?? 'V0.0.0', kind)
   const effective = override.trim() || suggested
@@ -102,6 +126,7 @@ export default function PrdNewVersion() {
   }
 
   const handleCreate = async () => {
+    if (saving || sourceLoading || sourceError) return
     if (!title.trim()) { message.warning('請填寫文檔標題'); return }
     if (!summary.trim()) { message.warning('請填寫變更摘要，供版本追溯'); return }
     if (!isFirst && !baseId) { message.warning('請選擇基線版本'); return }
@@ -116,7 +141,7 @@ export default function PrdNewVersion() {
       const created = await createVersion({
         productKey, version: `V${parsed.join('.')}`, title: title.trim(),
         summary: summary.trim(), changeKind: kind,
-        baseId: isFirst ? undefined : baseId,
+        baseId: isFirst ? undefined : baseId, baseRevisionNo,
         // 首版正文由前端带上（版式真源在前端）；有基线时服务端直接继承快照，不传 sections
         sections: isFirst ? starterSections(title.trim()) : undefined,
       })
@@ -159,7 +184,9 @@ export default function PrdNewVersion() {
         </div>
       </div>
 
-      <Form layout="vertical">
+      {sourceError && <Alert showIcon type="error" message={t('prdRevision.loadFailed')} />}
+      {baseRevisionNo !== undefined && <Alert showIcon type="info" message={t('prdRevision.sourceHint', { no: baseRevisionNo })} style={{ marginBottom: 16 }} />}
+      <Form layout="vertical" disabled={saving || sourceLoading || sourceError}>
         {/* 变更类型 */}
         <div style={cardStyle}>
           {cardTitle(<SlidersOutlined style={{ fontSize: 14, color: 'var(--warning)' }} />, 'var(--warning-soft)', '本次變更類型', '系統據此自動建議下一版本號')}
@@ -223,6 +250,7 @@ export default function PrdNewVersion() {
                 <Select
                   value={baseId || undefined} onChange={v => {
                     setBaseId(v)
+                    setBaseRevisionNo(undefined)
                     const base = rows.find(r => r.id === v)
                     if (base) setTitle(base.title)
                   }}
@@ -232,7 +260,7 @@ export default function PrdNewVersion() {
             )}
           </div>
           <Form.Item label="變更摘要" required style={{ marginBottom: 0 }}
-            extra="必填：記入版本列表與修改記錄，供研發與測試追溯版本差異。">
+            extra={t('prdRevision.newVersionSummaryHint')}>
             <Input.TextArea
               value={summary} onChange={e => setSummary(e.target.value)} rows={2} maxLength={300} showCount
               placeholder="如：搜索態團購卡二選一；收藏入口收攏至商品詳情頁"

@@ -17,6 +17,8 @@ import { ArrowLeftOutlined, ArrowRightOutlined, EditOutlined, PlusOutlined, Sear
 import { useNavigate, useLocation } from 'react-router-dom'
 import dayjs from 'dayjs'
 import { useAuth } from '@/contexts/AuthContext'
+import { useTranslation } from 'react-i18next'
+import { newPrdOperationId } from './revisionApi'
 import {
   compareVersions, loadVersions,
   CHANGE_KIND_META, VERSION_STATUS_META,
@@ -54,6 +56,7 @@ export default function PrdVersions() {
   const productKey = new URLSearchParams(search).get('product') ?? ''
   const { hasPermission } = useAuth()
   const canEdit = hasPermission('doc-prd-library:edit')
+  const { t } = useTranslation()
 
   const book = usePrdBook()
   useEffect(() => { void hydratePrdBook() }, [])
@@ -94,6 +97,10 @@ export default function PrdVersions() {
 
   /** 状态流转必须二次确认（§B.8）；发布时旧生效版自动归档 */
   const handleStatus = (row: PrdDocVersion, next: PrdVersionStatus) => {
+    if (row.rowVersion === undefined) { message.error(t('prdRevision.loadFailed')); return }
+    const expectedRowVersion = row.rowVersion
+    const operationId = newPrdOperationId()
+    const archivedByPublish = rows.filter(item => item.status === 'published' && item.id !== row.id)
     Modal.confirm({
       title: `確認${next === 'published' ? '發布' : next === 'archived' ? '歸檔' : '恢復'}該版本？`,
       className: 'custom-confirm-modal',
@@ -102,6 +109,8 @@ export default function PrdVersions() {
         <div className="confirm-info-card">
           <div className="confirm-info-row"><span>版本：</span><b>{row.version} · {row.title}</b></div>
           <div className="confirm-info-row"><span>變更摘要：</span><b>{row.summary}</b></div>
+          {next === 'published' && <div className="confirm-info-row"><span>{t('prdRevision.willArchive')}:</span><b>{archivedByPublish.map(item => `${item.version} · ${item.title}`).join('、') || t('prdRevision.none')}</b></div>}
+          {next === 'published' && <p>{row.status === 'draft' ? t('prdRevision.publishHint') : t('prdRevision.resumeHint')}</p>}
           <p style={{ margin: '8px 0 0', color: 'var(--text-2)' }}>
             {next === 'published'
               ? '發布後該版本成為生效版本，當前生效版本將自動歸檔；歷史版本與批注保留可查。'
@@ -115,10 +124,10 @@ export default function PrdVersions() {
       cancelText: '取消',
       onOk: async () => {
         try {
-          await setVersionStatus(row.id, next)
+          await setVersionStatus(row.id, next, expectedRowVersion, operationId)
         } catch (err) {
           reportError(err, '狀態變更失敗')
-          return
+          throw err
         }
         await refresh()
         message.success(`${row.version} 已${next === 'published' ? '發布' : next === 'archived' ? '歸檔' : '恢復'}`)
@@ -312,7 +321,7 @@ export default function PrdVersions() {
                       <span>· {row.status === 'draft' ? '創建於' : '發布於'} {row.publishedAt ?? row.createdAt}</span>
                       <span className="prdr-ver-actions" onClick={e => e.stopPropagation()}>
                         {/* 草稿是「正在写的东西」，直接给编辑入口；否则要先绕阅读页两跳 */}
-                        {canEdit && row.status === 'draft' && (
+                        {canEdit && row.status !== 'archived' && (
                           <Button type="link" size="small" icon={<EditOutlined />}
                             onClick={() => navigate(`/doc-prd-library/edit-doc?id=${row.id}`)}>
                             編輯
@@ -322,10 +331,10 @@ export default function PrdVersions() {
                           onClick={() => navigate(`/doc-prd-library/read?id=${row.id}`)}>
                           閱讀 <ArrowRightOutlined style={{ fontSize: 10 }} />
                         </Button>
-                        <Button type="link" size="small"
-                          onClick={() => navigate(`/doc-prd-library/read?id=${row.id}&panel=diff`)}>
-                          對比
-                        </Button>
+                        {canEdit && <Button type="link" size="small"
+                          onClick={() => navigate(`/doc-prd-library/read?id=${encodeURIComponent(row.id)}&panel=history`)}>
+                          {t('prdRevision.title')}
+                        </Button>}
                         {canEdit && row.status === 'draft' && (
                           <Button type="link" size="small" onClick={() => handleStatus(row, 'published')}>發布</Button>
                         )}

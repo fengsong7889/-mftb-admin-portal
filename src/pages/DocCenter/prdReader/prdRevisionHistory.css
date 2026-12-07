@@ -1,0 +1,102 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+.prdr-revisions { color: var(--text-1); min-width: 0; }
+.prdr-revisions__loading {
+  min-height: 400px; display: flex; align-items: center; justify-content: center;
+  gap: 16px; color: var(--text-2);
+}
+.prdr-revisions__policy {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 16px; padding: 16px 20px; margin: 16px 0;
+  border: 1px solid var(--brand-border); border-radius: 10px; background: var(--brand-soft);
+}
+.prdr-revisions__policy > div { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.prdr-revisions__policy .anticon { color: var(--brand); font-size: 20px; flex: none; }
+.prdr-revisions__policy strong { display: block; color: var(--text-1); font-size: 13px; }
+.prdr-revisions__policy small { display: block; margin-top: 4px; font-size: 12px; color: var(--text-2); }
+.prdr-revisions__empty { margin-top: 16px; }
+.prdr-revisions__empty p { color: var(--text-2); margin: 0 0 16px; line-height: 1.8; }
+.prdr-revisions .prdr-revisions__filters {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 16px 12px; margin-top: 16px;
+}
+.prdr-revisions__filters label, .prdr-revisions__choose-pair label { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.prdr-revisions__filters label > span:first-child, .prdr-revisions__choose-pair label > span:first-child { color: var(--text-2); font-size: 12px; }
+.prdr-revisions__filters .ant-select, .prdr-revisions__filters .ant-picker { width: 100%; }
+.prdr-revisions__filter-actions { display: flex; align-items: flex-end; }
+.prdr-revisions__summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin: 16px 0; font-size: 12px; color: var(--text-2); }
+.prdr-revisions__summary strong { color: var(--brand); font-size: 14px; }
+.prdr-revisions__workspace { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; min-width: 0; }
+.prdr-revisions__timeline, .prdr-revisions__detail {
+  border-radius: 10px; background: var(--surface-2); box-shadow: var(--shadow-1), var(--card-outline);
+}
+.prdr-revisions__timeline { flex: 1 1 290px; min-width: 0; padding: 16px; }
+.prdr-revisions__timeline h3, .prdr-revisions__detail h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 600; }
+.prdr-revisions__timeline h3 .anticon, .prdr-revisions__detail h3 .anticon { color: var(--purple); background: var(--purple-soft); border-radius: 6px; padding: 7px; }
+.prdr-revisions__timeline ol { list-style: none; margin: 16px 0; padding: 0; max-height: 560px; overflow-y: auto; }
+.prdr-revisions__timeline li { padding-bottom: 10px; }
+.prdr-revisions__entry {
+  display: flex; flex-direction: column; gap: 8px; width: 100%; text-align: left;
+  border: 1px solid var(--border-2); border-radius: 8px; padding: 14px;
+  color: var(--text-1); background: var(--surface-3); font: inherit; cursor: pointer;
+  transition: border-color .2s, background .2s;
+}
+.prdr-revisions__entry:hover { border-color: var(--brand); background: var(--brand-soft); }
+.prdr-revisions__entry.is-active { border-color: var(--brand); background: var(--brand-soft); box-shadow: inset 3px 0 var(--brand); }
+.prdr-revisions__entry:focus-visible, .prdr-revisions__chapters button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.prdr-revisions__entry-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.prdr-revisions__entry-head > strong { font-size: 17px; margin-right: auto; }
+.prdr-revisions__entry-head .ant-tag { margin: 0; }
+.prdr-revisions__actor { font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.prdr-revisions__entry time { font-size: 11px; color: var(--text-3); display: flex; gap: 5px; align-items: center; }
+.prdr-revisions__entry-summary { font-size: 13px; line-height: 1.7; }
+.prdr-revisions__source { color: var(--purple); font-size: 12px; }
+.prdr-revisions__timeline .ant-pagination { display: flex; flex-wrap: wrap; gap: 6px 0; }
+.prdr-revisions__detail { flex: 3 1 620px; min-width: 0; overflow: hidden; }
+.prdr-revisions__detail-head { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding: 20px; border-bottom: 1px solid var(--border-2); }
+.prdr-revisions__detail-head p { margin: 8px 0 0; font-size: 12px; color: var(--text-2); line-height: 1.7; }
+.prdr-revisions__detail-head > .ant-btn { flex: none; }
+.prdr-revisions__detail > .ant-alert { margin: 16px 20px; }
+.prdr-revisions__controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 20px; }
+.prdr-revisions__choose-pair { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 0 20px 16px; }
+.prdr-revisions__choose-pair label { flex: 1 1 140px; }
+.prdr-revisions__choose-pair > span { color: var(--text-3); }
+.prdr-revisions__note { background: var(--surface-sunken); color: var(--text-2); padding: 12px 16px; border-radius: 8px; margin: 0 20px 16px; font-size: 13px; line-height: 1.7; }
+.prdr-revisions__note > span { color: var(--text-3); margin-right: 12px; font-size: 12px; }
+.prdr-revisions__chapters { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 20px 16px; }
+.prdr-revisions__chapters button { border: 1px solid var(--border-1); border-radius: 6px; color: var(--text-2); background: var(--surface-2); padding: 5px 12px; font: inherit; font-size: 12px; cursor: pointer; transition: .2s; }
+.prdr-revisions__chapters button:hover, .prdr-revisions__chapters button[aria-pressed='true'] { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
+.prdr-revisions__scroll { max-height: 640px; overflow: auto; padding: 0 20px 20px; }
+.prdr-revisions__pair-head { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; position: sticky; top: 0; z-index: 1; padding: 12px 0; background: var(--surface-2); font-size: 12px; color: var(--text-2); }
+.prdr-revisions__pair-head > span { padding: 0 12px; }
+.prdr-revisions__change { margin-bottom: 16px; border: 1px solid var(--border-2); border-radius: 8px; overflow: hidden; }
+.prdr-revisions__change > header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; padding: 10px 12px; background: var(--surface-3); border-bottom: 1px solid var(--border-2); font-size: 13px; }
+.prdr-revisions__change > header .ant-tag { margin-inline-end: 4px; font-size: 11px; }
+.prdr-revisions__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--border-2); }
+.prdr-revisions__cell { padding: 14px 12px; min-width: 0; background: var(--surface-2); }
+.prdr-revisions__cell.is-before { background: var(--danger-soft); }
+.prdr-revisions__cell.is-after { background: var(--success-soft); }
+.prdr-revisions__cell > small { display: block; color: var(--text-3); font-size: 11px; margin-bottom: 8px; }
+.prdr-revisions__text { font-size: 13px; color: var(--text-1); line-height: 1.9; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prdr-revisions__absent { display: block; text-align: center; padding: 16px 0; color: var(--text-3); font-size: 12px; }
+.prdr-revisions__table-scroll { overflow-x: auto; }
+.prdr-revisions__table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.prdr-revisions__table th, .prdr-revisions__table td { padding: 8px; border: 1px solid var(--border-1); color: var(--text-1); text-align: left; min-width: 70px; }
+.prdr-revisions__table th { background: var(--surface-3); white-space: nowrap; }
+.prdr-revisions__table .is-changed { background: var(--warning-soft); color: var(--warning-deep); font-weight: 600; box-shadow: inset 0 -2px var(--warning); }
+.prdr-revisions__figure { margin: 0; }
+.prdr-revisions__figure > div { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 96px; border-radius: 6px; border: 1px dashed var(--info-border); color: var(--info); background: var(--info-soft); font-size: 12px; }
+.prdr-revisions__figure > div .anticon { font-size: 24px; }
+.prdr-revisions__figure figcaption { font-size: 12px; line-height: 1.7; color: var(--text-2); margin-top: 8px; }
+.prdr-revisions__snapshot { border: 1px solid var(--border-2); border-radius: 8px; padding: 20px; }
+.prdr-revisions__snapshot section { padding: 16px 0; border-bottom: 1px solid var(--border-2); }
+.prdr-revisions__snapshot section:last-child { border-bottom: 0; }
+.prdr-revisions__snapshot h4 { margin: 8px 0 12px; color: var(--text-1); font-size: 14px; }
+.prdr-revisions__snapshot small, .prdr-revisions__readonly { font-size: 12px; line-height: 1.7; color: var(--text-3); }
+.prdr-revisions__reason { display: flex; flex-direction: column; gap: 8px; padding: 0 20px 20px; color: var(--text-2); font-size: 13px; }
+.prdr-revisions__footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 20px; padding: 12px 20px; font-size: 12px; color: var(--text-3); border-top: 1px solid var(--border-2); background: var(--surface-3); }
