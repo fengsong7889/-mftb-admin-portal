@@ -44,8 +44,7 @@ public class NotificationServiceImpl implements NotificationService {
             "new_store", "新店廣告",
             "revival", "盤活復蘇",
             "popular_merchant", "人氣商家",
-            "exclusive", "獨家商家",
-            "gold", "點金廣告"
+            "exclusive", "聯盟商家"
     );
 
     /** 提醒频率配置 key（与前端规则配置对应） */

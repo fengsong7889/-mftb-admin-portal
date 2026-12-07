@@ -137,12 +137,6 @@ export const RECOMMEND_TYPE_CONFIGS: RecommendTypeConfig[] = [
     icon: AD_TYPE_ICON[AlgorithmType.TIME_SLOT_AD] ?? '',
     enabled: true,
   },
-  {
-    type: AlgorithmType.PRODUCT_PROMO,
-    name: '商品促銷',
-    icon: AD_TYPE_ICON[AlgorithmType.PRODUCT_PROMO] ?? '',
-    enabled: false,
-  },
 ]
 
 /** 频道标签映射 */
@@ -199,13 +193,11 @@ export function generateMockInventory(
     [AlgorithmType.HOT_REVIVE_AD]: '盤活復蘇',
     [AlgorithmType.TRAFFIC_AD]: '投流廣告',
     [AlgorithmType.ORGANIC_TRAFFIC]: '自然流量',
-    [AlgorithmType.EXCLUSIVE_MERCHANT]: '獨家商家',
+    [AlgorithmType.EXCLUSIVE_MERCHANT]: '聯盟商家',
     [AlgorithmType.GUESS_YOU_LIKE]: '猜你喜歡',
     [AlgorithmType.POPULAR_MERCHANT_KA]: '人氣商家',
     [AlgorithmType.BRAND_MERCHANT]: '品牌商家(KA)',
-    [AlgorithmType.GOLD_AD]: '點金廣告',
     [AlgorithmType.GOLDEN_SIGNBOARD]: '金字招牌',
-    [AlgorithmType.PRODUCT_PROMO]: '商品促銷',
     [AlgorithmType.TIME_SLOT_AD]: '時段推薦廣告',
   }
   

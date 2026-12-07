@@ -1,0 +1,97 @@
+/*
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ * 本文件属专有软件组成部分，未经著作权人书面许可不得使用、复制或再分发。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ *
+ * 说明：架构图原稿移植样式已拆至同目录 architecture.css（裸色值豁免文件），
+ * 本文件只保留页签外壳样式，全部使用语义令牌。
+ */
+
+.business-panorama.content-area {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.business-panorama__header {
+  flex-shrink: 0;
+  padding: 16px 24px 0;
+  background: var(--surface-1);
+}
+
+.business-panorama__header-card {
+  background: var(--surface-2);
+  border-radius: 12px;
+  box-shadow: var(--card-outline);
+  overflow: hidden;
+}
+
+.business-panorama__header-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 16px 24px 12px;
+}
+
+.business-panorama__divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border-2);
+}
+
+.business-panorama__heading h2 {
+  margin: 0;
+  color: var(--text-brand);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.business-panorama__heading p {
+  margin: 2px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.business-panorama__tabs {
+  padding: 0 24px;
+}
+
+.business-panorama__tabs.ant-tabs {
+  margin: 0;
+}
+
+.business-panorama__view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.business-panorama__view--flow {
+  overflow: hidden;
+}
+
+.algorithm-flow-embedded {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--surface-2);
+}
+
+@media print {
+  .business-panorama__header,
+  .business-panorama__view--flow {
+    display: none !important;
+  }
+
+  .business-panorama.content-area,
+  .business-panorama__view {
+    height: auto !important;
+    overflow: visible !important;
+    box-shadow: none;
+  }
+}

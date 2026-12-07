@@ -59,7 +59,6 @@ export const AD_TYPE_ICON: Partial<Record<AlgorithmType, string>> = {
   [AlgorithmType.ORGANIC_TRAFFIC]: '📈',
   [AlgorithmType.POPULAR_MERCHANT_KA]: '🔥',
   [AlgorithmType.TIME_SLOT_AD]: '⏰',
-  [AlgorithmType.PRODUCT_PROMO]: '🎯',
 }
 
 /**
@@ -100,7 +99,7 @@ export const renderHeroMark = (type: AlgorithmType) => {
           <i className="algo-card-mk-medal-disc" />
         </span>
       )
-    case AlgorithmType.EXCLUSIVE_MERCHANT: // 稀缺独家：皇冠三尖，中尖橙亮
+    case AlgorithmType.EXCLUSIVE_MERCHANT: // 稀缺联盟：皇冠三尖，中尖橙亮
       return (
         <span className="algo-card-mk-crown" aria-hidden="true">
           <i className="algo-card-mk-crown-spikes">

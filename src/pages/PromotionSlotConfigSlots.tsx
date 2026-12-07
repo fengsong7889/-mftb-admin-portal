@@ -33,9 +33,7 @@ const ALGO_TYPE_LABEL: Record<number, string> = {
   6: 'recommend:algoGuessYouLike',
   7: 'recommend:algoOrganicTraffic',
   11: 'recommend:algoBrandMerchant',
-  12: 'recommend:algoGoldAd',
   13: 'recommend:algoGoldenSignboard',
-  14: 'recommend:algoProductPromo',
   15: 'recommend:algoTrafficAd',
 }
 
@@ -138,7 +136,7 @@ export default function PromotionSlotConfigSlots() {
   /** 加载可选算法（delivery：排除自然流量/人气商家/金字招牌）
    * 只按品牌匹配，不按算法自身的 channel 过滤：頻道归属在本條瀑布流决定，算法库不收录頻道。
    * 2026-11-30 用户口径：内容型频道（团购/超市）只列无敌星星对应业务线+推广对象的算法，
-   * 不得混入美食外卖各类型（复苏/投流/独家商家等）；门店维度同样显式传 targetType=1。 */
+   * 不得混入美食外卖各类型（复苏/投流/联盟商家等）；门店维度同样显式传 targetType=1。 */
   useEffect(() => {
     if (isContentMode) return
     let active = true

@@ -1,0 +1,141 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+
+/* 曝光路径抽屉 + 推广明细里的「路徑詳情 / 全部路徑」入口 */
+
+.promo-paths {
+  display: flex;
+  flex-direction: column;
+}
+
+.promo-paths > * + * {
+  margin-top: 12px;
+}
+
+.promo-paths__title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.promo-paths__title-main {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.promo-paths__title-sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.promo-paths__scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.promo-paths__muted {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.promo-paths__summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-2);
+}
+
+.promo-paths__summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.promo-paths__summary-label {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.promo-paths__summary-value {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.promo-paths__note {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.promo-paths__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.promo-paths__toolbar-fill {
+  flex: 1;
+}
+
+.promo-paths__th {
+  display: inline-flex;
+  align-items: center;
+}
+
+.promo-paths__name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.promo-paths__share {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.promo-paths__share-num {
+  min-width: 64px;
+  font-size: 13px;
+  color: var(--text-1);
+}
+
+.promo-paths__share-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border-2);
+  overflow: hidden;
+}
+
+.promo-paths__share-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--brand);
+}
+
+/*
+ * 推广明细用的是页面自绘 <table>，不在 .ant-table 内，全局 `.ant-table .ant-btn-link`
+ * 规则够不到；这里只把入口按钮的颜色统一到操作列同一套品牌色语言，不改形态与布局。
+ */
+.promo-path-entry.ant-btn-link {
+  color: var(--brand);
+}
+
+.promo-path-entry.ant-btn-link:hover {
+  color: var(--brand-hover);
+  background: var(--brand-soft);
+}

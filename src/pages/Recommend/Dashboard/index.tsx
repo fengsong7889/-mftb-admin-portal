@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { Card, Col, Row, Statistic, Table, Select, Tag, Space } from 'antd'
-import { RiseOutlined, FundOutlined, EyeOutlined, DollarOutlined, EnvironmentOutlined } from '@ant-design/icons'
+import { Button, Card, Col, Row, Statistic, Table, Select, Tag, Space } from 'antd'
+import { ApartmentOutlined, RiseOutlined, FundOutlined, EyeOutlined, DollarOutlined, EnvironmentOutlined } from '@ant-design/icons'
 import { Line, Column } from '@ant-design/charts'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router-dom'
+import { useAuth } from '@/contexts/AuthContext'
 import AppTabs from '../components/AppTabs'
 import { AppType } from '@mftb/contracts/recommendConstants'
 
@@ -78,6 +80,9 @@ const AD_TYPE_COLORS: Record<string, string> = {
 
 export default function Dashboard() {
   const { t } = useTranslation()
+  const navigate = useNavigate()
+  const { hasMenuPermission } = useAuth()
+  const canViewBusinessPanorama = hasMenuPermission('promotion-algorithm')
   const [activeApp, setActiveApp] = useState<AppType>(AppType.SHANFENG)
   const [selectedAd, setSelectedAd] = useState<string>('all')
   const [selectedRegion, setSelectedRegion] = useState<string>('all')
@@ -238,8 +243,14 @@ export default function Dashboard() {
 
   return (
     <div>
-      <div style={{ marginBottom: 16 }}>
-        <h2>{t('recommendDashboard.pageTitle')}</h2>
+      <div style={{ marginBottom: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
+        <h2 style={{ margin: 0 }}>{t('recommendDashboard.pageTitle')}</h2>
+        {canViewBusinessPanorama && (
+          <Button
+            icon={<ApartmentOutlined />}
+            onClick={() => navigate('/promotion-algorithm-flow?view=architecture&from=dashboard')}
+          >{t('recommend.panoramaEntry')}</Button>
+        )}
       </div>
       <AppTabs value={activeApp} onChange={setActiveApp} />
 

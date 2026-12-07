@@ -138,7 +138,7 @@ const ALGORITHM_REFUND_CONFIG: Record<string, boolean> = {
   invincible_star: true,   // 无敌星星：允许退款
   new_store_ad: false,     // 新店广告：不允许退款
   hot_revive: true,        // 盘活复苏：允许退款
-  exclusive_merchant: false, // 独家商家：不允许退款
+  exclusive_merchant: false, // 联盟商家：不允许退款
   traffic_ad: true,        // 流量广告：允许退款
   guess_you_like: false,   // 猜你喜欢：不允许退款
   organic_traffic: true,   // 自然流量：允许退款

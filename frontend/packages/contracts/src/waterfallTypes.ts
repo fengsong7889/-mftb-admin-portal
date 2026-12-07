@@ -142,8 +142,8 @@ export interface WaterfallListView {
 export const ALGO_TYPE_LABEL: Record<number, string> = {
   1: 'recommend:algoInvincibleStar', 2: 'recommend:algoNewStoreAd', 3: 'recommend:algoHotReviveAd',
   4: 'recommend:algoExclusiveMerchant', 5: 'recommend:algoPopularMerchant', 6: 'recommend:algoGuessYouLike',
-  7: 'recommend:algoOrganicTraffic', 11: 'recommend:algoBrandMerchant', 12: 'recommend:algoGoldAd',
-  13: 'recommend:algoGoldenSignboard', 14: 'recommend:algoProductPromo', 15: 'recommend:algoTrafficAd',
+  7: 'recommend:algoOrganicTraffic', 11: 'recommend:algoBrandMerchant',
+  13: 'recommend:algoGoldenSignboard', 15: 'recommend:algoTrafficAd',
 }
 
 /** 算法类型颜色 */

@@ -700,6 +700,14 @@ export const EXCLUDE_PATHS = [
   'src/pages/AppPreview/PhoneFrame.tsx',
   // 动效参数变量，非颜色
   'frontend/packages/ui/src/components/PetMascot.css',
+  /*
+   * 业务全景「产品架构」图移植样式（2026-12 登记）。
+   * 该文件是外部架构图原稿色板的逐条移植，代表「不可变的外部文档」：
+   * 文档保持固定浅色印刷观感、不随平台主题翻面（与登录页 / 手机壳同一决策口径），
+   * 令牌化会破坏与原稿的像素一致。实测文件内 var(--surface / var(--text 痕迹为 0，
+   * 门禁第 4 条反向断言持续守这一点；移植选择器均带 .ad-arch 前缀，与全局类零碰撞。
+   */
+  'src/pages/Recommend/BusinessPanorama/architecture.css',
   // 测试内的色值断言是防漂移锚点，需人工判断
   '.test.tsx',
   '.test.ts',

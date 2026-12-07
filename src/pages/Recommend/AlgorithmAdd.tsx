@@ -38,9 +38,7 @@ const TYPE_LABEL_KEY: Record<number, string> = {
   [AlgorithmType.ORGANIC_TRAFFIC]: 'recommend.algoOrganicTraffic',
   [AlgorithmType.POPULAR_MERCHANT_KA]: 'recommend.algoPopularMerchant',
   [AlgorithmType.BRAND_MERCHANT]: 'recommend.algoBrandMerchant',
-  [AlgorithmType.GOLD_AD]: 'recommend.algoGoldAd',
   [AlgorithmType.GOLDEN_SIGNBOARD]: 'recommend.algoGoldenSignboard',
-  [AlgorithmType.PRODUCT_PROMO]: 'recommend.algoProductPromo',
   [AlgorithmType.TIME_SLOT_AD]: 'recommend.algoTimeSlotAd',
 }
 
@@ -54,13 +52,11 @@ const TYPE_ICON: Record<number, string> = {
   [AlgorithmType.ORGANIC_TRAFFIC]: '🌿',
   [AlgorithmType.POPULAR_MERCHANT_KA]: '🏆',
   [AlgorithmType.BRAND_MERCHANT]: '💎',
-  [AlgorithmType.GOLD_AD]: '💰',
   [AlgorithmType.GOLDEN_SIGNBOARD]: '🏅',
-  [AlgorithmType.PRODUCT_PROMO]: '🎯',
   [AlgorithmType.TIME_SLOT_AD]: '⏰',
 }
 
-/** 店鋪等級配置（獨家商家保障單量 / 品牌商家保障流量共用）：等級 / 標籤 / 標籤色 / 默認值 */
+/** 店鋪等級配置（聯盟商家保障單量 / 品牌商家保障流量共用）：等級 / 標籤 / 標籤色 / 默認值 */
 const STORE_LEVEL_BLOCK_OPTIONS = [
   { level: 'KA', labelKey: 'recommend.storeLevelKa', color: '#F5222D', defaultOrders: 30 },
   { level: 'RECHARGE', labelKey: 'recommend.storeLevelRecharge', color: '#FAAD14', defaultOrders: 25 },
@@ -1865,7 +1861,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
               </AlgorithmSection>
           )}
 
-          {/* ===== 獨家商家：計算訂單類型（獨立模塊） ===== */}
+          {/* ===== 聯盟商家：計算訂單類型（獨立模塊） ===== */}
           {selectedAlgorithmType === AlgorithmType.EXCLUSIVE_MERCHANT && (
             <AlgorithmSection title={t('recommend:storeLevelBlockOrders')} icon={<ShopOutlined />}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -1919,7 +1915,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
             </AlgorithmSection>
           )}
 
-          {/* ===== 獨家商家：算法策略（獨立模塊，與盤活復蘇/無敵星星互不影響） ===== */}
+          {/* ===== 聯盟商家：算法策略（獨立模塊，與盤活復蘇/無敵星星互不影響） ===== */}
           {selectedAlgorithmType === AlgorithmType.EXCLUSIVE_MERCHANT && (
               <AlgorithmSection title={t('recommend:algoStrategy')}>
                   <div>
@@ -1991,7 +1987,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
             </AlgorithmSection>
           )}
 
-          {/* ===== 品牌商家(KA)：算法策略（獨立模塊，複製自獨家商家，互不影響） ===== */}
+          {/* ===== 品牌商家(KA)：算法策略（獨立模塊，複製自聯盟商家，互不影響） ===== */}
           {selectedAlgorithmType === AlgorithmType.BRAND_MERCHANT && (
               <AlgorithmSection title={t('recommend:algoStrategy')}>
                   <div>

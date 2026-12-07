@@ -83,9 +83,7 @@ const ALGORITHM_TYPE_COLOR: Record<AlgorithmType, string> = {
   [AlgorithmType.GUESS_YOU_LIKE]: 'blue',
   [AlgorithmType.ORGANIC_TRAFFIC]: 'lime',
   [AlgorithmType.BRAND_MERCHANT]: 'orange',
-  [AlgorithmType.GOLD_AD]: 'gold',
   [AlgorithmType.GOLDEN_SIGNBOARD]: 'gold',
-  [AlgorithmType.PRODUCT_PROMO]: 'red',
   [AlgorithmType.TIME_SLOT_AD]: 'gold',
 }
 
@@ -222,9 +220,7 @@ export default function Waterfall() {
     [AlgorithmType.GUESS_YOU_LIKE]: t('algorithm.typeGuessYouLike'),
     [AlgorithmType.ORGANIC_TRAFFIC]: t('algorithm.typeOrganicTraffic'),
     [AlgorithmType.BRAND_MERCHANT]: t('algorithm.typeBrandMerchant'),
-    [AlgorithmType.GOLD_AD]: t('algorithm.typeGoldAd'),
     [AlgorithmType.GOLDEN_SIGNBOARD]: t('algorithm.typeGoldenSignboard'),
-    [AlgorithmType.PRODUCT_PROMO]: t('algorithm.typeProductPromo'),
     [AlgorithmType.TIME_SLOT_AD]: t(TIME_SLOT_AD_LABEL_KEY),
   }
 

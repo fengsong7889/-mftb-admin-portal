@@ -195,9 +195,7 @@ function LegacyAlgorithm() {
     [AlgorithmType.GUESS_YOU_LIKE]: t('algorithm.typeGuessYouLike'),
     [AlgorithmType.ORGANIC_TRAFFIC]: t('algorithm.typeOrganicTraffic'),
     [AlgorithmType.BRAND_MERCHANT]: t('algorithm.typeBrandMerchant'),
-    [AlgorithmType.GOLD_AD]: t('algorithm.typeGoldAd'),
     [AlgorithmType.GOLDEN_SIGNBOARD]: t('algorithm.typeGoldenSignboard'),
-    [AlgorithmType.PRODUCT_PROMO]: t('algorithm.typeProductPromo'),
     [AlgorithmType.TIME_SLOT_AD]: t('algorithm.typeTimeSlotAd'),
   }
   /** 广告类型卡片配置（依赖 t，定义在组件内以便响应语言切换） */
@@ -559,14 +557,9 @@ function LegacyAlgorithm() {
             </p>
           </div>
           <Space><TagDecayEntry />
-          <Button type="primary" icon={<ApartmentOutlined />}
-            onClick={() => navigate('/promotion-algorithm-flow')}
-            style={{
-              backgroundColor: 'var(--brand)', borderColor: 'var(--brand)',
-              borderRadius: 8, height: 36, padding: '0 18px',
-              boxShadow: '0 2px 6px rgba(232,114,12,0.25)',
-            }}
-          >{t('algorithm.businessFlow')}</Button></Space>
+          <Button icon={<ApartmentOutlined />}
+            onClick={() => navigate('/promotion-algorithm-flow?view=flow&from=algorithm')}
+          >{t('recommend.panoramaEntry')}</Button></Space>
         </div>
       </div>
 

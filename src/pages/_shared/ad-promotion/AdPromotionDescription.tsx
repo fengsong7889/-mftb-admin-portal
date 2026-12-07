@@ -21,7 +21,6 @@ const DESCRIPTION_KEYS: Partial<Record<AlgorithmType, string>> = {
   [AlgorithmType.ORGANIC_TRAFFIC]: 'algorithm.descOrganicTraffic',
   [AlgorithmType.POPULAR_MERCHANT_KA]: 'algorithm.descPopularMerchant',
   [AlgorithmType.TIME_SLOT_AD]: 'algorithm.descTimeSlotAd',
-  [AlgorithmType.PRODUCT_PROMO]: 'algorithm.descProductPromo',
 }
 
 export default function AdPromotionDescription({ type }: { type: AlgorithmType }) {

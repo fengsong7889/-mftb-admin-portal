@@ -44,15 +44,13 @@ export enum AlgorithmType {
   INVINCIBLE_STAR = 1,    // 无敌星星
   NEW_STORE_AD = 2,       // 新店广告
   HOT_REVIVE_AD = 3,      // 盘活复苏
-  EXCLUSIVE_MERCHANT = 4, // 独家商家
+  EXCLUSIVE_MERCHANT = 4, // 联盟商家
   TRAFFIC_AD = 15,        // 投流廣告
   GUESS_YOU_LIKE = 6,     // 猜你喜欢
   ORGANIC_TRAFFIC = 7,    // 自然流量
   POPULAR_MERCHANT_KA = 5, // 人气商家
   BRAND_MERCHANT = 11,       // 品牌商家(KA)
-  GOLD_AD = 12,              // 点金广告
   GOLDEN_SIGNBOARD = 13,     // 金字招牌
-  PRODUCT_PROMO = 14,        // 商品促销
   TIME_SLOT_AD = 16,         // 時段推薦廣告（外賣到家：按早/午/下午茶/晚/宵夜及自定義時段分別定價）
 }
 
@@ -66,9 +64,7 @@ export const ALGORITHM_TYPE_OPTIONS = [
   { labelKey: 'recommend.algoOrganicTraffic', value: AlgorithmType.ORGANIC_TRAFFIC },
   { labelKey: 'recommend.algoPopularMerchant', value: AlgorithmType.POPULAR_MERCHANT_KA },
   { labelKey: 'recommend.algoBrandMerchant', value: AlgorithmType.BRAND_MERCHANT },
-  { labelKey: 'recommend.algoGoldAd', value: AlgorithmType.GOLD_AD },
   { labelKey: 'recommend.algoGoldenSignboard', value: AlgorithmType.GOLDEN_SIGNBOARD },
-  { labelKey: 'recommend.algoProductPromo', value: AlgorithmType.PRODUCT_PROMO },
   { labelKey: 'recommend.algoTimeSlotAd', value: AlgorithmType.TIME_SLOT_AD },
 ]
 
@@ -83,9 +79,7 @@ export const ALGO_CARD_COLOR_MAP: Record<AlgorithmType, string> = {
   [AlgorithmType.ORGANIC_TRAFFIC]: 'lime',
   [AlgorithmType.POPULAR_MERCHANT_KA]: 'red',
   [AlgorithmType.BRAND_MERCHANT]: 'orange',
-  [AlgorithmType.GOLD_AD]: 'cyan',
   [AlgorithmType.GOLDEN_SIGNBOARD]: 'geekblue',
-  [AlgorithmType.PRODUCT_PROMO]: 'volcano',
   [AlgorithmType.TIME_SLOT_AD]: 'yellow',
 } as Record<AlgorithmType, string>
 

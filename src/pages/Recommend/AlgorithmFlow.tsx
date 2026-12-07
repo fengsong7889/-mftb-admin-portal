@@ -337,7 +337,7 @@ let nodeIdCounter = 100
 const genNodeId = () => `custom_${++nodeIdCounter}`
 
 /* ===== 内部组件（使用 useReactFlow） ===== */
-function FlowEditor() {
+function FlowEditor({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const reactFlowWrapper = useRef<HTMLDivElement>(null)
@@ -548,7 +548,7 @@ function FlowEditor() {
   }, [navigate])
 
   return (
-    <div className="content-area" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+    <div className={embedded ? 'algorithm-flow-embedded' : 'content-area'} style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       {/* 页面头部 */}
       <div style={{
         display: 'flex',
@@ -559,16 +559,20 @@ function FlowEditor() {
         borderBottom: '1px solid var(--border-2)',
         flexShrink: 0,
       }}>
-        <Space size={16}>
-          <Button type="primary" icon={<ArrowLeftOutlined />} onClick={handleBack}>
-            {t('recommend.flowBackToAlgo')}
-          </Button>
-          <h2 style={{ margin: 0, fontSize: 20 }}>
-            <span style={{ marginRight: 8 }}>🔀</span>
-            {t('recommend.flowTitle')}
-          </h2>
-          <Tag color={editMode ? 'warning' : 'processing'}>{editMode ? t('recommend.flowEditMode') : t('recommend.flowInteractive')}</Tag>
-        </Space>
+        {!embedded && (
+          <Space size={16}>
+            <Button type="primary" icon={<ArrowLeftOutlined />} onClick={handleBack}>
+              {t('recommend.flowBackToAlgo')}
+            </Button>
+            <h2 style={{ margin: 0, fontSize: 20 }}>
+              <span style={{ marginRight: 8 }}>🔀</span>
+              {t('recommend.flowTitle')}
+            </h2>
+          </Space>
+        )}
+        <Tag color={editMode ? 'warning' : 'processing'} style={{ marginRight: 'auto' }}>
+          {editMode ? t('recommend.flowEditMode') : t('recommend.flowInteractive')}
+        </Tag>
         <Space>
           <Tooltip title={editMode ? t('recommend.flowExitEdit') : t('recommend.flowEnterEdit')}>
             <Button
@@ -777,10 +781,10 @@ function FlowEditor() {
 }
 
 /* ===== 导出组件（包裹 ReactFlowProvider） ===== */
-export default function AlgorithmFlow() {
+export default function AlgorithmFlow({ embedded = false }: { embedded?: boolean }) {
   return (
     <ReactFlowProvider>
-      <FlowEditor />
+      <FlowEditor embedded={embedded} />
     </ReactFlowProvider>
   )
 }

@@ -352,7 +352,7 @@ describe('团购商品维度算法提供模式', () => {
     await screen.findByDisplayValue('驗證主候選')
     await waitFor(() => expect(fetchAdAlgorithms).toHaveBeenCalled())
     const starCall = vi.mocked(fetchAdAlgorithms).mock.calls.find(([q]) => q.algoType === AlgorithmType.INVINCIBLE_STAR)
-    // 旧缺陷：门店维度主候选不带任何类型/业务线条件全量拉取，混进复苏/投流/独家商家等外卖算法
+    // 旧缺陷：门店维度主候选不带任何类型/业务线条件全量拉取，混进复苏/投流/联盟商家等外卖算法
     expect(starCall?.[0]).toMatchObject({ businessType: 2, targetType: 1, status: 1 })
     expect(vi.mocked(fetchAdAlgorithms).mock.calls.some(([q]) => !q.algoType)).toBe(false)
   }, 60000)

@@ -153,7 +153,7 @@ describe('算法库统一表单样式', () => {
     expect(api.update).not.toHaveBeenCalled()
   })
 
-  it.each([AlgorithmType.POPULAR_MERCHANT_KA, AlgorithmType.GOLDEN_SIGNBOARD, AlgorithmType.GOLD_AD, AlgorithmType.PRODUCT_PROMO])('类型 %s 保留原参数边界，不新增商家状态', type => {
+  it.each([AlgorithmType.POPULAR_MERCHANT_KA, AlgorithmType.GOLDEN_SIGNBOARD])('类型 %s 保留原参数边界，不新增商家状态', type => {
     const { container } = mountPage(`type=${type}`)
     expect(container.querySelector('.algorithm-section')).toBeInTheDocument()
     expect(screen.queryByTestId('algorithm-merchant-status')).not.toBeInTheDocument()

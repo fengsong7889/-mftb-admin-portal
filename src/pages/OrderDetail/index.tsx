@@ -29,6 +29,7 @@ import AnimatedNumber from '@/components/AnimatedNumber'
 import { OrderStatus, AppType, RecommendChannel, RecommendType, MEAL_SLOT_LABEL, RECOMMEND_TYPE_ICON, ORDER_CHANNEL_TO_TRAFFIC_BIZ, getStageIndex, getStageTime, parseCancelFeeTiers, parseDiscountTiers, parseDayDiscountTiers, groupSlotRowsByRegion, groupPromoRowsByRegion, productInfoOf } from './orderUtils'
 import type { OrderItem, SlotPriceItem, PromoRecord } from './orderUtils'
 import { toDetailOrder, REFUNDED_BEFORE_PROMO_IDS, TERMINAL_STATUSES } from './mockOrderData'
+import PromotionPathsDrawer, { type PromotionPathScope } from './PromotionPathsDrawer'
 
 /* ---- 动画百分比组件 ---- */
 function AnimatedPercent({ values, suffix = '%' }: { values: number[]; suffix?: string }) {
@@ -175,6 +176,8 @@ export default function OrderDetail() {
   const [rawDetail, setRawDetail] = useState<AdOrderDetail | null>(null)
   /** 当前点开详情的商品編號（格子表與推廣數據表的商品列共用一个弹窗） */
   const [productInfoPid, setProductInfoPid] = useState<string | null>(null)
+  /** 曝光路径下钻的统计范围（null=未打开）；阶段1 仅界面，路径数据为按范围总量拆分 */
+  const [pathScope, setPathScope] = useState<PromotionPathScope | null>(null)
 
   // 从后端加载真实订单详情（id 即订单号），含计价配置中的退款规则与梯度折扣
   const loadApiOrder = async (orderNo: string): Promise<OrderItem> => {
@@ -354,6 +357,24 @@ export default function OrderDetail() {
   const isTrafficAd = order.recommendType === RecommendType.TRAFFIC_AD
   /** 時段推薦廣告：無算法，algoId 存定價配置ID，名稱由運營自命名 */
   const isTimeSlotAd = order.recommendType === RecommendType.TIME_SLOT_AD
+
+  /**
+   * 打开曝光路径下钻：行入口继承该行维度与该行总量，整单入口用整单累计。
+   * 曝光占比分母＝该范围总曝光（不是当前分页合计），由抽屉按范围展示。
+   */
+  const openPathScope = (
+    kind: 'row' | 'order',
+    dimensions: { label: string; value: string }[],
+    recs: PromoRecord[],
+  ) => {
+    setPathScope({
+      kind,
+      orderNo: order.orderNo,
+      dimensions,
+      totalImpressions: recs.reduce((s, r) => s + r.impressions, 0),
+      totalClicks: recs.reduce((s, r) => s + r.clicks, 0),
+    })
+  }
 
   /** 金字招牌標籤類型 → 中文翻譯映射 */
   const SIGNBOARD_LABEL_CN: Record<string, { label: string; icon: string; color: string }> = {
@@ -1706,7 +1727,11 @@ export default function OrderDetail() {
                   {/* 推广数据明细 - 按日期分组，商圈 rowSpan 合并 */}
                   <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
                     <span style={{ width: 4, height: 14, background: 'var(--brand)', borderRadius: 2, display: 'inline-block' }} />
-                    {RECOMMEND_TYPE_ICON[order.recommendType]} {recommendTypeLabel(order.recommendType)} · {t('orderDetail.promoDetailTitle')}
+                    <span>{RECOMMEND_TYPE_ICON[order.recommendType]} {recommendTypeLabel(order.recommendType)} · {t('orderDetail.promoDetailTitle')}</span>
+                    <span style={{ flex: 1 }} />
+                    {/* 整单入口：与主表是否有明细无关，始终可查看整单累计的路径表现 */}
+                    <Button type="link" size="small" className="promo-path-entry"
+                      onClick={() => openPathScope('order', [], order.promoData ?? [])}>{t('orderDetail.pathAllEntry')}</Button>
                   </div>
                   {(order.promoData || []).length === 0 ? (
                     <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-3)', fontSize: 13 }}>{t('orderDetail.noPromoData')}</div>
@@ -1733,12 +1758,13 @@ export default function OrderDetail() {
                           <div key={gi} style={{ border: '1px solid var(--border-2)', borderRadius: 8, overflow: 'hidden', marginBottom: 12 }}>
                             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, tableLayout: 'fixed' }}>
                               <colgroup>
-                                <col style={{ width: '18%' }} />
-                                <col style={{ width: '14%' }} />
-                                <col style={{ width: '20%' }} />
+                                <col style={{ width: '16%' }} />
+                                <col style={{ width: '12%' }} />
                                 <col style={{ width: '16%' }} />
                                 <col style={{ width: '14%' }} />
-                                <col style={{ width: '18%' }} />
+                                <col style={{ width: '12%' }} />
+                                <col style={{ width: '14%' }} />
+                                <col style={{ width: '16%' }} />
                               </colgroup>
                               <thead>
                                 <tr style={{ background: 'var(--surface-3)' }}>
@@ -1748,6 +1774,7 @@ export default function OrderDetail() {
                                   <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colImpressions')}</th>
                                   <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colClicks')}</th>
                                   <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colCtr')}</th>
+                                  <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colAction')}</th>
                                 </tr>
                               </thead>
                               <tbody>
@@ -1782,6 +1809,15 @@ export default function OrderDetail() {
                                         color: rec.clickRate >= 8 ? 'var(--success)' : rec.clickRate >= 5 ? 'var(--brand)' : 'var(--danger)',
                                         fontWeight: 600,
                                       }}>{rec.clickRate}%</span>
+                                    </td>
+                                    <td style={{ padding: '8px 16px', textAlign: 'center' }}>
+                                      {/* 行级下钻：继承本行「標籤+商圈+日期」维度与本行总量，占比分母不被其他行影响 */}
+                                      <Button type="link" size="small" className="promo-path-entry"
+                                        onClick={() => openPathScope('row', [
+                                          { label: t('orderDetail.pathDimLabel'), value: labelText || '—' },
+                                          { label: t('promotionOrderManage.colRegion'), value: regionDisplay },
+                                          { label: t('orderDetail.promoDate'), value: rec.date },
+                                        ], [rec])}>{t('orderDetail.pathRowEntry')}</Button>
                                     </td>
                                   </tr>
                                 ))}
@@ -1830,18 +1866,20 @@ export default function OrderDetail() {
                             <colgroup>
                               {isTrafficAd ? (
                                 <>
-                                  <col style={{ width: '20%' }} />
-                                  <col style={{ width: '20%' }} />
-                                  <col style={{ width: '20%' }} />
-                                  <col style={{ width: '20%' }} />
-                                  <col style={{ width: '20%' }} />
+                                  <col style={{ width: '18%' }} />
+                                  <col style={{ width: '18%' }} />
+                                  <col style={{ width: '18%' }} />
+                                  <col style={{ width: '16%' }} />
+                                  <col style={{ width: '15%' }} />
+                                  <col style={{ width: '15%' }} />
                                 </>
                               ) : (
                                 <>
-                                  <col style={{ width: '25%' }} />
-                                  <col style={{ width: '25%' }} />
-                                  <col style={{ width: '25%' }} />
-                                  <col style={{ width: '25%' }} />
+                                  <col style={{ width: '22%' }} />
+                                  <col style={{ width: '20%' }} />
+                                  <col style={{ width: '18%' }} />
+                                  <col style={{ width: '20%' }} />
+                                  <col style={{ width: '20%' }} />
                                 </>
                               )}
                             </colgroup>
@@ -1854,6 +1892,7 @@ export default function OrderDetail() {
                                 )}
                                 <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colClicks')}</th>
                                 <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colCtr')}</th>
+                                <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colAction')}</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -1873,6 +1912,18 @@ export default function OrderDetail() {
                                       fontWeight: 600,
                                     }}>{rec.clickRate}%</span>
                                   </td>
+                                  <td style={{ padding: '8px 16px', textAlign: 'center' }}>
+                                    {/* 行级下钻：维度取本行日期与表头维度（皮膚/流量包/商圈），分母为本行总曝光 */}
+                                    <Button type="link" size="small" className="promo-path-entry"
+                                      onClick={() => openPathScope('row', [
+                                        { label: t('orderDetail.promoDate'), value: rec.date },
+                                        isPopular
+                                          ? { label: t('orderDetail.skinKit'), value: order.skinName || '—' }
+                                          : isTrafficAd
+                                            ? { label: t('orderDetail.pathDimTrafficPackage'), value: order.trafficPackageName || (order.trafficMode === 'custom' ? t('orderDetail.pathDimCustom') : '—') }
+                                            : { label: t('promotionOrderManage.colRegion'), value: t(REGION_LABEL_KEY[regionVal]) },
+                                      ], [rec])}>{t('orderDetail.pathRowEntry')}</Button>
+                                  </td>
                                 </tr>
                               ))}
                             </tbody>
@@ -1888,7 +1939,7 @@ export default function OrderDetail() {
                         <div style={{ border: '1px solid var(--border-2)', borderRadius: 8, overflow: 'hidden', marginBottom: 12 }}>
                           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, tableLayout: 'fixed' }}>
                             <colgroup>
-                              <col style={{ width: '22%' }} /><col style={{ width: '20%' }} /><col style={{ width: '20%' }} /><col style={{ width: '18%' }} /><col style={{ width: '20%' }} />
+                              <col style={{ width: '20%' }} /><col style={{ width: '18%' }} /><col style={{ width: '18%' }} /><col style={{ width: '16%' }} /><col style={{ width: '14%' }} /><col style={{ width: '14%' }} />
                             </colgroup>
                             <thead>
                               <tr style={{ background: 'var(--surface-3)' }}>
@@ -1897,6 +1948,7 @@ export default function OrderDetail() {
                                 <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colImpressions')}</th>
                                 <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colClicks')}</th>
                                 <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colCtr')}</th>
+                                <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colAction')}</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -1911,6 +1963,14 @@ export default function OrderDetail() {
                                       color: rec.clickRate >= 8 ? 'var(--success)' : rec.clickRate >= 5 ? 'var(--brand)' : 'var(--danger)',
                                       fontWeight: 600,
                                     }}>{rec.clickRate}%</span>
+                                  </td>
+                                  <td style={{ padding: '8px 16px', textAlign: 'center' }}>
+                                    {/* 行级下钻：继承本行「日期×時段」维度与本行总量 */}
+                                    <Button type="link" size="small" className="promo-path-entry"
+                                      onClick={() => openPathScope('row', [
+                                        { label: t('orderDetail.promoDate'), value: rec.date },
+                                        { label: t('orderDetail.colTimeSlot'), value: rec.slot || t('orderDetail.fullDaySlot') },
+                                      ], [rec])}>{t('orderDetail.pathRowEntry')}</Button>
                                   </td>
                                 </tr>
                               ))}
@@ -1941,13 +2001,14 @@ export default function OrderDetail() {
                           </div>
                           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, tableLayout: 'fixed' }}>
                             <colgroup>
-                              {/* 商圈列宽度与「購買商圈時段與價格」表一致；商品列占 22%，其余列等比腾让 */}
-                              <col style={{ width: '15%' }} />
-                              {isProductOrder && <col style={{ width: '22%' }} />}
-                              <col style={{ width: isProductOrder ? '13%' : '15%' }} />
+                              {/* 商圈列宽度与「購買商圈時段與價格」表一致；商品列占 20%，新增操作列后其余列等比腾让 */}
+                              <col style={{ width: isProductOrder ? '13%' : '16%' }} />
+                              {isProductOrder && <col style={{ width: '20%' }} />}
+                              <col style={{ width: isProductOrder ? '13%' : '16%' }} />
                               <col style={{ width: isProductOrder ? '16%' : '20%' }} />
-                              <col style={{ width: isProductOrder ? '16%' : '18%' }} />
-                              <col style={{ width: isProductOrder ? '18%' : '16%' }} />
+                              <col style={{ width: isProductOrder ? '13%' : '16%' }} />
+                              <col style={{ width: isProductOrder ? '12%' : '16%' }} />
+                              <col style={{ width: isProductOrder ? '13%' : '16%' }} />
                             </colgroup>
                             <thead>
                               <tr style={{ background: 'var(--surface-3)' }}>
@@ -1959,6 +2020,7 @@ export default function OrderDetail() {
                                 <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colImpressions')}</th>
                                 <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colClicks')}</th>
                                 <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colCtr')}</th>
+                                <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colAction')}</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -2007,6 +2069,16 @@ export default function OrderDetail() {
                                               fontWeight: 600,
                                             }}>{rec.clickRate}%</span>
                                           </td>
+                                          <td style={{ padding: '8px 16px', textAlign: 'center' }}>
+                                            {/* 行级下钻：继承本行「日期+商圈+商品+時段」维度与本行总量，占比分母不被其他行影响 */}
+                                            <Button type="link" size="small" className="promo-path-entry"
+                                              onClick={() => openPathScope('row', [
+                                                { label: t('orderDetail.promoDate'), value: date },
+                                                { label: t('promotionOrderManage.colRegion'), value: regionGroup.region },
+                                                ...(isProductOrder ? [{ label: t('orderDetail.colProductName'), value: product.name || product.pid || '—' }] : []),
+                                                { label: t('orderDetail.colTimeSlot'), value: slotGroup.slot },
+                                              ], [rec])}>{t('orderDetail.pathRowEntry')}</Button>
+                                          </td>
                                         </tr>
                                       )
                                     }))
@@ -2040,6 +2112,13 @@ export default function OrderDetail() {
           </Button>
         )}
       </div>
+
+      {/* 曝光路径下钻：四套推广明细表共用一个抽屉，不嵌套第二层弹层 */}
+      <PromotionPathsDrawer
+        open={!!pathScope}
+        onClose={() => setPathScope(null)}
+        scope={pathScope}
+      />
 
       {/* 商品詳情弹窗：格子表与推廣數據表的「商品名稱」列都点开这里
           （商品不再单独退，所以弹窗只递信息不给退款入口；标题排版与二次确认弹窗一致） */}

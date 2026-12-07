@@ -257,12 +257,12 @@ describe('通用计分项：模块卡片与减免运费开关', () => {
     expect(JSON.parse(payload.storeLabelConfig).items[0]).toEqual({ labelValue: 'exclusive', labelName: '獨家', score: 50 })
   }, 120000)
 
-  it('点金广告计分项已下架，后端残留数据也不再展示', async () => {
+  it('已下架广告类型的计分项残留数据不再展示', async () => {
     api.fetch.mockResolvedValue({ dimensions: [], rules: [{ id: 9, ruleCode: 'COM_09', dimension: 1,
-      name: '購買廣告-點金廣告', description: '購買點金廣告投放期內加分', mode: 1, score: 80, status: 1, builtin: 1 }] })
+      name: '購買廣告-已下架類型', description: '已下架廣告類型投放期內加分', mode: 1, score: 80, status: 1, builtin: 1 }] })
     await mount()
     expect(screen.queryByText('COM_09')).not.toBeInTheDocument()
-    expect(screen.queryByText('購買廣告-點金廣告')).not.toBeInTheDocument()
+    expect(screen.queryByText('購買廣告-已下架類型')).not.toBeInTheDocument()
   })
 
   it('配送範圍計分項已下架，後端殘留數據也不再展示', async () => {

@@ -216,10 +216,8 @@ export default function DetailQuery() {
       options: [
         { label: '無敵星星', value: '無敵星星' },
         { label: '盤活復蘇', value: '盤活復蘇' },
-        { label: '點金廣告', value: '點金廣告' },
         { label: '人氣商家', value: '人氣商家' },
         { label: '金字招牌', value: '金字招牌' },
-        { label: '商品促銷', value: '商品促銷' },
       ],
     },
   ]

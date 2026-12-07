@@ -172,9 +172,7 @@ const SUB_PAGE_FULL_TITLE: Record<string, SubPageTitle> = {
       '6': 'i18n:recommend.algoGuessYouLike',
       '7': 'i18n:recommend.algoOrganicTraffic',
       '11': 'i18n:recommend.algoBrandMerchant',
-      '12': 'i18n:recommend.algoGoldAd',
       '13': 'i18n:recommend.algoGoldenSignboard',
-      '14': 'i18n:recommend.algoProductPromo',
       '15': 'i18n:recommend.algoTrafficAd',
       '16': 'i18n:recommend.algoTimeSlotAd',
       // type17 全域相似策略（旧名相似推薦引擎）：未登记时页签只显示「新增算法」，与其它广告不同口径；
