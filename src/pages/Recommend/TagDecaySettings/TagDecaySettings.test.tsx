@@ -109,6 +109,14 @@ const click = (element: HTMLElement) => {
   fireEvent.click(element)
 }
 
+/** 页面已移除手动「檢查更新」入口，静默检查只能由窗口焦点触发：
+ * 先把虚拟时钟推过 60s 新鲜期，再向 window 派发 focus 事件。 */
+async function triggerAutoCheck() {
+  await vi.advanceTimersByTimeAsync(61_000)
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  fireEvent(window, new Event('focus'))
+}
+
 describe('全局标签衰变页 UI', () => {
   it('商家用户上下分层，固定规则在问号中，加分示例保留两侧不同计数口径', async () => {
     const { container } = await mount()
@@ -200,25 +208,29 @@ describe('全局标签衰变页 UI', () => {
     await modalClick(confirm.getByRole('button', { name: '返回編輯' }))
   })
 
-  it('频道覆盖只提交差量，保存后重载仍保留，并可恢复继承', async () => {
+  it('业务 Tab 直接编辑只提交差量，自动检查后仍保留，改回全局值即恢复继承', async () => {
     await mount()
     fireEvent.click(screen.getByRole('tab', { name: /團購到店/ }))
     click(button(/編\s*輯團購到店/))
     const field = screen.getByRole('spinbutton', { name: '用戶衰變週期' })
-    expect(field).toBeDisabled()
-    fireEvent.click(screen.getByRole('checkbox', { name: '覆寫用戶衰變週期' }))
+    // 不再需要勾选覆写：点编辑后与全局预设一样直接可改
+    expect(field).not.toBeDisabled()
     fireEvent.change(field, { target: { value: '45' } })
     click(button(/保\s*存配置/))
     const confirm = await dialogOf('確認保存團購到店？')
     await modalClick(confirm.getByRole('button', { name: /確認保存/ }))
     await settle(() => { expect(updateTagPolicyV2).toHaveBeenCalledWith(3, { expectedRevision: 1, values: { userDecayDays: 45 }, scoringValues: {} }) })
     await settle(() => { expect(button(/編\s*輯團購到店/)).toBeInTheDocument() })
-    click(button(/檢查更新/))
+    await triggerAutoCheck()
     await settle(() => { expect(fetchTagPolicyV2).toHaveBeenCalledTimes(2) })
     await settle(() => { expect(screen.getByRole('spinbutton', { name: '用戶衰變週期' })).toHaveValue('45') })
+    // 改回与全局相同的值即自动恢复继承：保存差量为空
     click(button(/編\s*輯團購到店/))
-    fireEvent.click(screen.getByRole('checkbox', { name: '覆寫用戶衰變週期' }))
-    expect(screen.getByRole('spinbutton', { name: '用戶衰變週期' })).toHaveValue('14')
+    fireEvent.change(screen.getByRole('spinbutton', { name: '用戶衰變週期' }), { target: { value: '14' } })
+    await settle(() => { expect(button(/保\s*存配置/)).toBeEnabled() })
+    click(button(/保\s*存配置/))
+    await modalClick((await dialogOf('確認保存團購到店？')).getByRole('button', { name: /確認保存/ }))
+    await settle(() => { expect(updateTagPolicyV2).toHaveBeenLastCalledWith(3, { expectedRevision: 2, values: {}, scoringValues: {} }) })
   })
 
   it('切换频道有未保存提醒，取消后保留草稿且不写 API', async () => {
@@ -246,19 +258,17 @@ describe('全局标签衰变页 UI', () => {
       scoringValues: { ...policyFixture().scoringValues, merchantOrderItemPoints: 5 },
     }) })
     await settle(() => { expect(button(/編輯/)).toBeInTheDocument() })
-    click(button(/檢查更新/))
+    await triggerAutoCheck()
     await settle(() => { expect(fetchTagPolicyV2).toHaveBeenCalledTimes(2) })
     expect(screen.getByRole('spinbutton', { name: '每件完成商品加分' })).toHaveValue('5')
     expect(server.scoringValues.merchantOrderItemPoints).toBe(5)
   })
 
-  it('频道加分与上限同时保存差量，恢复全部继承包含两组', async () => {
+  it('频道加分与上限直接编辑同时保存差量，恢复全部继承包含两组', async () => {
     await mount()
     fireEvent.click(screen.getByRole('tab', { name: /團購到店/ }))
     click(button(/編輯/))
-    fireEvent.click(screen.getByRole('checkbox', { name: '覆寫收藏每標籤加分' }))
     fireEvent.change(screen.getByRole('spinbutton', { name: '收藏每標籤加分' }), { target: { value: '3' } })
-    fireEvent.click(screen.getByRole('checkbox', { name: '覆寫商家有效分上限' }))
     fireEvent.change(screen.getByRole('spinbutton', { name: '商家有效分上限' }), { target: { value: '500' } })
     click(button(/保存配置/))
     await modalClick((await dialogOf('確認保存團購到店？')).getByRole('button', { name: /確認保存/ }))
@@ -274,12 +284,12 @@ describe('全局标签衰变页 UI', () => {
     await settle(() => { expect(updateTagPolicyV2).toHaveBeenLastCalledWith(3, { expectedRevision: 2, values: {}, scoringValues: {} }) })
   })
 
-  it('检查更新不丢草稿，冲突差异呈现三份值且禁止旧版本保存', async () => {
+  it('自动检查不丢草稿，冲突差异呈现三份值且禁止旧版本保存', async () => {
     await mount()
     click(button(/編輯/))
     fireEvent.change(screen.getByRole('spinbutton', { name: '每件完成商品加分' }), { target: { value: '7' } })
     server = { ...server, revision: 2, scoringValues: { ...server.scoringValues, merchantOrderItemPoints: 2 } }
-    click(button(/檢查更新/))
+    await triggerAutoCheck()
     await settle(() => { expect(screen.getByText(/遠端已更新至 V2/)).toBeInTheDocument() })
     expect(screen.getByRole('spinbutton', { name: '每件完成商品加分' })).toHaveValue('7')
     expect(button(/保存配置/)).toBeDisabled()
@@ -305,7 +315,7 @@ describe('全局标签衰变页 UI', () => {
     click(button(/編輯/))
     fireEvent.change(screen.getByRole('spinbutton', { name: '每種完成商品加分' }), { target: { value: '6' } })
     vi.mocked(fetchTagPolicyV2).mockRejectedValueOnce(new Error('offline'))
-    click(button(/檢查更新/))
+    await triggerAutoCheck()
     await settle(() => { expect(screen.getByText(/更新檢查失敗/)).toBeInTheDocument() })
     expect(screen.getByRole('spinbutton', { name: '每種完成商品加分' })).toHaveValue('6')
     expect(screen.getByRole('spinbutton', { name: '每種完成商品加分' })).not.toBeDisabled()

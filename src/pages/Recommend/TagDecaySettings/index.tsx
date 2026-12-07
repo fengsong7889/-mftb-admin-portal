@@ -4,8 +4,8 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Alert, Button, Checkbox, ConfigProvider, Form, InputNumber, Modal, Select, Spin, Tabs, Tag, message } from 'antd'
-import { SettingOutlined, SaveOutlined, TagsOutlined, ShopOutlined, UserOutlined, EditOutlined, ReloadOutlined, CalculatorOutlined } from '@ant-design/icons'
+import { Alert, Button, ConfigProvider, Form, InputNumber, Modal, Select, Spin, Tabs, Tag, message } from 'antd'
+import { SettingOutlined, SaveOutlined, TagsOutlined, ShopOutlined, UserOutlined, EditOutlined, CalculatorOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Trans, useTranslation } from 'react-i18next'
 import { useAuth } from '@/contexts/AuthContext'
@@ -29,16 +29,16 @@ const TAG_SCORING_TITLE = '標籤計分策略'
 type ScoringDraft = Record<ScoringField, number | null>
 const scoringText = (value: number | null, count = 1) => value !== null && Number.isInteger(value) && value >= 1 && value <= 100 ? `+${value * count}` : '—'
 
-/** 仅配置既有三项加分，固定计数口径不提供开关。 */
-function TagScoringRules({ scope, values, globalValues, overridden, disabled, changed, canTrial, renderLimit, onChange, onOverride, onReset }: {
-  scope: DecayScope; values: ScoringDraft; globalValues: Readonly<TagScoringValues>; overridden: ScoringField[]; disabled: boolean; changed: boolean; canTrial: boolean
+/** 仅配置既有三项加分，固定计数口径不提供开关；业务频道直接编辑，值与全局不同即视为覆写。 */
+function TagScoringRules({ scope, values, globalValues, disabled, changed, canTrial, renderLimit, onChange, onReset }: {
+  scope: DecayScope; values: ScoringDraft; globalValues: Readonly<TagScoringValues>; disabled: boolean; changed: boolean; canTrial: boolean
   renderLimit: (side: 'merchant' | 'user') => ReactNode
   onChange: (name: ScoringField, value: number | null) => void
-  onOverride: (name: ScoringField, checked: boolean) => void
   onReset: () => void
 }) {
   const { t } = useTranslation()
   const [trialOpen, setTrialOpen] = useState(false)
+  const ownCount = TAG_SCORING_FIELD_NAMES.filter(name => scope !== 'global' && !Object.is(values[name], globalValues[name])).length
   const trialValid = TAG_SCORING_FIELD_NAMES.every(name => !scoringFieldError(name, values[name]))
   const num = <span className="tag-scoring-num" />
   // 显式标注行类型：t() 返回 string、正文是 JSX，不标注会被推成 (string | Element)[]，
@@ -95,7 +95,7 @@ function TagScoringRules({ scope, values, globalValues, overridden, disabled, ch
       ]} />
     </span>} icon={<TagsOutlined />} tone="strategy" extra={<div className="tag-scoring-toolbar">
       <Tag color={changed ? 'orange' : 'blue'}>{changed ? t('recommend.tagDecay.unsaved') : t('recommend.tagDecay.savedConfig')}</Tag>
-      {!disabled && <Button size="small" disabled={!changed && (scope === 'global' || !overridden.length)} onClick={onReset}>{scope === 'global' ? t('recommend.tagDecay.scoring.restoreGlobal') : t('recommend.tagDecay.scoring.restoreChannel')}</Button>}
+      {!disabled && <Button size="small" disabled={!changed && (scope === 'global' || !ownCount)} onClick={onReset}>{scope === 'global' ? t('recommend.tagDecay.scoring.restoreGlobal') : t('recommend.tagDecay.scoring.restoreChannel')}</Button>}
       <Button type="link" size="small" disabled={!canTrial || !trialValid} icon={<CalculatorOutlined />} onClick={() => setTrialOpen(true)}>{t('recommend.tagDecay.scoring.trialButton')}</Button>
     </div>}>
       {sides.map(side => <div key={side.key} className="tag-decay-side">
@@ -109,23 +109,17 @@ function TagScoringRules({ scope, values, globalValues, overridden, disabled, ch
           {TAG_SCORING_FIELD_NAMES.filter(name => TAG_SCORING_FIELDS[name].side === side.key).map(name => {
             const field = { name, ...TAG_SCORING_FIELDS[name] }
             const label = t(scoringFieldKey(name))
-            const own = overridden.includes(name)
+            const own = scope !== 'global' && !Object.is(values[name], globalValues[name])
             const error = scoringFieldError(name, values[name])
             const inputId = `tag-scoring-${name}`
-            return <div key={field.name} className={`tag-decay-param tag-scoring-param${scope !== 'global' && own ? ' tag-decay-param--override' : ''}`}>
+            return <div key={field.name} className={`tag-decay-param tag-scoring-param${own ? ' tag-decay-param--override' : ''}`}>
               <div className="tag-decay-param__input">
                 <Form.Item label={label} htmlFor={inputId} layout="horizontal" validateStatus={error ? 'error' : undefined} help={error}>
                   <InputNumber<number> id={inputId} aria-label={label} aria-invalid={!!error}
                     value={values[field.name]} min={field.min} max={field.max} precision={0} step={1}
-                    disabled={disabled || (scope !== 'global' && !own)} onChange={value => onChange(field.name, value)}
+                    disabled={disabled} onChange={value => onChange(field.name, value)}
                     suffix={<span className="tag-decay-unit">{t(decayUnitKey(field.unit))}</span>} />
                 </Form.Item>
-                {scope !== 'global' && <Checkbox disabled={disabled} checked={own} aria-label={t('recommend.tagDecay.overrideAria', { label })}
-                  onChange={event => onOverride(field.name, event.target.checked)}>{t('recommend.tagDecay.override')}</Checkbox>}
-              </div>
-              <div className="tag-decay-param__source">
-                <span>{scope === 'global' ? t('recommend.tagDecay.sourceGlobal') : own ? t('recommend.tagDecay.sourceChannel', { name: decayScopeLabel(scope) }) : t('recommend.tagDecay.sourceInherited')}</span>
-                {scope !== 'global' && <span>{t('recommend.tagDecay.defaultValue', { value: `${globalValues[name]} ${t(decayUnitKey(field.unit))}` })}</span>}
               </div>
             </div>
           })}
@@ -206,19 +200,19 @@ export default function TagDecaySettings() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const { account, policy, loadState, error, refreshing, lastCheckedAt, reload } = useTagDecayPolicy()
+  const { account, policy, loadState, error, refreshing, reload } = useTagDecayPolicy()
   if (!policy.updatedAt) return <div className="content-area similar-prototype algorithm-form-page">
     <PrototypeHeader title={TAG_SCORING_TITLE} onBack={() => { const next = new URLSearchParams(params); next.delete('settings'); navigate(`/promotion-algorithm?${next}`) }} />
     {loadState === 'error' ? <Alert type="error" showIcon message={error} action={<Button onClick={() => void reload()}>{t('recommend.tagDecay.reload')}</Button>} />
       : <div className="tag-decay-loading"><Spin /><span>{t('recommend.tagDecay.loading')}</span></div>}
   </div>
   return <SettingsForm key={account} account={account} policy={policy} available={loadState === 'ready'} error={error}
-    refreshing={refreshing} lastCheckedAt={lastCheckedAt} onReload={reload} />
+    refreshing={refreshing} onReload={reload} />
 }
 
 /** 保存与预览分开：草稿不改远端，服务端返回成功后才更新共享版本。 */
-function SettingsForm({ account, policy, available, error, refreshing, lastCheckedAt, onReload }: {
-  account: string; policy: TagDecayPolicy; available: boolean; error: string; refreshing: boolean; lastCheckedAt: number | null
+function SettingsForm({ account, policy, available, error, refreshing, onReload }: {
+  account: string; policy: TagDecayPolicy; available: boolean; error: string; refreshing: boolean
   onReload: () => Promise<TagDecayPolicy | null>
 }) {
   const { t } = useTranslation()
@@ -229,9 +223,7 @@ function SettingsForm({ account, policy, available, error, refreshing, lastCheck
   const [scope, setScope] = useState<DecayScope>('global')
   const [basePolicy, setBasePolicy] = useState(policy)
   const [values, setValues] = useState<TagDecayValues>({ ...policy.values })
-  const [overridden, setOverridden] = useState<DecayField[]>([])
   const [scoringValues, setScoringValues] = useState<ScoringDraft>({ ...policy.scoringValues })
-  const [scoringOverridden, setScoringOverridden] = useState<ScoringField[]>([])
   const [showDiff, setShowDiff] = useState(false)
   const [editing, setEditing] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -245,22 +237,19 @@ function SettingsForm({ account, policy, available, error, refreshing, lastCheck
   const scopeLabel = decayScopeLabel(scope)
   const originalOverrides: Readonly<TagDecayOverrides> = scope === 'global' ? {} : basePolicy.channelOverrides[scope] ?? {}
   const originalScoringOverrides: Readonly<TagScoringOverrides> = scope === 'global' ? {} : basePolicy.channelScoringOverrides[scope] ?? {}
-  const changedFields = TAG_DECAY_FIELD_NAMES.filter(name => scope === 'global'
-    ? !Object.is(values[name], basePolicy.values[name])
-    : Object.hasOwn(originalOverrides, name) !== overridden.includes(name)
-      || (overridden.includes(name) && !Object.is(values[name], originalOverrides[name])))
+  // 业务频道不再用勾选门控：与全局基线值不同即视为覆写，改回全局值即恢复继承。
+  const isDecayOwn = (name: DecayField) => scope !== 'global' && !Object.is(values[name], basePolicy.values[name])
+  const isScoringOwn = (name: ScoringField) => scope !== 'global' && !Object.is(scoringValues[name], basePolicy.scoringValues[name])
+  const changedFields = TAG_DECAY_FIELD_NAMES.filter(name => !Object.is(values[name], resolveTagDecayValues(basePolicy, scope)[name]))
   const dirty = changedFields.length > 0
-  const scoringChangedFields = TAG_SCORING_FIELD_NAMES.filter(name => scope === 'global'
-    ? !Object.is(scoringValues[name], basePolicy.scoringValues[name])
-    : Object.hasOwn(originalScoringOverrides, name) !== scoringOverridden.includes(name)
-      || (scoringOverridden.includes(name) && !Object.is(scoringValues[name], originalScoringOverrides[name])))
+  const scoringChangedFields = TAG_SCORING_FIELD_NAMES.filter(name => !Object.is(scoringValues[name], resolveTagScoringValues(basePolicy, scope)[name]))
   const scoringDirty = scoringChangedFields.length > 0
   const hasChanges = dirty || scoringDirty
   const changedCount = changedFields.length + scoringChangedFields.length
-  const overrideCount = overridden.length + scoringOverridden.length
+  const overrideCount = TAG_DECAY_FIELD_NAMES.filter(isDecayOwn).length + TAG_SCORING_FIELD_NAMES.filter(isScoringOwn).length
   const stale = editing && policy.revision !== basePolicy.revision
   const saveBlocked = !available || refreshing || !!error || stale
-  const patch = Object.fromEntries(overridden.map(name => [name, values[name]])) as TagDecayOverrides
+  const patch = Object.fromEntries(TAG_DECAY_FIELD_NAMES.filter(isDecayOwn).map(name => [name, values[name]])) as TagDecayOverrides
   const draftPolicy: TagDecayPolicy = scope === 'global' ? { ...basePolicy, values }
     : { ...basePolicy, channelOverrides: { ...basePolicy.channelOverrides, [scope]: patch } }
   // 试算跟随当前 Tab，避免全局参数与业务频道的试算来源不一致。
@@ -283,9 +272,7 @@ function SettingsForm({ account, policy, available, error, refreshing, lastCheck
     const next = resolveTagDecayValues(policy, scope)
     setBasePolicy(policy)
     setValues(next)
-    setOverridden(scope === 'global' ? [] : TAG_DECAY_FIELD_NAMES.filter(name => Object.hasOwn(policy.channelOverrides[scope] ?? {}, name)))
     setScoringValues(resolveTagScoringValues(policy, scope))
-    setScoringOverridden(scope === 'global' ? [] : TAG_SCORING_FIELD_NAMES.filter(name => Object.hasOwn(policy.channelScoringOverrides[scope] ?? {}, name)))
     form.setFields(TAG_DECAY_FIELD_NAMES.map(name => ({ name, value: next[name], errors: [] })))
   }, [policy, scope, editing, form])
 
@@ -299,21 +286,16 @@ function SettingsForm({ account, policy, available, error, refreshing, lastCheck
       okButtonProps: { danger: true }, onOk: () => { if (active.current) action() } })
   }
   const handleScoringChange = (name: ScoringField, value: number | null) => {
-    if (disabled || (scope !== 'global' && !scoringOverridden.includes(name))) return
+    if (disabled) return
     setScoringValues(current => ({ ...current, [name]: value }))
   }
-  const handleScoringOverride = (name: ScoringField, checked: boolean) => {
-    if (disabled || scope === 'global') return
-    setScoringOverridden(current => checked ? [...new Set([...current, name])] : current.filter(field => field !== name))
-    if (!checked) setScoringValues(current => ({ ...current, [name]: basePolicy.scoringValues[name] }))
-  }
   const handleScoringReset = () => {
-    if (disabled || (!scoringDirty && (scope === 'global' || !scoringOverridden.length))) return
+    if (disabled || (!scoringDirty && (scope === 'global' || !TAG_SCORING_FIELD_NAMES.some(isScoringOwn)))) return
     confirmDialog.current = Modal.confirm({ className: 'custom-confirm-modal', icon: <div className="confirm-icon-wrapper confirm-icon-wrapper--danger"><span className="confirm-icon-text">!</span></div>,
       title: scope === 'global' ? t('recommend.tagDecay.scoring.restoreGlobalTitle') : t('recommend.tagDecay.scoring.restoreChannelTitle'),
       content: scope === 'global' ? t('recommend.tagDecay.scoring.restoreGlobalBody') : t('recommend.tagDecay.scoring.restoreChannelBody'),
       okText: t('recommend.tagDecay.scoring.restoreOk'), cancelText: t('recommend.tagDecay.keepEditing'), okButtonProps: { danger: true },
-      onOk: () => { if (active.current && canEditRef.current) { setScoringValues({ ...basePolicy.scoringValues }); setScoringOverridden([]) } } })
+      onOk: () => { if (active.current && canEditRef.current) setScoringValues({ ...basePolicy.scoringValues }) } })
   }
   const handleBack = () => handleDiscard(() => {
     const next = new URLSearchParams(params); next.delete('settings'); navigate(`/promotion-algorithm?${next}`)
@@ -323,22 +305,14 @@ function SettingsForm({ account, policy, available, error, refreshing, lastCheck
     if (!isDecayScope(next) || next === scope) return
     handleDiscard(() => { setEditing(false); setScope(next) })
   }
-  const handleOverride = (name: DecayField, checked: boolean) => {
-    if (disabled || scope === 'global') return
-    setOverridden(current => checked ? [...new Set([...current, name])] : current.filter(field => field !== name))
-    if (!checked) {
-      setValues(current => ({ ...current, [name]: basePolicy.values[name] }))
-      form.setFields([{ name, value: basePolicy.values[name], errors: [] }])
-    }
-  }
   const handleRestore = () => {
     if (disabled || scope === 'global' || !overrideCount) return
     confirmDialog.current = Modal.confirm({ className: 'custom-confirm-modal', icon: <div className="confirm-icon-wrapper confirm-icon-wrapper--danger"><span className="confirm-icon-text">!</span></div>,
       title: t('recommend.tagDecay.restoreTitle', { name: scopeLabel }), content: t('recommend.tagDecay.restoreBody'),
       okText: t('recommend.tagDecay.restoreAll'), cancelText: t('recommend.tagDecay.saveConfirmCancel'), okButtonProps: { danger: true }, onOk: () => {
         if (!active.current || !canEditRef.current) return
-        setOverridden([]); setValues({ ...basePolicy.values })
-        setScoringOverridden([]); setScoringValues({ ...basePolicy.scoringValues })
+        setValues({ ...basePolicy.values })
+        setScoringValues({ ...basePolicy.scoringValues })
         form.setFields(TAG_DECAY_FIELD_NAMES.map(name => ({ name, value: basePolicy.values[name], errors: [] })))
       } })
   }
@@ -380,7 +354,7 @@ function SettingsForm({ account, policy, available, error, refreshing, lastCheck
     const scoringError = TAG_SCORING_FIELD_NAMES.map(name => scoringFieldError(name, scoringValues[name])).find(Boolean)
     if (scoringError) { message.warning(scoringError); release(); return }
     const scoringPayload: TagScoringOverrides = {}
-    for (const name of scope === 'global' ? TAG_SCORING_FIELD_NAMES : scoringOverridden) {
+    for (const name of scope === 'global' ? TAG_SCORING_FIELD_NAMES : TAG_SCORING_FIELD_NAMES.filter(isScoringOwn)) {
       const points = scoringValues[name]
       if (points === null) { release(); return }
       scoringPayload[name] = points
@@ -394,10 +368,10 @@ function SettingsForm({ account, policy, available, error, refreshing, lastCheck
         <div className="tag-decay-confirm__changes">{changedFields.map(name => <div className="tag-decay-change" key={name}>
           <span>{t(decayFieldKey(name), { defaultValue: TAG_DECAY_FIELDS[name].label })}</span>
           <span>{formatValue(name, resolveTagDecayValues(basePolicy, scope)[name])} → <b>{formatValue(name, values[name])}</b>
-            {scope !== 'global' && <small>{Object.hasOwn(originalOverrides, name) ? t('recommend.tagDecay.overridden') : t('recommend.tagDecay.inherited')} → {overridden.includes(name) ? t('recommend.tagDecay.overridden') : t('recommend.tagDecay.inherited')}</small>}</span>
+            {scope !== 'global' && <small>{Object.hasOwn(originalOverrides, name) ? t('recommend.tagDecay.overridden') : t('recommend.tagDecay.inherited')} → {isDecayOwn(name) ? t('recommend.tagDecay.overridden') : t('recommend.tagDecay.inherited')}</small>}</span>
         </div>)}{scoringChangedFields.map(name => <div className="tag-decay-change" key={name}>
           <span>{t(scoringFieldKey(name))}</span><span>{formatScoringValue(resolveTagScoringValues(basePolicy, scope)[name])} → <b>{formatScoringValue(scoringValues[name])}</b>
-            {scope !== 'global' && <small>{Object.hasOwn(originalScoringOverrides, name) ? t('recommend.tagDecay.overridden') : t('recommend.tagDecay.inherited')} → {scoringOverridden.includes(name) ? t('recommend.tagDecay.overridden') : t('recommend.tagDecay.inherited')}</small>}</span>
+            {scope !== 'global' && <small>{Object.hasOwn(originalScoringOverrides, name) ? t('recommend.tagDecay.overridden') : t('recommend.tagDecay.inherited')} → {isScoringOwn(name) ? t('recommend.tagDecay.overridden') : t('recommend.tagDecay.inherited')}</small>}</span>
         </div>)}</div>
         <div className="confirm-info-row"><span>{t('recommend.tagDecay.affectedChannels')}</span><b>{affectedChannels.map(channel => t('recommend.tagDecay.impactItem', { name: decayScopeLabel(channel.value), count: channel.fields.length })).join(' / ') || t('recommend.tagDecay.defaultOnly')}</b></div>
         <p>{t('recommend.tagDecay.saveConfirmBody')}</p>
@@ -425,28 +399,22 @@ function SettingsForm({ account, policy, available, error, refreshing, lastCheck
   const differenceRows = [
     ...TAG_DECAY_FIELD_NAMES.map(name => ({ key: name, label: t(decayFieldKey(name)),
       base: formatValue(name, resolveTagDecayValues(basePolicy, scope)[name]), remote: formatValue(name, resolveTagDecayValues(policy, scope)[name]), draft: formatValue(name, values[name]),
-      baseOwn: Object.hasOwn(originalOverrides, name), remoteOwn: scope !== 'global' && Object.hasOwn(policy.channelOverrides[scope] ?? {}, name), draftOwn: overridden.includes(name) })),
+      baseOwn: Object.hasOwn(originalOverrides, name), remoteOwn: scope !== 'global' && Object.hasOwn(policy.channelOverrides[scope] ?? {}, name), draftOwn: isDecayOwn(name) })),
     ...TAG_SCORING_FIELD_NAMES.map(name => ({ key: name, label: t(scoringFieldKey(name)),
       base: formatScoringValue(resolveTagScoringValues(basePolicy, scope)[name]), remote: formatScoringValue(resolveTagScoringValues(policy, scope)[name]), draft: formatScoringValue(scoringValues[name]),
-      baseOwn: Object.hasOwn(originalScoringOverrides, name), remoteOwn: scope !== 'global' && Object.hasOwn(policy.channelScoringOverrides[scope] ?? {}, name), draftOwn: scoringOverridden.includes(name) })),
+      baseOwn: Object.hasOwn(originalScoringOverrides, name), remoteOwn: scope !== 'global' && Object.hasOwn(policy.channelScoringOverrides[scope] ?? {}, name), draftOwn: isScoringOwn(name) })),
   ].filter(row => row.base !== row.remote || row.base !== row.draft || (scope !== 'global' && (row.baseOwn !== row.remoteOwn || row.baseOwn !== row.draftOwn)))
   // 字段只移动展示位置；六项衰变和两项上限仍共用原 Form、校验与保存载荷。
   const renderPolicyField = (name: DecayField) => {
     const { label, unit, min, max } = TAG_DECAY_FIELDS[name]
-    const own = overridden.includes(name)
+    const own = isDecayOwn(name)
     return <div key={name} className={`tag-decay-param${own ? ' tag-decay-param--override' : ''}`}>
       <div className="tag-decay-param__input">
         <Form.Item name={name} label={t(decayFieldKey(name), { defaultValue: label })} layout="horizontal" rules={[{ validator: (_, value: unknown) => {
           const error = decayFieldError(name, value); return error ? Promise.reject(new Error(error)) : Promise.resolve()
-        } }]}><InputNumber disabled={disabled || (scope !== 'global' && !own)} min={min} max={max} precision={0}
+        } }]}><InputNumber disabled={disabled} min={min} max={max} precision={0}
           placeholder={name.endsWith('IdleClearDays') ? t('recommend.tagDecay.noCleanup') : undefined}
           suffix={<span className="tag-decay-unit">{t(decayUnitKey(unit), { defaultValue: unit })}</span>} /></Form.Item>
-        {scope !== 'global' && <Checkbox disabled={disabled} checked={own} aria-label={t('recommend.tagDecay.overrideAria', { label: t(decayFieldKey(name), { defaultValue: label }) })} onChange={event => handleOverride(name, event.target.checked)}>{t('recommend.tagDecay.override')}</Checkbox>}
-      </div>
-      <div className="tag-decay-param__source">
-        <span>{scope === 'global' ? t('recommend.tagDecay.sourceGlobal') : own ? t('recommend.tagDecay.sourceChannel', { name: scopeLabel }) : t('recommend.tagDecay.sourceInherited')}</span>
-        {name.endsWith('SaturationCap') && <span>{t('recommend.tagDecay.ui.limitsStatus')}</span>}
-        {scope !== 'global' && <span>{t('recommend.tagDecay.defaultValue', { value: formatValue(name, basePolicy.values[name]) })}</span>}
       </div>
     </div>
   }
@@ -466,11 +434,7 @@ function SettingsForm({ account, policy, available, error, refreshing, lastCheck
         { label: t('recommend.tagDecay.ui.saveScopeTitle'), body: t('recommend.tagDecay.ui.saveScopeBody'), tone: 'neutral' },
         { label: t('recommend.tagDecay.sync.helpTitle'), body: t('recommend.tagDecay.sync.helpBody'), tone: 'neutral' },
       ]} />
-    </span>} tone="info" extra={<div className="tag-decay-version-tools">
-      <Tag>{t('recommend.tagDecay.version', { revision: basePolicy.revision })}</Tag>
-      <span className="tag-decay-last-checked">{lastCheckedAt === null ? t('recommend.tagDecay.sync.notChecked') : t('recommend.tagDecay.sync.lastChecked', { time: new Date(lastCheckedAt).toLocaleTimeString() })}</span>
-      <Button type="link" size="small" icon={<ReloadOutlined spin={refreshing} />} disabled={confirming || refreshing} onClick={() => void onReload()}>{refreshing ? t('recommend.tagDecay.sync.checking') : t('recommend.tagDecay.sync.check')}</Button>
-    </div>}>
+    </span>} tone="info">
       <Tabs className="tag-decay-scopes" activeKey={String(scope)} onChange={handleScopeChange} items={[
         { key: 'global', label: decayScopeLabel('global'), disabled: confirming },
         ...TAG_DECAY_CHANNELS.map(channel => ({ key: String(channel.value), disabled: confirming, label: <span>{decayScopeLabel(channel.value)}<span className="tag-decay-scopes__badge">{Object.keys(policy.channelOverrides[channel.value] ?? {}).length ? t('recommend.tagDecay.overridden') : t('recommend.tagDecay.inherited')}</span></span> })),
@@ -491,9 +455,9 @@ function SettingsForm({ account, policy, available, error, refreshing, lastCheck
         <Button disabled={confirming || refreshing} onClick={handleApplyLatest}>{t('recommend.tagDecay.sync.applyLatest')}</Button>
       </div>} />}
     <Form form={form} layout="vertical" disabled={disabled} initialValues={policy.values} onValuesChange={(_, next: TagDecayValues) => setValues(next)}>
-      <TagScoringRules key={scope} scope={scope} values={scoringValues} globalValues={basePolicy.scoringValues} overridden={scoringOverridden} disabled={disabled} changed={scoringDirty} canTrial={available && !confirming}
+      <TagScoringRules key={scope} scope={scope} values={scoringValues} globalValues={basePolicy.scoringValues} disabled={disabled} changed={scoringDirty} canTrial={available && !confirming}
         renderLimit={side => renderPolicyField(side === 'merchant' ? 'merchantSaturationCap' : 'userSaturationCap')}
-        onChange={handleScoringChange} onOverride={handleScoringOverride} onReset={handleScoringReset} />
+        onChange={handleScoringChange} onReset={handleScoringReset} />
       <AlgorithmSection title={<span className="tag-decay-title-with-help">{t('recommend.tagDecay.paramsTitle', { name: scopeLabel })}
         <HelpPopover title={t('recommend.tagDecay.helpTitle')} ariaLabel={t('recommend.tagDecay.helpAria')} placement="bottom" width={420} maxHeight={440} content={[
           { label: t('recommend.tagDecay.linearTitle'), body: t('recommend.tagDecay.baselineHelp'), tone: 'info' },

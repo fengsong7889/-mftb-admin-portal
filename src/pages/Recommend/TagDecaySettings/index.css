@@ -16,8 +16,7 @@
 
 /* 模块级工具保持紧凑，参数输入继续复用下方既有样式。 */
 .tag-scoring-toolbar,
-.tag-decay-module-actions,
-.tag-decay-version-tools {
+.tag-decay-module-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -26,8 +25,7 @@
 }
 
 .tag-scoring-toolbar .ant-tag,
-.tag-decay-module-actions .ant-tag,
-.tag-decay-version-tools .ant-tag { margin-inline-end: 0; }
+.tag-decay-module-actions .ant-tag { margin-inline-end: 0; }
 
 .tag-scoring-example {
   margin-top: 14px;
@@ -59,7 +57,6 @@
 .tag-decay-change { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; padding: 8px 0; border-bottom: 1px dashed var(--border-3); }
 .tag-decay-change > span:last-child { text-align: right; }
 .tag-decay-change small { display: block; margin-top: 4px; color: var(--text-3); }
-.tag-decay-last-checked { color: var(--text-3); font-size: 12px; }
 .tag-decay-diff-versions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .tag-decay-diff { overflow-x: auto; }
 .tag-decay-diff table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--text-2); }
@@ -197,25 +194,6 @@
   flex: 0 1 148px;
   min-width: 0;
 }
-
-.tag-decay-param__input > .ant-checkbox-wrapper {
-  flex-shrink: 0;
-  margin-inline-start: 0;
-  font-size: 12px;
-}
-
-.tag-decay-param__source {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-top: 8px;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--text-3);
-}
-
-.tag-decay-param--override .tag-decay-param__source > span:first-child { color: var(--brand); }
 
 .tag-decay-reference__scope { width: 180px; }
 .tag-decay-confirm__changes { margin: 8px 0; font-size: 12px; line-height: 1.7; color: var(--text-2); }
