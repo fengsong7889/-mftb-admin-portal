@@ -519,9 +519,9 @@
       "prefixes": [
         "Doc"
       ],
-      "classCount": 78,
+      "classCount": 84,
       "forwardClasses": 5,
-      "reverseClasses": 12,
+      "reverseClasses": 13,
       "reverseFiles": 7,
       "reverseEdges": [
         {
@@ -610,6 +610,13 @@
           "examples": [
             "LegacyCoreContracts"
           ]
+        },
+        {
+          "class": "DocPrdRevisionSchema",
+          "referencingFiles": 1,
+          "examples": [
+            "LegacyCoreContracts"
+          ]
         }
       ]
     },
@@ -620,11 +627,11 @@
       "classCount": 91,
       "forwardClasses": 21,
       "reverseClasses": 2,
-      "reverseFiles": 16,
+      "reverseFiles": 18,
       "reverseEdges": [
         {
           "class": "MeetingMinutesSchema",
-          "referencingFiles": 14,
+          "referencingFiles": 16,
           "examples": [
             "AdTagDecaySchema",
             "AiSceneConfigSchemaInitializer",
