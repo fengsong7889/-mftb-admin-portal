@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react'
+import { lazy, Suspense, useState, useEffect, useRef, useMemo } from 'react'
 import type { CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Alert, Button, Form, Input, Select, message, Checkbox, InputNumber, Modal, Table, Popover, Tooltip, Switch, Spin, Result } from 'antd'
@@ -16,12 +16,14 @@ import GroupBuyStarStoreConfig from './GroupBuyStarConfig/StoreConfig'
 import SimilarRecommendationConfig from './SimilarRecommendationConfig'
 import { SIMILAR_PREVIEW_TYPE } from './SimilarRecommendationConfig/prototype'
 import useTrafficAlgorithmForm from './TrafficAlgorithmConfig/useTrafficAlgorithmForm'
-import { TRAFFIC_DEFAULTS } from './TrafficAlgorithmConfig/config'
+import { TRAFFIC_DEFAULTS, type TrafficAlgorithmValues } from './TrafficAlgorithmConfig/config'
 import PopularLayoutPreviewModal from '@/components/PopularLayoutPreviewModal'
 import DetailPageHeader from '@/components/DetailPageHeader'
 import HelpPopover from '@/components/HelpPopover'
 import { formatSignboardPeopleCount } from './signboardLabels'
 import './WeightSlider.css'
+
+const TrafficPanorama = lazy(() => import('./TrafficAlgorithmConfig/TrafficPanorama'))
 
 /** 業務頻道不在本表单收集：算法只负责计分参数，「哪个业务频道用这条算法」是在「瀑布流策略」
  * 配置时把算法归类到具体频道的——同一條算法可被不同频道的瀑布流引用，因此算法上的單值頻道字段
@@ -126,6 +128,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
   const selectedAlgorithmType = algorithmTypeParam ? Number(algorithmTypeParam) as AlgorithmType : null
   const isEditMode = !!algorithmIdParam && !isDetailMode // 有 id 参数且非详情模式则为编辑模式
   const [form] = Form.useForm()
+  const [trafficPanoramaValues, setTrafficPanoramaValues] = useState<Partial<TrafficAlgorithmValues> | null>(null)
   const merchantExposureStrategy = Form.useWatch('merchantExposureStrategy', form) // 监听曝光策略选择
   const selectedBrand = Form.useWatch('brand', form) as AppType | undefined // 监听所属品牌（部分计分项品牌专属）
   const isTrafficAlgorithm = selectedAlgorithmType === AlgorithmType.TRAFFIC_AD
@@ -772,7 +775,15 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
   }
 
   return (
-    <div className={`content-area algorithm-form-page${isDetailMode ? ' algorithm-form-page--detail' : ''}`}>
+    <>
+    {trafficPanoramaValues && <Suspense fallback={<div className="content-area" role="status"><Spin /> {t('recommend.trafficPanorama.ui.loading')}</div>}>
+      <TrafficPanorama values={trafficPanoramaValues}
+        sourceLabel={isDetailMode ? t('recommend.trafficPanorama.ui.sourceDetail') : t('recommend.trafficPanorama.ui.sourceDraft')}
+        onBack={() => setTrafficPanoramaValues(null)} />
+    </Suspense>}
+    {/* 全景开启时仅隐藏表单，不卸载字段，返回后保留未保存输入与校验状态。 */}
+    <div className={`content-area algorithm-form-page${isDetailMode ? ' algorithm-form-page--detail' : ''}`}
+      style={trafficPanoramaValues ? { display: 'none' } : undefined}>
       {/* 页面头部：详情模式走全局详情规范（紫条+橙返回+权限门控紫编辑），新增/编辑模式保留橙色头部 */}
       {isDetailMode ? (
         <DetailPageHeader
@@ -882,7 +893,9 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
 
       {/* 算法参数区域 */}
       {isTrafficAlgorithm ? (
-        <TrafficAlgorithmConfig form={form} readOnly={isDetailMode} errors={trafficForm.errors} />
+        <TrafficAlgorithmConfig form={form} readOnly={isDetailMode} errors={trafficForm.errors}
+          businessTab={searchParams.get('tab') === 'groupBuy' ? 'groupBuy' : 'delivery'}
+          onPanorama={trafficForm.loadState === 'ready' ? setTrafficPanoramaValues : undefined} />
       ) : selectedAlgorithmType === AlgorithmType.ORGANIC_TRAFFIC ? (
         /* 外卖自然流量沿用全局 4 维度评分；团购自然流量使用本算法独立计分（编辑器分步接入，本步先落维度与业务范围） */
         isGroupBuyOrganic ? (
@@ -2160,6 +2173,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
         />
       </Modal>
     </div>
+    </>
   )
 }
 

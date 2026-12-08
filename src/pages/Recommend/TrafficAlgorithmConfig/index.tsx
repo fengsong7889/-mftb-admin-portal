@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Alert, Button, Form, Tag, type FormInstance } from 'antd'
 import { useTranslation } from 'react-i18next'
 import i18n from '@/i18n'
-import { AimOutlined, EnvironmentOutlined, FieldTimeOutlined, ShopOutlined, SortDescendingOutlined } from '@ant-design/icons'
+import { AimOutlined, ApartmentOutlined, EnvironmentOutlined, FieldTimeOutlined, ShopOutlined, SortDescendingOutlined } from '@ant-design/icons'
 import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
 import { AvailabilitySection, RecallSection, MatchingSection, FrequencySection, RankingSection } from './sections'
 import { getTrafficGroup, TRAFFIC_FIELDS, TRAFFIC_GROUPS, trafficGroupKey, trafficOptionKey, type TrafficAlgorithmValues, type TrafficFormIssue, type TrafficGroup } from './config'
@@ -12,6 +12,9 @@ interface Props {
   form: FormInstance
   readOnly?: boolean
   errors: TrafficFormIssue[]
+  onPanorama?: (values: Partial<TrafficAlgorithmValues>) => void
+  /** 业务线：决定可引用的标签计分策略频道；缺省按外卖到家处理。 */
+  businessTab?: 'delivery' | 'groupBuy'
 }
 
 // 返回推荐已上移瀑布流，历史参数仅留在表单数据中兼容，绝不挂载其编辑控件。
@@ -28,7 +31,7 @@ const hasLegacyCustomStats = (values: Partial<TrafficAlgorithmValues>) =>
   values.merchantKeywordStatsMode === 'custom' || values.userKeywordStatsMode === 'custom'
 
 /** 仅负责配置展示，不模拟推荐结果，也不将目标规则标记为已上线。 */
-export default function TrafficAlgorithmConfig({ form, readOnly = false, errors }: Props) {
+export default function TrafficAlgorithmConfig({ form, readOnly = false, errors, onPanorama, businessTab }: Props) {
   const { t } = useTranslation()
   const values: Partial<TrafficAlgorithmValues> = Form.useWatch([], { form, preserve: true }) ?? form.getFieldsValue(true)
   const [expanded, setExpanded] = useState<Record<TrafficGroup, boolean>>({
@@ -70,7 +73,7 @@ export default function TrafficAlgorithmConfig({ form, readOnly = false, errors 
     })
   }
 
-  const sectionProps = { values, readOnly, form }
+  const sectionProps = { values, readOnly, form, businessTab }
   const sections: Partial<Record<TrafficGroup, ReactNode>> = {
     availability: <AvailabilitySection {...sectionProps} />,
     recall: <RecallSection {...sectionProps} />,
@@ -93,6 +96,7 @@ export default function TrafficAlgorithmConfig({ form, readOnly = false, errors 
         </dl>
         <nav className="traffic-config__navigation" aria-label="投流配置分组导航">
           {VISIBLE_GROUPS.map(group => <Button key={group.key} size="small" disabled={false} onClick={() => handleNavigate(group.key)}>{groupTitleOf(group, t)}</Button>)}
+          <Button size="small" icon={<ApartmentOutlined />} disabled={!onPanorama} onClick={() => onPanorama?.(values)}>算法全景</Button>
         </nav>
       </div>
 

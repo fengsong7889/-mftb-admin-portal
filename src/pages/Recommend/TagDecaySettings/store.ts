@@ -69,7 +69,7 @@ const DEFAULT_POLICY: TagDecayPolicy = { schemaVersion: 2, revision: 1, channelO
   merchantSaturationCap: 50000, userSaturationCap: 1000,
 } }
 type LoadState = 'idle' | 'loading' | 'ready' | 'error'
-interface PolicyState { policy: TagDecayPolicy | null; loadState: LoadState; error: string; refreshing: boolean; lastCheckedAt: number | null }
+interface PolicyState { policy: TagDecayPolicy | null; loadState: LoadState; error: string; refreshing: boolean; lastCheckedAt: number | null; reason?: string }
 const EMPTY_STATE: PolicyState = { policy: null, loadState: 'idle', error: '', refreshing: false, lastCheckedAt: null }
 const states = new Map<string, PolicyState>()
 const pending = new Map<string, Promise<void>>()
@@ -121,6 +121,17 @@ export function subscribeTagDecayRefresh(account: string): () => void {
 }
 registerSessionCleaner(() => { generation += 1; states.clear(); pending.clear(); autoAttempts.clear(); emit() })
 
+/** 失败原因留一份可读文案（业务码 / HTTP 状态 / 网络错误），供界面提示；
+ * 读取失败被静默头吞掉后，只给通用文案会让用户与运维都无从判断。 */
+function describeFailure(failure: unknown): string {
+  const error = failure as { message?: string; response?: { status?: number; data?: { message?: string } } }
+  const status = error?.response?.status
+  const backend = error?.response?.data?.message
+  if (typeof backend === 'string' && backend.trim()) return status ? `HTTP ${status}：${backend}` : backend
+  if (status) return `HTTP ${status}`
+  return typeof error?.message === 'string' ? error.message : ''
+}
+
 /** 同一会话的引用面合并读取，重新进入时刷新；旧请求不得覆盖较新保存结果。 */
 export function loadTagDecayPolicy(account: string, force = false): Promise<void> {
   if (!account) return Promise.resolve()
@@ -135,7 +146,7 @@ export function loadTagDecayPolicy(account: string, force = false): Promise<void
     const newer = getState(account).policy
     states.set(account, { policy: newer && newer.revision > policy.revision ? newer : policy,
       loadState: 'ready', error: '', refreshing: false, lastCheckedAt: Date.now() })
-  }).catch(() => {
+  }).catch((failure: unknown) => {
     if (epoch !== generation) return
     const current = getState(account)
     // 在旧 GET 期间已经保存成功时，旧请求的失败不能污染新保存结果。
@@ -144,7 +155,8 @@ export function loadTagDecayPolicy(account: string, force = false): Promise<void
       return
     }
     states.set(account, { ...current, loadState: current.policy ? 'ready' : 'error', refreshing: false,
-      error: i18n.t('recommend.tagDecay.loadFailed', { defaultValue: '策略載入失敗，請重試；不會使用本地預設代替服務端配置。' }) })
+      error: i18n.t('recommend.tagDecay.loadFailed', { defaultValue: '策略載入失敗，請重試；不會使用本地預設代替服務端配置。' }),
+      reason: describeFailure(failure) })
   }).finally(() => {
     if (epoch === generation) { pending.delete(account); emit() }
   })
@@ -219,6 +231,6 @@ export function useTagDecayPolicy() {
     return epoch === generation && latest.loadState === 'ready' && !latest.error ? latest.policy : null
   }
   return { account, policy: state.policy ?? DEFAULT_POLICY, loadState: state.loadState, error: state.error,
-    refreshing: state.refreshing, lastCheckedAt: state.lastCheckedAt, reload }
+    reason: state.reason ?? '', refreshing: state.refreshing, lastCheckedAt: state.lastCheckedAt, reload }
 
 }

@@ -8898,6 +8898,878 @@
     "productSearchEmpty": "No promotable products in this group"
   },
   "recommend": {
+    "trafficPanorama": {
+      "badges": {
+        "alwaysOn": "Applies throughout",
+        "boundary": "Boundary",
+        "branch": "Conditional branch",
+        "coldStart": "No user tags",
+        "disabled": "Currently off",
+        "enabled": "Enabled",
+        "insufficient": "Insufficient candidates",
+        "loop": "Closed loop",
+        "optional": "Optional metric",
+        "preference": "Preference profile",
+        "selected": "Used by this config",
+        "supply": "Supply profile"
+      },
+      "value": {
+        "pending": "Not configured",
+        "on": "On",
+        "off": "Off",
+        "none": "None selected"
+      },
+      "layers": {
+        "source": {
+          "title": "Tag origin layer",
+          "summary": "Standard tags come from products; merchant supply and user preference build their own profiles. This layer only explains origin and initial creation and produces no recommendation.",
+          "flow": "Passed down: merchant raw tag totals + user raw tag totals (not yet decayed)"
+        },
+        "admission": {
+          "title": "Eligibility layer",
+          "summary": "Determine eligible candidates and effective preferences first; all later sources share the common eligibility constraints.",
+          "flow": "Passed down: eligible candidate pool + user tags B + merchant tags A"
+        },
+        "tags": {
+          "title": "Tag computation layer",
+          "summary": "One consistent rule for the full tag sets; coverage only gates direct matching.",
+          "flow": "Passed down: full union vector + direct-match admission result"
+        },
+        "matching": {
+          "title": "Similarity and matching layer",
+          "summary": "Cosine and weighted Jaccard are mutually exclusive; user collaborative filtering is an optional independent source.",
+          "flow": "Passed down: direct match score (sim_cos or sim_wJ) / collaborative vote score CF (kept per source)"
+        },
+        "ranking": {
+          "title": "Ranking strategy layer",
+          "summary": "Matched sources and cold start are ranked separately; meal-period tiers and common eligibility always apply.",
+          "flow": "Passed down: ordered candidates per source + ordered cold-start candidates (never merged)"
+        },
+        "output": {
+          "title": "Result and delivery layer",
+          "summary": "Slot filling, merchant frequency caps and shortfall fallback together determine what can be shown.",
+          "flow": "Final output: ordered merchants + source tag + source score + unfilled slot count",
+          "handoff": "After delivery: the waterfall shows the result to the user, and subsequent user behaviour enters the behaviour feedback layer {{feedback}}"
+        },
+        "feedback": {
+          "title": "Behaviour feedback layer",
+          "summary": "After the recommendation is shown, whether the user completes an order or favourites a merchant decides which behaviours flow back into the tag system.",
+          "flow": "Passed down: completed order events + merchant favourite events (impressions, clicks and views are not passed)"
+        },
+        "lifecycle": {
+          "title": "Tag lifecycle layer",
+          "summary": "Behaviour maps to new tag links or score increments, then decay and idle cleanup produce the new effective scores used by the next recommendation.",
+          "flow": "Closed loop: new profile → next recommendation → back to the eligibility layer"
+        }
+      },
+      "ui": {
+        "back": "Back",
+        "entryButton": "Algorithm panorama",
+        "loading": "Loading the algorithm panorama…",
+        "sourceDetail": "Current algorithm detail · parameters loaded",
+        "sourceDraft": "Current form snapshot · may include unsaved changes",
+        "breadcrumb": "Ad recommendation / Algorithm library / Traffic ads",
+        "title": "Traffic ads · Algorithm panorama",
+        "readOnlyScope": "Read-only architecture map · delivery scope",
+        "sourceDefault": "Default parameters for illustration · not a saved configuration",
+        "introTitle": "{{count}} layers covering the full tag lifecycle of traffic ads",
+        "introBody": "Read top to bottom: tags go from origin, eligibility, matching, ranking and delivery to behaviour feedback and tag update. Cards side by side show how rules divide the work; formulas, steps and full examples live in the detail dialog.",
+        "scope": "{{layers}} layers · {{modules}} rule modules",
+        "navAria": "Architecture layer navigation",
+        "detailHint": "Open formulas, rules and examples from the top-right of each card",
+        "noticeLead": "This map shows rules and configuration, not live execution tracing.",
+        "noticeColdStart": "When the user has no qualified tags, layers {{tags}} and {{matching}} are skipped and cold start in layer {{ranking}} applies.",
+        "noticeTail": "Cards side by side show ownership, not that every module runs at once. Tag origin, behaviour feedback and tag update follow the saved global tag scoring policy; real order events, profile recomputation and the recommendation runtime are not wired yet.",
+        "layerCount": "{{count}} rule modules",
+        "layersAria": "Layered architecture map of the traffic ad tag lifecycle",
+        "outputContract": "Output contract",
+        "outputContractNote": "The waterfall receives the result; the outer layer handles cross-ad deduplication, organic backfill and impression deduction.",
+        "loopTitle": "Closed-loop return",
+        "loopFlow": "New profile → next recommendation → back to eligibility in layer {{layer}}",
+        "loopBody": "Effective scores updated by behaviour are re-evaluated on the next request: only qualified tags enter A and B, while unqualified or zeroed tags leave the sets; when no user tag qualifies, cold start applies again. This describes the next recommendation, not a loop inside the current request.",
+        "loopButton": "Back to the eligibility layer",
+        "timeTitle": "Time branch",
+        "timeFlow": "Time passes (even with no new behaviour) → decay and idle cleanup → re-evaluated at the next eligibility check",
+        "timeBody": "With no new behaviour, tags still decay on schedule and are zeroed once idle days are reached; falling below the threshold removes them from the sets and from matching.",
+        "timeButton": "View decay and idle cleanup",
+        "foot": "Rule sources: existing traffic ad configuration, local formula trials and the saved global tag scoring policy. No real merchant or user lists are shown; opening details never changes parameters, triggers delivery or deducts impressions.",
+        "modalTitle": "Layer {{number}} · {{layer}} ｜ {{module}}",
+        "modalFallbackTitle": "Formula details",
+        "modalClose": "Close details",
+        "detailFormula": "View formula details",
+        "detailFormulaAria": "View formula details for {{module}}",
+        "detailRules": "View rules and examples",
+        "detailRulesAria": "View rules and examples for {{module}}",
+        "originExploration": "Extended note · not a document formula",
+        "originPolicy": "Existing tag scoring policy rule",
+        "stepsTitle": "Steps",
+        "exampleTitle": "Example",
+        "exampleTag": "Fixed teaching parameters",
+        "exampleAria": "Example for {{title}}",
+        "inputLabel": "Input",
+        "calcLabel": "Substitution",
+        "resultLabel": "Result",
+        "formulaNoticeLead": "Formulas, symbol tables and standard examples come from \"{{title}}\" {{version}} ({{status}}), ",
+        "formulaNoticeStrong": "and do not represent real delivery results",
+        "formulaNoticeTail": "; items marked \"Extended note\" are not document formulas, and items marked \"Existing tag scoring policy rule\" come from the saved global tag scoring policy rather than the traffic ad document. Pending document revisions are surfaced as-is in yellow, and the UI draws no conclusions for the document.",
+        "configTitle": "Configuration parameters · read-only",
+        "configSource": "Parameter source: {{source}}",
+        "noFields": "This module has no editable parameters of its own and follows upstream or common rules; values in teaching examples are not current configuration.",
+        "noFieldsPolicy": "This module has no parameters editable inside the algorithm; scoring values are maintained by the global tag scoring policy and the algorithm keeps no private copy. Values in teaching examples are not current configuration.",
+        "rulesTitle": "Conditions and rules"
+      },
+      "modules": {
+        "recall": {
+          "title": "Candidates and fulfilment eligibility",
+          "summary": "Algorithm configuration plus upstream tags; only merchants that bought this ad and still have remaining impressions are recalled.",
+          "params": "{{region}} · meal-period priority {{meal}}",
+          "condition": "Fail → excluded; pass → tag thresholds",
+          "details": {
+            "d1": {
+              "title": "Where the configuration comes from",
+              "text": "This algorithm provides eligibility, matching, ranking and frequency parameters; effective tag scores come from the global tag scoring policy; the current meal period, delivery range, remaining traffic package and the available slot count L of this ad come from upstream. The map never requests real consumer data."
+            },
+            "d2": {
+              "title": "Candidate pool boundary",
+              "text": "Only merchants that bought this traffic ad and have remaining impressions > 0. District mode takes the intersection of the user district and the deliverable range; the range is never widened to bypass fulfilment limits. Business status and sold-out filtering follow this configuration."
+            },
+            "d3": {
+              "title": "Meal-period tiers",
+              "text": "With meal-period priority on, the whole matching and cold-start chain runs in the current period first; if short, supplement tiers re-run eligibility and ranking. When off, no extra meal-period priority applies."
+            },
+            "d4": {
+              "title": "Rating is not a hard gate",
+              "text": "Merchants that bought the ad but have no composite rating yet are not excluded. Quality only matters in the selected ranking factors or in cold-start soft preference."
+            }
+          }
+        },
+        "tags": {
+          "title": "Two-sided tag thresholds",
+          "summary": "Merchant and user sides each filter qualified tags, producing the shared sets A and B used downstream.",
+          "params": "θ_u = {{u}} · θ_m = {{m}}",
+          "condition": "|B| = 0 → cold start; |B| > 0 → direct or collaborative",
+          "details": {
+            "d1": {
+              "title": "Data and effective scores",
+              "text": "Effective scores come from the global tag scoring policy: merchants score by item count of completed orders, users score by distinct products in completed orders and by favourited merchants (origin in layer {{source}}). Raw totals and recommendation effective scores are kept apart; scoring and decay are not configured again in this algorithm."
+            },
+            "d2": {
+              "title": "Thresholds and qualification",
+              "text": "θ_u and θ_m are the configured minimum effective scores, not the current tag scores. The rule is in the formula: merchant tag a_i ≥ θ_m enters A, user tag b_j ≥ θ_u enters B."
+            },
+            "d3": {
+              "title": "Vector hand-off",
+              "text": "Aligned by standard tag ID, all qualified tags participate and no Top K truncation applies. Only positive effective scores reaching the side threshold enter the set; unqualified or missing sides count 0. A ∩ B feeds coverage and A ∪ B feeds similarity."
+            },
+            "d4": {
+              "title": "Conditional branches",
+              "text": "A user with 0 qualified tags goes to cold start and collaborative filtering is not computed. If the user has tags but the merchant has none qualified, direct matching is impossible; collaborative filtering is an independent admission that still needs neighbour purchase support and common eligibility, not an automatic exploration slot for new stores."
+            }
+          }
+        },
+        "vector": {
+          "title": "Union vector construction",
+          "summary": "Align both sides by standard tag ID, build the full union vector and fill missing sides with 0.",
+          "params": "All qualified tags participate · missing sides filled with 0",
+          "condition": "User has no qualified tags: skip this layer and similarity, go to cold start in layer {{ranking}}",
+          "details": {
+            "d1": {
+              "title": "Two uses of the sets",
+              "text": "A and B are the positive effective-score tags each side filtered by its own threshold. The intersection only counts coverage; the union keeps every single-side tag and feeds the full similarity vector."
+            },
+            "d2": {
+              "title": "No truncation, no duplication",
+              "text": "No top-N truncation by score. Production data aligns by standard tag ID; local trials use names instead of IDs, duplicate names merge to the highest effective score and empty names are ignored."
+            },
+            "d3": {
+              "title": "Dimensions come from the threshold result",
+              "text": "Only positive effective scores reaching the side threshold enter the dimensions; unqualified or missing sides count 0. Where tags come from is in layer {{source}}; decay and idle cleanup are in layer {{lifecycle}}."
+            }
+          }
+        },
+        "coverage": {
+          "title": "Tag coverage",
+          "summary": "Measures how broadly one user preference set is covered by a merchant and is used only as direct-match admission.",
+          "paramsOn": "Coverage filter on · coverage ≥ {{threshold}}",
+          "paramsOff": "Coverage filter off · at least 1 shared tag still required",
+          "paramsPending": "Coverage filter not configured",
+          "condition": "No shared tag or below the enabled threshold → skip direct matching",
+          "details": {
+            "d1": {
+              "title": "Denominators must not be mixed",
+              "text": "The denominator is the user qualified preference tag count |B|, not the union of both sides; extra merchant tags do not lower coverage. If two merchants each cover 1 of the user 2 tags, both score 50% regardless of tag strength."
+            },
+            "d2": {
+              "title": "Switch and branches",
+              "text": "On: at least one shared qualified tag and coverage reaching the minimum ratio. Off: only the ratio limit is removed and the shared-tag requirement stays. When |B| = 0, coverage is recorded as 0 and cold start applies without any division."
+            },
+            "d3": {
+              "title": "Not audience coverage",
+              "text": "This is a single user-merchant tag coverage, not deduplicated user scale or a reachable audience estimate. Coverage is not a ranking score and does not constrain collaborative filtering or cold start."
+            },
+            "d4": {
+              "title": "Logical order",
+              "text": "The map shows the logical dependency as admission then ranking; a local trial may compute coverage and similarity in one full pass, which does not mean production must scan twice."
+            }
+          }
+        },
+        "cosine": {
+          "title": "Cosine similarity",
+          "summary": "Compares the direction of the user and candidate merchant preference distributions and is insensitive to overall scaling.",
+          "params": "Current metric: {{metric}}",
+          "condition": "Mutually exclusive with weighted Jaccard; recorded as 0 when the denominator is 0",
+          "details": {
+            "d1": {
+              "title": "Full vector",
+              "text": "a_i is the merchant effective score and b_i the user effective score; the vector dimension is A ∪ B. The denominator keeps single-side tags, so the norm cannot be computed from the intersection alone. Traffic ads represent the ad by the candidate merchant tags."
+            },
+            "d2": {
+              "title": "What the score is for",
+              "text": "sim_cos ∈ [0, 1] feeds the ranking rule of the direct-match source. If this metric is selected, collaborative filtering also uses it to find user neighbours, but collaborative merchant scores remain the independent CF vote score."
+            }
+          }
+        },
+        "jaccard": {
+          "title": "Weighted Jaccard",
+          "summary": "Compares the overlap of effective tag scores on both sides and is sensitive to absolute magnitude.",
+          "params": "Current metric: {{metric}}",
+          "condition": "Mutually exclusive with cosine; recorded as 0 when the denominator is 0",
+          "details": {
+            "d1": {
+              "title": "Weighted, not counted",
+              "text": "a_i and b_i are the merchant and user effective scores, and sim_wJ is computed on the full union vector. It is neither the set Jaccard over tag counts nor coverage as intersection divided by user tag count."
+            },
+            "d2": {
+              "title": "Boundaries when switching metrics",
+              "text": "The result lies in [0, 1]. Score distributions and thresholds of the two metrics are not interchangeable; the map shows both formula cards for comparison, not that the two scores add up or run together."
+            }
+          }
+        },
+        "ranking": {
+          "title": "Ranking within matched sources",
+          "summary": "Each meal period and each source ranks independently, then candidates are taken by slots and supplement mode.",
+          "params": "{{preset}} · tie-break: {{tie}}",
+          "condition": "Match first, consumption first or custom factors, choose one",
+          "details": {
+            "d1": {
+              "title": "Three ranking modes",
+              "text": "Match first: S_matchFirst = x̂_match, using sim_cos or sim_wJ for the direct source and CF for the collaborative source. Consumption first: S_consumeFirst = R, descending by absolute remaining impressions, not by remaining ratio and not controlled by the cold-start remaining direction. Custom: S_custom is the equal-weight average of the normalised selected factors."
+            },
+            "d2": {
+              "title": "Factors and weights",
+              "text": "Custom factors can be match score, remaining ratio, quality score, distance and matched tag heat; each weight is 1 ÷ k and the old manual weights are retired. x̂_quality = q ÷ 5; x̂_distance = 1 − min(1, d ÷ d_max); x̂_heat = H ÷ H_max where H is the sum of merchant effective scores over the intersection tags."
+            },
+            "d3": {
+              "title": "No merging, no truncation",
+              "text": "CF and similarity are never added and never merged across sources; later meal-period tiers must not jump ahead of earlier ones. All eligible merchants that bought the ad are scored without the old candidate-pool cap truncating the long tail. Ties follow this configuration, and random exploration in trials does not simulate real randomness."
+            },
+            "d4": {
+              "title": "Planned (not implemented)",
+              "text": "The document marks this as planned: under the less-remaining-first direction the tie-break reverses to fewer remaining impressions first, and a still-equal tie falls back deterministically by merchant ID. The current implementation always prefers more remaining and explores randomly when still tied."
+            }
+          }
+        },
+        "output": {
+          "title": "Slot quota and result",
+          "summary": "Fills the available slots of this ad and keeps the source, source score and unfilled slot count.",
+          "paramsCollab": "Collaborative: {{mode}}",
+          "paramsDirect": "Collaborative off · fill by the available slots of this ad",
+          "condition": "Deduplicate by merchant ID; if one source is short its quota is backfilled by the other",
+          "details": {
+            "d1": {
+              "title": "Filling and deduplication",
+              "text": "Supplement when short: direct matching takes first and collaborative only fills the gap. Ratio reservation: Q = ⌊L × r ÷ 100⌋, collaborative takes the quota first and direct fills the rest; if either source is short the other backfills. Deduplicate across sources by merchant ID. L comes from the waterfall and is neither a candidate-pool cap nor a fixed 2 merchants."
+            },
+            "d2": {
+              "title": "How to read the result",
+              "text": "The output is ordered merchants, the source (direct, collaborative or cold start), that source score and the unfilled slot count. Cross-ad deduplication, organic fallback and impression deduction belong to the waterfall or execution service; this map produces no real lists, impressions or deductions."
+            },
+            "d3": {
+              "title": "Division of labour with return recommendation",
+              "text": "The similar recommendation shown after browsing has moved to waterfall configuration; it does not join this ordinary traffic main chain and does not reuse its two-merchant cap. Its configuration entry is not mounted on the traffic add or edit page, and the SECTION 13 reinsertion formula is not shown in this panorama."
+            }
+          }
+        },
+        "frequency": {
+          "title": "Merchant impression frequency cap",
+          "summary": "Limits how often the same user sees the same merchant within a rolling window; the cap is not an impression quota.",
+          "params": "Same store {{hours}} / at most {{times}}",
+          "condition": "Cap reached → move to the next eligible merchant; never relax the cap",
+          "details": {
+            "d1": {
+              "title": "Constrains every source",
+              "text": "The cap is not just a post-display note: merchants over the cap must be excluded from fillable candidates, and direct matching, collaborative filtering and cold start may not bypass it. Placing this card in the output layer groups responsibilities and does not mean the check runs last."
+            },
+            "d2": {
+              "title": "Independent counting",
+              "text": "Counted independently per user, algorithm instance and merchant over a rolling look-back window; never reset by page, session, slot or algorithm version. Only a merchant that actually wins a slot and is shown is counted."
+            },
+            "d3": {
+              "title": "Cross-ad boundary",
+              "text": "The cap inside this algorithm is not the same rule as the waterfall cross-ad same-screen deduplication; cross-ad deduplication, impression deduction and organic backfill belong to the outer service. This map performs no impression counting."
+            }
+          }
+        },
+        "rejected": {
+          "title": "Exclusion and routing boundary",
+          "summary": "Failing common eligibility leaves the traffic pool; failing direct matching only leaves the direct source.",
+          "params": "Follows the eligibility thresholds and the coverage switch",
+          "condition": "Thresholds are never lowered automatically and merchants that did not buy never take paid slots",
+          "details": {
+            "d1": {
+              "title": "Two kinds of failure must not be confused",
+              "text": "Not purchased, no remaining impressions, failed fulfilment or an exceeded cap cannot be bypassed by collaborative filtering or cold start. No shared tags or unmet coverage only blocks the direct source; with qualified neighbour purchase support the independent collaborative rule may still apply."
+            }
+          }
+        },
+        "cold": {
+          "title": "User cold-start ranking",
+          "summary": "The user has no qualified tags, so coverage and similarity are skipped and the eligible purchased pool is ranked independently.",
+          "params": "{{dimensions}}",
+          "condition": "The quality line is a soft preference, not a hard elimination",
+          "details": {
+            "d1": {
+              "title": "Cold-start normalisation",
+              "text": "ĉ_distance = 1 − min(1, d ÷ d_max); ĉ_traffic = R ÷ R_max where R_max is the largest remaining count among eligible candidates this round. With less-remaining-first, ĉ_traffic becomes 1 − R ÷ R_max. Only the ticked distance and remaining dimensions are averaged."
+            },
+            "d2": {
+              "title": "Quality dimension",
+              "text": "When the quality score is ticked, rated merchants at or above the line come first while unrated or below-line merchants keep eligibility. Quality is not added to the average and does not apply across meal periods. With quality only, ties keep candidate order after tiering."
+            },
+            "d3": {
+              "title": "No collaborative filtering",
+              "text": "Without user tags there is no vector to find similar neighbours, so collaborative filtering cannot be computed. Merchants may or may not have tags, but purchase, remaining impressions, fulfilment and frequency caps still apply."
+            }
+          }
+        },
+        "collaborative": {
+          "title": "User collaborative supplement",
+          "summary": "Uses valid purchases of similar users as CF votes and does not apply the direct-match coverage threshold.",
+          "params": "{{enabled}} · neighbour similarity ≥ {{threshold}}",
+          "conditionOn": "Current mode: {{mode}}",
+          "conditionOff": "Currently off · this branch only shows the rule",
+          "details": {
+            "d1": {
+              "title": "Neighbours and purchases",
+              "text": "Participates only when the user has qualified tags and collaborative filtering is on. User-by-user comparison uses the same similarity metric, excluding the user themselves, duplicates, zero similarity and below-threshold users, and takes the top 20. Purchases are valid consumer purchases, not ad sales orders; cancelled and fully refunded orders are excluded."
+            },
+            "d2": {
+              "title": "Independent admission and quota",
+              "text": "Only eligible traffic merchants in the same area and meal period with CF > 0 are taken, with no direct tag hit against the current user and no coverage threshold. Gap-fill mode activates when direct matching is short; ratio mode reserves Q = ⌊L × r ÷ 100⌋ even when direct matching is sufficient. Each source ranks internally and quotas can backfill each other."
+            },
+            "d3": {
+              "title": "No qualified neighbours",
+              "text": "CF is never fabricated and the flow degrades to direct matching. The collaborative quota backfills the direct source, and if still short, tiered filling and waterfall fallback apply. This card only shows rules and configuration, and expanding it does not enable collaborative filtering."
+            }
+          }
+        },
+        "fallback": {
+          "title": "Tiered filling and fallback",
+          "summary": "When the current tier is short, supplement tiers re-run eligibility, matching and ranking before handing over to the outer layer.",
+          "paramsLayered": "{{mode}}",
+          "paramsOff": "Meal-period priority off · no extra meal-period tiering",
+          "condition": "Still short → waterfall organic fallback (external responsibility)",
+          "details": {
+            "d1": {
+              "title": "Tier order",
+              "text": "Adjacent periods: current → adjacent → other-period traffic merchants. All periods: current → other-period traffic merchants. With meal-period priority off this tiering is not added. Every tier must again respect eligibility, matching or cold start and frequency caps; deduplicate across tiers and never merge across tiers."
+            },
+            "d2": {
+              "title": "Hard boundaries stay",
+              "text": "Never lower purchase eligibility, widen the delivery range or relax frequency caps to force results; with no eligible traffic candidates, return the gap and let the configured waterfall organic algorithm fill it. This is an external hand-off and the algorithm does not run organic traffic itself."
+            }
+          }
+        },
+        "sourceMerchant": {
+          "title": "Merchant tag origin",
+          "summary": "Products carry standard tags; completed consumer orders add up by item count to form the merchant supply-side tag heat.",
+          "params": "+p_m per completed item · completed orders only",
+          "condition": "Carrying a tag is not having a score; tags below the threshold never enter A",
+          "policyRefs": {
+            "merchantOrderItemPoints": "Points per completed item (integer 1–100, default 1)"
+          },
+          "details": {
+            "d1": {
+              "title": "Where standard tags come from",
+              "text": "Products carry standard tags and the system builds the merchant supply-side profile from them; tag IDs follow the same standard as the user side so both sides can match. Which upstream role or rule produces the tags is not decided by this algorithm."
+            },
+            "d2": {
+              "title": "How it is first established",
+              "text": "Listing a product gives the merchant tag classification, but heat comes from real supply: each completed order item adds p_m to its standard tags, and multiple units of the same product add up by item count."
+            },
+            "d3": {
+              "title": "Valid order scope",
+              "text": "Only completed orders score; cancelled and fully refunded orders add nothing. Unfinished orders, impressions, clicks and views never count toward merchant tags."
+            },
+            "d4": {
+              "title": "Relation to recommendation effective scores",
+              "text": "Raw order totals and recommendation effective scores are stored separately; decay, idle cleanup and caps come from the global tag scoring policy and are not configured again here."
+            },
+            "d5": {
+              "title": "Merchant being favourited",
+              "text": "The existing policy does not define points for a merchant being favourited, so merchant tag scores do not change on favourite."
+            }
+          }
+        },
+        "sourceUser": {
+          "title": "User tag origin",
+          "summary": "Completed orders and favourited merchants together express preference; a tag that does not exist yet is linked first and then scored from this increment.",
+          "params": "+p_u per distinct completed product · +p_f per favourited tag",
+          "condition": "Impressions, clicks and views never create tag scores",
+          "policyRefs": {
+            "userOrderProductPoints": "Points per distinct completed product (integer 1–100, default 1)",
+            "userFavoriteMerchantTagPoints": "Points per tag on favourite (integer 1–100, default 1)"
+          },
+          "details": {
+            "d1": {
+              "title": "Tags from orders",
+              "text": "Every completed order writes product standard tags into the user preference profile; distinct products in one order hitting the same tag each add p_u, while multiple units of the same product count once. Repeat purchases across orders keep adding up."
+            },
+            "d2": {
+              "title": "Tags from favourites",
+              "text": "Favouriting a merchant maps all of its standard tags to the user profile: a missing tag is linked and gains p_f, and an existing tag also gains p_f. Favouriting neither copies merchant scores nor takes only the merchant qualified set A."
+            },
+            "d3": {
+              "title": "How it is first established",
+              "text": "New users or users with no behaviour have no tag scores and are cold-start subjects; light actions such as sign-up, impressions, clicks and views never create scored preference tags."
+            },
+            "d4": {
+              "title": "One shared tag standard",
+              "text": "User and merchant share standard tag IDs so shared tags, coverage and similarity can be computed; sharing IDs does not mean sharing scores across business channels."
+            }
+          }
+        },
+        "feedbackOrder": {
+          "title": "Completed order",
+          "summary": "When an order completes after a recommendation, product standard tags flow back to both merchant and user sides with different counting rules.",
+          "params": "Merchant +p_m per item · user +p_u per distinct product",
+          "condition": "Completed orders only; cancellations and full refunds add nothing",
+          "policyRefs": {
+            "merchantOrderItemPoints": "Merchant side: points per completed order item",
+            "userOrderProductPoints": "User side: points per distinct product, multiple units of one product count once"
+          },
+          "details": {
+            "d1": {
+              "title": "Both sides change together",
+              "text": "For the same completed order, the merchant adds to the tags by item count and the user adds by distinct products in the order; both sides use the same standard tag IDs."
+            },
+            "d2": {
+              "title": "Same product versus same tag",
+              "text": "Multiple units of one product: the user counts once and the merchant adds by item count. Distinct products hitting one tag: the user counts each once and the merchant adds by total items — it is not one tag counting once."
+            },
+            "d3": {
+              "title": "Separate from ad orders",
+              "text": "Scoring applies to valid consumer purchases, not ad purchase orders; cancelled and fully refunded orders are excluded."
+            },
+            "d4": {
+              "title": "Settlement order",
+              "text": "A new order first settles the old effective score and then adds this increment, so one new order never makes the whole history young again."
+            }
+          }
+        },
+        "feedbackFavorite": {
+          "title": "Favouriting a merchant",
+          "summary": "Favouriting maps all merchant standard tags to the user; new tags are created, existing tags accumulate and the merchant side gains nothing.",
+          "params": "User +p_f per tag · merchant side unchanged",
+          "condition": "Favouriting is an active preference signal scored separately from orders",
+          "policyRefs": {
+            "userFavoriteMerchantTagPoints": "User side: points per mapped tag on favourite"
+          },
+          "details": {
+            "d1": {
+              "title": "Mapping scope",
+              "text": "All merchant standard tags map to the user profile, not only the merchant qualified set A, and merchant tag scores are not copied."
+            },
+            "d2": {
+              "title": "Create versus accumulate",
+              "text": "If the user has no such tag: link it and add p_f; if the tag exists: also add p_f. A new link is not qualification and must still reach the user threshold to enter B."
+            },
+            "d3": {
+              "title": "Merchant side unchanged",
+              "text": "The existing policy does not define points for a merchant being favourited, so merchant tag scores stay unchanged."
+            },
+            "d4": {
+              "title": "Undefined boundaries",
+              "text": "Repeat favourites, the scoring period after unfavouriting and re-favouriting, whether unfavouriting deducts points and whether favouriting refreshes the idle clock are not defined by the existing policy, and this map does not decide them."
+            }
+          }
+        },
+        "feedbackBoundary": {
+          "title": "Non-scoring behaviour and boundaries",
+          "summary": "Impressions, clicks, views and unfinished orders do not flow back into tags; undefined rules are surfaced as-is.",
+          "params": "Non-scoring behaviour · boundaries pending definition",
+          "condition": "Undefined behaviour never relaxes eligibility thresholds",
+          "details": {
+            "d1": {
+              "title": "Non-scoring behaviour",
+              "text": "Light actions such as impressions, clicks and views neither create nor add tag scores; orders that are placed or paid but not completed add no order tag points."
+            },
+            "d2": {
+              "title": "No claw-back, no guessing",
+              "text": "Cancelled and fully refunded orders add nothing; the existing policy does not define compensation for refunds after completion, and this map derives no claw-back rule."
+            },
+            "d3": {
+              "title": "Boundaries pending integration",
+              "text": "Real consumer order events, favourite events, tag profile recomputation and the recommendation runtime are not wired yet; this map only shows the saved rule definitions."
+            }
+          }
+        },
+        "lifecycleAdd": {
+          "title": "New tag creation and score accumulation",
+          "summary": "Behaviour maps to a new tag link or to an increment on an existing tag; raw totals and recommendation effective scores are stored separately.",
+          "params": "New links start from this increment · existing tags accumulate",
+          "condition": "Created is not qualified; qualified is not selected",
+          "matrix": {
+            "caption": "Behaviour to tag change reference",
+            "h1": "Behaviour",
+            "h2": "User tags",
+            "h3": "Merchant tags",
+            "r1c1": "Completed consumer order",
+            "r1c2": "+p_u per distinct product; multiple units of one product count once",
+            "r1c3": "+p_m per item",
+            "r2c1": "Repeat purchase across orders",
+            "r2c2": "Keep accumulating",
+            "r2c3": "Keep accumulating per item",
+            "r3c1": "Favourite a merchant",
+            "r3c2": "+p_f for every merchant standard tag; missing ones are linked",
+            "r3c3": "The policy defines no favourite points; unchanged",
+            "r4c1": "Impression, click or view",
+            "r4c2": "Not scored",
+            "r4c3": "Not scored",
+            "r5c1": "Placed but not completed",
+            "r5c2": "Not scored",
+            "r5c3": "Not scored",
+            "r6c1": "Cancelled or fully refunded",
+            "r6c2": "No new points; claw-back rule undefined",
+            "r6c3": "No new points; claw-back rule undefined"
+          },
+          "details": {
+            "d1": {
+              "title": "New tag",
+              "text": "When the user or merchant does not have that standard tag yet, a tag link is created and this increment is written; no new entry is added to the standard tag library."
+            },
+            "d2": {
+              "title": "Existing tag",
+              "text": "An existing tag adds this increment on top of its current effective score; repeat purchases across orders and repeat favourites of the same tag are both accumulation."
+            },
+            "d3": {
+              "title": "Stored separately",
+              "text": "Raw order facts and totals are separated from recommendation effective scores; decay and idle cleanup only affect the effective scores and never delete raw history."
+            },
+            "d4": {
+              "title": "Channel isolation",
+              "text": "Global defaults plus per-field business channel overrides; sharing standard tag IDs does not mean sharing scores across channels."
+            }
+          }
+        },
+        "lifecycleDecay": {
+          "title": "Decay, idle cleanup and caps",
+          "summary": "Linear decay per period and zeroing once idle days are reached; caps are saved as configuration but not yet wired into computation.",
+          "params": "steps = ⌊t ÷ D⌋ · score = max(0, s₀ − steps × Δ) · zeroed when idle ≥ C",
+          "condition": "Below the threshold leaves the set; zeroed tags never match",
+          "details": {
+            "d1": {
+              "title": "Linear decay",
+              "text": "steps = ⌊t ÷ D⌋; score(t) = max(0, s₀ − steps × Δ). Days short of a full period deduct nothing."
+            },
+            "d2": {
+              "title": "Idle cleanup",
+              "text": "When C is configured and idle ≥ C, the effective score is zeroed; scheduled decay does not refresh the idle timer and zeroing never deletes raw order history. An empty C means no idle zeroing."
+            },
+            "d3": {
+              "title": "Cap status",
+              "text": "Merchant and user effective-score caps are saved as configuration but not yet wired into trials or real profile computation; the real computation should apply time decay first and saturation afterwards. This map does not show a saturation formula that is not implemented."
+            },
+            "d4": {
+              "title": "Two independent sides",
+              "text": "Merchant and user each use the period, deduction, idle days and cap of their own channel."
+            }
+          }
+        },
+        "lifecycleReadmit": {
+          "title": "Re-admission on the next round",
+          "summary": "Updated effective scores are re-evaluated by the next recommendation; the current request result is unaffected.",
+          "params": "New profile → next recommendation → eligibility layer",
+          "condition": "Unqualified tags leave the set; no qualified user tag returns to cold start",
+          "details": {
+            "d1": {
+              "title": "Re-evaluation",
+              "text": "The next request re-applies both side thresholds to the updated effective scores: only qualified tags enter A and B, while unqualified or zeroed tags leave the sets."
+            },
+            "d2": {
+              "title": "Cold-start return",
+              "text": "When no user tag qualifies, |B| = 0 and the next recommendation returns to the cold-start path; decay below the threshold and new users both come back here."
+            },
+            "d3": {
+              "title": "Not the same as being selected",
+              "text": "Qualified tags only satisfy the tag condition; the merchant still has to pass purchase eligibility, remaining impressions, fulfilment and frequency caps and win in ranking and slot competition."
+            },
+            "d4": {
+              "title": "Not a loop within this request",
+              "text": "This map describes how the input of the next recommendation changes; it does not mean the current request keeps recomputing after delivery."
+            }
+          }
+        }
+      },
+      "lessons": {
+        "sourceMerchant": {
+          "origin": {
+            "title": "Merchant tags are built from product standard tags",
+            "summary": "Product standard tags provide classification while heat comes only from completed order items; carrying a tag does not mean having a score or being qualified.",
+            "steps": {
+              "s1": "A listed product already carries standard tags, and the merchant profile is built on these tag IDs, the same standard as the user side.",
+              "s2": "Each completed order item adds p_m to its standard tags, and multiple units of the same product add up by item count.",
+              "s3": "Cancelled and fully refunded orders add nothing; impressions, clicks, views and unfinished orders never count toward merchant tags.",
+              "s4": "The existing policy defines no points for a merchant being favourited, so merchant tag scores do not change on favourite."
+            },
+            "example": {
+              "input": "A merchant has 48 raw points on the milk tea tag and the merchant threshold is θ_m = 50.",
+              "steps": {
+                "s1": "Carrying the milk tea tag only states classification; heat comes from completed order items.",
+                "s2": "48 < 50 is below the merchant threshold, so the tag does not enter the qualified set A."
+              },
+              "result": "Carrying a tag is not qualification; the threshold decides whether it can match."
+            },
+            "note": "p_m maps to points per completed item in the tag scoring policy, default 1 and an integer from 1 to 100; the teaching value is not the current server value."
+          }
+        },
+        "sourceUser": {
+          "origin": {
+            "title": "User tags are built from completed orders and favourites",
+            "summary": "Every completed order or favourited merchant writes product or merchant standard tags into the preference profile; light actions never create scored tags.",
+            "steps": {
+              "s1": "Completed order: distinct products in one order hitting the same tag each add p_u, multiple units of one product count once, and repeat purchases across orders keep adding up.",
+              "s2": "Favourite a merchant: all merchant standard tags map to the user and each adds p_f; a missing tag is linked first and then gains p_f.",
+              "s3": "New users or users without behaviour have no tag scores and are cold-start subjects.",
+              "s4": "Impressions, clicks and views neither create nor add tag scores."
+            },
+            "example": {
+              "input": "A new user signed up without ordering or favouriting; the user threshold is θ_u = 10.",
+              "steps": {
+                "s1": "With no completed order or favourite, the user side has no tag scores.",
+                "s2": "|B| = 0, so interest matching does not apply."
+              },
+              "result": "This user follows the cold-start path until a scorable behaviour occurs."
+            },
+            "note": "p_u and p_f map to points per distinct completed product and points per tag on favourite, each defaulting to 1 as an integer from 1 to 100."
+          }
+        },
+        "recall": {
+          "candidatePool": {
+            "title": "Set intersection determines the candidate pool",
+            "summary": "The document gives no recall-scope formula; this note explains the candidate pool boundary per the configuration page.",
+            "steps": {
+              "s1": "Check purchase eligibility and remaining impressions first.",
+              "s2": "Among eligible merchants, keep those matching the area and delivery conditions.",
+              "s3": "Then apply common eligibility such as business status and product availability."
+            },
+            "example": {
+              "input": "There are 10 anonymous example merchants; 8 bought the ad and have remaining impressions, 6 of those 8 match delivery or area conditions, and 4 of those 6 pass the other eligibility checks.",
+              "steps": {
+                "s1": "Purchase and remaining filter: 10 − 2 = 8 merchants.",
+                "s2": "Area and delivery filter: 8 − 2 = 6 merchants.",
+                "s3": "Other eligibility filters: 6 − 2 = 4 merchants."
+              },
+              "result": "The final candidate pool has 4 merchants, and only they take part in the later source decisions."
+            },
+            "note": "8, 6 and 4 are counts after each filtering round; independent counts of different sets must not be subtracted or multiplied directly. All example merchants are anonymous teaching data."
+          }
+        },
+        "vector": {
+          "unionAlign": {
+            "title": "Union alignment and filling gaps with 0",
+            "summary": "SECTION 09 states that similarity uses the union dimension of both sides and fills 0 for a missing or unqualified side, but gives no separate formula.",
+            "steps": {
+              "s1": "List the qualified tag sets of both sides and compute the intersection and union.",
+              "s2": "Fix the union tag order and fill in each side effective score.",
+              "s3": "Dimensions missing or below the side threshold are filled with 0, and single-side tags must not be removed."
+            },
+            "example": {
+              "input": "B = {burger:40, fried chicken:15, dessert:25}; A = {burger:120, fried chicken:80}.",
+              "steps": {
+                "s1": "Intersection A ∩ B = {burger, fried chicken}, 2 tags.",
+                "s2": "Union A ∪ B = {burger, fried chicken, dessert}, 3 dimensions.",
+                "s3": "The merchant is filled with 0 on the dessert dimension."
+              },
+              "result": "Coverage counting uses 2 while similarity uses the union dimensions."
+            },
+            "note": "The document already closes the dimension rule: n = |A ∪ B|, and tags filtered out by the threshold do not enter the dimensions, so the drinks tag in the example is no longer kept as a zero dimension."
+          }
+        },
+        "frequency": {
+          "rollingWindow": {
+            "title": "Rolling window and per-merchant impression cap",
+            "summary": "The document only defines the window and cap fields without a formula or counting dimension; this note follows the configuration page.",
+            "steps": {
+              "s1": "Look back over the window from the current request and count impressions for the same user, algorithm instance and merchant.",
+              "s2": "A candidate keeps eligibility only while its impression count is below the cap, and passing does not guarantee winning a slot.",
+              "s3": "The count increases only after the merchant actually wins a slot and is shown, and refreshing does not reset it."
+            },
+            "example": {
+              "input": "Window 2 hours, cap 2, now 12:00. Merchant A was shown at 11:00 and 11:30, while merchant B was shown only at 11:30.",
+              "steps": {
+                "s1": "Looking back over 10:00 to 12:00: A has 2 impressions and B has 1.",
+                "s2": "A: 2 < 2 is false, so it cannot be selected this round; B: 1 < 2 holds, so it can still rank.",
+                "s3": "If B wins a slot and is shown this round, its count goes from 1 to 2, and on the next refresh it is still inside the window and can no longer be selected."
+              },
+              "result": "A is excluded by the cap while B keeps candidate eligibility and can be shown at most once more."
+            },
+            "note": "Counts are shared across sessions for this algorithm instance and are not shared with other ad instances. A short candidate list must not relax the cap. The frequency formula is pending in the document."
+          }
+        },
+        "rejected": {
+          "twoFailures": {
+            "title": "Tell common elimination from single-source failure",
+            "summary": "The document gives no separate formula; this note explains why the two kinds of failure must not be confused.",
+            "steps": {
+              "s1": "Check common eligibility first, and failures leave this traffic pool.",
+              "s2": "Those passing common eligibility are then checked for direct matching.",
+              "s3": "Failing direct matching does not automatically mean collaborative selection; the switch, neighbour support and slot conditions are still required."
+            },
+            "example": {
+              "input": "A bought the ad but has 0 remaining; B bought it with 100 remaining and passes common eligibility, the user has 3 tags but 0 shared tags; qualified neighbours support B, giving CF = 0.4.",
+              "steps": {
+                "s1": "A has 0 remaining, so direct, collaborative and cold start are all unavailable.",
+                "s2": "B has coverage = 0 ÷ 3 × 100 = 0% and no shared tag, so it cannot enter the direct source.",
+                "s3": "If collaborative filtering is on and that source is needed, B can rank in the collaborative source with its own CF = 0.4, and selection is still not guaranteed."
+              },
+              "result": "A is fully excluded; B only leaves the direct source, and collaborative selection needs a separate decision."
+            }
+          }
+        },
+        "fallback": {
+          "layeredFill": {
+            "title": "Fill tier by tier and keep the real gap",
+            "summary": "The document gives no separate formula; this note explains meal-period tiered filling and the gap hand-off per the configuration page.",
+            "steps": {
+              "s1": "Subtract the selected, eligible and deduplicated merchants from the available slots to get the current gap.",
+              "s2": "Take candidates tier by tier under the enabled meal-period filling rule, and each tier re-runs eligibility and ranking and deduplicates.",
+              "s3": "Later tiers must not jump ahead of earlier ones, and if still short the gap is returned to the waterfall."
+            },
+            "example": {
+              "input": "10 slots are available with meal-period priority on and adjacent-period filling selected. The current period yields 6 merchants, the adjacent period has 2 new eligible candidates and other periods have 1.",
+              "steps": {
+                "s1": "Current gap = max(0, 10 − 6) = 4.",
+                "s2": "The adjacent period adds 2: 8 selected, gap 2.",
+                "s3": "Other periods add 1: 9 selected, gap 1."
+              },
+              "result": "Traffic outputs 9 merchants and returns 1 unfilled slot; the waterfall organic layer handles it and filling is not guaranteed."
+            },
+            "note": "Supplement counts always mean deduplicated candidates that passed common eligibility, matching or cold start and frequency caps; thresholds must not be lowered and the delivery range must not be widened just to fill slots."
+          }
+        },
+        "feedbackOrder": {
+          "orderScoring": {
+            "title": "Completed order: merchant per item, user per product",
+            "summary": "One completed order flows back to both merchant and user sides with different counting rules.",
+            "steps": {
+              "s1": "Merchant side: each completed order item adds p_m to its standard tags.",
+              "s2": "User side: each distinct product in the order adds p_u to its standard tags, and multiple units of one product count once.",
+              "s3": "When distinct products hit the same tag, the user counts each once and the merchant adds by total items — it is not one tag counting once.",
+              "s4": "Scoring applies to valid consumer purchases, not ad purchase orders; cancelled and fully refunded orders are excluded."
+            },
+            "example": {
+              "input": "3 pearl milk teas plus 1 taro milk tea, all carrying the milk tea tag; p_m = p_u = 1.",
+              "steps": {
+                "s1": "Merchant: 3 + 1 = 4 items → milk tea +4.",
+                "s2": "User: pearl milk tea and taro milk tea are 2 distinct products → milk tea +2."
+              },
+              "result": "Merchant milk tea +4 and user milk tea +2."
+            },
+            "note": "The teaching value 1 is the default and not the current server value; only completed orders score."
+          }
+        },
+        "feedbackFavorite": {
+          "favoriteMapping": {
+            "title": "Favourite: all standard tags map to the user",
+            "summary": "Favouriting is an active preference signal scored separately from orders, and the merchant side gains nothing.",
+            "steps": {
+              "s1": "The mapping covers all merchant standard tags, not only the qualified set A, and does not copy merchant tag scores.",
+              "s2": "If the user lacks the tag: create the link and add p_f; if the tag exists: also add p_f.",
+              "s3": "A new link is not qualification and must still reach the user threshold to enter B.",
+              "s4": "The existing policy does not define repeat favourites, the scoring period after unfavouriting and re-favouriting, whether unfavouriting deducts points, or whether favouriting refreshes the idle clock."
+            },
+            "example": {
+              "input": "Merchant standard tags are milk tea and dessert; the user has 10 on milk tea and no dessert; p_f = 1 and the user threshold is θ_u = 10.",
+              "steps": {
+                "s1": "Milk tea: the existing tag accumulates → 11.",
+                "s2": "Dessert: the link is created and +1 → 1.",
+                "s3": "Merchant milk tea and dessert scores stay unchanged."
+              },
+              "result": "User milk tea 11 and dessert 1; dessert is created but below the threshold, so it does not enter B."
+            },
+            "note": "p_f maps to points per tag on favourite, default 1 as an integer from 1 to 100; this map does not decide the undefined boundaries."
+          }
+        },
+        "feedbackBoundary": {
+          "nonScoring": {
+            "title": "Non-scoring behaviour and undefined boundaries",
+            "summary": "Only completed orders and favourites flow back into tags; other behaviour is not scored and undefined rules are surfaced as-is.",
+            "steps": {
+              "s1": "Impressions, clicks and views neither create nor add tag scores.",
+              "s2": "Orders that are placed or paid but not completed add no order tag points.",
+              "s3": "Cancelled and fully refunded orders add nothing; the existing policy does not define compensation for refunds after completion, and this map derives no claw-back rule.",
+              "s4": "Real consumer order events, favourite events, profile recomputation and the recommendation runtime are not wired yet; this map only shows the saved rules."
+            },
+            "note": "Undefined boundaries are decisions for the later real integration and do not affect the defined normal path."
+          }
+        },
+        "lifecycleAdd": {
+          "continuousCase": {
+            "title": "Continuous teaching case: from cold start to direct matching",
+            "summary": "Fixed teaching parameters: p_m = p_u = p_f = 1, θ_m = 50, θ_u = 10, no elapsed time, no saturation and all other eligibility satisfied.",
+            "steps": {
+              "s1": "Initial: merchant milk tea 48 and dessert 60, user milk tea 8 and no dessert → A = {dessert tag} and B is empty, so the example is recommended through cold start.",
+              "s2": "Completed order (3 pearl milk teas plus 1 taro milk tea): merchant milk tea 48 + 4 = 52 and user milk tea 8 + 2 = 10 → next time A = {milk tea, dessert}, B = {milk tea} and coverage is 100%.",
+              "s3": "Favourite the same merchant: user milk tea 10 + 1 = 11 and dessert is created at 1, while merchant milk tea 52 and dessert 60 stay unchanged.",
+              "s4": "Meeting coverage only satisfies the tag condition of direct matching; purchase eligibility, remaining impressions, fulfilment and frequency caps still apply and the merchant must win in ranking."
+            },
+            "example": {
+              "input": "Anonymous teaching example, not the current real configuration or a real profile.",
+              "steps": {
+                "s1": "Cold-start recommendation → completed order → favourite, applying the points above in order.",
+                "s2": "Each step only changes the input of the next recommendation, never the result already shown."
+              },
+              "result": "The user side moves from no qualified tag to milk tea qualified with dessert created but unqualified."
+            },
+            "note": "Raw order totals and recommendation effective scores are stored separately; a new order settles the old effective score first and then adds the increment, so the whole history never becomes young again."
+          }
+        },
+        "lifecycleDecay": {
+          "settlementAndCap": {
+            "title": "Settlement order and cap status",
+            "summary": "Decay and idle cleanup only affect recommendation effective scores; caps are saved as configuration and not yet wired into trials or real profile computation.",
+            "steps": {
+              "s1": "A new order settles the old effective score first and then adds this increment, so one new order never makes the whole history young again.",
+              "s2": "Scheduled decay does not refresh the idle timer; zeroing only affects recommendation effective scores and never deletes raw order history.",
+              "s3": "Merchant and user each use the period, deduction, idle days and cap of their own channel.",
+              "s4": "The real computation should apply time decay first and saturation afterwards; this map does not show a saturation formula that is not implemented."
+            },
+            "note": "Global defaults plus per-field business channel overrides; sharing standard tag IDs does not mean sharing scores across channels."
+          }
+        },
+        "lifecycleReadmit": {
+          "readmit": {
+            "title": "Re-admission on the next round",
+            "summary": "Updated effective scores are re-evaluated by the next recommendation and do not affect the current request.",
+            "steps": {
+              "s1": "The next request re-applies both side thresholds to the updated effective scores: only qualified tags enter A and B, while unqualified or zeroed tags leave the sets.",
+              "s2": "When no user tag qualifies, |B| = 0 and the next recommendation returns to the cold-start path.",
+              "s3": "Qualified tags only satisfy the tag condition; purchase eligibility, remaining impressions, fulfilment and frequency caps still apply and the merchant must win in ranking and slot competition.",
+              "s4": "This map describes how the input of the next recommendation changes; it does not mean the current request keeps recomputing after delivery."
+            },
+            "example": {
+              "input": "Continuing the teaching case: user milk tea 11 and dessert 1 with θ_u = 10.",
+              "steps": {
+                "s1": "B = {milk tea 11}, and dessert 1 < 10 leaves the set.",
+                "s2": "If milk tea decays to 9, then |B| = 0."
+              },
+              "result": "The former satisfies the tag condition of direct matching while the latter returns to cold start."
+            }
+          }
+        }
+      }
+    },
     "appShanfeng": "ShanFeng",
     "appMfood": "mFood",
     "channelHome": "Homepage",
@@ -10261,7 +11133,7 @@
       "invalidFields": "Correct the parameters before saving",
       "helpTitle": "Decay and inheritance",
       "helpAria": "Decay and inheritance details",
-      "baselineHelp": "effective = max(0, initial effective score − floor(elapsed days / period) × points per step). The linear model and original defaults are retained without assuming which channel should decay faster.",
+      "baselineHelp": "steps = ⌊t ÷ D⌋; score(t) = max(0, s₀ − steps × Δ); score_final = 0 when C is configured and idle ≥ C. The linear model and original defaults are retained without assuming which channel should decay faster.",
       "inheritanceHelp": "An unchecked override inherits the global value. Overriding an idle-cleanup field and leaving it empty explicitly disables idle cleanup for this channel.",
       "cleanupHelp": "Reaching the idle deadline clears the score immediately, possibly before periodic decay has a meaningful effect. Low frequency does not imply no interest; evaluate cleanup windows together with matching thresholds.",
       "sharedHelp": "Once integrated, algorithms within a channel should share effective profiles. Decay old evidence before adding new orders instead of rejuvenating all history. Currently only configuration snapshots and a channel-resolution API are provided.",
@@ -10293,8 +11165,8 @@
         "threshold": "Preference threshold: {{minimum}} points. Only qualified tags enter matching.",
         "noThreshold": "The policy center does not set algorithm thresholds. This example does not determine admission to a particular traffic or similar-recommendation algorithm.",
         "notes": "Calculation notes",
-        "formula": "effective = max(0, initial − floor(elapsed days / period) × points per step). Reaching the idle deadline clears the tag.",
-        "idleNote": "Periodic decay never resets the idle clock. Cleanup affects recommendation scores, not original order history. Cleanup window: {{days}}.",
+        "formula": "steps = ⌊t ÷ D⌋; score(t) = max(0, s₀ − steps × Δ); score_final = 0 when C is configured and idle ≥ C, which removes the tag from matching.",
+        "idleNote": "Periodic decay never resets the idle clock. Cleanup affects recommendation scores, not original order history. idle ≤ t always holds (the initial activation is itself a new count). Cleanup window: {{days}}.",
         "boundary": "This example covers linear decay and idle cleanup only, not order increments or saturation compression. It uses no real profiles and does not represent live execution."
       },
       "title": "Tag Decay Policies",

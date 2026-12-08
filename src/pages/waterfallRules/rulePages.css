@@ -1,0 +1,151 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+/* 一期规则列表 / 编辑 / 引用页共享样式：只用语义令牌，布局靠 Flex/Grid 自适应。 */
+
+/* ---- 页面头部与模块卡片 ---- */
+.wf-rule-page-header {
+  position: relative;
+  margin-bottom: 16px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: var(--shadow-2);
+}
+.wf-rule-page-header__bar {
+  height: 3px;
+  background: linear-gradient(90deg, var(--brand), var(--brand-hover), var(--warning), var(--brand-hover), var(--brand));
+  background-size: 200% 100%;
+  animation: headerGradientShift 4s ease infinite;
+}
+.wf-rule-page-header__body { display: flex; align-items: center; gap: 16px; padding: 16px 24px; }
+.wf-rule-page-header__divider { width: 1px; height: 20px; background: var(--border-1); }
+.wf-rule-page-header__title { margin: 0; font-size: 18px; font-weight: 700; color: var(--text-brand); }
+.wf-rule-page-header__meta { color: var(--text-3); font-size: 13px; }
+.wf-rule-back-button.ant-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  background: var(--brand);
+  border-color: var(--brand);
+}
+.wf-rule-back-button.ant-btn-primary:hover {
+  background: var(--brand-hover);
+  border-color: var(--brand-hover);
+}
+.wf-rule-back-button--compact.ant-btn-primary { height: 34px; padding: 0 14px; }
+.wf-rule-card {
+  margin-bottom: 16px;
+  padding: 20px 24px;
+  border: 1px solid var(--border-3);
+  border-radius: 8px;
+  background: var(--surface-2);
+  box-shadow: var(--shadow-card-soft);
+}
+.wf-rule-list-header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.wf-rule-list-title { margin: 0; font-size: 17px; font-weight: 700; color: var(--text-brand); }
+
+/* ---- 顶部演示说明条 ---- */
+.wf-rule-note {
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border-soft);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+/* ---- 底线状态条 ---- */
+.wf-rule-baseline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--success-soft);
+  border: 1px solid var(--success-border);
+}
+.wf-rule-baseline .anticon { color: var(--success); }
+.wf-rule-baseline__main { font-weight: 600; color: var(--text-1); }
+.wf-rule-baseline__sub { color: var(--text-3); font-size: 12px; }
+
+/* ---- 参数分组 ---- */
+.wf-rule-params { display: flex; flex-direction: column; gap: 8px; }
+.wf-rule-sub { margin-bottom: 14px; }
+.wf-rule-sub__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+  margin-bottom: 10px;
+}
+.wf-rule-sub__title .anticon { color: var(--text-3); }
+.wf-rule-slot-note { margin-top: 10px; font-size: 11px; }
+
+/* ---- 缺位补位单选：标题与说明分行，避免长文案挤在一行 ---- */
+.wf-rule-radio-stack { display: flex; flex-direction: column; gap: 8px; max-width: 620px; }
+.wf-rule-radio-stack__item { align-items: flex-start; margin: 0; padding: 8px 10px; border: 1px solid var(--border-3); border-radius: 6px; background: var(--surface-2); }
+.wf-rule-radio-stack__item .ant-radio { margin-top: 3px; }
+.wf-rule-radio-stack__title { display: block; color: var(--text-1); font-size: 13px; font-weight: 600; }
+.wf-rule-radio-stack__desc { display: block; color: var(--text-3); font-size: 12px; line-height: 18px; }
+
+/* ---- 列表与引用摘要 ---- */
+.wf-rule-summary-ellipsis { display: inline-block; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; color: var(--text-2); }
+.wf-rule-filtered { margin-top: 12px; padding: 8px 10px; border-radius: 6px; background: var(--surface-sunken); color: var(--text-3); font-size: 12px; line-height: 18px; }
+
+/* ---- 拖拽排序（HTML5 原生，配上下按钮辅助） ---- */
+.wf-rule-order { display: flex; flex-direction: column; gap: 6px; max-width: 360px; }
+.wf-rule-order__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-3);
+  border-radius: 6px;
+  background: var(--surface-2);
+  cursor: grab;
+  font-size: 13px;
+}
+.wf-rule-order__item--dragging { opacity: 0.5; border-style: dashed; }
+.wf-rule-order__rank { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.wf-rule-order__grip { color: var(--text-4); }
+.wf-rule-order__moves { margin-left: auto; display: flex; gap: 2px; }
+.wf-rule-order__empty { color: var(--text-3); font-size: 12px; }
+
+/* ---- 引用页只读摘要 ---- */
+.wf-rule-summary-rows { display: flex; flex-direction: column; gap: 10px; }
+.wf-rule-summary-rows > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.wf-rule-summary-label { flex: 0 0 148px; color: var(--text-3); font-size: 12px; }
+.wf-rule-summary-value { color: var(--text-1); }
+
+/* ---- 编辑页引用行 ---- */
+.wf-rule-ref {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 12px;
+  min-height: 32px;
+  border-radius: 6px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-2);
+}
+.wf-rule-ref__label { color: var(--text-2); font-size: 13px; }
+.wf-rule-ref__value { color: var(--text-1); font-weight: 600; }
+.wf-rule-ref__value--pending { color: var(--text-3); font-weight: 400; }
+.wf-rule-ref__spacer { flex: 1; }
+.wf-rule-ref__badge { font-size: 11px; margin: 0; }
+.wf-rule-ref__hint { flex-basis: 100%; color: var(--text-3); font-size: 12px; line-height: 18px; }

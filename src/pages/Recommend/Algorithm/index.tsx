@@ -1,5 +1,5 @@
-import { useState, useMemo, useEffect } from 'react'
-import { Button, Empty, Result, Space, Table, Tag, Card, Tabs, Modal, message, Switch, Form, Input, Select, DatePicker } from 'antd'
+import { lazy, Suspense, useState, useMemo, useEffect } from 'react'
+import { Button, Empty, Result, Space, Table, Tag, Card, Tabs, Modal, message, Switch, Form, Input, Select, DatePicker, Spin } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { PlusOutlined, ArrowLeftOutlined, AppstoreOutlined, ApartmentOutlined, SearchOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -17,6 +17,8 @@ import SimilarAlgorithmLibrary from '../SimilarRecommendationConfig/Library'
 import { SimilarEngineIcon } from '../SimilarRecommendationConfig/PrototypeParts'
 import { SIMILAR_ALGO_DESC, SIMILAR_ALGO_NAME, SIMILAR_HERO_GRADIENT, SIMILAR_PREVIEW_TYPE } from '../SimilarRecommendationConfig/prototype'
 import TagDecaySettings, { TagDecayEntry } from '../TagDecaySettings'
+
+const TrafficPanorama = lazy(() => import('../TrafficAlgorithmConfig/TrafficPanorama'))
 
 /** 各业务类型对应的算法类型列表 */
 const TAB_ALGORITHM_MAP: Record<string, AlgorithmType[]> = {
@@ -136,8 +138,16 @@ const filterProductRecords = (list: AlgorithmRecord[], filters: AlgorithmSearchV
 }
 
 export default function Algorithm() {
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
+  const { t } = useTranslation()
   if (params.get('settings') === 'tag-decay') return <TagDecaySettings />
+  // 复用算法库路由及其权限边界；全景只展示规则，不挂载列表写操作。
+  if (Number(params.get('type')) === AlgorithmType.TRAFFIC_AD && params.get('view') === 'traffic-panorama'
+    && (!params.has('target') || params.get('target') === 'store')) {
+    return <Suspense fallback={<div className="content-area" role="status"><Spin /> {t('recommend.trafficPanorama.ui.loading')}</div>}>
+      <TrafficPanorama onBack={() => { const next = new URLSearchParams(params); next.delete('view'); setParams(next) }} />
+    </Suspense>
+  }
   // 原型单独挂载，不能进入旧算法列表的真实启停、删除和取数流程。
   if (Number(params.get('type')) === SIMILAR_PREVIEW_TYPE && (!params.has('target') || params.get('target') === 'store')) {
     return <SimilarAlgorithmLibrary key={params.get('tab') ?? 'delivery'} />
@@ -647,7 +657,7 @@ function LegacyAlgorithm() {
           backgroundSize: '200% 100%', animation: 'headerGradientShift 4s ease infinite',
         }} />
         <div style={{
-          padding: '16px 24px', display: 'flex', alignItems: 'center',
+          padding: '16px 24px', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap',
           justifyContent: 'space-between', animation: 'headerFadeSlideIn 0.5s ease',
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
@@ -671,6 +681,12 @@ function LegacyAlgorithm() {
               )}
             </div>
           </div>
+          {selectedType === AlgorithmType.TRAFFIC_AD && <Button icon={<ApartmentOutlined />}
+            style={{ marginLeft: 'auto' }} onClick={() => {
+              const next = new URLSearchParams(searchParams)
+              next.set('view', 'traffic-panorama')
+              setSearchParams(next)
+            }}>{t('recommend.trafficPanorama.ui.entryButton')}</Button>}
         </div>
       </div>
 

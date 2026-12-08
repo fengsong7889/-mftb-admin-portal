@@ -1,0 +1,192 @@
+/*
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ * 本文件属专有软件组成部分，未经著作权人书面许可不得使用、复制或再分发。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ * 对齐业务全景的分层标题、序号色带与并排卡片；无画布、坐标或缩放布局。
+ */
+/* 页壳对齐業務全景：.content-area 标准留白 + 头部卡片与内容容器两层，宽度天然一致；
+ * 底色与業務全景一致用 --surface-2（白），不再用偏灰的 --surface-sunken。 */
+.content-area.traffic-panorama {
+  padding: 20px 24px;
+  min-width: 0;
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+.traffic-panorama__header {
+  overflow: hidden;
+  margin-bottom: 16px;
+  border: 1px solid var(--border-3);
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: var(--shadow-2), var(--card-outline);
+}
+.traffic-panorama__accent {
+  height: 3px;
+  background: linear-gradient(90deg, var(--brand), var(--brand-hover), var(--warning), var(--brand-hover), var(--brand));
+  background-size: 200% 100%;
+  animation: headerGradientShift 4s ease infinite;
+}
+.traffic-panorama__heading-row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 16px 24px; }
+.traffic-panorama__heading { padding-left: 16px; border-left: 1px solid var(--border-3); }
+.traffic-panorama__heading > span { color: var(--text-3); font-size: 11px; }
+.traffic-panorama__heading h1 { margin: 3px 0 0; color: var(--text-brand); font-size: 18px; font-weight: 700; }
+.traffic-panorama__source { margin-left: auto; color: var(--text-2); font-size: 12px; }
+.traffic-panorama__source > .anticon { margin-right: 6px; color: var(--success-deep); }
+.traffic-panorama__source small { display: block; margin-top: 4px; color: var(--text-3); text-align: right; }
+/* 内容容器：导语、层导航与各层卡片同属这一层，与头部横幅卡片分层。 */
+.traffic-panorama__shell {
+  padding: 20px 24px 16px;
+  border: 1px solid var(--border-3);
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: var(--shadow-2), var(--card-outline);
+}
+.traffic-panorama__intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.traffic-panorama__eyebrow { color: var(--success-deep); font-size: 10px; font-weight: 700; letter-spacing: .16em; }
+.traffic-panorama__intro h2 { margin: 4px 0 6px; color: var(--text-1); font-size: 23px; letter-spacing: .02em; }
+.traffic-panorama__intro p { margin: 0; color: var(--text-2); font-size: 12px; line-height: 1.7; }
+.traffic-panorama__scope { padding: 6px 10px; border: 1px solid var(--success-border-soft); border-radius: 5px; background: var(--success-soft); color: var(--success-deep); font-size: 12px; white-space: nowrap; }
+.traffic-panorama__toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.traffic-panorama__navigation { display: flex; flex-wrap: wrap; gap: 6px; }
+.traffic-panorama__navigation button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-3);
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background .2s, border-color .2s;
+}
+.traffic-panorama__navigation button b { color: var(--success-deep); font-variant-numeric: tabular-nums; }
+.traffic-panorama__navigation button:hover { border-color: var(--success-border); background: var(--success-soft); }
+.traffic-panorama__detail-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 11px; }
+.traffic-panorama__notice { display: flex; align-items: baseline; gap: 8px; margin-bottom: 14px; padding: 9px 12px; border: 1px solid var(--brand-border); border-radius: 6px; background: var(--brand-soft); color: var(--text-2); font-size: 11px; line-height: 1.7; }
+.traffic-panorama__notice > .anticon { flex-shrink: 0; color: var(--brand); }
+.traffic-panorama__notice strong { font-weight: 600; }
+
+/* 五层保持同一结构和自然文档流；长内容仅在详情弹窗中滚动。 */
+.traffic-layer {
+  --layer-accent: var(--success-deep);
+  --layer-soft: var(--success-soft);
+  --layer-border: var(--success-border-soft);
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-3);
+  border-radius: 8px;
+  background: var(--surface-2);
+  box-shadow: var(--shadow-card-soft), var(--card-outline);
+}
+.traffic-layer--tags, .traffic-layer--matching { --layer-accent: var(--info-deep); --layer-soft: var(--info-soft); --layer-border: var(--info-border); }
+.traffic-layer--ranking { --layer-accent: var(--purple); --layer-soft: var(--purple-soft); --layer-border: var(--purple-border); }
+.traffic-layer--output { --layer-accent: var(--brand-deep); --layer-soft: var(--brand-soft); --layer-border: var(--brand-border); }
+/* 来源用警告色系提醒「配置口径」、反馈用紫色系区分行为、生命周期回到准入同色系以呼应闭环回流；相邻层不重色。 */
+.traffic-layer--source { --layer-accent: var(--warning-deep); --layer-soft: var(--warning-soft); --layer-border: var(--warning-border); }
+.traffic-layer--feedback { --layer-accent: var(--purple); --layer-soft: var(--purple-soft); --layer-border: var(--purple-border); }
+.traffic-layer--lifecycle { --layer-accent: var(--success-deep); --layer-soft: var(--success-soft); --layer-border: var(--success-border-soft); }
+.traffic-layer__header { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; border-bottom: 1px solid var(--border-2); background: linear-gradient(90deg, var(--layer-soft), var(--surface-2)); }
+.traffic-layer__index { display: flex; flex-direction: column; justify-content: center; align-items: center; flex: 0 0 58px; gap: 1px; padding: 8px; border-right: 1px solid var(--layer-border); background: var(--layer-soft); color: var(--layer-accent); }
+.traffic-layer__index small { font-size: 8px; font-weight: 700; letter-spacing: .08em; }
+.traffic-layer__index b { font-size: 23px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.traffic-layer__heading { flex: 1 1 200px; min-width: 0; padding: 10px 0; }
+.traffic-layer__heading h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin: 0; color: var(--layer-accent); font-size: 15px; font-weight: 700; scroll-margin-top: 24px; }
+.traffic-layer__heading h2 span { color: var(--text-3); font-size: 9px; font-weight: 500; letter-spacing: .08em; }
+.traffic-layer__heading p { margin: 4px 0 0; color: var(--text-2); font-size: 11px; line-height: 1.6; }
+.traffic-layer__count { align-self: center; margin: 8px 12px 8px auto; color: var(--text-3); font-size: 11px; }
+.traffic-layer__modules { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); align-items: start; gap: 10px; padding: 12px; }
+.traffic-panorama__transfer { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 7px 12px; background: linear-gradient(90deg, var(--surface-sunken), var(--brand-soft), var(--surface-sunken)); color: var(--text-2); font-size: 11px; line-height: 1.5; text-align: center; }
+.traffic-panorama__transfer > .anticon { flex-shrink: 0; color: var(--brand-deep); font-size: 17px; }
+.traffic-panorama__result { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--brand-border); border-radius: 7px; background: var(--brand-soft); color: var(--text-1); font-size: 12px; }
+.traffic-panorama__result > b { color: var(--brand-deep); }
+.traffic-panorama__result > small { flex-basis: 100%; color: var(--text-2); font-size: 11px; }
+.traffic-panorama__loop, .traffic-panorama__time-branch { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--brand-border); border-radius: 7px; background: var(--brand-soft); color: var(--text-1); font-size: 12px; line-height: 1.7; }
+.traffic-panorama__time-branch { border-color: var(--warning-border); background: var(--warning-soft); }
+.traffic-panorama__loop-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.traffic-panorama__loop-head > .anticon, .traffic-panorama__loop-head b { color: var(--brand-deep); }
+.traffic-panorama__time-branch .traffic-panorama__loop-head > .anticon, .traffic-panorama__time-branch .traffic-panorama__loop-head b { color: var(--warning-deep); }
+.traffic-panorama__loop p, .traffic-panorama__time-branch p { margin: 6px 0 8px; color: var(--text-2); font-size: 11px; }
+.traffic-panorama__foot { margin: 12px 0 0; color: var(--text-3); font-size: 11px; line-height: 1.7; }
+
+/* 卡片只保留标题、状态和一句话摘要，详情入口固定在右上角。 */
+.traffic-rule { min-width: 0; border: 1px solid var(--border-3); border-radius: 6px; background: var(--surface-2); color: var(--text-1); }
+.traffic-rule__heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; padding: 9px 8px 8px 10px; border-radius: 5px 5px 0 0; background: var(--surface-3); }
+.traffic-rule__identity { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; padding-top: 3px; }
+.traffic-rule__title { margin: 0; color: var(--text-1); font-size: 13px; line-height: 1.5; font-weight: 600; }
+.traffic-rule__badge { padding: 1px 5px; border: 1px solid var(--border-3); border-radius: 3px; background: var(--surface-2); color: var(--text-2); font-size: 9px; font-weight: 400; }
+.traffic-rule__badge--selected { border-color: var(--brand-border); background: var(--brand-soft); color: var(--brand-deep); }
+.traffic-rule__detail-button.ant-btn { flex-shrink: 0; padding-inline: 4px; color: var(--brand); font-size: 11px; }
+.traffic-rule__detail-button.ant-btn:hover { color: var(--brand-hover); background: var(--brand-soft); }
+.traffic-rule__summary { margin: 0; padding: 9px 10px 12px; color: var(--text-2); font-size: 12px; line-height: 1.7; }
+.traffic-panorama button:focus-visible, .traffic-layer__heading h2:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+/* 层跳转的可见反馈：目标层已在视口内时 scrollIntoView 位移极小、程序化 focus 也不触发 :focus-visible，
+   需显式高亮告知「已跳到这里」；不新增 keyframes（动效统一在 global.css）。 */
+.traffic-layer__heading h2.traffic-layer__heading-flash { border-radius: 4px; background: var(--brand-soft); outline: 2px solid var(--brand); outline-offset: 4px; }
+
+/* Modal 通过 Portal 渲染，独立作用域避免依赖卡片祖先的层级变量。 */
+.traffic-formula-modal { top: 32px; max-width: calc(100vw - 32px); }
+.traffic-formula-modal .ant-modal-title { padding-right: 28px; color: var(--text-1); font-size: 16px; line-height: 1.7; }
+.traffic-formula-modal .ant-modal-body { max-height: min(72vh, 760px); overflow-y: auto; overscroll-behavior: contain; padding-right: 8px; }
+.traffic-formula { color: var(--text-2); font-size: 13px; line-height: 1.8; }
+.traffic-formula h3 { margin: 0 0 12px; color: var(--info-deep); font-size: 15px; font-weight: 600; }
+.traffic-formula h4 { margin: 16px 0 8px; color: var(--text-1); font-size: 13px; font-weight: 600; }
+.traffic-formula p { margin: 0; overflow-wrap: anywhere; }
+.traffic-formula__notice { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 18px; padding: 10px 12px; border: 1px solid var(--brand-border); border-radius: 6px; background: var(--brand-soft); font-size: 12px; }
+.traffic-formula__notice > .anticon { flex-shrink: 0; color: var(--brand); }
+.traffic-formula__notice strong { font-weight: 600; }
+.traffic-formula__lesson { padding: 16px; border: 1px solid var(--border-3); border-radius: 8px; background: var(--surface-2); }
+.traffic-formula__lesson + .traffic-formula__lesson { margin-top: 18px; }
+.traffic-formula__lesson--exploration { border-color: var(--border-1); }
+/* 标签计分策略既有规则与投流文档公式、扩展说明三类来源在详情里必须一眼可分。 */
+.traffic-formula__lesson--policy { border-color: var(--success-border-soft); }
+.traffic-formula__lesson--policy .traffic-formula__origin { border-color: var(--success-border-soft); background: var(--success-soft); color: var(--success-deep); }
+.traffic-formula__lesson-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.traffic-formula__lesson-head h3 { margin: 0; }
+.traffic-formula__origin { padding: 1px 6px; border: 1px solid var(--border-1); border-radius: 3px; background: var(--surface-3); color: var(--text-2); font-size: 10px; }
+.traffic-formula p.traffic-formula__lesson-summary { margin: 0 0 8px; }
+.traffic-formula__symbols, .traffic-formula__fields { margin: 0; border: 1px solid var(--border-3); border-radius: 5px; }
+.traffic-formula__symbols > div { display: grid; grid-template-columns: minmax(90px, .3fr) minmax(0, 1fr); gap: 12px; padding: 7px 10px; background: var(--surface-3); }
+.traffic-formula__symbols > div + div, .traffic-formula__fields > div + div { border-top: 1px solid var(--border-2); }
+.traffic-formula__symbols dt { color: var(--info-deep); font-weight: 600; overflow-wrap: anywhere; }
+.traffic-formula__symbols dd { margin: 0; overflow-wrap: anywhere; }
+.traffic-formula__steps { margin: 0; padding-left: 24px; }
+.traffic-formula__steps li { padding-left: 4px; margin: 5px 0; overflow-wrap: anywhere; }
+.traffic-formula__steps li::marker { color: var(--info-deep); font-weight: 700; }
+.traffic-formula__example { margin-top: 18px; border: 1px solid var(--info-border); border-radius: 6px; }
+.traffic-formula__example > h4 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 5px 5px 0 0; border-bottom: 1px solid var(--info-border); background: var(--info-soft); color: var(--info-deep); }
+.traffic-formula__example > h4 > span { color: var(--text-2); font-size: 11px; font-weight: 400; }
+.traffic-formula__input, .traffic-formula__calculation, .traffic-formula__result { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; padding: 12px; }
+.traffic-formula__input > b, .traffic-formula__calculation > b { color: var(--text-1); font-size: 12px; }
+.traffic-formula__calculation { border-top: 1px dashed var(--border-3); background: var(--surface-sunken); }
+.traffic-formula__result { border-top: 1px solid var(--success-border-soft); border-radius: 0 0 5px 5px; background: var(--success-soft); color: var(--success-deep); }
+.traffic-formula__result > strong { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.traffic-formula__result > b { font-size: 12px; }
+.traffic-formula p.traffic-formula__boundary { margin-top: 12px; padding: 9px 10px; border-radius: 5px; background: var(--warning-soft); color: var(--warning-deep); font-size: 12px; }
+.traffic-formula__boundary > .anticon { margin-right: 6px; }
+.traffic-formula__config, .traffic-formula__rules { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-3); }
+.traffic-formula__matrix { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-3); }
+.traffic-formula__matrix table { width: 100%; border-collapse: collapse; border: 1px solid var(--border-3); font-size: 12px; }
+.traffic-formula__matrix th, .traffic-formula__matrix td { padding: 7px 10px; border-top: 1px solid var(--border-2); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.traffic-formula__matrix thead th { border-top: 0; background: var(--surface-3); color: var(--text-1); font-weight: 600; }
+.traffic-formula__matrix tbody th { color: var(--info-deep); font-weight: 600; }
+.traffic-formula__policy { margin: 10px 0 0; border: 1px solid var(--border-3); border-radius: 5px; }
+.traffic-formula__policy > div { display: grid; grid-template-columns: minmax(120px, .35fr) minmax(0, 1fr); gap: 12px; padding: 7px 10px; background: var(--surface-3); }
+.traffic-formula__policy > div + div { border-top: 1px solid var(--border-2); }
+.traffic-formula__policy dt { color: var(--info-deep); font-weight: 600; overflow-wrap: anywhere; }
+.traffic-formula__policy dt small { display: block; color: var(--text-3); font: 10px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.traffic-formula__policy dd { margin: 0; overflow-wrap: anywhere; }
+.traffic-formula p.traffic-formula__source { margin: 0 0 8px; color: var(--text-3); font-size: 12px; }
+.traffic-formula__fields { margin-top: 10px; }
+.traffic-formula__fields > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; padding: 8px 10px; background: var(--surface-3); }
+.traffic-formula__fields dt { min-width: 0; color: var(--text-2); font-size: 12px; }
+.traffic-formula__fields dt small { display: block; color: var(--text-3); font: 10px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.traffic-formula__fields dd { margin: 0; color: var(--text-1); font-weight: 600; overflow-wrap: anywhere; }
+.traffic-formula__condition { padding: 10px 12px; border: 1px solid var(--purple-border); border-radius: 5px; background: var(--purple-soft); color: var(--purple); }
+.traffic-formula__rules section + section { margin-top: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .traffic-panorama__accent { animation: none; }
+  .traffic-panorama__navigation button, .traffic-rule__detail-button { transition: none; }
+}

@@ -57,6 +57,7 @@ EXTRA_FRONTEND_DIRS = {
             ('PromotionOrderManageStandalone', '推广订单独立入口，同上'),
             ('OrderDetail', '推广订单详情，广告/团购订单子页面'),
             ('waterfallConfig', '瀑布流配置类型与组件，广告推荐域'),
+            ('waterfallRules', '瀑布流规则模板与引用绑定（/promotion-slot-config-rules），广告推荐域，与 waterfallConfig 同域'),
             ('GiftManage', '进店领券/赠送子页面（若菜单已派生则重复无害）')],
     'eam': [('AssetTagView', '资产标签打印预览，资产域子页面'),
             ('AssetClaimSign', '资产领用签收（免登/扫码入口），资产域'),

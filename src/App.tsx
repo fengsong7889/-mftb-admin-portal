@@ -96,6 +96,9 @@ const PromotionWaterfallAdd = lazy(() => import('@/pages/Recommend/WaterfallAdd'
 const PromotionSlotConfig = lazy(() => import('@/pages/PromotionSlotConfig'))
 const PromotionSlotConfigAdd = lazy(() => import('@/pages/PromotionSlotConfigAdd'))
 const PromotionSlotConfigSlots = lazy(() => import('@/pages/PromotionSlotConfigSlots'))
+const PromotionRuleTemplateList = lazy(() => import('@/pages/waterfallRules/RuleTemplateList'))
+const PromotionRuleTemplateEdit = lazy(() => import('@/pages/waterfallRules/RuleTemplateEdit'))
+const PromotionRuleBinding = lazy(() => import('@/pages/waterfallRules/WaterfallRuleBinding'))
 const PromotionSalesConfig = lazy(() => import('@/pages/PromotionSalesConfig'))
 const AdSales = lazy(() => import('@/pages/AdSales'))
 const PromotionWordLibrary = lazy(() => import('@/pages/PromotionWordLibrary'))
@@ -507,6 +510,10 @@ function AuthenticatedLayout() {
               <Route path="/promotion-slot-config" element={<PromotionSlotConfig />} />
               <Route path="/promotion-slot-config-add" element={<PromotionSlotConfigAdd />} />
               <Route path="/promotion-slot-config-slots" element={<PromotionSlotConfigSlots />} />
+              {/* 去重与排序规则：独立模板管理 + 实例引用/覆写（阶段1 前端 UI） */}
+              <Route path="/promotion-slot-config-rules" element={<PromotionRuleTemplateList />} />
+              <Route path="/promotion-slot-config-rules/edit" element={<PromotionRuleTemplateEdit />} />
+              <Route path="/promotion-slot-config-rules/binding" element={<PromotionRuleBinding />} />
               <Route path="/promotion-waterfall" element={<PromotionWaterfall />} />
               <Route path="/promotion-waterfall1" element={<PromotionWaterfall />} />
               <Route path="/promotion-waterfall-add" element={<PromotionWaterfallAdd />} />

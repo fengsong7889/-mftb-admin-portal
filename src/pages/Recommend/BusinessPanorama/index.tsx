@@ -50,55 +50,58 @@ export default function BusinessPanorama() {
 
   return (
     <div className="content-area business-panorama">
+      {/* 头部卡片：独立一层，只放返回按钮与标题（对齐「销售定价」的标题卡） */}
       <header className="business-panorama__header">
-        <div className="business-panorama__header-card">
-          {/* 页面头部规范：橙色渐变动画条 + 橙色返回主按钮 + 分隔线 + 蓝色标题 */}
-          <div style={{
-            height: 3, background: 'linear-gradient(90deg, #E8720C, #F59432, #FFB347, #F59432, #E8720C)',
-            backgroundSize: '200% 100%', animation: 'headerGradientShift 4s ease infinite',
-          }} />
-          <div className="business-panorama__header-row">
-            <Button type="primary" icon={<ArrowLeftOutlined />} onClick={handleBack}
-              style={{
-                backgroundColor: 'var(--brand)', borderColor: 'var(--brand)',
-                borderRadius: 8, height: 36, padding: '0 16px',
-                boxShadow: '0 2px 6px rgba(232,114,12,0.25)',
-              }}>
-              {fromDashboard ? t('recommend.panoramaBackDashboard') : t('recommend.panoramaBackAlgorithm')}
-            </Button>
-            <div className="business-panorama__divider" />
-            <div className="business-panorama__heading">
-              <h2>{t('recommend.panoramaTitle')}</h2>
-              <p>{t('recommend.panoramaSubtitle')}</p>
-            </div>
+        {/* 页面头部规范：橙色渐变动画条 + 橙色返回主按钮 + 分隔线 + 蓝色标题 */}
+        <div style={{
+          height: 3, background: 'linear-gradient(90deg, #E8720C, #F59432, #FFB347, #F59432, #E8720C)',
+          backgroundSize: '200% 100%', animation: 'headerGradientShift 4s ease infinite',
+        }} />
+        <div className="business-panorama__header-row">
+          <Button type="primary" icon={<ArrowLeftOutlined />} onClick={handleBack}
+            style={{
+              backgroundColor: 'var(--brand)', borderColor: 'var(--brand)',
+              borderRadius: 8, height: 36, padding: '0 16px',
+              boxShadow: '0 2px 6px rgba(232,114,12,0.25)',
+            }}>
+            {fromDashboard ? t('recommend.panoramaBackDashboard') : t('recommend.panoramaBackAlgorithm')}
+          </Button>
+          <div className="business-panorama__divider" />
+          <div className="business-panorama__heading">
+            <h2>{t('recommend.panoramaTitle')}</h2>
+            <p>{t('recommend.panoramaSubtitle')}</p>
           </div>
-          <Tabs
-            className="business-panorama__tabs"
-            activeKey={currentView}
-            onChange={handleViewChange}
-            items={[
-              { key: PANORAMA_VIEW.ARCHITECTURE, label: <span><DeploymentUnitOutlined /> {t('recommend.panoramaTabArchitecture')}</span> },
-              { key: PANORAMA_VIEW.FLOW, label: <span><ApartmentOutlined /> {t('recommend.panoramaTabFlow')}</span> },
-            ]}
-          />
         </div>
       </header>
 
-      <div
-        className="business-panorama__view"
-        style={{ display: currentView === PANORAMA_VIEW.ARCHITECTURE ? 'block' : 'none' }}
-      >
-        <ProductArchitecture />
-      </div>
+      {/* 内容容器：页签与页签内容同属这一层，与头部卡片在视觉上分离 */}
+      <section className="business-panorama__body">
+        <Tabs
+          className="business-panorama__tabs"
+          activeKey={currentView}
+          onChange={handleViewChange}
+          items={[
+            { key: PANORAMA_VIEW.ARCHITECTURE, label: <span><DeploymentUnitOutlined /> {t('recommend.panoramaTabArchitecture')}</span> },
+            { key: PANORAMA_VIEW.FLOW, label: <span><ApartmentOutlined /> {t('recommend.panoramaTabFlow')}</span> },
+          ]}
+        />
 
-      {(flowVisited || currentView === PANORAMA_VIEW.FLOW) && (
         <div
-          className="business-panorama__view business-panorama__view--flow"
-          style={{ display: currentView === PANORAMA_VIEW.FLOW ? 'block' : 'none' }}
+          className="business-panorama__view"
+          style={{ display: currentView === PANORAMA_VIEW.ARCHITECTURE ? 'block' : 'none' }}
         >
-          <AlgorithmFlow embedded />
+          <ProductArchitecture />
         </div>
-      )}
+
+        {(flowVisited || currentView === PANORAMA_VIEW.FLOW) && (
+          <div
+            className="business-panorama__view business-panorama__view--flow"
+            style={{ display: currentView === PANORAMA_VIEW.FLOW ? 'block' : 'none' }}
+          >
+            <AlgorithmFlow embedded />
+          </div>
+        )}
+      </section>
     </div>
   )
 }

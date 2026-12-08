@@ -16,6 +16,8 @@ import HelpPopover from '@/components/HelpPopover'
 import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
 import { RANK_TIE_BREAK_OPTIONS, TRAFFIC_FIELDS, rankField, trafficOptionKey, trafficUnitKey, type RankPrefix, type TrafficAlgorithmValues } from './config'
 import { computeCoverage, decayState, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, normalizeRank, rankScore, tieBreakOrder, type RankNorms, type TagScore, type TrialMerchant, type RankInput, type Neighbor } from './trialCalcMath'
+import { DocFormulaBlock, TrafficMath } from './TrafficMath'
+import { type FormulaId } from './trafficFormulaSpec'
 
 /** 试算触发按钮：只读态父 Form disabled 会连带禁用按钮，试算必须保留可用（对齐自然流量面板）。 */
 function TrialTrigger({ aria, onClick, label = '试算' }: { aria: string; onClick: () => void; label?: string }) {
@@ -68,12 +70,13 @@ export function CoverageTrial({ values }: { values: Partial<TrafficAlgorithmValu
           <Num label={t('recommend.trafficCfg.trial.t23', { defaultValue: '用户达标偏好标签总数' })} value={total} onChange={setTotal} min={0} max={50} unit={t(trafficUnitKey('个'), { defaultValue: '个' })} />
           <Num label={t('recommend.trafficCfg.trial.t24', { defaultValue: '商家覆盖的偏好标签数' })} value={covered} onChange={setCovered} min={0} max={50} unit={t(trafficUnitKey('个'), { defaultValue: '个' })} />
         </div>
-        <div className="traffic-trial__formula">{!valid ? '请修正输入' : total === 0 ? '用户无达标标签，不计算覆盖率' : `覆盖率 = ${covered} ÷ ${total} = ${cov.toFixed(1)}%`}</div>
+        <div className="traffic-trial__formula">{!valid ? '请修正输入' : total === 0 ? '|B| = 0：按约定 coverage = 0，转冷启动' : `coverage = min(100, ${covered} ÷ ${total} × 100) = ${cov.toFixed(2)}%`}</div>
         <div className="traffic-trial__result">
           <span>{enabled ? `最低覆盖比例 ${threshold}%` : '覆盖过滤关闭（仍须共同标签）'}</span>
           <Tag color={pass ? 'success' : 'error'}>{!valid ? '覆盖数量不能大于总数' : total === 0 ? '无偏好，走冷启动' : pass ? '满足标签准入' : '不满足标签准入'}</Tag>
         </div>
         <p className="traffic-trial__note">只验证标签准入；关闭覆盖率过滤后仍须存在共同达标标签。实际推荐还受质量、配送、时段及频控约束。</p>
+        <DocFormulaBlock specId="coverage" />
       </TrialModal>
     </>
   )
@@ -186,9 +189,9 @@ export function DecayTrial({ values, scopeLabel, showQualification = true, prese
                 <div className="tag-decay-trial__calculation">
                   <h4>{t('recommend.tagDecay.workbench.calculation')}</h4>
                   <ol className="tag-decay-trial__steps">
-                    <li><span className="tag-decay-trial__step-index">1</span><div><span>{t('recommend.tagDecay.workbench.completeSteps')}</span><code>floor({elapsed} ÷ {decayDays}) = {steps}</code></div></li>
-                    <li><span className="tag-decay-trial__step-index">2</span><div><span>{t('recommend.tagDecay.workbench.subtractStep')}</span><code>max(0, {initial} − {steps} × {decayPoints})</code></div></li>
-                    <li><span className="tag-decay-trial__step-index">3</span><div><span>{t('recommend.tagDecay.workbench.idleCheck')}</span><strong>{clearDays === null ? t('recommend.tagDecay.noCleanup') : `${idleDays} / ${clearDays} ${t('recommend.dayUnit')} · ${expired ? t('recommend.tagDecay.workbench.idleTriggered') : t('recommend.tagDecay.workbench.idlePending')}`}</strong></div></li>
+                    <li><span className="tag-decay-trial__step-index">1</span><div><span>{t('recommend.tagDecay.workbench.completeSteps')}</span><code>steps = ⌊{elapsed} ÷ {decayDays}⌋ = {steps}</code></div></li>
+                    <li><span className="tag-decay-trial__step-index">2</span><div><span>{t('recommend.tagDecay.workbench.subtractStep')}</span><code>score(t) = max(0, {initial} − {steps} × {decayPoints})</code></div></li>
+                    <li><span className="tag-decay-trial__step-index">3</span><div><span>{t('recommend.tagDecay.workbench.idleCheck')}</span><strong>{clearDays === null ? t('recommend.tagDecay.noCleanup') : `idle = ${idleDays} ${t('recommend.dayUnit')}，C = ${clearDays} ${t('recommend.dayUnit')} · ${expired ? t('recommend.tagDecay.workbench.idleTriggered') : t('recommend.tagDecay.workbench.idlePending')}`}</strong></div></li>
                   </ol>
                   <p className="tag-decay-trial__conclusion">{expired ? t('recommend.tagDecay.trial.afterIdle', { days: clearDays }) : t('recommend.tagDecay.trial.afterDecay')}，{t('recommend.tagDecay.trial.effective')} = {score}</p>
                 </div>
@@ -198,6 +201,9 @@ export function DecayTrial({ values, scopeLabel, showQualification = true, prese
               <summary><QuestionCircleOutlined aria-hidden /><h3>{t('recommend.tagDecay.trial.notes')}</h3><span>{t('recommend.tagDecay.workbench.notesSummary')}</span><DownOutlined className="tag-decay-trial__notes-arrow" aria-hidden /></summary>
               <div className="tag-decay-trial__notes-body">
                 <p>{t('recommend.tagDecay.trial.formula')}</p>
+                <DocFormulaBlock specId="decaySteps" showExample={false} />
+                <DocFormulaBlock specId="decayScore" showExample={false} />
+                <DocFormulaBlock specId="decayFinal" />
                 <p>{t('recommend.tagDecay.trial.idleNote', { days: clearDays ?? t('recommend.tagDecay.noCleanup') })}</p>
                 <p>{showQualification ? t('recommend.tagDecay.trial.threshold', { minimum }) : t('recommend.tagDecay.trial.noThreshold')}</p>
                 <p>{t('recommend.tagDecay.trial.boundary')}</p>
@@ -228,7 +234,7 @@ export function DecayTrial({ values, scopeLabel, showQualification = true, prese
         </AlgorithmSection>
         <AlgorithmSection title={t('recommend.tagDecay.trial.result')} icon={<LineChartOutlined />} tone="strategy">
           <div className="decay-trial-calc">
-            <div className="traffic-trial__formula">score = max(0, {initial} − {steps} × {decayPoints})；{expired ? t('recommend.tagDecay.trial.afterIdle', { days: clearDays }) : t('recommend.tagDecay.trial.afterDecay')} {t('recommend.tagDecay.trial.effective')} = {score}</div>
+            <div className="traffic-trial__formula">score(t) = max(0, {initial} − {steps} × {decayPoints})；{expired ? t('recommend.tagDecay.trial.afterIdle', { days: clearDays }) : t('recommend.tagDecay.trial.afterDecay')} {t('recommend.tagDecay.trial.effective')} = {score}</div>
             <div className="traffic-trial__result">
               <span className={`organic-score-value ${(showQualification ? qualified : score > 0) ? 'organic-score-value--bonus' : 'organic-score-value--disabled'}`}>
                 <span className="organic-score-value__badge">{t('recommend.tagDecay.trial.effective')}</span>
@@ -241,6 +247,9 @@ export function DecayTrial({ values, scopeLabel, showQualification = true, prese
         </AlgorithmSection>
         <AlgorithmSection title={t('recommend.tagDecay.trial.notes')} icon={<QuestionCircleOutlined />} tone="info">
           <p className="algorithm-form__hint">{t('recommend.tagDecay.trial.formula')}</p>
+          <DocFormulaBlock specId="decaySteps" showExample={false} />
+          <DocFormulaBlock specId="decayScore" showExample={false} />
+          <DocFormulaBlock specId="decayFinal" />
           <p className="algorithm-form__hint">{t('recommend.tagDecay.trial.idleNote', { days: clearDays ?? t('recommend.tagDecay.noCleanup') })}</p>
           <p className="algorithm-form__hint">{t('recommend.tagDecay.trial.boundary')}</p>
         </AlgorithmSection>
@@ -333,6 +342,8 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
   const tieDesc = tieRule === 'quality' ? '最终得分相同时，质量分高者先展示。'
     : tieRule === 'distance' ? '最终得分相同时，距离近者先展示。'
     : tieRule === 'trafficDirection' ? '最终得分相同时，剩余曝光次数多者先；不读取冷启动方向。'
+    : tieRule === 'tagHeat' ? '最终得分相同时，匹配标签热度高者先展示。'
+    : tieRule === 'match' ? '最终得分相同时，匹配分高者先展示。'
     : '本地未模拟随机抽签；同分时按输入顺序显示，不代表线上随机结果。'
   const patchUser = (i: number, key: keyof TagScore, v: string | number) => setUser(us => us.map((t, j) => (j === i ? { ...t, [key]: v } : t)))
   const patchMerchant = (mi: number, patch: Partial<MerchantDemo>) => setMerchants(ms => ms.map((m, j) => (j === mi ? { ...m, ...patch } : m)))
@@ -341,7 +352,7 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
   return (
     <>
       <TrialModal open={open} onClose={() => setOpen(false)} title="兴趣匹配试算 · 标签与商家" width="min(1160px, calc(100vw - 48px))" maxHeight="calc(100vh - 140px)">
-        <Alert type="info" showIcon message="局部试算：当前用户 → 候选商家" description="直接匹配优先，不足时按普通投流协同开关补充；无用户标签走冷启动。全部输出只选已购本广告商家。本例视为同一区域/餐段，未模拟真实频控、跨时段补齐、自然流或扣量；输入不写库。" />
+        <Alert type="info" showIcon message="局部试算：当前用户 → 候选商家" description="直接匹配优先；协同按所选补充方式参与（不足时补充／按比例预留）；无用户标签走冷启动。全部输出只选已购本广告商家。本例视为同一区域/餐段，未模拟真实频控、跨时段补齐、自然流或扣量；输入不写库。" />
         <div className="traffic-trial__fields">
           <Button onClick={() => loadExample('default')}>重置示例</Button>
           <Button onClick={() => loadExample('weak')}>强弱偏好</Button>
@@ -377,7 +388,7 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
               <div className="traffic-trial__merchant" key={r.m.name}>
                 <div className="traffic-trial__row">
                   <strong>{r.m.name}</strong>
-                  <span>覆盖率 = {r.match.coveredCount} ÷ {r.match.userSelCount} = {r.match.coverage.toFixed(1)}%</span>
+                  <span>{r.match.userSelCount === 0 ? '|B| = 0：按约定 coverage = 0，转冷启动' : `coverage = min(100, ${r.match.coveredCount} ÷ ${r.match.userSelCount} × 100) = ${r.match.coverage.toFixed(2)}%`}</span>
                   <Tag color={r.admitted ? 'success' : 'error'}>{r.admitted ? (coldStart ? '冷启动候选' : '满足直接匹配准入') : r.reason}</Tag>
                 </div>
                 <div className="traffic-trial__rows">
@@ -403,23 +414,29 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
           <div className="traffic-trial__col">
             <div className="traffic-trial__module">
               <div className="traffic-trial__module-title">② 完整向量相似度（当前：{metricLabel}）</div>
+              <DocFormulaBlock specId={metric === 'weightedJaccard' ? 'jaccard' : 'cosine'} />
               {results.map(r => (
                 <div className="traffic-trial__rows" key={r.m.name}>
                   <div className="traffic-trial__row">
                     <strong>{r.m.name}</strong>
                     <span>维度：{r.match.rows.map(x => `${x.label}(${x.a}, ${x.b})`).join('、') || '无'}（商家分，用户分）</span>
                   </div>
-                  <div className="traffic-trial__formula">Σ(a·b)={r.sim.dot}；Σa²={r.sim.sumA2}；Σb²={r.sim.sumB2}；Σmin={r.sim.sumMin}；Σmax={r.sim.sumMax}</div>
+                  <div className="traffic-trial__formula">
+                    <TrafficMath display={false} latex={`\\sum_{i=1}^{n} a_i b_i = ${r.sim.dot},\\quad \\sum_{i=1}^{n} a_i^{2} = ${r.sim.sumA2},\\quad \\sum_{i=1}^{n} b_i^{2} = ${r.sim.sumB2},\\quad \\sum_{i=1}^{n}\\min(a_i,b_i) = ${r.sim.sumMin},\\quad \\sum_{i=1}^{n}\\max(a_i,b_i) = ${r.sim.sumMax}`} />
+                    <TrafficMath display={false} latex={metric === 'weightedJaccard'
+                      ? `\\text{sim}_{\\text{wJ}} = ${r.sim.sumMin} \\div ${r.sim.sumMax} = ${r.sim.jaccard.toFixed(4)}`
+                      : `\\text{sim}_{\\cos} = ${r.sim.dot} \\div \\left(\\sqrt{${r.sim.sumA2}} \\times \\sqrt{${r.sim.sumB2}}\\right) = ${r.sim.cosine.toFixed(4)}`} />
+                  </div>
                   <div className="traffic-trial__result">
-                    <Tag color={metric === 'cosine' ? 'processing' : 'default'}>余弦 {(r.sim.cosine * 100).toFixed(1)}%</Tag>
-                    <Tag color={metric === 'weightedJaccard' ? 'processing' : 'default'}>加权 Jaccard {(r.sim.jaccard * 100).toFixed(1)}%</Tag>
+                    <Tag color={metric === 'cosine' ? 'processing' : 'default'}>余弦 {(r.sim.cosine * 100).toFixed(2)}%</Tag>
+                    <Tag color={metric === 'weightedJaccard' ? 'processing' : 'default'}>加权 Jaccard {(r.sim.jaccard * 100).toFixed(2)}%</Tag>
                   </div>
                 </div>
               ))}
             </div>
             <div className="traffic-trial__module">
               <div className="traffic-trial__module-title">③ 来源内同分决胜（当前：{tieLabel}）</div>
-              <p className="traffic-trial__note">直接匹配优先，协同仅补空位；不同来源的分数不混排。</p>
+              <p className="traffic-trial__note">直接匹配优先；协同按所选补充方式补缺口或占预留配额；不同来源的分数不混排。</p>
               <p className="traffic-trial__note">{tieDesc}</p>
               <div className="traffic-trial__result"><Tag color="processing">{coldStart ? `冷启动按 ${coldRule}，不用普通匹配得分。` : tieText}</Tag></div>
             </div>
@@ -471,7 +488,7 @@ function CollaborativeEvidence({ cf, user, minimum, merchants }: { cf: ReturnTyp
   const storeName = (id: string) => DEMO_MERCHANTS.find(m => m.id === id)?.name ?? id
   const tags = (items: TagScore[]) => items.filter(x => x.score > 0 && x.score >= minimum).map(x => `${x.label}:${x.score}`).join('、') || '无'
   return <div className="traffic-trial__rows" aria-label="协同计算过程">
-    <div className="traffic-trial__module-title">用户协同：标签找邻居，再推荐其成交店</div>
+    <div className="traffic-trial__module-title">用户协同：标签找邻居，再推荐其成交店（邻居上限 K = 20，固定口径）</div>
     <p>当前用户入选标签（≥ {minimum} 分）：{tags(user)}</p>
     {cf.neighbors.map(x => <div className="traffic-trial__row" key={x.n.id}>
       <strong>{x.n.id}</strong><span>标签：{tags(x.n.tags)}</span>
@@ -479,10 +496,10 @@ function CollaborativeEvidence({ cf, user, minimum, merchants }: { cf: ReturnTyp
       <span>有效成交：{[...new Set(x.n.purchased)].map(storeName).join('、') || '无'}</span>
     </div>)}
     {cf.neighbors.length === 0 && <p>无有效邻居，协同返回空，不随机推荐。</p>}
-    <div className="traffic-trial__formula">Σ邻居相似度 = {cf.denom.toFixed(4)}</div>
+    <div className="traffic-trial__formula"><TrafficMath display={false} latex={`\\sum_{v \\in N(u)} \\mathrm{sim}(u,v) = ${cf.denom.toFixed(4)}`} /></div>
     {cf.scores.map(s => <div className="traffic-trial__row" key={s.store}>
       <strong>{storeName(s.store)}</strong><span>支持邻居 {s.support} 人</span>
-      <span>CF = {(s.cf * cf.denom).toFixed(4)} ÷ {cf.denom.toFixed(4)} = {(s.cf * 100).toFixed(2)}%</span>
+      <span><TrafficMath display={false} latex={`\\mathrm{CF}(u,m) = ${(s.cf * cf.denom).toFixed(4)} \\div ${cf.denom.toFixed(4)} = ${s.cf.toFixed(4)}`} />（{(s.cf * 100).toFixed(2)}%）</span>
       {/* 用户不投流、只有商家投流：邻居成交店须已购本广告才可被推荐，否则仅作行为输入。 */}
       <Tag color={merchants.some(m => m.id === s.store && m.paid === true) ? 'success' : 'error'}>
         {merchants.some(m => m.id === s.store && m.paid === true) ? '投流·可推荐' : '非投流·不推荐'}
@@ -576,10 +593,13 @@ export function RankTrial({ values, prefix }: { values: Partial<TrafficAlgorithm
   const preset = values[rankField(prefix, 'Preset')] ?? 'matchFirst'
   const factors = values[rankField(prefix, 'Factors')] ?? []
   const invalidSample = [a, b].some(row => row.total <= 0 || row.remaining < 0 || row.remaining > row.total)
-  const na = normalizeRank(a, maxDistance)
-  const nb = normalizeRank(b, maxDistance)
+  // 热度归一尺度取两商家中的较大值；两者都为 0 时 x̂_heat 记 0，与试算数学层口径一致。
+  const maxTagHeat = Math.max(a.tagHeat ?? 0, b.tagHeat ?? 0)
+  const na = normalizeRank(a, maxDistance, maxTagHeat)
+  const nb = normalizeRank(b, maxDistance, maxTagHeat)
   const sa = rankScore(preset, factors, na)
   const sb = rankScore(preset, factors, nb)
+  const specId: FormulaId = preset === 'matchFirst' ? 'scoreMatchFirst' : preset === 'consumeFirst' ? 'scoreConsumeFirst' : 'scoreCustom'
   const name = prefix === 'rank' ? t('recommend.trafficCfg.slotRank', { defaultValue: '坑位排序' }) : t('recommend.trafficCfg.indepPriority', { defaultValue: '独立优先级' })
   const row = (label: string, raw: RankRaw, set: (v: RankRaw) => void, n: RankNorms, s: number | null) => (
     <div className="traffic-trial__row">
@@ -589,7 +609,8 @@ export function RankTrial({ values, prefix }: { values: Partial<TrafficAlgorithm
       <Num label="总曝光次数" value={raw.total} onChange={v => set({ ...raw, total: v })} min={1} max={1000000} />
       <Num label={t('recommend.trafficCfg.trial.t34', { defaultValue: '质量分' })} value={raw.quality} onChange={v => set({ ...raw, quality: v })} min={0} max={5} step={0.5} />
       <Num label={t('recommend.trafficCfg.trial.t35', { defaultValue: '距离' })} value={raw.distance} onChange={v => set({ ...raw, distance: v })} min={0} max={50} unit={t(trafficUnitKey('km'), { defaultValue: 'km' })} />
-      <span>归一：匹配{n.match.toFixed(2)} 剩余比例{n.traffic.toFixed(2)} 质量{n.quality.toFixed(2)} 距离{n.distance.toFixed(2)} → 排序值 {s?.toFixed(4) ?? '请配置有效因子'}</span>
+      <Num label="匹配标签热度 H" value={raw.tagHeat ?? 0} onChange={v => set({ ...raw, tagHeat: v })} min={0} max={1000000} />
+      <span>x̂_match {n.match.toFixed(4)} · x̂_traffic {n.traffic.toFixed(4)} · x̂_quality {n.quality.toFixed(4)} · x̂_distance {n.distance.toFixed(4)} · x̂_heat {n.tagHeat.toFixed(4)} → S {s?.toFixed(4) ?? '请配置有效因子'}</span>
     </div>
   )
   return (
@@ -604,6 +625,10 @@ export function RankTrial({ values, prefix }: { values: Partial<TrafficAlgorithm
           {row('商家 A', a, setA, na, sa)}
           {row('商家 B', b, setB, nb, sb)}
         </div>
+        <DocFormulaBlock specId={specId} />
+        <DocFormulaBlock specId="rankMatch" showExample={false} />
+        <DocFormulaBlock specId="rankTrafficQuality" showExample={false} />
+        <DocFormulaBlock specId="rankDistanceHeat" showExample={false} />
         <div className="traffic-trial__result">
           <Tag color="processing">{invalidSample ? '剩余次数必须在 0 与总次数之间' : sa === null || sb === null ? '请先选择有效排序因子' : sa === sb ? (tieBreakOrder(a, b, values[rankField(prefix, 'TieBreak')] ?? 'quality', 'moreFirst') < 0 ? '同分决胜：A 先' : tieBreakOrder(a, b, values[rankField(prefix, 'TieBreak')] ?? 'quality', 'moreFirst') > 0 ? '同分决胜：B 先' : '仍同分，未模拟随机') : sa > sb ? 'A 先展示' : 'B 先展示'}</Tag>
         </div>

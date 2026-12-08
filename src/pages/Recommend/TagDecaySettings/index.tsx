@@ -17,13 +17,15 @@ import {
   TAG_DECAY_CHANNELS, TAG_DECAY_FIELDS, TAG_DECAY_FIELD_NAMES, decayFieldError, decayFieldKey, decayUnitKey,
   decayScopeLabel, isDecayScope, resolveTagDecayValues, resolveTagScoringValues, saveTagDecayScope, useTagDecayPolicy,
   TAG_SCORING_FIELDS, TAG_SCORING_FIELD_NAMES, scoringFieldError, scoringFieldKey,
-  type DecayField, type DecayScope, type TagDecayOverrides, type TagDecayPolicy, type TagDecayValues,
+  type DecayChannel, type DecayField, type DecayScope, type TagDecayOverrides, type TagDecayPolicy, type TagDecayValues,
   type ScoringField, type TagScoringValues, type TagScoringOverrides,
 } from './store'
 import './index.css'
 
 // 第一阶段统一入口和页面展示名；待界面确认后同步 i18n，保留现有路由与权限标识。
 const TAG_SCORING_TITLE = '標籤計分策略'
+/** 引用面标题：语义是「引用哪一条全局策略」，不展示版本号（业务侧不关心 Vx）。 */
+const TAG_SCORING_REFERENCE_TITLE = '標籤計分策略引用'
 
 /** 表单允许暂时清空输入，提交时按共享元数据重验；服务端仍独立重验。 */
 type ScoringDraft = Record<ScoringField, number | null>
@@ -150,15 +152,34 @@ function TagScoringRules({ scope, values, globalValues, disabled, changed, canTr
 }
 
 /** 算法只展示同一引用，不再提供私有衰减编辑器。 */
-export function TagDecayReference() {
+export function TagDecayReference({ channels }: { channels?: readonly DecayChannel[] }) {
   const { t } = useTranslation()
-  const { policy, loadState, error, reload } = useTagDecayPolicy()
+  const { policy, loadState, error, reason, reload } = useTagDecayPolicy()
   const [scope, setScope] = useState<DecayScope>('global')
-  if (loadState !== 'ready') return <div className="traffic-config__formula-row" role="status">
-    <span>{loadState === 'error' ? error : t('recommend.tagDecay.loading')}</span>
-    {loadState === 'error' && <Button type="link" disabled={false} onClick={() => void reload()}>{t('recommend.tagDecay.reload')}</Button>}
-  </div>
-  const v = resolveTagDecayValues(policy, scope)
+  const [attempts, setAttempts] = useState(0)
+  const [retrying, setRetrying] = useState(false)
+  const [lastAttemptAt, setLastAttemptAt] = useState<number | null>(null)
+  // 重试必须看得见：请求确实会重发，但失败被静默头吞掉、文案又与重试前完全一致，
+  // 且重试瞬间按钮会随 loadState 切到 loading 分支而消失，用户只会认为「点了没反应」。
+  const retry = async () => {
+    setAttempts(count => count + 1)
+    setLastAttemptAt(Date.now())
+    setRetrying(true)
+    try { await reload() } finally { setRetrying(false) }
+  }
+  if (loadState !== 'ready') {
+    const failed = loadState === 'error' || attempts > 0
+    return <div className="traffic-config__formula-row" role="status">
+      <span>{retrying ? '正在重新載入…' : error || t('recommend.tagDecay.loading')}</span>
+      {failed && <Button type="link" disabled={false} loading={retrying} onClick={() => void retry()}>{t('recommend.tagDecay.reload')}</Button>}
+      {attempts > 0 && <span className="traffic-config__formula-hint">已重試 {attempts} 次，最近嘗試 {lastAttemptAt ? new Date(lastAttemptAt).toLocaleTimeString() : '—'}</span>}
+      {!retrying && failed && reason && <span className="traffic-config__formula-hint">原因：{reason}</span>}
+    </div>
+  }
+  // 业务线只允许引用对应频道；存量记录指向不允许的频道时按全局预设展示，避免展示越权口径。
+  const allowed = channels ?? TAG_DECAY_CHANNELS.map(channel => channel.value)
+  const activeScope: DecayScope = scope === 'global' || allowed.includes(scope) ? scope : 'global'
+  const v = resolveTagDecayValues(policy, activeScope)
   // 闲置清理可关：拆成两个 key 而不是 i18next select，避免嵌套花括号在简中生成与工作台链路上出错。
   // key 一律写字面量：动态拼接的 key 不在 check:i18n 的引用解析射程内，会变成无人看守的缺口。
   const sideBody = (side: 'merchant' | 'user') => {
@@ -176,10 +197,11 @@ export function TagDecayReference() {
   }
   return <div className="traffic-config__formula-row" role="note" aria-label={t('recommend.tagDecay.referenceAria', { defaultValue: '全局標籤衰變規則引用' })}>
     {/* 只切换策略说明，不改变当前算法配置、绑定频道或已有试算的输入。 */}
-    <span>{t('recommend.tagDecay.referenceLabel', { revision: policy.revision })}</span>
-    <Select<DecayScope> className="tag-decay-reference__scope" aria-label={t('recommend.tagDecay.previewScopeAria')} disabled={false} value={scope}
-      options={[{ value: 'global', label: decayScopeLabel('global') }, ...TAG_DECAY_CHANNELS.map(channel => ({ value: channel.value, label: decayScopeLabel(channel.value) }))]} onChange={setScope} />
-    <HelpPopover title={t('recommend.tagDecay.referenceScopeTitle', { name: decayScopeLabel(scope) })} ariaLabel={t('recommend.tagDecay.referenceHelpAria')} content={[
+    <span>{TAG_SCORING_REFERENCE_TITLE}</span>
+    <Select<DecayScope> className="tag-decay-reference__scope" aria-label={t('recommend.tagDecay.previewScopeAria')} disabled={false} value={activeScope}
+      options={[{ value: 'global', label: decayScopeLabel('global') }, ...TAG_DECAY_CHANNELS.filter(channel => allowed.includes(channel.value)).map(channel => ({ value: channel.value, label: decayScopeLabel(channel.value) }))]} onChange={setScope} />
+    <HelpPopover title={t('recommend.tagDecay.referenceScopeTitle', { name: decayScopeLabel(activeScope) })} ariaLabel={t('recommend.tagDecay.referenceHelpAria')} content={[
+      ...(channels ? [{ label: '可引用範圍', body: '本業務線僅可引用對應頻道與全局預設。', tone: 'info' as const }] : []),
       { label: t('recommend.tagDecay.refSingleSourceTitle'), body: t('recommend.tagDecay.refSingleSource'), tone: 'info' },
       { label: t('recommend.tagDecay.sideMerchant', { defaultValue: '商家' }), body: sideBody('merchant'), tone: 'neutral' },
       { label: t('recommend.tagDecay.sideUser', { defaultValue: '用戶' }), body: sideBody('user'), tone: 'neutral' },

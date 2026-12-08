@@ -1,0 +1,149 @@
+/*
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ * 本文件属专有软件组成部分，未经著作权人书面许可不得使用、复制或再分发。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ * 公式排版对齐需求文档阅读页：KaTeX 渲染、公式正文用 --text-1、块级居中。
+ */
+
+/* 字号基准取文档阅读页公式容器 14.5px；KaTeX 根节点按自身 1.21em 放大，实际字形约 17.5px。 */
+.traffic-math {
+  color: var(--text-1);
+  font-size: 14.5px;
+  line-height: 1.85;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.traffic-math--display {
+  display: block;
+  margin: 8px 0;
+  text-align: center;
+}
+.traffic-math--inline {
+  display: inline-block;
+  vertical-align: middle;
+}
+.traffic-math .katex-display {
+  margin: 0;
+}
+
+.traffic-doc-formula {
+  display: grid;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.7;
+}
+/* 窄面板（问号弹层）下避免网格子项按内容最小宽度撑破容器；公式自身仍可横向滚动。 */
+.traffic-doc-formula > * {
+  min-width: 0;
+}
+.traffic-doc-formula__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.traffic-doc-formula__head strong {
+  color: var(--text-1);
+  font-size: 13px;
+}
+.traffic-doc-formula__origin {
+  padding: 1px 6px;
+  border: 1px solid var(--info-border);
+  border-radius: 3px;
+  background: var(--info-soft);
+  color: var(--info-deep);
+  font-size: 10px;
+}
+.traffic-doc-formula__symbols {
+  margin: 0;
+  border: 1px solid var(--border-3);
+  border-radius: 5px;
+}
+.traffic-doc-formula__symbols > div {
+  display: grid;
+  grid-template-columns: minmax(72px, 0.28fr) minmax(0, 1fr);
+  gap: 10px;
+  padding: 5px 8px;
+  background: var(--surface-3);
+}
+.traffic-doc-formula__symbols > div + div {
+  border-top: 1px solid var(--border-2);
+}
+.traffic-doc-formula__symbols dt {
+  color: var(--info-deep);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.traffic-doc-formula__symbols dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.traffic-doc-formula__conditions {
+  margin: 0;
+  padding-left: 18px;
+}
+.traffic-doc-formula__conditions li {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+.traffic-doc-formula__example {
+  padding: 8px 10px;
+  border: 1px solid var(--info-border);
+  border-radius: 5px;
+  background: var(--surface-sunken);
+}
+.traffic-doc-formula__example h5 {
+  margin: 0 0 6px;
+  color: var(--info-deep);
+  font-size: 12px;
+}
+.traffic-doc-formula__example p {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.traffic-doc-formula__example p > b,
+.traffic-doc-formula__result > b {
+  margin-right: 6px;
+  color: var(--text-1);
+}
+.traffic-doc-formula__example ol {
+  margin: 0 0 6px;
+  padding-left: 20px;
+}
+.traffic-doc-formula__example li {
+  margin: 3px 0;
+  overflow-wrap: anywhere;
+}
+.traffic-doc-formula__result {
+  margin: 0 !important;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--success-soft);
+  color: var(--success-deep);
+}
+.traffic-doc-formula__pending {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--warning-soft);
+  color: var(--warning-deep);
+  overflow-wrap: anywhere;
+}
+.traffic-doc-formula__pending > .anticon {
+  margin-right: 6px;
+}
+
+/* 规划中与「文档待修订」区分开：文档已定稿但实现未覆盖，用虚线描边而非告警底色。 */
+.traffic-doc-formula__planned {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px dashed var(--border-2);
+  border-radius: 4px;
+  background: var(--surface-3);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.traffic-doc-formula__planned > .anticon {
+  margin-right: 6px;
+}

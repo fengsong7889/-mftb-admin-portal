@@ -7,23 +7,22 @@
  * 本文件只保留页签外壳样式，全部使用语义令牌。
  */
 
+/* 页壳对齐「销售定价」：.content-area 标准留白 + 头部卡片与内容容器两层，宽度天然一致。 */
 .business-panorama.content-area {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  padding: 0;
+  padding: 20px 24px;
+  gap: 16px;
   overflow: hidden;
 }
 
+/* 头部卡片：独立一层，只放返回按钮与标题。 */
 .business-panorama__header {
   flex-shrink: 0;
-  padding: 16px 24px 0;
-  background: var(--surface-1);
-}
-
-.business-panorama__header-card {
   background: var(--surface-2);
+  border: 1px solid var(--border-3);
   border-radius: 12px;
   box-shadow: var(--card-outline);
   overflow: hidden;
@@ -34,7 +33,7 @@
   align-items: center;
   gap: 16px;
   flex-wrap: wrap;
-  padding: 16px 24px 12px;
+  padding: 16px 24px;
 }
 
 .business-panorama__divider {
@@ -58,10 +57,24 @@
 
 .business-panorama__tabs {
   padding: 0 24px;
+  flex-shrink: 0;
 }
 
 .business-panorama__tabs.ant-tabs {
   margin: 0;
+}
+
+/* 内容容器：页签 + 页签内容同属这一层，与头部卡片分层。 */
+.business-panorama__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-2);
+  border: 1px solid var(--border-3);
+  border-radius: 12px;
+  box-shadow: var(--card-outline);
+  overflow: hidden;
 }
 
 .business-panorama__view {
@@ -72,6 +85,13 @@
 
 .business-panorama__view--flow {
   overflow: hidden;
+}
+
+/* 架构图原稿自带 1760px 居中上限与 34px 内边距：宽屏两侧留白多、整体比返回栏窄。
+ * 页内取消上限，水平内边距对齐页签（24px）；不动原稿内部排版与其 sticky 返回顶部按钮。 */
+.business-panorama .ad-arch .shell {
+  max-width: none;
+  padding: 16px 24px 24px;
 }
 
 .algorithm-flow-embedded {
@@ -89,6 +109,7 @@
   }
 
   .business-panorama.content-area,
+  .business-panorama__body,
   .business-panorama__view {
     height: auto !important;
     overflow: visible !important;

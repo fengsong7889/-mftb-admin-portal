@@ -190,6 +190,21 @@
   padding: 2px 8px;
 }
 
+/* 投流配置页行内公式已隐藏：只留「公式与算例」提示、问号入口与试算按钮，不再铺公式文本。
+ * 旧 .traffic-config__formula-row 仍被标签计分策略页与相似推荐页使用，故不改其外观。 */
+.traffic-config__formula-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0 0 12px;
+}
+
+.traffic-config__formula-hint {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
 /* ── 冷启动排序维度：逐维度配置卡 ── */
 .traffic-dimensions-item {
   margin-bottom: 16px;

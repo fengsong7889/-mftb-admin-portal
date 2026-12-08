@@ -8,12 +8,16 @@ import HelpPopover, { type HelpSection } from '@/components/HelpPopover'
 import { CoverageTrial, SimilarityTrial, RankTrial, ClickRecTrial } from './trialCalc'
 import { TagDecayReference } from '../TagDecaySettings'
 import { getTrafficFieldError, isTrafficFieldActive, RANK_CUSTOM_DEFAULT_FACTORS, RANK_TIE_BREAK_OPTIONS, RANK_TIE_TO_FACTOR, deadTieBreaks, rankField, TRAFFIC_FIELDS, trafficFieldKey, trafficOptionKey, trafficUnitKey, V1_DIMENSIONS, type RankPrefix, type TrafficAlgorithmValues, type TrafficFieldName } from './config'
+import { DocFormulaBlock, TrafficMath } from './TrafficMath'
+import { FORMULA_SPECS, type FormulaId } from './trafficFormulaSpec'
 
 export interface TrafficSectionProps {
   values: Partial<TrafficAlgorithmValues>
   readOnly: boolean
   /** 共用排序规则的预设切换需回写权重，故透传 form；只读详情态不写。 */
   form?: FormInstance
+  /** 业务线：决定可引用的标签计分策略频道；缺省按外卖到家处理（不依赖路由，便于独立渲染）。 */
+  businessTab?: 'delivery' | 'groupBuy'
 }
 
 /** 字段保持挂载，功能关闭只隐藏并停止该字段校验，不丢失历史值。
@@ -116,9 +120,9 @@ function FixedStatsCard({ staleCustom }: { staleCustom: boolean }) {
   )
 }
 
-/** 行内只保留一条公式/结论，其余长说明收进问号弹层（HelpPopover 分层面板），提升可读性。 */
-function FormulaHelp({ formula, title, ariaLabel, sections, width, maxHeight, trial }: {
-  formula: ReactNode
+/** 行内不再渲染公式本体：公式、符号表与标准算例统一收进问号弹层（HelpPopover），试算按钮仍在同一行。
+ * 运营用户默认不面对公式，需要时点问号按需获取；试算弹窗内的推导不受此限制。 */
+function FormulaHelp({ title, ariaLabel, sections, width, maxHeight, trial }: {
   title: string
   ariaLabel: string
   sections: HelpSection[]
@@ -127,8 +131,8 @@ function FormulaHelp({ formula, title, ariaLabel, sections, width, maxHeight, tr
   trial?: ReactNode
 }) {
   return (
-    <div className="traffic-config__formula-row">
-      <code className="traffic-config__formula">{formula}</code>
+    <div className="traffic-config__formula-actions">
+      <span className="traffic-config__formula-hint">公式与算例</span>
       <HelpPopover title={title} content={sections} ariaLabel={ariaLabel} width={width} maxHeight={maxHeight} />
       {trial}
     </div>
@@ -138,7 +142,8 @@ function FormulaHelp({ formula, title, ariaLabel, sections, width, maxHeight, tr
 export function MatchingSection(props: TrafficSectionProps) {
   const { t } = useTranslation()
   const staleCustom = props.values.merchantKeywordStatsMode === 'custom' || props.values.userKeywordStatsMode === 'custom'
-  const metric = props.values.similarityMetric ?? 'cosine'
+  // 业务线决定可引用的标签计分策略频道：外卖到家＝美食外卖＋超市百货；团购到店＝团购到店。
+  const decayChannels = props.businessTab === 'groupBuy' ? ([3] as const) : ([1, 2] as const)
   // 多子标题模块：整体缩进形成「模块 > 子块 > 参数」层级（同相似推荐引擎页口径）。
   return (
     <div className="traffic-section--tree">
@@ -158,17 +163,18 @@ export function MatchingSection(props: TrafficSectionProps) {
           : '关闭时不额外限制覆盖比例，但直接标签匹配仍须至少命中一个双方达标的有效标签。'}</p>
       </FieldGroup>
       <FormulaHelp
-        formula="覆盖率 = 商家覆盖的偏好标签数 ÷ 用户偏好标签总数"
         title="现有覆盖率口径"
         ariaLabel="覆盖率口径说明"
         trial={<CoverageTrial values={props.values} />}
         sections={[
           { label: '计入条件', body: '用户侧标签得分达用户门槛、商家侧达商家门槛，才计入覆盖（两侧门槛独立配置）。', tone: 'info' },
-          { label: '口径含义', body: '分母＝用户全部达标偏好标签数（不截断）；该比例是数量覆盖，不代表兴趣强弱。\n例：用户鸡翅 100 分、沙拉 12 分（均达门槛），两家各只覆盖一种，覆盖率同为 50%。', tone: 'neutral' },
+          { label: '口径含义', body: '分母＝用户全部达标偏好标签数 |B|（不截断）；该比例是数量覆盖，不代表兴趣强弱。\n例：用户鸡翅 100 分、沙拉 12 分（均达门槛），两家各只覆盖一种，覆盖率同为 50%。', tone: 'neutral' },
           { label: '准入与排序', body: '「启用最低覆盖比例」开关控制是否过滤；关闭时仍须至少一个共同达标标签。即使只覆盖较少标签，专营商家仍可能高度相关，不能把 30% 当作统一最优值。匹配分使用完整标签向量计算的相似度。', tone: 'info' },
-          { label: '与 Jaccard 区别', body: '覆盖率＝交集 ÷ 用户偏好集（召回视角，不罚商家多余标签）；Jaccard＝交集 ÷ 并集（对称视角，罚双方不重合）。同属集合重叠族但分母不同、语义不同，故覆盖率不作排序分。', tone: 'neutral' },
+          { label: '与加权 Jaccard 区别', body: 'coverage＝|A ∩ B| ÷ |B| × 100（召回视角，不罚商家多余标签）；sim_wJ＝Σ min ÷ Σ max（按有效分加权的对称视角，罚双方不重合）。同属集合重叠族但分母不同、语义不同，故 coverage 不作排序分。', tone: 'neutral' },
+          { label: '零分母', body: '|B| = 0 时不做除法，coverage 记 0 并转冷启动。', tone: 'warn' },
           { label: '遍历口径', body: '覆盖率与相似度在同一次全量遍历中算出，不提前终止：门槛只做准入过滤，计分遍历全部参与标签，保证不同商家的排序分可比。', tone: 'info' },
-          { label: '召回通道', body: '直接标签匹配为主路；启用用户协同后，仅在直接候选不足时补充邻居成交过的合格投流商家。两路独立准入、不相加分数；覆盖率只约束直接匹配。', tone: 'neutral' }
+          { label: '召回通道', body: '直接标签匹配为主路；启用用户协同后，按所选补充方式补充邻居成交过的合格投流商家。两路独立准入、不相加分数；覆盖率只约束直接匹配。', tone: 'neutral' },
+          { label: '文档公式与标准算例', body: <DocFormulaBlock specId="coverage" />, tone: 'neutral' }
         ]}
       />
       <FieldGroup
@@ -181,49 +187,64 @@ export function MatchingSection(props: TrafficSectionProps) {
           content={[
             { label: '作用对象', body: '相似度首先是「直接匹配」的打分：当前用户 × 候选商家 的标签向量相似度，匹配优先预设即按它排序。它同时被用户协同复用于找 用户×用户 邻居；但协同的商家得分是 CF 投票、不是相似度本身。故本配置属于直接匹配主路，而非仅服务协同。', tone: 'info' },
             { label: '两种算法可独立对照', body: '每条投流算法配置可选择余弦或加权 Jaccard，再由不同瀑布流引用。比较效果时保持其他筛选、时段与排序条件一致。同一公式不保证不同场景的分数分布一致，门槛需要分别验证。', tone: 'info' },
-            { label: '余弦相似度', body: '两侧各自按门槛筛选，以标签并集对齐，缺失一侧补 0。分值点积除以完整向量模长，比较偏好分布；不能只保留共同标签计算分母。', tone: 'neutral' },
-            { label: '加权 Jaccard', body: '完整向量的 Σmin ÷ Σmax，权重使用各侧有效分。它对绝对量级敏感；与余弦得分不同是正常的，不能直接复用同一个阈值。两种算法均保留供业务对照。', tone: 'neutral' },
+            { label: '余弦相似度（sim_cos）', body: '两侧各自按门槛筛选，以标签并集对齐，缺失一侧补 0。分值点积除以完整向量模长，比较偏好分布；不能只保留共同标签计算分母。', tone: 'neutral' },
+            { label: '加权 Jaccard（sim_wJ）', body: '完整向量的 Σ min(a_i,b_i) ÷ Σ max(a_i,b_i)，权重使用各侧有效分；完整公式与标准算例见「相似度算法与口径」。它对绝对量级敏感；与余弦得分不同是正常的，不能直接复用同一个阈值。两种算法均保留供业务对照。', tone: 'neutral' },
           ]}
         />}
       >
         <Fields compact {...props} names={['similarityMetric']} />
       </FieldGroup>
       <FormulaHelp
-        formula={SIMILARITY_FORMULA[metric]}
         title="相似度算法与口径"
         ariaLabel="相似度算法说明"
         trial={<SimilarityTrial values={props.values} />}
         sections={[
           { label: '计算口径', body: '双方独立筛出有效标签，统一标签 ID，按并集构造向量；未达到本侧门槛或没有该标签时该侧记 0。交集只用于计算覆盖数量，分母不删除单侧标签。', tone: 'warn' },
+          { label: '零分母', body: '分母为 0 时相似度记 0，不编造分值。', tone: 'warn' },
           { label: '适用范围', body: '兴趣匹配比较当前用户与候选商家，覆盖率过滤可关闭；点击后商家相似比较被点击商家与候选商家，使用独立相似度门槛。同类目属于补充规则，不编造相似度。', tone: 'info' },
+          { label: '文档公式与标准算例 · 余弦相似度', body: <DocFormulaBlock specId="cosine" />, tone: 'neutral' },
+          { label: '文档公式与标准算例 · 加权 Jaccard', body: <DocFormulaBlock specId="jaccard" />, tone: 'neutral' },
+          { label: '达标标签集合', body: <DocFormulaBlock specId="tagSets" showExample={false} />, tone: 'neutral' },
         ]}
       />
       <FormulaHelp
-        formula="向量维度 = 用户达标标签 ∪ 商家达标标签，缺失侧 = 0"
         title="标签选取规则"
         ariaLabel="标签选取规则说明"
         width={560}
         sections={[
+          { label: '向量维度', body: '向量维度 = A ∪ B（两侧达标集合的并集）；单侧缺失或未达本侧门槛的维度该侧记 0，已被门槛过滤的标签不进入维度。', tone: 'info' },
           { label: '不截断', body: '双方凡达偏好门槛的标签全部参与匹配与覆盖率，不按分数截取前 N 个——排名第 6~10 但与对方重合的标签同样计入，避免高分截断漏配。', tone: 'info' },
           { label: '标签一致性', body: '正式数据按标准标签 ID 对齐。试算使用标签名代替 ID，空名称不参与，同名重复行合并取最高分，不重复累加分值或覆盖数量。', tone: 'neutral' },
         ]}
       />
-      <p className="traffic-config__hint">管線：准入門檻篩有效標籤 → 覆蓋比例（可選）作直接匹配准入 → 相似度即直接匹配的排序分（匹配優先預設按它排序）→ 排序规则（匹配路径）取前 N。覆蓋率只作准入、不作排序分。</p>
+      <p className="traffic-config__hint">管線：准入門檻篩有效標籤 → 覆蓋比例（可選）作直接匹配准入 → 相似度即直接匹配的排序分（匹配優先預設按它排序）→ 排序规则（匹配路径）取前 L。覆蓋率只作准入、不作排序分。</p>
       <h4 className="traffic-config__subtitle">③ 用戶協同補充（可選・補缺口或探索配額）</h4>
       <FieldGroup caption={t('recommend.trafficCfg.cap.c20', { defaultValue: '用户协同补充（普通投流）' })} help={<HelpPopover
         title="普通投流协同补充" ariaLabel="普通投流协同补充说明"
         content={[
-          { label: '何时启用', body: '直接兴趣匹配不足以填满本轮投流坑位时，才用相似用户的有效成交商家补充。直接匹配已足够时不额外插入；关闭点击后相似推荐不影响此开关。', tone: 'info' },
+          { label: '何时启用', body: '「不足时补充」：直接候选填不满本轮投流坑位时才用相似用户的有效成交商家补充，直接匹配已足够时不额外插入。「按比例预留」：即使直接匹配充足，也先给协同预留 Q 个坑位。关闭点击后相似推荐不影响此开关。', tone: 'info' },
           { label: '只推荐投流商家', body: '通过用户标签找邻居，再计算其成交店的 CF 得分；最终只保留已购本广告、余量充足且业务可用的商家。协同与直接匹配按商家 ID 去重。', tone: 'warn' },
           { label: '独立准入', body: '协同不要求候选商家与当前用户直接命中标签，也不套用最低覆盖比例；否则无法扩展兴趣。无有效用户标签时不计算协同，仍走冷启动。', tone: 'neutral' },
-          { label: '数量与排序', body: '展示数量由本轮属于本投流广告的坑位决定，不套用点击后两家上限。不足时补充：直接匹配优先、协同只补缺口（50 位直接 30 家→协同补 20）。按比例预留：协同先占坑位×比例（向下取整，50×10%=5），即使直接匹配充足也预留；任一路不足名额回补另一路。各来源内按投流坑位排序，协同匹配分=CF，不与直接相似度混排。', tone: 'info' },
+          { label: '数量与排序', body: '展示数量由本轮属于本投流广告的坑位数 L 决定，不套用点击后两家上限。不足时补充：直接匹配优先、协同只补缺口（50 位直接 30 家→协同补 20）。按比例预留：Q = ⌊L × r ÷ 100⌋，协同先占 Q 个坑位（50×10%=5），即使直接匹配充足也预留；任一路不足名额回补另一路。各来源内按投流坑位排序，协同匹配分=CF，不与直接相似度混排。', tone: 'info' },
           { label: '比例取整', body: '向下取整：本广告 3 位×10%=0.3→该批不预留协同；若要长期接近 10%，需执行层跨批次累计余数（本轮未实现）。比例分母是本广告坑位，不是瀑布流总位置。', tone: 'warn' },
           { label: '与直接匹配的算法关系', body: '两路共用同一「相似度算法」度量用户侧相似：直接匹配算 用户×商家 标签相似度；协同先用该度量找 用户×用户 邻居，再按邻居有效成交加权投票得 CF 分（CF 分不是余弦/Jaccard 本身）。故协同门槛（邻居相似度）与直接覆盖比例独立标定，不能混用同一阈值。', tone: 'info' },
           { label: '实用性边界', body: '直接标签匹配只要有订单历史即可用，是可靠主路；协同依赖足够多的相似邻居成交重叠，数据稀疏时返回很少甚至为空——不足时补充会自然退化为纯直接匹配，不硬凑；按比例预留在协同为空时把名额回补直接匹配。', tone: 'warn' },
           { label: '数据边界', body: '仅在同一区域/餐段内补充，不越过履约与频控限制。仍不足交既有补齐规则及自然层处理。本轮为配置与匿名本地试算，真实消费者数据未接入。', tone: 'neutral' },
+          { label: '文档公式与标准算例 · 协同得分与配额', body: <><DocFormulaBlock specId="cf" /><DocFormulaBlock specId="quota" /></>, tone: 'neutral' },
         ]}
       />}>
         <Fields compact {...props} names={['matchingUserSimilarEnabled', 'matchingUserSimilarThreshold', 'matchingUserSimilarMode', 'matchingUserSimilarRatio']} />
+        <div className="traffic-config__fixed-stats" role="note" aria-label="协同邻居数量上限固定口径">
+          <div className="traffic-config__fixed-stats-item">
+            <span>协同邻居数量上限 K
+              <HelpPopover title="邻居数量上限 K" ariaLabel="邻居数量上限说明" width={460} content={[
+                { label: '当前口径', body: '固定取相似度达标且最高的前 20 名邻居（按消费者 ID 去重、排除本人）参与 CF 投票。', tone: 'info' },
+              ]} />
+            </span>
+            <strong>20 <LockOutlined aria-hidden /> 固定口径</strong>
+          </div>
+          <p>协同邻居取前 20 名（K 固定，暂不可配置）；开发实现时需与执行侧口径对齐。</p>
+        </div>
         <p className="traffic-config__hint">{props.values.matchingUserSimilarEnabled
           ? (props.values.matchingUserSimilarMode === 'ratio'
             ? `按比例预留＝探索配额：即使直接匹配充足，也先给协同留「本广告坑位 × ${props.values.matchingUserSimilarRatio ?? 10}%」（向下取整；坑位少时取整为 0 即不预留），其余给直接匹配；任一路不足名额回补另一路。`
@@ -234,7 +255,7 @@ export function MatchingSection(props: TrafficSectionProps) {
       <div hidden>
         <Fields compact {...props} names={['merchantExposureStrategy', 'maxUserTags', 'explorationSlots', 'merchantRetainedTagCount', 'userRetainedTagCount', 'qualityFilterEnabled']} />
       </div>
-      <TagDecayReference />
+      <TagDecayReference channels={decayChannels} />
       {/* 新标签加速一期退役：保持挂载透传存量，历史值不丢。 */}
       <div hidden>
         <Fields {...props} names={['newTagBoostMultiplier', 'maxBoostTagCount']} />
@@ -368,19 +389,13 @@ export function FieldGroup({ caption, help, children }: { caption: string; help?
   )
 }
 
-/** 相似度公式（按所选算法行内展示一条，其余收进问号弹层）。aᵢ/bᵢ 为标签 i 在商家/用户的有效分。 */
-const SIMILARITY_FORMULA: Record<string, string> = {
-  cosine: 'sim(A,B) = Σ(aᵢ·bᵢ) ÷ (√Σaᵢ² × √Σbᵢ²)',
-  weightedJaccard: 'sim(A,B) = Σ min(aᵢ,bᵢ) ÷ Σ max(aᵢ,bᵢ)',
-}
-
-/** 排序因子元数据：展示色 + 归一口径。勾选式参与（等权相加），不再手填权重。 */
+/** 排序因子元数据：展示色 + 归一口径。勾选式参与（等权平均），不再手填权重。 */
 const RANK_FACTORS: { value: string; label: string; color: string; norm: string }[] = [
-  { value: 'match', label: '匹配分', color: 'var(--brand)', norm: '相关性轴：用户偏好与商家标签分布的对齐度（相似度 sim，余弦对绝对量级不敏感）；直接匹配/商家相似用 sim、协同用 CF、同类目记 0、冷启动用独立维度综合分' },
-  { value: 'traffic', label: '剩余比例', color: 'var(--info)', norm: '自定义因子使用剩余曝光次数 ÷ 总曝光次数；消耗优先预设直接比较剩余曝光次数，不使用比例，也不受冷启动方向影响' },
-  { value: 'quality', label: '质量分', color: 'var(--success)', norm: '商家质量分 ÷ 5' },
-  { value: 'distance', label: '距离', color: 'var(--purple)', norm: '1 − min(直线距离 ÷ 最大直线距离, 1)' },
-  { value: 'tagHeat', label: '匹配标签热度', color: 'var(--warning)', norm: '供给强度轴：商家在「已命中交集标签」上的有效分之和 ÷ 候选最大值（0~1），答“对味的标签里谁卖得更强”（牛肉面 A=2000 优于 B=1210）；与匹配分不同轴、不重复计分，仅在匹配达标者内部起次级排序作用' },
+  { value: 'match', label: '匹配分', color: 'var(--brand)', norm: 'x̂_match = min(1, max(0, sim))：相关性轴，用户偏好与商家标签分布的对齐度（sim 为 sim_cos 或 sim_wJ，余弦对绝对量级不敏感）；直接匹配/商家相似用 sim、协同用 CF、同类目记 0、冷启动用独立维度综合分' },
+  { value: 'traffic', label: '剩余比例', color: 'var(--info)', norm: 'x̂_traffic = R ÷ T（T > 0）：自定义因子使用剩余曝光次数 ÷ 总曝光次数；消耗优先预设直接比较剩余曝光次数 R，不使用比例，也不受冷启动方向影响' },
+  { value: 'quality', label: '质量分', color: 'var(--success)', norm: 'x̂_quality = q ÷ 5' },
+  { value: 'distance', label: '距离', color: 'var(--purple)', norm: 'x̂_distance = 1 − min(1, d ÷ d_max)' },
+  { value: 'tagHeat', label: '匹配标签热度', color: 'var(--warning)', norm: 'x̂_heat = H ÷ H_max：供给强度轴，H 为商家在「已命中交集标签」上的有效分之和，H_max 为候选最大值（0~1），答“对味的标签里谁卖得更强”（牛肉面 A=2000 优于 B=1210）；与匹配分不同轴、不重复计分，仅在匹配达标者内部起次级排序作用' },
 ]
 
 /** 读当前所选因子（预设/自定义都已归一写入 Factors 字段）。 */
@@ -411,12 +426,10 @@ function RankingRule(props: TrafficSectionProps & { prefix: RankPrefix; caption:
     const cur = props.values[tieField]
     if (cur && !allowed.some(o => o.value === cur)) props.form?.setFieldsValue({ [tieField]: allowed[0]?.value ?? 'random' })
   }, [tieOptions, tieField, props.form, props.values])
-  const formula = preset === 'matchFirst' ? 'score = 标签匹配得分（商家×用户标签重叠）'
-    : preset === 'consumeFirst' ? 'score = 流量包剩余量（匹配达标者内）'
-    : 'score = Σ(所选因子归一分) ÷ 所选因子数'
+  const formulaSpecId: FormulaId = preset === 'matchFirst' ? 'scoreMatchFirst' : preset === 'consumeFirst' ? 'scoreConsumeFirst' : 'scoreCustom'
   const desc = preset === 'matchFirst' ? '匹配优先＝按商家与用户的标签匹配得分从高到低排序；同分走「同分决胜」。'
     : preset === 'consumeFirst' ? '消耗优先＝在匹配达标的商家中，按流量包剩余量从多到少排序；同分走「同分决胜」（不含按流量包方向）。'
-    : '自定义因子＝所选因子归一后等权相加，剩余比例不等于剩余次数；综合分高者优先。'
+    : '自定义因子＝所选因子归一后等权平均，剩余比例不等于剩余次数；综合分高者优先。'
   return (
     <FieldGroup
       caption={caption}
@@ -426,12 +439,15 @@ function RankingRule(props: TrafficSectionProps & { prefix: RankPrefix; caption:
         width={560}
         maxHeight={420}
         content={[
-          { label: '打分公式', body: `${formula}。分数高者先占坑位。`, tone: 'info' },
+          { label: '打分公式', body: <><TrafficMath latex={FORMULA_SPECS[formulaSpecId].latex} display={false} />。分数高者先占坑位。</>, tone: 'info' },
           { label: '预设口径', body: '匹配优先＝按标签匹配得分排序；消耗优先＝匹配达标者内按流量包剩余量排序（余量相同再走同分决胜，不用「按流量包方向」）。', tone: 'neutral' },
-          { label: '自定义组合与取舍', body: '勾选的因子先各自归一到 0~1 再等权相加，比的是综合分而非单科最高。例：A 匹配 0.9/质量 0.4 → 0.65；B 匹配 0.3/质量 0.9 → 0.60 → A 先。若某因子是硬要求（如质量必须≥3.5），请用门槛过滤而非排序因子。', tone: 'warn' },
+          { label: '自定义组合与取舍', body: '勾选的因子先各自归一到 0~1 再等权平均，比的是综合分而非单科最高。例：甲 匹配 0.9/质量 0.4 → 0.65；乙 匹配 0.3/质量 0.9 → 0.60 → 甲 先。质量分不再作为硬准入；需要优先时用排序因子或冷启动软优选。', tone: 'warn' },
           { label: '匹配分 vs 匹配标签热度', body: '两轴不重复：匹配分＝相关性（分布对齐，余弦对量级不敏感），答“是否对味”；匹配标签热度＝供给强度（已命中标签上商家有效分总量），答“对味里谁卖得更强”。热度只统计已命中标签，故只在匹配达标者内部起作用，是次级排序信号而非准入。用余弦时热度补量级、互补不重复；用加权 Jaccard（本身含量级）时热度与其部分相关，属可选增强。', tone: 'info' },
-          { label: '因子与决胜的关系', body: isCustom ? '自定义：主分＝勾选因子等权归一和；同分决胜仅能从勾选因子或随机/热度中选，是「主排序→次级打破平局」串联，不引入未勾选因子；仅勾单因子时该同轴决胜项也被剔除（主分同分即该因子同分）。' : '预设：主分＝单轴（匹配/余量）；同分决胜为独立次级准则，可用主排序未用的维度打破平局；但与主排序同轴的选项被剔除（匹配优先无「匹配分高者优先」、消耗优先无「剩余曝光次数多者优先」），同分后再比同轴永远打不平。', tone: 'warn' },
+          { label: '因子与决胜的关系', body: isCustom ? '自定义：主分＝勾选因子归一值的等权平均；同分决胜仅能从勾选因子或随机/热度中选，是「主排序→次级打破平局」串联，不引入未勾选因子；仅勾单因子时该同轴决胜项也被剔除（主分同分即该因子同分）。' : '预设：主分＝单轴（匹配/余量）；同分决胜为独立次级准则，可用主排序未用的维度打破平局；但与主排序同轴的选项被剔除（匹配优先无「匹配分高者优先」、消耗优先无「剩余曝光次数多者优先」），同分后再比同轴永远打不平。', tone: 'warn' },
           { label: '因子归一（0~1）', body: RANK_FACTORS.map(f => `${f.label}：${f.norm}`).join('\n'), tone: 'neutral' },
+          { label: '文档公式与标准算例 · 因子归一', body: <><DocFormulaBlock specId="rankMatch" showExample={false} /><DocFormulaBlock specId="rankTrafficQuality" showExample={false} /><DocFormulaBlock specId="rankDistanceHeat" showExample={false} /></>, tone: 'neutral' },
+          { label: '文档公式与标准算例 · 当前策略', body: <DocFormulaBlock specId={formulaSpecId} />, tone: 'neutral' },
+          { label: '规划中（未实现）', body: '「剩余少优先」方向下同分决胜按剩余次数少者优先反转、决胜仍同分时按商家 ID 确定性兜底均未实现；当前决胜方向恒按多者优先，仍同分时随机探索（本地试算按输入顺序展示，不模拟随机）。', tone: 'warn' },
           { label: '同分决胜与坑位填充', body: scenario, tone: 'warn' },
           { label: '与频控分工', body: '排序决定「谁先展示」，频控决定「同商家能否再展示」；二者串联，候选全部达去重上限时由自然流量补位。', tone: 'neutral' },
           ...(extraHelp ?? []),
@@ -456,9 +472,8 @@ function RankingRule(props: TrafficSectionProps & { prefix: RankPrefix; caption:
       </div>
       <Fields compact {...props} names={[tieField]} optionsFor={n => (n === tieField ? tieOptions : undefined)} />
       <p className="traffic-config__hint">{isCustom ? '自定义模式：同分决胜只能从已勾选因子（或随机探索）中选择，未勾选的因子不会进入决胜，避免「没勾质量却能按质量决胜」的歧义；仅勾单因子时该同轴决胜项同样剔除。' : '预设模式：无因子勾选，同分决胜是独立于主排序的次级准则，用主排序未用的维度打破平局；与主排序同轴的选项已剔除（如匹配优先无「匹配分高者优先」——同分已意味着匹配分相等，再比匹配分永远打不平）。'}</p>
-      <p className="traffic-config__hint">管線：准入門檻 → 覆蓋比例（可選准入）→ 匹配分（相似度＝相關性，主排序）→ 可選因子（熱度/餘量/質量/距離）等權綜合 → 坑位取前 N。匹配分不是「重疊標籤得分之和」（那是熱度/覆蓋的口徑）；熱度只在匹配達標者內部比「誰賣得更強」。</p>
+      <p className="traffic-config__hint">管線：准入門檻 → 覆蓋比例（可選准入）→ 匹配分（相似度＝相關性，主排序）→ 可選因子（熱度/餘量/質量/距離）等權平均 → 坑位取前 L。匹配分不是「重疊標籤得分之和」（那是熱度/覆蓋的口徑）；熱度只在匹配達標者內部比「誰賣得更強」。</p>
       <FormulaHelp
-        formula={formula}
         title={`${caption}公式`}
         ariaLabel={`${caption}公式说明`}
         trial={<RankTrial values={props.values} prefix={prefix} />}
@@ -563,7 +578,7 @@ export function RankingSection(props: TrafficSectionProps) {
         {...props}
         prefix="rank"
         caption={t('recommend.trafficCfg.cap.c9', { defaultValue: '坑位内打分与填充' })}
-        scenario="同分按「同分决胜」配置打破平局；打分覆盖全部已购本广告的商家（不截断），瀑布流按其坑位数取前 N 家展示（如 50 坑取前 50）；刷新靠同商家频控在全量候选内自然轮转，候选全部达频控上限时由瀑布流自然流兜底。"
+        scenario="同分按「同分决胜」配置打破平局；打分覆盖全部已购本广告的商家（不截断），瀑布流按其坑位数 L 取前 L 家展示（如 50 坑取前 50）；刷新靠同商家频控在全量候选内自然轮转，候选全部达频控上限时由瀑布流自然流兜底。"
         extraHelp={[
           { label: '作用边界', body: '本模块只影响本广告坑位内的商家顺序；整条瀑布流的坑位编排（含其他广告类型与自然流量兜底）由瀑布流策略统一决定。', tone: 'info' },
           { label: '预算与消耗', body: '投流预算即商家流量包购买量，按购买量消耗、由执行服务扣量护栏防超耗；本模块不另设日预算/出价/计费模式。', tone: 'warn' },
@@ -571,7 +586,7 @@ export function RankingSection(props: TrafficSectionProps) {
       />
       <h4 className="traffic-config__subtitle">② 冷启动排序（用户 0 标签 / 商家 0 标签）</h4>
       <ColdStartRankingBranch {...props} />
-      <p className="traffic-config__hint">先满足“基础与可用性”的通用准入条件，再计算排序分；质量门槛与质量排序因子分别控制“能否进入”和“先后顺序”。</p>
+      <p className="traffic-config__hint">先满足“基础与可用性”的通用准入条件，再计算排序分；质量分不作硬准入，只在排序因子或冷启动软优选中影响先后顺序。</p>
       {/* 权重数值/候选池上限已退役：保持挂载透传存量，历史值不丢。 */}
       <div hidden>
         <Fields compact {...props} names={['rankWeightMatch', 'rankWeightTraffic', 'rankWeightQuality', 'rankWeightDistance', 'rankPoolSize']} />
@@ -588,7 +603,7 @@ function ColdStartRankingBranch(props: TrafficSectionProps) {
   const qualityOnly = dims.length === 1 && dims[0] === 'qualityScore'
   return (
     <>
-      <p className="traffic-config__hint">用户冷启动：用户没有达到最低分的偏好标签时，在召回范围内对全部已购商家（无论有无标签）按下列维度综合分排序；仍需符合配送、商品可购买与通用质量门槛。</p>
+      <p className="traffic-config__hint">用户冷启动：用户没有达到最低分的偏好标签时，在召回范围内对全部已购商家（无论有无标签）按下列维度综合分排序；仍需符合配送、商品可购买等通用准入条件。</p>
       <Form.Item
         name="newUserDimensions"
         label={<span className="traffic-dimensions-label">
@@ -600,12 +615,13 @@ function ColdStartRankingBranch(props: TrafficSectionProps) {
             maxHeight={420}
             content={[
               { label: '四象限分工', body: '用户有标签×商家有标签 → ① 匹配路径排序；\n用户有标签×商家 0 标签 → 本算法不探索，新店曝光由瀑布流「新店广告」坑位承担；\n用户 0 标签（无论商家有无标签）→ 用户冷启动维度综合分。', tone: 'info' },
-              { label: '综合分公式', body: '综合分 = Σ(勾选维度归一分) ÷ 勾选维度数（仅距离／剩余流量包参与综合分），分高者先。未勾选的维度完全不参与。', tone: 'info' },
-              { label: '归一（0~1）', body: '距离 = 1 − min(直线距离 ÷ 最大直线距离, 1)，越近分高；\n剩余流量包 = 剩余次数 ÷ 本轮候选最大剩余次数，「剩余少优先」时取 1 − 该值。', tone: 'neutral' },
+              { label: '综合分公式', body: 'S_cold = (1 ÷ m) × Σⱼ₌₁ᵐ ĉⱼ（仅距离／剩余流量包参与综合分），分高者先。未勾选的维度完全不参与。', tone: 'info' },
+              { label: '归一（0~1）', body: 'ĉ_distance = 1 − min(1, d ÷ d_max)，越近分高；\nĉ_traffic = R ÷ R_max，R_max 为本轮合格候选最大剩余次数，「剩余少优先」时取 1 − R ÷ R_max。', tone: 'neutral' },
               { label: '质量分软优选', body: '勾选后作优选层：已评分达线者先，未评分/未达线仍保留资格，不作硬准入、不跨餐段层；不参与综合分。仅勾质量分时分层后同分保持候选顺序。', tone: 'warn' },
               { label: '组合场景', body: '只勾距离 = 由近到远；\n只勾流量 = 按方向剩余多/少优先；\n距离＋流量 = 等权综合：余量接近时近者先、距离接近时余量多者先，「远而余量多」与「近而余量少」按综合分权衡；\n三个全勾 = 质量达线者先 ＋ 层内流量/距离综合；\n质量＋单维度 = 达线者先 ＋ 层内按该维度排序。', tone: 'info' },
-              { label: '示例（最大直线 5km、候选最大剩余 1900）', body: 'A 剩余 1900 / 4km → (1 + 0.2) ÷ 2 = 0.60；\nB 剩余 900 / 1km → (0.47 + 0.8) ÷ 2 = 0.64 → B 先：余量少但足够近可以胜出；\nC 剩余 1900 / 2km → (1 + 0.6) ÷ 2 = 0.80 → C 先：余量多且近最优。', tone: 'success' },
+              { label: '示例（最大直线 5km、候选最大剩余 1900）', body: '甲 剩余 1900 / 4km → (1 + 0.2) ÷ 2 = 0.60；\n乙 剩余 900 / 1km → (0.47 + 0.8) ÷ 2 = 0.64 → 乙 先：余量少但足够近可以胜出；\n丙 剩余 1900 / 2km → (1 + 0.6) ÷ 2 = 0.80 → 丙 先：余量多且近最优。', tone: 'success' },
               { label: '同分与兜底', body: '综合分相同保持候选输入顺序（试算不模拟随机）；至少保留一个排序维度，末项取消会被拦截。', tone: 'neutral' },
+              { label: '文档公式与标准算例 · 冷启动', body: <><DocFormulaBlock specId="coldScore" /><DocFormulaBlock specId="coldDistance" showExample={false} /><DocFormulaBlock specId="coldTraffic" showExample={false} /></>, tone: 'neutral' },
             ]}
           />
         </span>}
@@ -696,7 +712,7 @@ export function SimilarRecSection(props: TrafficSectionProps) {
               ariaLabel="用户协同说明"
               content={[
                 { label: '找邻居', body: '当前用户与其他用户各取达标标签，按并集对齐补零计算相似度；排除本人、零相似与未达门槛者，取前 20 个邻居。', tone: 'info' },
-                { label: 'CF 得分', body: 'CF(u,m)=Σ sim(u,v)·I(v 有效成交 m) ÷ Σ sim(u,v)。同一邻居对同一商家只计一次支持；仅统计有效完成、未取消/全额退款订单。', tone: 'neutral' },
+                { label: 'CF 得分', body: <><DocFormulaBlock specId="cf" showExample={false} />同一邻居对同一商家只计一次支持；仅统计有效完成、未取消/全额退款订单。</>, tone: 'neutral' },
                 { label: '候选边界', body: '邻居成交过的非投流店可作行为输入，但不能成为付费输出；无有效邻居时返回空协同候选，不构造随机推荐。', tone: 'warn' },
               ]}
             />}

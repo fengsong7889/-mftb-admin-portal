@@ -113,7 +113,11 @@ describe('投流配置交互与保存', () => {
     expect(await screen.findByLabelText('全局標籤衰變規則引用')).toBeInTheDocument()
     const policy = getTagDecayPolicy('traffic-test')
     await act(async () => { await saveTagDecayPolicy('traffic-test', { ...policy.values, merchantDecayDays: 12 }, policy.revision) })
-    expect(screen.getByLabelText('全局標籤衰變規則引用')).toHaveTextContent(`V${policy.revision + 1}`)
+    // 标题按业务口径不再展示版本号；改为校验引用面确实跟随远端新版本：问号说明里读到新的衰变周期。
+    const reference = screen.getByLabelText('全局標籤衰變規則引用')
+    expect(reference).toHaveTextContent('標籤計分策略引用')
+    fireEvent.click(within(reference).getByLabelText('recommend.tagDecay.referenceHelpAria'))
+    expect(await screen.findByText(/每 12 天減 1 分/)).toBeInTheDocument()
     fireEvent.click(heading)
     expect(view.form.getFieldValue('merchantDecayDays')).toBe(7)
     expect(screen.queryByRole('spinbutton', { name: '同商家最多展示' })).not.toBeInTheDocument()
@@ -312,8 +316,9 @@ describe('投流配置交互与保存', () => {
     const view = mountConfig()
     const navigation = screen.getByRole('navigation', { name: '投流配置分组导航' })
     const navNames = within(navigation).getAllByRole('button').map(b => b.textContent)
-    // 分组重构后真源：coldStart 退役，拆为「召回范围」+「排序规则」（与 config.ts TRAFFIC_GROUPS 同序）
-    expect(navNames).toEqual(['基础与可用性', '召回范围', '标签与兴趣匹配', '排序规则', '商家频控'])
+    // 分组重构后真源：coldStart 退役，拆为「召回范围」+「排序规则」（与 config.ts TRAFFIC_GROUPS 同序）；
+    // 末尾的「算法全景」是只读架构图入口，不属于任何配置分组，未传 onPanorama 时为禁用态。
+    expect(navNames).toEqual(['基础与可用性', '召回范围', '标签与兴趣匹配', '排序规则', '商家频控', '算法全景'])
     expect(screen.getByRole('button', { name: '排序规则', expanded: true })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '召回范围', expanded: true })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '相似推荐' })).not.toBeInTheDocument()
@@ -502,8 +507,8 @@ describe('投流配置交互与保存', () => {
     expect(dialog.getByRole('textbox', { name: '用户标签1' })).not.toBeDisabled()
     expect(dialog.getByText('局部试算：当前用户 → 候选商家')).toBeInTheDocument()
     fireEvent.click(dialog.getByRole('button', { name: '强弱偏好' }))
-    await waitFor(() => expect(dialog.getByText(/余弦 99.5%/)).toBeInTheDocument())
-    expect(dialog.getByText(/余弦 10.0%/)).toBeInTheDocument()
+    await waitFor(() => expect(dialog.getByText(/余弦 99\.50%/)).toBeInTheDocument())
+    expect(dialog.getByText(/余弦 9\.95%/)).toBeInTheDocument()
     fireEvent.change(dialog.getAllByRole('spinbutton', { name: '用户分' })[0], { target: { value: '80' } })
     expect(values.userPreferenceMinScore).toBe(10)
     fireEvent.click(dialog.getByRole('button', { name: '无用户偏好' }))

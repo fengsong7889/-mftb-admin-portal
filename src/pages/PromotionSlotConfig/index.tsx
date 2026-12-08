@@ -3,7 +3,7 @@ import { Button, Space, Table, Tag, Select, Form, Input, message, Modal, Switch,
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
 import BrandTag from '@/components/BrandTag'
-import { SearchOutlined, ReloadOutlined, PlusOutlined } from '@ant-design/icons'
+import { SearchOutlined, ReloadOutlined, PlusOutlined, SlidersOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
@@ -15,6 +15,7 @@ import {
 } from '../waterfallConfig/waterfallExtStore'
 import type { WaterfallListView, WaterfallBusinessType, WaterfallBizChannel } from '@mftb/contracts/waterfallTypes'
 import { BUSINESS_TYPE_LABEL_KEY, BIZ_CHANNEL_OPTIONS } from '@mftb/contracts/waterfallTypes'
+import { removeBinding } from '../waterfallRules/ruleTemplates'
 
 export default function PromotionSlotConfig() {
   const navigate = useNavigate()
@@ -69,7 +70,8 @@ export default function PromotionSlotConfig() {
   useEffect(() => { void load() }, [load, location.key])
 
   useEffect(() => {
-    if (searchParams.get('biz') === 'groupBuy') setActiveBiz('groupBuy')
+    const bizParam = searchParams.get('biz')
+    if (bizParam === 'groupBuy' || bizParam === 'delivery') setActiveBiz(bizParam)
   }, [searchParams])
 
   /** 客户端按业务线 + 搜索条件过滤 */
@@ -111,6 +113,7 @@ export default function PromotionSlotConfig() {
   const handleReset = () => { searchForm.resetFields(); setPage(1); setSearchValues({}); load() }
 
   const handleAdd = () => navigate(`/promotion-slot-config-add?biz=${activeBiz}`)
+  const handleOpenRules = () => navigate(`/promotion-slot-config-rules?biz=${activeBiz}`)
   const handleEdit = (r: WaterfallListView) => {
     if (r.source === 'local') navigate(`/promotion-slot-config-add?localId=${r.localId}`)
     else navigate(`/promotion-slot-config-add?id=${r.id}`)
@@ -152,6 +155,8 @@ export default function PromotionSlotConfig() {
       onOk: async () => {
         if (r.source === 'local') removeLocalStrategy(r.localId as string)
         else { await deleteWaterfall(r.id as number); removeExtension(r.id as number) }
+        // 策略删除成功后同步清理本地规则引用，避免残留悬空绑定计入引用数
+        removeBinding(r.key)
         message.success(t('common.deleteSuccess'))
         load()
       },
@@ -263,7 +268,10 @@ export default function PromotionSlotConfig() {
       </div>
 
       {/* 功能区域 */}
-      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
+      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <Button icon={<SlidersOutlined />} onClick={handleOpenRules}>去重與排序規則</Button>
+        </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>{t('promotionSlotConfig.addStrategy')}</Button>
           {configComponent}

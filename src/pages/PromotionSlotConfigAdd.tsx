@@ -27,9 +27,11 @@ import {
   getExtension, setExtension, getLocalStrategy, upsertLocalStrategy,
   buildDraftFromServer, newLocalId, removeExtension, removeLocalStrategy,
 } from './waterfallConfig/waterfallExtStore'
-import { writeDraft, readDraft, clearDraft, newSessionKey } from './waterfallConfig/waterfallDraft'
+import { writeDraft, readDraft, clearDraft, newSessionKey, setCustomNaturalFlag, getCustomNaturalFlag, setPendingRuleChoice, getPendingRuleChoice } from './waterfallConfig/waterfallDraft'
 import { buildGroupBuyPreview, type PreviewCard } from './waterfallConfig/previewLayout'
 import WaterfallPreview from './waterfallConfig/WaterfallPreview'
+import WaterfallRuleReference from './waterfallRules/WaterfallRuleReference'
+import { saveBinding, removeBinding, getFormalBinding, getRule, channelOfDraft, instanceTypesOf, ruleReferenceIssue, validateExistingBinding } from './waterfallRules/ruleTemplates'
 import WaterfallBinding from './Recommend/SimilarRecommendationConfig/WaterfallBinding'
 
 /** 品牌选项（与后端 brand 枚举对齐） */
@@ -149,6 +151,9 @@ function PromotionSlotConfigForm() {
     setFallbackCategoryIds(mode === 'category' ? d.fallbackCategoryIds : [])
     setFixedSlots(mode === 'custom' ? d.fixedSlots : [])
     setDraftKey(d.key)
+    const savedCustomNatural = getCustomNaturalFlag(d.key)
+    if (savedCustomNatural !== undefined) setCustomNaturalOn(savedCustomNatural)
+    else if (d.source === 'server') setCustomNaturalOn(!!d.naturalAlgoId)
   }, [form])
 
   useEffect(() => {
@@ -306,9 +311,48 @@ function PromotionSlotConfigForm() {
     if (importBusyRef.current) return
     try { await form.validateFields(['app']) } catch { return }
     if (!writeDraft(buildDraft())) { message.error(t('promotionSlotConfig:localSaveFailed')); return }
+    setCustomNaturalFlag(draftKey, customNaturalOn)
     const q = new URLSearchParams({ key: draftKey })
     if (isDetailMode) q.set('mode', 'detail')
     navigate(`/promotion-slot-config-slots?${q.toString()}`)
+  }
+
+  /**
+   * 打开规则引用页：先写完整草稿（含自定义自然开关），引用页才能读到真实来源类型；
+   * 引用选择只落到草稿待保存项，瀑布流底部保存成功后才写正式绑定。
+   */
+  const handleOpenRuleBinding = async () => {
+    if (importBusyRef.current) return
+    try { await form.validateFields(['app']) } catch { return }
+    const draft = buildDraft()
+    if (!writeDraft(draft)) { message.error(t('promotionSlotConfig:localSaveFailed')); return }
+    setCustomNaturalFlag(draftKey, customNaturalOn)
+    const q = new URLSearchParams({ wfKey: draftKey, wfName: form.getFieldValue('promotionName') || '未命名瀑布流', biz: businessType, channel: channelOfDraft(draft) })
+    if (isDetailMode) q.set('mode', 'detail')
+    if (isServer) q.set('retId', editIdParam)
+    if (isLocal) q.set('retLocalId', localIdParam)
+    if (isNew) { q.set('retBiz', businessType); q.set('retDraftKey', draftKey) }
+    navigate(`/promotion-slot-config-rules/binding?${q.toString()}`)
+  }
+
+  /** 把引用页写入草稿的待保存选择落到正式绑定（阶段1仅本地演示存储，不动后端请求） */
+  const applyPendingRuleBinding = (formalKey: string, draft: WaterfallDraft): { ok: boolean; error?: string } => {
+    const choice = getPendingRuleChoice(draftKey)
+    const context = {
+      channel: channelOfDraft(draft),
+      types: instanceTypesOf(draft, customNaturalOn),
+    }
+    if (choice === undefined) {
+      return validateExistingBinding(formalKey, context)
+    }
+    if (choice === 'none') {
+      if (!removeBinding(formalKey)) return { ok: false, error: '解除引用失敗：本地存儲不可寫' }
+    } else {
+      const res = saveBinding(formalKey, choice, context)
+      if (!res.ok) return { ok: false, error: res.error ?? '規則引用綁定失敗' }
+    }
+    setPendingRuleChoice(draftKey, null)
+    return { ok: true }
   }
 
   /** 内容类型切换（团购）：坑位/兜底绑定展示维度，切换即全量清空重配 */
@@ -378,6 +422,19 @@ function PromotionSlotConfigForm() {
   const handleChangeBizChannel = (next: WaterfallBizChannel) => {
     if (next === bizChannel) return
     const apply = () => {
+      // 业务频道切换后，原规则引用只在新频道仍兼容时保留；否则写为待保存解绑。
+      const pendingChoice = getPendingRuleChoice(draftKey)
+      const formalRuleId = getFormalBinding(draftKey)?.ruleId
+      const activeRuleId = pendingChoice === undefined ? formalRuleId : (pendingChoice === 'none' ? '' : pendingChoice)
+      const activeRule = activeRuleId ? getRule(activeRuleId) : undefined
+      if (activeRule && activeRule.businessChannel !== next) {
+        // 既有服務端策略可能尚未寫會話草稿；先落當前草稿，才能持久化「待解綁」。
+        if (!writeDraft(buildDraft()) || !setPendingRuleChoice(draftKey, 'none')) {
+          message.error(t('promotionSlotConfig:localSaveFailed'))
+          return
+        }
+        message.warning('業務頻道已切換，原規則引用已解除，請重新設置')
+      }
       setBizChannel(next)
       setContentType('store')
       setDisplayCategoryMode(next === 'supermarket' ? 'category' : 'algorithm')
@@ -446,6 +503,25 @@ function PromotionSlotConfigForm() {
       if (contentCategoryMode && displayCategoryMode === 'category' && fallbackCategoryIds.length === 0) { message.warning(t('promotionSlotConfig:categoryFallbackRequired')); return }
       // 自定义模式不提供分类兜底，必须至少配置一个启用的固定展示内容
       if (contentCategoryMode && displayCategoryMode === 'custom' && !fixedSlots.some(s => s.status === 1)) { message.warning(t('promotionSlotConfig:fixedSlotRequired')); return }
+
+      // 规则引用必须在瀑布流落库前校验：待选规则或原引用不可用时直接阻止保存。
+      const draftForRuleCheck = buildDraft()
+      const ruleContext = {
+        channel: channelOfDraft(draftForRuleCheck),
+        types: instanceTypesOf(draftForRuleCheck, customNaturalOn),
+      }
+      const pendingRuleChoice = getPendingRuleChoice(draftKey)
+      if (pendingRuleChoice && pendingRuleChoice !== 'none') {
+        const issue = ruleReferenceIssue(pendingRuleChoice, ruleContext)
+        if (issue) { message.warning(`規則引用不可用：${issue}`); return }
+      } else if (pendingRuleChoice === undefined) {
+        const existingFormalKey = isServer ? serverKey(Number(editIdParam)) : isLocal ? localKey(localIdParam) : null
+        if (existingFormalKey) {
+          const result = validateExistingBinding(existingFormalKey, ruleContext)
+          if (!result.ok) { message.warning(result.error ?? '原規則引用不可用，請重新設置'); return }
+        }
+      }
+
       setSaving(true)
 
       if (isGroupBuy || isSupermarket) {
@@ -477,7 +553,9 @@ function PromotionSlotConfigForm() {
         // 配置真值已进后端：清理同一记录的历史本地痕迹与升级前本地草稿，防止扩展/草稿盖掉服务端回显
         if (serverId != null) removeExtension(serverId)
         if (isLocal && localIdParam) removeLocalStrategy(localIdParam)
-        message.success(t('promotionSlotConfig:saveSuccessMsg'))
+        const bindingResult: { ok: boolean; error?: string } = serverId != null ? applyPendingRuleBinding(serverKey(serverId), buildDraft()) : { ok: true }
+        if (bindingResult.ok) message.success(t('promotionSlotConfig:saveSuccessMsg'))
+        else message.warning(`瀑布流已保存，但規則引用未通過校驗或保存：${bindingResult.error ?? '本地存儲不可寫'}`)
         handleReturnToList()
         return
       }
@@ -486,7 +564,9 @@ function PromotionSlotConfigForm() {
         const draft = buildDraft()
         const ok = setExtension(Number(editIdParam), { businessType, bizChannel, contentType, displayCategoryMode, sortMode, layoutColumns, fallbackCategoryIds, fixedSlots, confirmed: true, localDraft: draft })
         if (!ok) { message.error(t('promotionSlotConfig:localSaveFailed')); return }
-        message.success(t('promotionSlotConfig:localSaveSuccess'))
+        const bindingResult = applyPendingRuleBinding(serverKey(Number(editIdParam)), draft)
+        if (bindingResult.ok) message.success(t('promotionSlotConfig:localSaveSuccess'))
+        else message.warning(`瀑布流已保存，但規則引用未通過校驗或保存：${bindingResult.error ?? '本地存儲不可寫'}`)
         handleReturnToList()
         return
       }
@@ -507,7 +587,9 @@ function PromotionSlotConfigForm() {
           else { const res = await createWaterfall(request); serverId = res.id }
         } catch { message.error(t('promotionSlotConfig:saveFailed')); setSaving(false); return }
         const extOk = serverId != null && setExtension(serverId, { businessType: 'delivery', contentType, displayCategoryMode: displayCategoryMode === 'algorithm' ? 'algorithm' : (isSupermarket ? 'category' : 'algorithm'), sortMode, layoutColumns, bizChannel, fallbackCategoryIds: [], fixedSlots: [], confirmed: true })
-        message.success(t('promotionSlotConfig:saveSuccessMsg'))
+        const bindingResult: { ok: boolean; error?: string } = serverId != null ? applyPendingRuleBinding(serverKey(serverId), buildDraft()) : { ok: true }
+        if (bindingResult.ok) message.success(t('promotionSlotConfig:saveSuccessMsg'))
+        else message.warning(`瀑布流已保存，但規則引用未通過校驗或保存：${bindingResult.error ?? '本地存儲不可寫'}`)
         if (!extOk) message.warning(t('promotionSlotConfig:extSaveFailed'))
         handleReturnToList()
         return
@@ -519,7 +601,9 @@ function PromotionSlotConfigForm() {
       const saved: WaterfallDraft = { ...draft, source: 'local', localId, key: localKey(localId) }
       const ok = upsertLocalStrategy(saved)
       if (!ok) { message.error(t('promotionSlotConfig:localSaveFailed')); setSaving(false); return }
-      message.success(t('promotionSlotConfig:localSaveSuccess'))
+      const bindingResult = applyPendingRuleBinding(saved.key, saved)
+      if (bindingResult.ok) message.success(t('promotionSlotConfig:localSaveSuccess'))
+      else message.warning(`瀑布流已保存，但規則引用未通過校驗或保存：${bindingResult.error ?? '本地存儲不可寫'}`)
       handleReturnToList()
     } catch {
       /* validateFields 失败由表单提示 */
@@ -816,6 +900,17 @@ function PromotionSlotConfigForm() {
             </div>
           </div>
         )}
+      </div>
+
+      {/* 规则引用一行：完整配置在独立页，本页不再内嵌大段说明与试算 */}
+      <div style={cardShellStyle}>
+        {cardTitle(<AppstoreOutlined style={{ fontSize: 14, color: 'var(--info)' }} />, 'var(--info-soft)', '去重與排序規則')}
+        <WaterfallRuleReference
+          wfKey={draftKey}
+          channel={businessType === 'groupBuy' ? 'groupBuy' : bizChannel}
+          onOpen={() => void handleOpenRuleBinding()}
+          readOnly={isDetailMode}
+        />
       </div>
 
       {/* 内容型频道：展示位算法列表（算法提供 / 门店类目 / 商品类目） */}

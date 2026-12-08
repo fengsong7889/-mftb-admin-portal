@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Popover } from 'antd'
 import { QuestionCircleOutlined, InfoCircleOutlined } from '@ant-design/icons'
 
@@ -41,13 +41,18 @@ interface HelpPopoverProps {
   icon?: 'question' | 'info'
   /** 浮层位置，默认 top */
   placement?: 'top' | 'topLeft' | 'topRight' | 'bottom' | 'bottomLeft' | 'bottomRight' | 'right' | 'left'
-  /** 浮层正文宽度，默认 360 */
+  /** 浮层正文宽度，默认 360；实际宽度还会按视口收敛，不会横向撑出界面 */
   width?: number
-  /** 浮层正文最大高度（可选）：超出后内部滚动，避免长说明撑出屏幕看不全 */
+  /** 浮层正文最大高度，默认 420；与视口可用高度取小，超出后正文内部滚动 */
   maxHeight?: number
   /** 自定义触发节点；传入后替代默认问号图标（ariaLabel 仍会加到该节点上） */
   children?: ReactNode
 }
+
+/** 未指定时的正文最大高度（px）。 */
+const DEFAULT_MAX_HEIGHT = 420
+/** 视口预留：浮层标题、箭头与上下留白，正文高度不得超过 100vh - 该值。 */
+const VIEWPORT_RESERVE = 180
 
 /** tone → 底色 / 描边 / 强调色，全部取自 §A.1 设计令牌 */
 const TONE_STYLE: Record<HelpTone, { background: string; border: string; accent: string }> = {
@@ -92,13 +97,24 @@ export default function HelpPopover({
 
   const TriggerIcon = icon === 'info' ? InfoCircleOutlined : QuestionCircleOutlined
 
+  // 尺寸统一受视口约束：高度取「调用方上限」与「视口可用高度」的较小值，超出后正文内部滚动；
+  // 宽度同样按视口收敛。标题在滚动容器之外，始终可见；长说明（完整公式 + 符号表 + 标准算例）可完整阅读。
+  const bodyStyle: CSSProperties = {
+    width: `min(${width}px, calc(100vw - 48px))`,
+    maxHeight: `min(${maxHeight ?? DEFAULT_MAX_HEIGHT}px, calc(100vh - ${VIEWPORT_RESERVE}px))`,
+    overflowY: 'auto',
+    overflowX: 'auto',
+    overscrollBehavior: 'contain',
+    paddingRight: 4,
+  }
+
   return (
     <Popover
       trigger="click"
       placement={placement}
-      overlayStyle={{ maxWidth: width + 40 }}
+      overlayStyle={{ maxWidth: `min(${width + 40}px, calc(100vw - 24px))` }}
       title={<span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>{title}</span>}
-      content={<div style={{ width, ...(maxHeight ? { maxHeight, overflowY: 'auto' as const } : {}) }}>{body}</div>}
+      content={<div style={bodyStyle}>{body}</div>}
     >
       {children ?? (
         <TriggerIcon aria-label={ariaLabel} style={{ color: 'var(--text-3)', cursor: 'pointer', marginLeft: 4 }} />
