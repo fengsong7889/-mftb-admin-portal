@@ -5,7 +5,7 @@ import { ArrowLeftOutlined, SaveOutlined, AppstoreOutlined } from '@ant-design/i
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import BrandTag from '@/components/BrandTag'
 import { fetchAdAlgorithms } from '@/api/adPromotion'
-import { searchWaterfallCatalog } from '@/api/waterfallCatalog'
+import { searchWaterfallCatalog, getWaterfallCategoryName } from '@/api/waterfallCatalog'
 import type { WaterfallCatalogItem } from '@/api/waterfallCatalog'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { AdBusinessType, StarTarget } from '@mftb/contracts/starAlgorithm'
@@ -97,11 +97,22 @@ export default function PromotionSlotConfigSlots() {
   const isSupermarket = !isGroupBuy && draft?.bizChannel === 'supermarket'
   const supportsContentConfig = isGroupBuy || isSupermarket
   const catalogChannel = isSupermarket ? 'supermarket' : 'groupBuy'
-  const isContentMode = !!draft && supportsContentConfig && getDisplayCategoryMode(draft) !== 'algorithm'
+  const displayMode = draft ? getDisplayCategoryMode(draft) : 'algorithm'
+  /**
+   * 只有「自定义」才需要逐个挑选门店/商品；「门店类目 / 商品类目」外层已选定展示分类，
+   * 坑位配置的是算法本身（算法列表与「算法提供」同一口径：按业务频道加载），因此同样走算法分支。
+   */
+  const isContentMode = !!draft && supportsContentConfig && displayMode === 'custom'
+  /** 类目模式：候选商家池已被外层展示分类预过滤，此处只读回显分类，不再逐个选择门店/商品 */
+  const isCategoryMode = !!draft && supportsContentConfig && displayMode === 'category'
   const contentType = draft?.contentType ?? 'store'
-  /** 商品维度（仅团购）：坑位候选只列商品类无敌星星，与表单页/后端校验同口径 */
-  const isProductDimension = isGroupBuy && contentType === 'product'
+  /** 展示维度文案（类目模式说明的插值参数） */
+  const contentTypeLabel = t(contentType === 'store' ? 'promotionSlotConfig:contentTypeStore' : 'promotionSlotConfig:contentTypeProduct')
+  /** 商品维度（团购到店 / 超市百货）：坑位候选只列商品类无敌星星，与表单页/后端校验同口径 */
+  const isProductDimension = supportsContentConfig && contentType === 'product'
   const brand = draft?.brand
+  /** 外层已选展示分类（类目模式只读回显，用于说明候选池的分类预过滤范围） */
+  const outerCategoryIds = draft?.fallbackCategoryIds ?? []
 
   /** 算法库选项（delivery 模式） */
   const [algorithmOptions, setAlgorithmOptions] = useState<AlgorithmOption[]>([])
@@ -136,7 +147,9 @@ export default function PromotionSlotConfigSlots() {
   /** 加载可选算法（delivery：排除自然流量/人气商家/金字招牌）
    * 只按品牌匹配，不按算法自身的 channel 过滤：頻道归属在本條瀑布流决定，算法库不收录頻道。
    * 2026-11-30 用户口径：内容型频道（团购/超市）只列无敌星星对应业务线+推广对象的算法，
-   * 不得混入美食外卖各类型（复苏/投流/联盟商家等）；门店维度同样显式传 targetType=1。 */
+   * 不得混入美食外卖各类型（复苏/投流/联盟商家等）；门店维度同样显式传 targetType=1。
+   * 2026-12-08 用户口径：「门店类目 / 商品类目」配置的是算法本身，取数与「算法提供」完全一致
+   * （业务频道=外卖到家→外卖到家类算法、团购到店→团购到店类算法），只是候选商家池多一层分类预过滤。 */
   useEffect(() => {
     if (isContentMode) return
     let active = true
@@ -361,12 +374,31 @@ export default function PromotionSlotConfigSlots() {
         </div>
       </div>
 
-      {/* 区域一：选择器（delivery=算法；groupBuy=门店/商品） */}
+      {/* 区域一：选择器（美食外卖与类目/算法提供模式=算法；自定义=门店/商品） */}
       <div style={cardShellStyle}>
         {cardTitle(
           <AppstoreOutlined style={{ fontSize: 14, color: '#fa8c16' }} />,
           '#fff7e6',
           isContentMode ? t('promotionSlotConfig:resourceSelectSection') : t('promotionSlotConfig:algoSelectSection'),
+        )}
+        {/* 类目模式：外层已选展示分类，此处只读回显并说明候选池预过滤口径 */}
+        {isCategoryMode && (
+          <div style={{ marginBottom: 16, padding: '10px 12px', background: 'var(--warning-soft)', border: '1px solid var(--warning-border)', borderRadius: 6 }}>
+            <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>
+              {t('promotionSlotConfig:displayCategoryFilter')}
+              <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 8 }}>{t('promotionSlotConfig:categoryScopeNote', { type: contentTypeLabel })}</span>
+            </div>
+            <div>
+              {outerCategoryIds.length > 0
+                ? outerCategoryIds.map(id => (
+                  <Tag key={id} color="orange" style={{ marginBottom: 4 }}>{getWaterfallCategoryName(id) ?? id}</Tag>
+                ))
+                : <span style={{ fontSize: 12, color: 'var(--danger)' }}>{t('promotionSlotConfig:categoryScopeMissing')}</span>}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 6, lineHeight: '20px' }}>
+              {t('promotionSlotConfig:categoryPoolHint')}
+            </div>
+          </div>
         )}
         {isContentMode ? (
           <div style={{ display: 'grid', gridTemplateColumns: contentType === 'product' ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)', gap: 16 }}>

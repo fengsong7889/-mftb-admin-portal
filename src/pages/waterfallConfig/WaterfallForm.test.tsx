@@ -357,3 +357,83 @@ describe('团购商品维度算法提供模式', () => {
     expect(vi.mocked(fetchAdAlgorithms).mock.calls.some(([q]) => !q.algoType)).toBe(false)
   }, 60000)
 })
+
+describe('门店类目模式的展示位算法坑位', () => {
+  const baseDraft = {
+    ...emptyDraft('groupBuy', 'flashBee'), key: 'new_groupBuy_cat_slots', strategyName: '驗證類目坑位',
+    displayCategoryMode: 'category' as const, fallbackCategoryIds: ['sc_hotpot'],
+    naturalAlgoId: 'CAT_ORG', naturalAlgoName: '類目自然算法',
+  }
+
+  beforeEach(() => {
+    // 坑位候选与自然兜底候选各返回一条，便于按 algoType 区分两条取数链路
+    vi.mocked(fetchAdAlgorithms).mockImplementation(async query => ({
+      records: query.algoType === AlgorithmType.ORGANIC_TRAFFIC
+        ? [{ algoCode: 'CAT_ORG', algoName: '類目自然算法', algoType: AlgorithmType.ORGANIC_TRAFFIC, brand: 'flashBee' as const, channel: GROUP_BUY_CHANNEL }]
+        : [{ algoCode: 'CAT_STAR', algoName: '類目星星算法', algoType: AlgorithmType.INVINCIBLE_STAR, brand: 'flashBee' as const, channel: GROUP_BUY_CHANNEL }],
+      total: 1,
+    }))
+  })
+
+  it('坑位页配置算法本身：不出现选择门店、只读回显展示分类，返回后坑位与自然兜底都不丢', async () => {
+    writeDraft(baseDraft)
+    renderForm(`/promotion-slot-config-add?biz=groupBuy&draftKey=${baseDraft.key}`)
+    await screen.findByDisplayValue('驗證類目坑位')
+    const fallbackSelect = () => screen.getByRole('combobox', { name: zh.promotionSlotConfig.naturalFallback }).closest('.ant-select')!
+    await waitFor(() => expect(fallbackSelect()).toHaveTextContent('類目自然算法'))
+
+    fireEvent.click(screen.getByRole('button', { name: /新增\/編輯/ }))
+    const algoSelect = await screen.findByRole('combobox', { name: '算法名稱' })
+    // 2026-12-08 用户口径：类目模式外层已选展示分类，坑位不再逐个选门店（只有自定义才选）
+    expect(screen.queryByRole('combobox', { name: '選擇門店' })).not.toBeInTheDocument()
+    // 算法列表与「算法提供」同口径：按业务频道（团购到店）+ 推广对象（门店）+ 无敌星星取数
+    await waitFor(() => expect(fetchAdAlgorithms).toHaveBeenCalledWith(expect.objectContaining({
+      algoType: AlgorithmType.INVINCIBLE_STAR, businessType: 2, targetType: 1, brand: 'flashBee',
+    })))
+    // 展示分类只读回显，说明候选池的预过滤范围
+    expect(screen.getByText('火鍋')).toBeInTheDocument()
+
+    await selectOption(algoSelect, '類目星星算法')
+    fireEvent.click(screen.getByRole('button', { name: /^1號位/ }))
+    fireEvent.click(screen.getByRole('button', { name: /應用並返回/ }))
+    await screen.findByDisplayValue('驗證類目坑位')
+    expect(screen.getByRole('cell', { name: '類目星星算法' })).toBeInTheDocument()
+    expect(readDraft(baseDraft.key)).toMatchObject({
+      displayCategoryMode: 'category',
+      fallbackCategoryIds: ['sc_hotpot'],
+      // 旧缺陷：草稿在类目模式把自然兜底置空，返回后必填项被清掉
+      naturalAlgoId: 'CAT_ORG',
+      algoSlots: [{ position: 1, algorithmId: 'CAT_STAR', algorithmName: '類目星星算法', algorithmType: AlgorithmType.INVINCIBLE_STAR, brand: 'flashBee' }],
+    })
+    await waitFor(() => expect(fallbackSelect()).toHaveTextContent('類目自然算法'))
+  }, 120000)
+
+  it('自定义模式坑位页仍逐个选择门店，不加载算法列表', async () => {
+    const draft = { ...baseDraft, key: 'new_groupBuy_cat_custom', strategyName: '驗證自定義坑位', displayCategoryMode: 'custom' as const }
+    writeDraft(draft)
+    renderForm(`/promotion-slot-config-add?biz=groupBuy&draftKey=${draft.key}`)
+    await screen.findByDisplayValue('驗證自定義坑位')
+    fireEvent.click(screen.getByRole('button', { name: /新增\/編輯/ }))
+    expect(await screen.findByRole('combobox', { name: '選擇門店' })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '算法名稱' })).not.toBeInTheDocument()
+  }, 120000)
+
+  it('类目模式保存同时下发展示分类与算法坑位', async () => {
+    writeDraft(baseDraft)
+    renderForm(`/promotion-slot-config-add?biz=groupBuy&draftKey=${baseDraft.key}`)
+    await screen.findByDisplayValue('驗證類目坑位')
+    fireEvent.click(screen.getByRole('button', { name: /新增\/編輯/ }))
+    const algoSelect = await screen.findByRole('combobox', { name: '算法名稱' })
+    await selectOption(algoSelect, '類目星星算法')
+    fireEvent.click(screen.getByRole('button', { name: /^1號位/ }))
+    fireEvent.click(screen.getByRole('button', { name: /應用並返回/ }))
+    await screen.findByDisplayValue('驗證類目坑位')
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
+    await screen.findByText('已回到列表')
+    const saved = vi.mocked(createWaterfall).mock.calls[0][0]
+    // 候选池的分类预过滤靠「展示分类 + 算法坑位」同时落库表达
+    expect(saved).toMatchObject({ displayCategoryMode: 'category', fallbackCategoryIds: ['sc_hotpot'], naturalAlgoId: 'CAT_ORG' })
+    expect(saved.slots).toEqual([{ slotPosition: 1, algoId: 'CAT_STAR', status: 1 }])
+    expect(saved.fixedSlots).toEqual([])
+  }, 120000)
+})

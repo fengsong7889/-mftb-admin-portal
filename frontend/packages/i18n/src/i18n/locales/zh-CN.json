@@ -6252,7 +6252,7 @@
     "filterDislikePopover": "开启后，用户进入 APP 时，若推广商家是用户此前标记为「不喜欢」的商家，系统将自动降低排序，展示在瀑布流末尾。",
     "naturalFallback": "自然流量兜底算法",
     "unconfiguredSlotEffective": "未配置坑位生效",
-    "naturalFallbackPopover": "瀑布流中未配置广告算法的坑位，统一读取该算法计算出来的数据。用户不断下滑时会刷到几百、几千个未配置坑位，由自然流量兜底，无需逐坑位人工配置。自然流量坑位不出现在左侧手机预览和下方坑位列表中。",
+    "naturalFallbackPopover": "瀑布流中未配置广告算法的坑位，统一读取该算法计算出来的数据。用户不断下滑时会刷到几百、几千个未配置坑位，由自然流量兜底，无需逐坑位人工配置。",
     "naturalFallbackHint": "下方列表未覆盖的坑位，统一展示该算法的数据",
     "selectFallbackAlgo": "请选择兜底算法",
     "fallbackAlgoRequired": "请选择自然流量兜底算法",
@@ -6412,7 +6412,17 @@
     "productAlgorithmModeHint": "坑位仅可绑定商品类无敌星星；未被坑位覆盖的部分由商品类目兜底补位。",
     "displayCategoryFilter": "展示分类",
     "enableNaturalAlgo": "启用自然流量算法",
-    "enableNaturalAlgoPopover": "关闭：按固定展示内容或导入的顺序展示。开启：把内容作为候选池，按所选自然流量算法排序。"
+    "enableNaturalAlgoPopover": "关闭：按固定展示内容或导入的顺序展示。开启：把内容作为候选池，按所选自然流量算法排序。",
+    "categorySlotListHint": "类目模式下坑位配置的是算法本身（按业务频道载入算法列表），无需再逐个选择{{type}}；候选商家池已按上方展示分类预过滤，仅读取该分类下已购买广告产品的商家。",
+    "categoryScopeNote": "（外层已选定，无需在此逐个选择{{type}}）",
+    "categoryScopeMissing": "尚未选择展示分类，请返回表单页选定后再配置坑位",
+    "categoryPoolHint": "候选商家池已按展示分类预过滤：仅读取该分类下已购买广告产品的商家，再由下方所选算法排序。",
+    "switchDisplayCategoryTitle": "切换展示类目？",
+    "switchDisplayCategoryContent": "切换后将清空与新模式不兼容的内容配置（分类或固定展示内容），是否继续？",
+    "fixedSlotRequired": "请至少配置一个启用的门店／商品坑位",
+    "storeCategoryModeHint": "仅按所选门店分类自动获取内容，不支持固定展示内容配置。",
+    "productCategoryModeHint": "仅按所选商品分类自动获取内容，不支持固定展示内容配置。",
+    "customModeHint": "展示内容仅来自下方固定展示内容配置，不设分类兜底。"
   },
   "promotionWordLibrary": {
     "colRank": "排名",

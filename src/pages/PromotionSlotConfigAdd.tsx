@@ -143,7 +143,8 @@ function PromotionSlotConfigForm() {
     setFilterDislike(d.filterDislike === 1)
     setNaturalAlgoId(d.naturalAlgoId ?? undefined)
     setNaturalAlgoName(d.naturalAlgoName)
-    setAlgoSlots(mode === 'algorithm' ? d.algoSlots : [])
+    // 「算法提供」与「门店类目/商品类目」配的都是算法坑位；仅「自定义」用固定展示内容
+    setAlgoSlots(mode === 'algorithm' || mode === 'category' ? d.algoSlots : [])
     // 各展示类目只保留自身允许的内容来源，避免历史数据残留串入预览与保存
     setFallbackCategoryIds(mode === 'category' ? d.fallbackCategoryIds : [])
     setFixedSlots(mode === 'custom' ? d.fixedSlots : [])
@@ -288,8 +289,11 @@ function PromotionSlotConfigForm() {
       bizChannel,
       filterDislike: filterDislike ? 1 : 2,
       status: strategyStatus,
-      naturalAlgoId: useAlgorithmSlots ? naturalAlgoId ?? null : null,
-      naturalAlgoName: useAlgorithmSlots ? naturalAlgoName : undefined,
+      // 自然兜底在草稿里无条件保留：类目/自定义模式同样要进坑位页再返回，
+      // 若按 useAlgorithmSlots 置空，返回后必填的自然流量兜底算法会被清掉（保存被拦）。
+      // 是否随请求下发仍由 handleSave 的 naturalActive 裁决。
+      naturalAlgoId: naturalAlgoId ?? null,
+      naturalAlgoName,
       algoSlots: hasAdSlots ? algoSlots : [],
       fallbackCategoryIds: useAlgorithmSlots ? [] : fallbackCategoryIds,
       fixedSlots: useAlgorithmSlots ? [] : fixedSlots,
@@ -342,16 +346,17 @@ function PromotionSlotConfigForm() {
       // 门店类目/商品类目只用分类，自定义只用固定内容，算法提供两者都不用
       if (next !== 'category') setFallbackCategoryIds([])
       if (next !== 'custom') setFixedSlots([])
+      // 自定义模式不允许算法坑位（后端 validateConfiguration 会拒）；算法提供↔类目互切时坑位语义不变，予以保留
+      if (next === 'custom') setAlgoSlots([])
       setHasUnsavedChanges(true)
     }
-    const hasConfig = fallbackCategoryIds.length > 0 || fixedSlots.length > 0
+    const hasConfig = fallbackCategoryIds.length > 0 || fixedSlots.length > 0 || algoSlots.length > 0
     if (!hasConfig) { apply(); return }
     Modal.confirm({
       icon: <div className="confirm-icon-wrapper"><span className="confirm-icon-text">!</span></div>,
-      title: '切換展示類目？',
+      title: t('promotionSlotConfig:switchDisplayCategoryTitle'),
       className: 'custom-confirm-modal',
-      // 待第二阶段统一迁入 i18n
-      content: '切換後將清空與新模式不兼容的內容配置（分類或固定展示內容），是否繼續？',
+      content: t('promotionSlotConfig:switchDisplayCategoryContent'),
       okText: t('common:confirm'),
       cancelText: t('common:cancel'),
       onOk: apply,
@@ -391,7 +396,7 @@ function PromotionSlotConfigForm() {
   }
 
   const toggleSlotStatus = (position: number) => {
-    if (!useAlgorithmSlots) setFixedSlots(prev => prev.map(s => s.position === position ? { ...s, status: s.status === 1 ? 2 : 1 } : s))
+    if (!hasAdSlots) setFixedSlots(prev => prev.map(s => s.position === position ? { ...s, status: s.status === 1 ? 2 : 1 } : s))
     else setAlgoSlots(prev => prev.map(s => s.position === position ? { ...s, status: s.status === 1 ? 2 : 1 } : s))
     setHasUnsavedChanges(true)
   }
@@ -401,10 +406,10 @@ function PromotionSlotConfigForm() {
       icon: <div className="confirm-icon-wrapper"><span className="confirm-icon-text">!</span></div>,
       title: t('common:confirmDelete'),
       className: 'custom-confirm-modal',
-      content: t(useAlgorithmSlots ? 'promotionSlotConfig:deleteSlotConfirm' : 'promotionSlotConfig:deleteFixedSlotConfirm', { pos: position }),
+      content: t(hasAdSlots ? 'promotionSlotConfig:deleteSlotConfirm' : 'promotionSlotConfig:deleteFixedSlotConfirm', { pos: position }),
       okText: t('common:confirm'), cancelText: t('common:cancel'), okButtonProps: { danger: true },
       onOk: () => {
-        if (!useAlgorithmSlots) setFixedSlots(prev => prev.filter(s => s.position !== position))
+        if (!hasAdSlots) setFixedSlots(prev => prev.filter(s => s.position !== position))
         else setAlgoSlots(prev => prev.filter(s => s.position !== position))
         setHasUnsavedChanges(true)
       },
@@ -439,8 +444,8 @@ function PromotionSlotConfigForm() {
       const naturalActive = supportsContentConfig ? (displayCategoryMode !== 'custom' || customNaturalOn) : useAlgorithmSlots
       if (naturalActive && !naturalAlgoId) { message.warning(t('promotionSlotConfig:fallbackAlgoRequired')); return }
       if (contentCategoryMode && displayCategoryMode === 'category' && fallbackCategoryIds.length === 0) { message.warning(t('promotionSlotConfig:categoryFallbackRequired')); return }
-      // 自定义模式不提供分类兜底，必须至少配置一个启用的固定展示内容（待第二阶段迁入 i18n）
-      if (contentCategoryMode && displayCategoryMode === 'custom' && !fixedSlots.some(s => s.status === 1)) { message.warning('請至少配置一個啟用的門店／商品坑位'); return }
+      // 自定义模式不提供分类兜底，必须至少配置一个启用的固定展示内容
+      if (contentCategoryMode && displayCategoryMode === 'custom' && !fixedSlots.some(s => s.status === 1)) { message.warning(t('promotionSlotConfig:fixedSlotRequired')); return }
       setSaving(true)
 
       if (isGroupBuy || isSupermarket) {
@@ -558,13 +563,16 @@ function PromotionSlotConfigForm() {
   const tAppOptions = useMemo(() => APP_OPTIONS.map(o => ({ label: t(o.labelKey), value: o.value })), [t])
   const tAlgoTypeLabel = useCallback((v: number) => (ALGO_TYPE_LABEL[v] ? t(ALGO_TYPE_LABEL[v]) : t('promotionSlotConfig:algoTypeFallback', { type: v })), [t])
 
-  /** 展示类目说明：门店类目/商品类目只选分类，自定义只配固定内容（待第二阶段迁入 i18n） */
+  /** 展示维度文案（类目模式说明的插值参数，与卡片标题的维度标签同源） */
+  const contentTypeLabel = t(contentType === 'store' ? 'promotionSlotConfig:contentTypeStore' : 'promotionSlotConfig:contentTypeProduct')
+
+  /** 展示类目说明：门店类目/商品类目只选分类，自定义只配固定内容 */
   const displayCategoryHint = displayCategoryMode === 'category'
     ? (contentType === 'store'
-      ? '僅按所選門店分類自動獲取內容，不支持固定展示內容配置。'
-      : '僅按所選商品分類自動獲取內容，不支持固定展示內容配置。')
+      ? t('promotionSlotConfig:storeCategoryModeHint')
+      : t('promotionSlotConfig:productCategoryModeHint'))
     : displayCategoryMode === 'custom'
-      ? '展示內容僅來自下方固定展示內容配置，不設分類兜底。'
+      ? t('promotionSlotConfig:customModeHint')
       : isProductDimension
         ? t('promotionSlotConfig:productAlgorithmModeHint')
         : t('promotionSlotConfig:sourceHint_algorithm')
@@ -814,6 +822,12 @@ function PromotionSlotConfigForm() {
       {supportsContentConfig && (displayCategoryMode === 'algorithm' || displayCategoryMode === 'category') && (
         <div style={cardShellStyle}>
           {cardTitle(<AppstoreOutlined style={{ fontSize: 14, color: 'var(--warning)' }} />, 'var(--warning-soft)', t('promotionSlotConfig:slotAlgoList'))}
+          {/* 类目模式说明：配的是算法本身，候选池已由外层展示分类预过滤 */}
+          {displayCategoryMode === 'category' && !isDetailMode && (
+            <div style={{ fontSize: 12, color: 'var(--text-3)', lineHeight: '20px', marginBottom: 12 }}>
+              {t('promotionSlotConfig:categorySlotListHint', { type: contentTypeLabel })}
+            </div>
+          )}
           {!isDetailMode && (
             <div className="action-section">
               <div className="action-section-right">
