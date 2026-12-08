@@ -112,6 +112,25 @@ spring.datasource.username: ${DB_USERNAME}
 spring.datasource.password: ${DB_PASSWORD}
 
 # 生产环境由 Sealos 注入 DB_URL / DB_USERNAME / DB_PASSWORD 指向阿里云 RDS 生产库
+
+# 连接池 spring.datasource.hikari.*：键名必须与 HikariConfig 的 setter 同名
+# ⚠️ 历史坑（2026-12-08 发现）：此处曾写 `max-pool-size: 20` 与 `keepalive-timeout: 60000`。
+# spring.datasource.hikari 是直接 @ConfigurationProperties 绑到 HikariConfig 上的，
+# 而 HikariConfig 只有 setMaximumPoolSize / setKeepaliveTime，没有 setMaxPoolSize /
+# setKeepaliveTimeout；宽松绑定不做缩写匹配，未知字段又被默认静默忽略——
+# 既不报错也不生效，生产池因此一直跑在 Hikari 默认的 10（不是文件里写的 20），
+# 空闲连接保活也从没开过。改这块后务必逐键比对 setter，别信「写上去就生效」。
+# 本地开发库有连接配额时，在 backend/.env.local 调小 DB_POOL_MAX / DB_POOL_MIN_IDLE（见 Q8）。
+spring.datasource.hikari.maximum-pool-size: ${DB_POOL_MAX:10}
+spring.datasource.hikari.minimum-idle: ${DB_POOL_MIN_IDLE:5}
+spring.datasource.hikari.connection-timeout: 30000
+spring.datasource.hikari.idle-timeout: 600000
+spring.datasource.hikari.keepalive-time: ${DB_POOL_KEEPALIVE_MS:60000}          # 空闲连接保活探测
+spring.datasource.hikari.max-lifetime: 1800000                                   # 必须 < 数据库 wait_timeout（开发库 28800s）
+spring.datasource.hikari.leak-detection-threshold: ${DB_POOL_LEAK_DETECTION_MS:60000}  # 借出超时打 WARN 堆栈
+spring.datasource.hikari.initialization-fail-timeout: ${DB_POOL_INIT_FAIL_TIMEOUT_MS:60000}  # 引导期重试，仍失败则启动失败
+spring.datasource.hikari.pool-name: mftb-pool
+
 # JWT 密钥（无默认值，必须外部注入；HS256 要求至少 32 字节）
 jwt.secret: ${JWT_SECRET}
 jwt.expiration: 86400000  # 24 小时
@@ -239,6 +258,10 @@ bash scripts/verify-sealos-env.sh   # 只发匿名请求，5 项全过退出 0�
 | 使用方 | Sealos 生产后端 | 本地 `backend/run-local.sh` |
 
 > 注意：SQLPub 网站登录密码（邮箱账号）≠ 数据库连接密码，二者独立。
+>
+> ⚠️ **开发库是配额制共享实例**：整账号 `max_user_connections=50`、`wait_timeout=28800`（均 2026-12-08 实测）。
+> 实例被强杀或断网/合盖休眠后，服务端侧会话会一直占着这 50 个额度最长 8 小时，
+> 把本地启动直接挡死（报 1226）。现象、处置与内置防护见 **Q8**，连接池参数见 2.3。
 > 执行 SQL 的正式入口：开发库用任意 MySQL 客户端（`mysql -h mysql3.sqlpub.com -P 3308 -u <用户> -p`）或 SQLPub 网页控制台；
 > 生产库（阿里云 RDS）的整库结构导入用 `scripts/import_schema_to_rds.py`（需 export `RDS_HOST`/`RDS_USER`，密码作为第一个参数传入，凭据不得写入仓库；脚本内 `SQL_FILE` 为硬编码的 `fengsong_schema.sql` 路径，执行前按本机位置调整）。
 
@@ -491,6 +514,38 @@ npm run check:i18n-zhcn    # 静态简中包结构是否齐备
 - 只有登录页不对（其他页正常）：登录页拿不到数据库语言包（bundle 需登录），只能靠静态包。
   跑 `npm run i18n:gen-preauth` 从库里取既有译文补齐，再 `npm run check:i18n-preauth` 确认。
 - 完整根因、修复口径与剩余项见 `docs/I18N_MULTILANG_AUDIT_2026-11.md`。
+
+### Q8：后端启动报 `User 'xxx' has exceeded the 'max_user_connections' resource (current value: 50)`？
+
+**A**：不是代码缺陷，是开发库账号的连接配额被占满——SQLPub 开发版整账号限 50 连接，
+且 `wait_timeout=28800`（8 小时）：实例被 SIGKILL，或合盖休眠/断网让 TCP 半开，
+服务端侧的会话都不会立即释放，会一直计入这 50 个额度最长 8 小时。
+占满期间**任何**新连接都会被拒（连手工诊断客户端也一样报 1226）。
+
+排查顺序（都是只读）：
+
+```bash
+cd backend && bash restart-service.sh --status   # 先看是不是起了多个实例
+lsof -nP -iTCP:3308 -sTCP:ESTABLISHED           # 本机实际持有的连接
+```
+
+- 本机有残留实例：`bash restart-service.sh --stop` 优雅停掉再 `--fast` 重启。
+- 本机零连接仍被拒：就是服务端侧残留会话。三条路——① 等回收（`restart-service.sh`
+  现在会在池引导期重试 60s，短时占用能自愈）；② 到 SQLPub 网页控制台 kill 本账号空闲会话；
+  ③ 上调套餐连接数，或给本地另建一个数据库账号（配额按账号计）。
+- 在 MySQL 侧 `SHOW FULL PROCESSLIST` **看不到那 50 个会话属正常**：SQLPub 经本机网关代理，
+  会话以 `127.0.0.1` 呈现且只列自己可见的，配额也可能在网关层统计——
+  别把「看不到」当成「没占」（2026-12-08 实测）。
+
+已内置的防复发（2026-12-08）：
+
+| 措施 | 位置 |
+|------|------|
+| 优雅停止等待 10s → 45s（覆盖 Spring 30s + Hikari 关连接），强杀前会明确告警 | `backend/restart-service.sh` |
+| 启动失败自动归因（1226 / Access denied / Communications link failure / 库名不存在 / 端口占用） | `backend/restart-service.sh` |
+| 本地池调小 `DB_POOL_MAX=8` / `DB_POOL_MIN_IDLE=1`（值只写在 gitignore 的本地文件） | `backend/.env.local` |
+| 键名修正 `keepalive-time` / `maximum-pool-size`（此前两者均静默失效，见 2.3） | `application.yml` |
+| 池引导期重试 60s，不再为瞬时配额打满直接崩掉启动 | `application.yml` 的 `initialization-fail-timeout` |
 
 ---
 

@@ -46,12 +46,32 @@ spring:
     # 添加连接和查询超时配置，避免远程数据库慢查询导致前端超时
     hikari:
       connection-timeout: 30000
-      max-pool-size: 20
-      minimum-idle: 5
+      # 池上限必须可按环境调节：开发库（SQLPub 开发版）整账号只有 50 个连接配额，
+      # 且 wait_timeout=28800s——客户端异常退出留下的半死连接要占着配额 8 小时才回收，
+      # 本地多起一个实例就能把新启动挤死（2026-12-08 实测：启动直接被 1226 拒绝）。
+      # 键名必须是 maximum-pool-size（HikariConfig 只有 setMaximumPoolSize，没有 setMaxPoolSize）：
+      # 此处曾写成 max-pool-size: 20，spring.datasource.hikari 是直接绑到 HikariConfig 上的，
+      # 宽松绑定不会缩写匹配，于是这个键和 keepalive-timeout 一样始终静默失效，
+      # 生产池实际始终跑在 Hikari 默认的 10。本默认值按「当前真实行为」取 10，
+      # 不借此改动把生产连接数翻倍；确实要 20 请显式注入 DB_POOL_MAX=20。
+      maximum-pool-size: ${DB_POOL_MAX:10}
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
       idle-timeout: 600000
-      keepalive-timeout: 60000
+      # 键名必须是 keepalive-time（HikariConfig 的字段是 keepaliveTime）。
+      # 此处曾写成 keepalive-timeout：spring.datasource.hikari 是直接绑到 HikariConfig 上的，
+      # 没有对应 setter 的键被宽松绑定静默忽略（不报错、不生效），等于空闲连接保活检测
+      # 从未开过——被中间设备静默切断的 socket 一直留在池里，正是上面那种配额泄漏的放大器。
+      keepalive-time: ${DB_POOL_KEEPALIVE_MS:60000}
       # 连接最大存活时间，必须 < 数据库 wait_timeout，防止远端静默关闭连接导致连接池雪崩
       max-lifetime: 1800000
+      # 借出超时未归还即打 WARN 堆栈：共享库配额下「谁拿走连接没还」唯一的可观测手段
+      leak-detection-threshold: ${DB_POOL_LEAK_DETECTION_MS:60000}
+      # 池引导期先重试 60s 再判定失败：连接配额被上一实例的残留会话暂时占满时，
+      # 这段时间足够服务端回收，避免整条启动链路为一时抖动就崩掉；60s 仍失败照旧
+      # fail-fast（不放宽成「无库也能启动」）。K8s startupProbe 窗口为 5s×60=300s，余量充足。
+      initialization-fail-timeout: ${DB_POOL_INIT_FAIL_TIMEOUT_MS:60000}
+      # 显式命名，便于多实例共存时从日志区分是哪个进程占的坑
+      pool-name: mftb-pool
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Shanghai

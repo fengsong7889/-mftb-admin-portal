@@ -27,6 +27,15 @@
 #   禁止改用根路径 / 或登录前接口作就绪判据：/ 需鉴权恒 401，
 #   而 /api/auth/captcha 只要 Tomcat 起来就 200，无法证明数据库已就绪。
 #
+# 停机与失败归因（2026-12-08 连接配额事故驱动）：
+#   停止阶段默认给 45s 优雅窗口（GRACEFUL_STOP_WAIT 可调），要覆盖住 Spring 的
+#   graceful shutdown（timeout-per-shutdown-phase=30s）+ Hikari 关闭连接。旧值 10s 会在
+#   钩子跑完之前就 SIGKILL：服务端侧连接没被 close，只能等数据库 wait_timeout
+#   （SQLPub 开发版 28800s=8h）才回收，整账号 50 个连接额度就这么被占死的。
+#   启动失败时额外输出「归因」，把 max_user_connections / Access denied /
+#   Communications link failure 等签名直接翻译成处置动作，不用人肉翻 300 行栈。
+#   本机调试可 SKIP_MAIN=1 source 本脚本：只加载函数不执行动作（用于测归因分支）。
+#
 # 详细说明：backend/SERVICE-RESTART-GUIDE.md
 # ─────────────────────────────────────────────────────────────────────────────
 set -e
@@ -43,9 +52,22 @@ NC='\033[0m'
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
+# 下面已经 cd 过了，$0 若是相对路径就再也打不开（早期 --help 从仓库根用
+# `bash backend/restart-service.sh --help` 调用时 awk 报错、help 输出为空）。
+# 所有需要重读本文件的分支只用这个绝对路径。
+SELF_PATH="$SCRIPT_DIR/$(basename "$0")"
+
 JAR_PATH="bootstrap/target/mftb-admin.jar"
 LOG_FILE="backend-service.log"
 PID_FILE=".backend.pid"
+
+# 优雅停止等待上限（秒）：必须 > spring.lifecycle.timeout-per-shutdown-phase（30s），
+# 否则会在 Hikari 关连接之前强杀，把服务端侧的连接配额留占最长 8 小时
+GRACEFUL_STOP_WAIT="${GRACEFUL_STOP_WAIT:-45}"
+
+# Hikari 关闭连接的日志标记：pool-name 现已显式配为 mftb-pool，旧日志里是默认名 HikariPool-1，
+# 两个都接，避免拿改动前的日志验证本逻辑时误判成「没关闭」
+POOL_SHUTDOWN_MARK='(mftb-pool|HikariPool-[0-9]+) - Shutdown initiated'
 
 # ── 本地环境变量文件（含凭据，已 gitignore，禁止提交）──
 ENV_LOCAL="$SCRIPT_DIR/.env.local"
@@ -127,21 +149,40 @@ stop_service() {
         pid=$(cat "$PID_FILE")
         if kill -0 "$pid" 2>/dev/null; then
             echo -e "${YELLOW}⏹  停止后端服务 (PID: $pid)${NC}"
-            kill "$pid" 2>/dev/null || true
-            # 等待进程退出（最多 10 秒）
-            local i
-            for i in $(seq 1 10); do
-                if ! kill -0 "$pid" 2>/dev/null; then
-                    stopped=true
-                    break
-                fi
-                sleep 1
-            done
-            # 仍未退出则强制终止
-            if [ "$stopped" = false ]; then
-                echo -e "${YELLOW}⏹  强制终止进程...${NC}"
+            # 被 SIGSTOP 挂起的进程收不到 SIGTERM（会白等满整个窗口），直接走强杀
+            local state
+            state=$(ps -o state= -p "$pid" 2>/dev/null | tr -d '[:space:]' || true)
+            if [ -n "$state" ] && [ "${state#T}" != "$state" ]; then
+                echo -e "${YELLOW}⏹  进程处于挂起状态 (state=$state)，SIGTERM 无效，直接强制终止${NC}"
                 kill -9 "$pid" 2>/dev/null || true
                 sleep 1
+                stopped=true
+            else
+                kill "$pid" 2>/dev/null || true
+                # 等待进程退出（默认 45s，见 GRACEFUL_STOP_WAIT）
+                local i
+                for ((i = 1; i <= GRACEFUL_STOP_WAIT; i++)); do
+                    if ! kill -0 "$pid" 2>/dev/null; then
+                        stopped=true
+                        break
+                    fi
+                    sleep 1
+                done
+                # 仍未退出则强制终止
+                if [ "$stopped" = false ]; then
+                    # 强杀前先看一眼日志：连接池到底关没关。没关就要把后果说清——
+                    # 服务端侧会话会计入账号配额直到 wait_timeout，下一次启动很可能直接被拒
+                    if grep -qE "$POOL_SHUTDOWN_MARK" "$LOG_FILE" 2>/dev/null; then
+                        echo -e "${YELLOW}⏹  连接池已关闭但进程未退出，强制终止${NC}"
+                    else
+                        echo -e "${YELLOW}⏹  ${GRACEFUL_STOP_WAIT}s 内未退出，强制终止（日志里未见连接池关闭标记）${NC}"
+                        echo -e "${RED}   ⚠  本次为强制终止：服务端侧连接会一直计入账号配额直到 wait_timeout${NC}"
+                        echo -e "${RED}      （开发库 SQLPub 为 28800s=8h）。若紧接着启动报 max_user_connections，${NC}"
+                        echo -e "${RED}      只能等回收，或到数据库控制台 kill 掉本账号的空闲会话。${NC}"
+                    fi
+                    kill -9 "$pid" 2>/dev/null || true
+                    sleep 1
+                fi
             fi
         fi
         rm -f "$PID_FILE"
@@ -257,6 +298,37 @@ build_jar() {
     echo -e "${GREEN}✅ 编译完成 (${elapsed}s)${NC}"
 }
 
+# ── 启动失败归因 ──
+# 为什么不能只 tail 日志：连接配额打满这类故障的栈有 300 多行，真正能行动的只有最底部
+# 那句 Caused by，而脚本默认只打末尾 20 行恰好把它包住了，但依旧需要人工读。
+# 这里把已知签名直接翻译成处置动作。
+diagnose_startup_failure() {
+    local log="${1:-$LOG_FILE}"
+    [ -f "$log" ] || return 0
+
+    if grep -qE "max_user_connections|has exceeded the 'max" "$log"; then
+        echo -e "${RED}🔎 归因：数据库账号的连接数已达上限（MySQL 1226），不是代码问题${NC}"
+        echo -e "${YELLOW}   开发库 SQLPub 开发版整账号限 50 连接、wait_timeout=28800s：${NC}"
+        echo -e "${YELLOW}   上一个实例被强杀或断网后，残留会话会占满配额最长 8 小时。${NC}"
+        echo -e "${CYAN}   处置：① 先 bash restart-service.sh --stop 确认没有多余实例在跑，稍后重试${NC}"
+        echo -e "${CYAN}         ② 或在数据库控制台 kill 本账号空闲会话 / 上调连接配额${NC}"
+        echo -e "${CYAN}         ③ 或在 backend/.env.local 调小 DB_POOL_MAX / DB_POOL_MIN_IDLE（已为本地默认调小）${NC}"
+        echo -e "${CYAN}   确认是否恢复：用任意 MySQL 客户端连上后执行 SHOW FULL PROCESSLIST 看本账号会话数${NC}"
+    elif grep -qE "Access denied for user" "$log"; then
+        echo -e "${RED}🔎 归因：数据库账号或口令不对（Access denied），核对 backend/.env.local${NC}"
+    elif grep -qE "Communications link failure|Could not create connection to database server|connect timed out|UnknownHostException" "$log"; then
+        echo -e "${RED}🔎 归因：连不上数据库主机（网络/代理/DNS），先确认 DB_URL 与外网连通性${NC}"
+        echo -e "${YELLOW}   刚合盖休眠再唤醒的几分钟内容易命中：socket 处于半死状态，等网络稳定后重试${NC}"
+    elif grep -qE "Unknown database" "$log"; then
+        echo -e "${RED}🔎 归因：DB_URL 里的库名不存在，核对 backend/.env.local 的 DB_URL${NC}"
+    elif grep -qE "Web server failed to start|Port 8080 was already in use|8080 failed" "$log"; then
+        echo -e "${RED}🔎 归因：8080 端口被占用（脚本会先自动释放，仍然失败则是其他用户启的进程）${NC}"
+    elif grep -qE "APPLICATION FAILED TO START|Application run failed" "$log"; then
+        echo -e "${YELLOW}🔎 未匹配到已知数据库故障签名，以上面的栈顶为准定位${NC}"
+        echo -e "${YELLOW}   怀疑是编译/资源问题时改用: bash restart-service.sh --full 看完整 Maven 输出${NC}"
+    fi
+}
+
 # ── 启动 JAR ──
 start_jar() {
     if [ ! -f "$JAR_PATH" ]; then
@@ -295,6 +367,7 @@ start_jar() {
             echo -e "${RED}❌ 服务启动失败（进程已退出），请检查日志: $LOG_FILE${NC}"
             echo -e "${YELLOW}─────────── 日志末尾 20 行 ───────────${NC}"
             tail -20 "$LOG_FILE"
+            diagnose_startup_failure "$LOG_FILE"
             exit 1
         fi
 
@@ -338,6 +411,7 @@ start_jar() {
     fi
     echo -e "${YELLOW}─────────── 日志末尾 20 行 ───────────${NC}"
     tail -20 "$LOG_FILE"
+    diagnose_startup_failure "$LOG_FILE"
     exit 1
 }
 
@@ -391,6 +465,10 @@ auto_restart() {
 }
 
 # ── 主入口 ──
+# SKIP_MAIN=1：只加载函数定义不执行任何动作，供本机做测试式验证归因分支
+# （bash -c 'SKIP_MAIN=1 source backend/restart-service.sh; diagnose_startup_failure /tmp/x.log'）。
+# 不得用它绕过参数校验，也不得被任何 CI 门禁依赖。
+if [ "${SKIP_MAIN:-0}" != "1" ]; then
 case "${1:-}" in
     --fast)
         setup_env
@@ -415,7 +493,7 @@ case "${1:-}" in
     --help|-h)
         # 自动输出文件头注释块（跳过 shebang，遇到首个非注释行即停止），
         # 不再用硬编码行号范围，避免新增说明被截断
-        awk 'NR==1 {next} /^#/ {print; next} {exit}' "$0" | sed 's/^# \{0,1\}//'
+        awk 'NR==1 {next} /^#/ {print; next} {exit}' "$SELF_PATH" | sed 's/^# \{0,1\}//'
         ;;
     "")
         setup_env
@@ -427,3 +505,4 @@ case "${1:-}" in
         exit 1
         ;;
 esac
+fi
