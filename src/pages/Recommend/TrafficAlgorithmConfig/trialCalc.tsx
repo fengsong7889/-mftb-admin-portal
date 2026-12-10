@@ -289,8 +289,9 @@ const DEMO_MERCHANTS: MerchantDemo[] = [
 ]
 const DEMO_MAX_DISTANCE = 5
 
-/** 统一探索配额试算：三类来源同以本广告总坑位 L 为分母，合计受共享上限与固定优先级约束。 */
-export function ExplorationQuotaTrial({ values }: { values: Partial<TrafficAlgorithmValues> }) {
+/** 统一探索配额试算：三类来源同以本广告总坑位 L 为分母，合计受共享上限与固定优先级约束。
+ * triggerAria 供同一组件被多个面板复用时区分入口；可见文本统一用默认「試算」。 */
+export function ExplorationQuotaTrial({ values, triggerAria = '探索配额试算' }: { values: Partial<TrafficAlgorithmValues>; triggerAria?: string }) {
   const [open, setOpen] = useState(false)
   const initial = (): { totalSlots: number; capPercent: number; collaborative: QuotaSourceLocal; quasiEmpty: QuotaSourceLocal; merchantColdStart: QuotaSourceLocal } => ({
     totalSlots: 10,
@@ -329,7 +330,7 @@ export function ExplorationQuotaTrial({ values }: { values: Partial<TrafficAlgor
   }
   return (
     <>
-      <TrialTrigger aria="探索配额试算" onClick={() => { setLocal(initial()); setOpen(true) }} label="配额试算" />
+      <TrialTrigger aria={triggerAria} onClick={() => { setLocal(initial()); setOpen(true) }} />
       <TrialModal open={open} onClose={() => setOpen(false)} title="探索预留共享配额试算" width="min(1160px, calc(100vw - 48px))">
         <div className="traffic-trial__grid">
           <div className="traffic-trial__col">
@@ -388,7 +389,7 @@ type QuotaSourceLocal = { enabled: boolean; mode: 'fill' | 'ratio' | 'fixed'; ra
 
 /** 相似度试算·推荐推演：四模块双栏——①标签准入 ②相似度计算 ③同分决胜 ④最终结果排序。
  * 门槛/算法/策略/决胜均读当前配置；落选商家给原因；输入即时重算；大面板尽量一屏看全。 */
-export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmValues> }) {
+export function SimilarityTrial({ values, triggerAria = '相似度试算' }: { values: Partial<TrafficAlgorithmValues>; triggerAria?: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [user, setUser] = useState<TagScore[]>(DEMO_USER)
@@ -400,7 +401,7 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
     'similarityMetric' | 'userPreferenceMinScore' | 'merchantPreferenceMinScore' | 'coverageFilterEnabled' | 'matchThreshold'>>>({})
   const handleClose = () => { setOpen(false); setLocalParams({}) }
   // 弹层关闭时不重算：父表单每次键入都会重渲染本组件，CF/全量匹配只在打开时计算。
-  if (!open) return <TrialTrigger aria="相似度试算" onClick={() => { setLocalParams({}); setOpen(true) }} />
+  if (!open) return <TrialTrigger aria={triggerAria} onClick={() => { setLocalParams({}); setOpen(true) }} />
   const metric = localParams.similarityMetric ?? values.similarityMetric ?? 'cosine'
   const metricLabel = t(trafficOptionKey('similarityMetric', metric), { defaultValue: TRAFFIC_FIELDS.similarityMetric.options?.find(o => o.value === metric)?.label })
   const uMin = localParams.userPreferenceMinScore ?? values.userPreferenceMinScore ?? 10
@@ -833,7 +834,7 @@ export function QuasiEmptyTrial({ values }: { values: Partial<TrafficAlgorithmVa
   )
   return (
     <>
-      <TrialTrigger aria="准空弱相关试算" onClick={() => setOpen(true)} label="准空试算" />
+      <TrialTrigger aria="准空弱相关试算" onClick={() => setOpen(true)} />
       <TrialModal open={open} onClose={() => setOpen(false)} title="准空弱相关试算" width="min(1160px, calc(100vw - 48px))">
         <div className="traffic-trial__grid">
           <div className="traffic-trial__col">

@@ -640,6 +640,12 @@ function MerchantColdStartPanel(props: TrafficSectionProps) {
             ? `固定坑位：请求 ${props.values.merchantColdStartSlots ?? 1} 个（运行时 min(X,L)）；受共享上限与优先级裁剪，不足回补后续/匹配。`
             : `按比例：请求「坑位 × ${props.values.merchantColdStartRatio ?? 10}%」（向下取整）；受共享上限与优先级约束，不足回补后续/匹配。`)
           : '默认关闭：0 标签走匹配准入。'}</p>
+        {/* 排序口径与用户冷启动同源，复用同一组公式规格；试算复用共享配额试算（本面板可变项就是预留配额与优先级）。 */}
+        <FormulaExamples title="商家冷启动排序" trial={<ExplorationQuotaTrial values={props.values} triggerAria="商家冷启动试算" />}>
+          <DocFormulaBlock specId="coldScore" />
+          <DocFormulaBlock specId="coldDistance" showExample={false} />
+          <DocFormulaBlock specId="coldTraffic" showExample={false} />
+        </FormulaExamples>
     </ConfigPanel>
   )
 }
@@ -668,7 +674,10 @@ function QuasiEmptyPanel(props: TrafficSectionProps) {
             ? `固定坑位：请求 ${props.values.quasiEmptySlots ?? 1} 个（运行时 min(X,L)）；受共享上限与优先级裁剪，不足回补后续/匹配。`
             : `按比例：请求「坑位 × ${props.values.quasiEmptyRatio ?? 10}%」（向下取整）；受共享上限与优先级约束，不足回补后续/匹配。`)
           : '默认关闭：准空商家走匹配准入。'}</p>
-        <QuasiEmptyTrial values={props.values} />
+        {/* 与其他模块同形态：公式与算例＋试算并列在行内容器里，避免裸按钮被面板 flex 拉伸后文字居中。 */}
+        <FormulaExamples title="准空标签重合度" trial={<QuasiEmptyTrial values={props.values} />}>
+          <DocFormulaBlock specId="quasiJaccard" />
+        </FormulaExamples>
     </ConfigPanel>
   )
 }
@@ -679,14 +688,17 @@ export function ExplorationSection(props: TrafficSectionProps) {
   const { t } = useTranslation()
   return (
     <>
-      <p className="traffic-config__hint">三类探索来源独立排序、仅占用本广告预留坑位；共享上限与优先级见「配额试算」。</p>
+      <p className="traffic-config__hint">三类探索来源独立排序、仅占用本广告预留坑位；共享上限与优先级见「探索预留共享规则」的试算。</p>
       <div className="traffic-config__grid">
         <ConfigPanel span={6} caption="探索预留共享规则" help={<HelpPopover
           title="探索预留共享规则" ariaLabel="探索预留共享规则说明" width={460} maxHeight={260}
-          content="三类探索来源共享此上限，匹配主路优先保留；具体分配与取整见「配额试算」。"
+          content="三类探索来源共享此上限，匹配主路优先保留；具体分配与取整见本面板「试算」。"
         />}>
           <Fields compact {...props} names={['explorationCapPercent']} />
-          <ExplorationQuotaTrial values={props.values} />
+          {/* 同上：配额公式与试算双入口并列左对齐；公式仍仅在弹层展示，配置页不内联摆公式。 */}
+          <FormulaExamples title="探索预留共享配额" trial={<ExplorationQuotaTrial values={props.values} />}>
+            <DocFormulaBlock specId="quota" />
+          </FormulaExamples>
         </ConfigPanel>
         <ConfigPanel span={6} caption={t('recommend.trafficCfg.cap.c20', { defaultValue: '用户协同补充（普通投流）' })} help={<HelpPopover
           title="普通投流协同补充" ariaLabel="普通投流协同补充说明"
@@ -694,7 +706,7 @@ export function ExplorationSection(props: TrafficSectionProps) {
             { label: '补充方式', body: '不足时补充只补直接匹配缺口；比例/固定为探索请求，受共享上限约束。', tone: 'info' },
             { label: '候选边界', body: '仅已购本广告、余量充足且业务可用的商家；无有效用户标签不计算协同。', tone: 'warn' },
             { label: '排序', body: '协同分为 CF 投票值，不与直接相似度混排；邻居取相似度达标前 20 名。', tone: 'neutral' },
-            { label: '配额', body: '取整、共享上限与优先级见「配额试算」；候选不足回补后续探索或匹配。', tone: 'neutral' },
+            { label: '配额', body: '取整、共享上限与优先级见「探索预留共享规则」的试算；候选不足回补后续探索或匹配。', tone: 'neutral' },
           ]}
         />}>
           <Fields compact {...props} names={['matchingUserSimilarEnabled', 'matchingUserSimilarThreshold', 'matchingUserSimilarMode', 'matchingUserSimilarRatio', 'matchingUserSimilarSlots']} />
@@ -705,6 +717,10 @@ export function ExplorationSection(props: TrafficSectionProps) {
                 ? `固定坑位：请求 ${props.values.matchingUserSimilarSlots ?? 1} 个（运行时 min(X,L)）；受共享上限与优先级裁剪，不足回补后续/匹配。`
                 : '不足时补充：仅补直接匹配缺口。')
             : '关闭；开启仅影响本广告坑位。'}</p>
+          <FormulaExamples title="用户协同补充" trial={<SimilarityTrial values={props.values} triggerAria="协同补充试算" />}>
+            <DocFormulaBlock specId="cf" />
+            <DocFormulaBlock specId="quota" />
+          </FormulaExamples>
         </ConfigPanel>
         <MerchantColdStartPanel {...props} />
         <QuasiEmptyPanel {...props} />
