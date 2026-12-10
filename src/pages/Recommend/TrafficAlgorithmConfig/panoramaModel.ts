@@ -13,7 +13,7 @@ import { TRAFFIC_FIELDS, type TrafficAlgorithmValues, type TrafficFieldName } fr
  * 标签来源、行为反馈与标签更新三层依据全局「标签计分策略」页面已保存的口径，不在算法内新增计分规则。
  * 文案统一走 i18n（recommend.trafficPanorama 命名空间）；key 一律写字面量，动态拼接的 key 不在
  * check:i18n 的引用解析射程内，会变成无人看守的缺口。 */
-export type PanoramaModuleId = 'sourceMerchant' | 'sourceUser' | 'recall' | 'tags' | 'vector' | 'coverage' | 'cosine' | 'jaccard' | 'ranking' | 'output' | 'frequency' | 'rejected' | 'cold' | 'collaborative' | 'fallback' | 'feedbackOrder' | 'feedbackFavorite' | 'feedbackBoundary' | 'lifecycleAdd' | 'lifecycleDecay' | 'lifecycleReadmit'
+export type PanoramaModuleId = 'sourceMerchant' | 'sourceUser' | 'recall' | 'tags' | 'vector' | 'coverage' | 'cosine' | 'jaccard' | 'ranking' | 'output' | 'frequency' | 'rejected' | 'cold' | 'merchantCold' | 'quasiEmpty' | 'collaborative' | 'fallback' | 'feedbackOrder' | 'feedbackFavorite' | 'feedbackBoundary' | 'lifecycleAdd' | 'lifecycleDecay' | 'lifecycleReadmit'
 /** 只给符号与策略字段名，不复制策略取值，避免在算法内形成私有计分配置。 */
 export interface PanoramaPolicyRef { symbol: string; field: string; meaning: string }
 export interface PanoramaModule {
@@ -70,7 +70,7 @@ export function buildPanoramaLayers(_language?: string): PanoramaLayer[] {
       modules: ['cosine', 'jaccard', 'collaborative'], flow: i18n.t('recommend.trafficPanorama.layers.matching.flow') },
     { id: 'ranking', number: LAYER_NUMBERS.ranking, title: i18n.t('recommend.trafficPanorama.layers.ranking.title'), english: 'RANKING STRATEGY',
       summary: i18n.t('recommend.trafficPanorama.layers.ranking.summary'),
-      modules: ['ranking', 'cold'], flow: i18n.t('recommend.trafficPanorama.layers.ranking.flow') },
+      modules: ['ranking', 'cold', 'merchantCold', 'quasiEmpty'], flow: i18n.t('recommend.trafficPanorama.layers.ranking.flow') },
     { id: 'output', number: LAYER_NUMBERS.output, title: i18n.t('recommend.trafficPanorama.layers.output.title'), english: 'RESULT & DELIVERY',
       summary: i18n.t('recommend.trafficPanorama.layers.output.summary'),
       modules: ['output', 'frequency', 'fallback'], flow: i18n.t('recommend.trafficPanorama.layers.output.flow'),
@@ -240,6 +240,47 @@ export function buildPanoramaModules(values: Partial<TrafficAlgorithmValues>, _l
         { title: i18n.t('recommend.trafficPanorama.modules.cold.details.d1.title'), text: i18n.t('recommend.trafficPanorama.modules.cold.details.d1.text') },
         { title: i18n.t('recommend.trafficPanorama.modules.cold.details.d2.title'), text: i18n.t('recommend.trafficPanorama.modules.cold.details.d2.text') },
         { title: i18n.t('recommend.trafficPanorama.modules.cold.details.d3.title'), text: i18n.t('recommend.trafficPanorama.modules.cold.details.d3.text') },
+      ],
+    },
+    {
+      id: 'merchantCold', title: i18n.t('recommend.trafficPanorama.modules.merchantCold.title'), badge: i18n.t('recommend.trafficPanorama.badges.merchantColdStart'),
+      summary: i18n.t('recommend.trafficPanorama.modules.merchantCold.summary'),
+      params: i18n.t('recommend.trafficPanorama.modules.merchantCold.params', {
+        enabled: value('merchantColdStartEnabled'),
+        reserve: values.merchantColdStartReserveMode === 'fixed' ? value('merchantColdStartSlots') : value('merchantColdStartRatio'),
+        dimensions: value('merchantColdStartDimensions'),
+        tie: value('merchantColdStartTieBreak'),
+      }),
+      condition: i18n.t('recommend.trafficPanorama.modules.merchantCold.condition'),
+      fields: ['merchantColdStartEnabled', 'merchantColdStartReserveMode',
+        ...(values.merchantColdStartReserveMode === 'fixed' ? ['merchantColdStartSlots' as const] : ['merchantColdStartRatio' as const]),
+        'merchantColdStartDimensions', 'merchantColdStartTieBreak',
+        ...(values.merchantColdStartDimensions?.includes('qualityScore') ? ['merchantColdStartQualityThreshold' as const] : []),
+        ...(values.merchantColdStartDimensions?.includes('remainingTraffic') ? ['merchantColdStartDirection' as const] : [])],
+      details: [
+        { title: i18n.t('recommend.trafficPanorama.modules.merchantCold.details.d1.title'), text: i18n.t('recommend.trafficPanorama.modules.merchantCold.details.d1.text') },
+        { title: i18n.t('recommend.trafficPanorama.modules.merchantCold.details.d2.title'), text: i18n.t('recommend.trafficPanorama.modules.merchantCold.details.d2.text') },
+        { title: i18n.t('recommend.trafficPanorama.modules.merchantCold.details.d3.title'), text: i18n.t('recommend.trafficPanorama.modules.merchantCold.details.d3.text') },
+        { title: i18n.t('recommend.trafficPanorama.modules.merchantCold.details.d4.title'), text: i18n.t('recommend.trafficPanorama.modules.merchantCold.details.d4.text') },
+      ],
+    },
+    {
+      id: 'quasiEmpty', title: i18n.t('recommend.trafficPanorama.modules.quasiEmpty.title'), badge: i18n.t('recommend.trafficPanorama.badges.quasiEmpty'),
+      summary: i18n.t('recommend.trafficPanorama.modules.quasiEmpty.summary'),
+      params: i18n.t('recommend.trafficPanorama.modules.quasiEmpty.params', {
+        enabled: value('quasiEmptyEnabled'),
+        reserve: values.quasiEmptyReserveMode === 'fixed' ? value('quasiEmptySlots') : value('quasiEmptyRatio'),
+        tie: value('quasiEmptyTieBreak'),
+      }),
+      condition: i18n.t('recommend.trafficPanorama.modules.quasiEmpty.condition'),
+      fields: ['quasiEmptyEnabled', 'quasiEmptyReserveMode',
+        ...(values.quasiEmptyReserveMode === 'fixed' ? ['quasiEmptySlots' as const] : ['quasiEmptyRatio' as const]),
+        'quasiEmptyTieBreak'],
+      details: [
+        { title: i18n.t('recommend.trafficPanorama.modules.quasiEmpty.details.d1.title'), text: i18n.t('recommend.trafficPanorama.modules.quasiEmpty.details.d1.text') },
+        { title: i18n.t('recommend.trafficPanorama.modules.quasiEmpty.details.d2.title'), text: i18n.t('recommend.trafficPanorama.modules.quasiEmpty.details.d2.text') },
+        { title: i18n.t('recommend.trafficPanorama.modules.quasiEmpty.details.d3.title'), text: i18n.t('recommend.trafficPanorama.modules.quasiEmpty.details.d3.text') },
+        { title: i18n.t('recommend.trafficPanorama.modules.quasiEmpty.details.d4.title'), text: i18n.t('recommend.trafficPanorama.modules.quasiEmpty.details.d4.text') },
       ],
     },
     {

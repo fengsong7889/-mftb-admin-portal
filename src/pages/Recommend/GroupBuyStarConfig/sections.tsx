@@ -16,6 +16,7 @@ import { ProductExposureStrategy, PRODUCT_STAR_INTERVAL, type ProductStarPreview
 import { ELIGIBILITY_FILTER_RULES, type EligibilityFilterRule } from './eligibilityRules'
 import HelpPopover from '@/components/HelpPopover'
 import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
+import FormulaExamples, { RandomExposureFormulaContent } from '../AlgorithmForm/FormulaExamples'
 import StoreAggregationSummary from './storeAggregationTrial'
 
 /** 页面只呈现商品自身资格规则；瀑布流范围规则保留在注册表中，暂不在本界面展示。 */
@@ -102,6 +103,8 @@ export default function ProductStarSections({ readOnly, values }: { readOnly: bo
       <p className="group-buy-star-config__strategy" aria-label={t('recommend.starProduct.strategySummaryAria')}>
         {roundRobin ? t('recommend.starProduct.roundRobinSummary') : t('recommend.starProduct.randomSummary')}
       </p>
+      {/* 随机计算无打分公式，此入口只讲抽样口径与概率算例；三处界面共用同一份内容。 */}
+      <FormulaExamples title={t('recommend.randomCalc')}><RandomExposureFormulaContent /></FormulaExamples>
     </AlgorithmSection>
   </>
 }

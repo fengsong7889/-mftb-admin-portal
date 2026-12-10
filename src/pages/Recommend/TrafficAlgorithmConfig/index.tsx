@@ -2,9 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Alert, Button, Form, Tag, type FormInstance } from 'antd'
 import { useTranslation } from 'react-i18next'
 import i18n from '@/i18n'
-import { AimOutlined, ApartmentOutlined, EnvironmentOutlined, FieldTimeOutlined, ShopOutlined, SortDescendingOutlined } from '@ant-design/icons'
+import { AimOutlined, ApartmentOutlined, EnvironmentOutlined, ExperimentOutlined, FieldTimeOutlined, ShopOutlined, SortDescendingOutlined } from '@ant-design/icons'
 import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
-import { AvailabilitySection, RecallSection, MatchingSection, FrequencySection, RankingSection } from './sections'
+import { AvailabilitySection, RecallSection, MatchingSection, FrequencySection, RankingSection, ExplorationSection } from './sections'
 import { getTrafficGroup, TRAFFIC_FIELDS, TRAFFIC_GROUPS, trafficGroupKey, trafficOptionKey, type TrafficAlgorithmValues, type TrafficFormIssue, type TrafficGroup } from './config'
 import './index.css'
 
@@ -20,7 +20,7 @@ interface Props {
 // 返回推荐已上移瀑布流，历史参数仅留在表单数据中兼容，绝不挂载其编辑控件。
 const VISIBLE_GROUPS = TRAFFIC_GROUPS.filter(group => group.key !== 'similarRec')
 const GROUP_ICONS: Partial<Record<TrafficGroup, ReactNode>> = {
-  availability: <ShopOutlined />, recall: <EnvironmentOutlined />, matching: <AimOutlined />, ranking: <SortDescendingOutlined />, frequency: <FieldTimeOutlined />,
+  availability: <ShopOutlined />, recall: <EnvironmentOutlined />, matching: <AimOutlined />, ranking: <SortDescendingOutlined />, exploration: <ExperimentOutlined />, frequency: <FieldTimeOutlined />,
 }
 const amount = (value: number | null | undefined) => value == null ? i18n.t('recommend.trafficCfg.pending', { defaultValue: '待配置' }) : String(value)
 /** 本轮改名的组标题旧译文会覆盖新文案：translateTitle=false 时直接用源标题，第二阶段 i18n 同步后恢复 t()。 */
@@ -35,7 +35,7 @@ export default function TrafficAlgorithmConfig({ form, readOnly = false, errors,
   const { t } = useTranslation()
   const values: Partial<TrafficAlgorithmValues> = Form.useWatch([], { form, preserve: true }) ?? form.getFieldsValue(true)
   const [expanded, setExpanded] = useState<Record<TrafficGroup, boolean>>({
-    availability: true, recall: true, matching: true, ranking: true, similarRec: true, frequency: false,
+    availability: true, recall: true, matching: true, ranking: true, exploration: true, similarRec: true, frequency: false,
   })
 
   const handleLocateField = (name: string) => {
@@ -79,6 +79,7 @@ export default function TrafficAlgorithmConfig({ form, readOnly = false, errors,
     recall: <RecallSection {...sectionProps} />,
     matching: <MatchingSection {...sectionProps} />,
     ranking: <RankingSection {...sectionProps} />,
+    exploration: <ExplorationSection {...sectionProps} />,
     frequency: <FrequencySection {...sectionProps} />,
   }
 
@@ -90,9 +91,10 @@ export default function TrafficAlgorithmConfig({ form, readOnly = false, errors,
         </div>
         <dl className="traffic-config__summary">
           <div><dt>{t('recommend.trafficCfg.dt.17', { defaultValue: '标签统计' })}</dt><dd>商家与用户均为：全部历史（固定口径）{hasLegacyCustomStats(values) && <span className="traffic-config__secondary">· 旧自定义周期已失效</span>}</dd></div>
-          <div><dt>{t('recommend.trafficCfg.dt.18', { defaultValue: '兴趣门槛' })}</dt><dd>用户 ≥ {amount(values.userPreferenceMinScore)} 分 / 商家 ≥ {amount(values.merchantPreferenceMinScore)} 分；{values.coverageFilterEnabled ? `最低覆盖 ${amount(values.matchThreshold)}%` : '覆盖过滤关闭（仍须共同标签）'}；{values.matchingUserSimilarEnabled ? (values.matchingUserSimilarMode === 'ratio' ? `协同预留 ${amount(values.matchingUserSimilarRatio)}% 坑位` : '不足时协同补充投流商家') : '普通协同补充关闭'}</dd></div>
+          <div><dt>{t('recommend.trafficCfg.dt.18', { defaultValue: '兴趣门槛' })}</dt><dd>用户 ≥ {amount(values.userPreferenceMinScore)} 分 / 商家 ≥ {amount(values.merchantPreferenceMinScore)} 分；{values.coverageFilterEnabled ? `最低覆盖 ${amount(values.matchThreshold)}%` : '覆盖过滤关闭（仍须共同标签）'}</dd></div>
           <div><dt>{t('recommend.trafficCfg.dt.19', { defaultValue: '单用户频控' })}</dt><dd>同店 {amount(values.merchantFreqHours)} 小时 / {amount(values.merchantFreqTimes)} 次</dd></div>
-          <div><dt>排序规则</dt><dd>匹配：{t(trafficOptionKey('rankPreset', values.rankPreset ?? 'matchFirst'), { defaultValue: TRAFFIC_FIELDS.rankPreset.options?.find(o => o.value === (values.rankPreset ?? 'matchFirst'))?.label })} · 冷启动 {(values.newUserDimensions ?? []).length} 维综合</dd></div>
+          <div><dt>排序规则</dt><dd>匹配：{t(trafficOptionKey('rankPreset', values.rankPreset ?? 'matchFirst'), { defaultValue: TRAFFIC_FIELDS.rankPreset.options?.find(o => o.value === (values.rankPreset ?? 'matchFirst'))?.label })} · 用户冷启动 {(values.newUserDimensions ?? []).length} 维综合</dd></div>
+          <div><dt>探索与填充</dt><dd>{values.matchingUserSimilarEnabled ? (values.matchingUserSimilarMode === 'ratio' ? `协同预留 ${amount(values.matchingUserSimilarRatio)}% 坑位` : values.matchingUserSimilarMode === 'fixed' ? `协同固定 ${amount(values.matchingUserSimilarSlots)} 坑` : '不足时协同补充投流商家') : '普通协同补充关闭'} · 商家冷启动 {values.merchantColdStartEnabled ? `${values.merchantColdStartReserveMode === 'fixed' ? `固定 ${amount(values.merchantColdStartSlots)} 坑` : `预留 ${amount(values.merchantColdStartRatio)}%`} · ${(values.merchantColdStartDimensions ?? []).length} 维` : '关闭'} · 准空 {values.quasiEmptyEnabled ? (values.quasiEmptyReserveMode === 'fixed' ? `固定 ${amount(values.quasiEmptySlots)} 坑` : `预留 ${amount(values.quasiEmptyRatio)}%`) : '关闭'} · 共享上限 {amount(values.explorationCapPercent)}%</dd></div>
           <div><dt>{t('recommend.trafficCfg.field.matchingIncludeSubthresholdTags', { defaultValue: '标签截断豁免' })}</dt><dd>{values.matchingIncludeSubthresholdTags === true
             ? t('recommend.trafficCfg.truncation.summaryOn', { defaultValue: '直接匹配：全部有效正分标签参与相似度' })
             : t('recommend.trafficCfg.truncation.summaryOff', { defaultValue: '直接匹配：仅达标标签参与相似度' })}</dd></div>
@@ -103,7 +105,6 @@ export default function TrafficAlgorithmConfig({ form, readOnly = false, errors,
         </nav>
       </div>
 
-      <p className="traffic-config__hint">两种相似度算法均可选择；效果对照请分别保存投流算法配置，并在对应瀑布流中引用。此处不会自动新建或修改瀑布流。</p>
       {errors.length > 0 && (
         <Alert type="error" showIcon className="traffic-config__errors"
           message={`有 ${errors.length} 项配置需要修正，点击可定位`}

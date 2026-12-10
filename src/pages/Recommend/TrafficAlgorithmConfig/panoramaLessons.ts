@@ -88,6 +88,26 @@ export function buildPanoramaLessons(_language?: string): Record<PanoramaModuleI
         result: i18n.t('recommend.trafficPanorama.lessons.recall.candidatePool.example.result'),
       },
       note: i18n.t('recommend.trafficPanorama.lessons.recall.candidatePool.note'),
+    }, {
+      origin: 'exploration',
+      title: '商圈过滤与配送范围过滤',
+      summary: '商家商圈归属 ∩ 用户所在位置所属商圈 ∩ 配送范围覆盖用户位置 ＝ 可展示候选池。',
+      steps: [
+        '极马系统提供商家所属商圈方位与配送范围。',
+        '用户所在位置决定其所属商圈，只召回该商圈内的投流商家。',
+        '在商圈匹配基础上，取用户到商家的直线距离，判断是否落在商家配送范围内。',
+        '两道过滤都通过后，才进入标签匹配、排序、频控与坑位填充等后续环节。',
+      ],
+      example: {
+        input: '用户位于商圈甲；商家 A 属于商圈甲且配送范围覆盖用户位置，商家 B 属于商圈乙，商家 C 属于商圈甲但配送范围不覆盖用户位置。',
+        steps: [
+          '商家 A：商圈匹配且配送范围覆盖，通过召回过滤。',
+          '商家 B：商圈不匹配，在商圈过滤阶段排除。',
+          '商家 C：商圈匹配但配送范围不覆盖，在配送范围过滤阶段排除。',
+        ],
+        result: '仅商家 A 进入可展示候选池，后续再参与标签匹配、排序与频控。',
+      },
+      note: '配送范围是上游召回边界；候选池实际最大直线距离只是后续距离归一化的分母，不是人工配置的配送上限。',
     }],
     tags: [{ origin: 'doc', specId: 'tagSets' }],
     vector: [
@@ -119,6 +139,7 @@ export function buildPanoramaLessons(_language?: string): Record<PanoramaModuleI
       { origin: 'doc', specId: 'rankMatch' },
       { origin: 'doc', specId: 'rankTrafficQuality' },
       { origin: 'doc', specId: 'rankDistanceHeat' },
+      { origin: 'doc', specId: 'rankTagHeat' },
       { origin: 'doc', specId: 'scoreMatchFirst' },
       { origin: 'doc', specId: 'scoreConsumeFirst' },
       { origin: 'doc', specId: 'scoreCustom' },
@@ -168,6 +189,13 @@ export function buildPanoramaLessons(_language?: string): Record<PanoramaModuleI
       { origin: 'doc', specId: 'coldDistance' },
       { origin: 'doc', specId: 'coldTraffic' },
     ],
+    // 供给两独立分支：0 标签冷启动用维度综合分（cold 公式）；准空用标签名重合度 quasiJaccard。
+    merchantCold: [
+      { origin: 'doc', specId: 'coldScore' },
+      { origin: 'doc', specId: 'coldDistance' },
+      { origin: 'doc', specId: 'coldTraffic' },
+    ],
+    quasiEmpty: [{ origin: 'doc', specId: 'quasiJaccard' }],
     collaborative: [{ origin: 'doc', specId: 'cf' }],
     fallback: [{
       origin: 'exploration',

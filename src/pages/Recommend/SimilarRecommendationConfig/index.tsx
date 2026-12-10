@@ -271,7 +271,7 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
           </div>
           <p className="traffic-config__hint">{t('recommend.similar.form.regionScopeHint', { defaultValue: '兩路召回（I2I／用戶協同）都在該範圍內取候補；不足時不放寬配送限制湊數，剩餘名額交回瀑布流自然流。' })}</p>
         </FieldGroup>
-        <FieldGroup caption={t('recommend.similar.form.timeSlot', { defaultValue: '時段優先' })} help={<HelpPopover title={t('recommend.similar.form.timeSlotHelpTitle', { defaultValue: '時段優先口徑' })} ariaLabel={t('recommend.similar.form.timeSlotHelpAria', { defaultValue: '時段優先說明' })} width={560} maxHeight={420} content={[
+        <FieldGroup caption={t('recommend.similar.form.timeSlot', { defaultValue: '當前時段優先' })} help={<HelpPopover title={t('recommend.similar.form.timeSlotHelpTitle', { defaultValue: '當前時段優先推薦口徑' })} ariaLabel={t('recommend.similar.form.timeSlotHelpAria', { defaultValue: '當前時段優先說明' })} width={560} maxHeight={420} content={[
           { label: t('recommend.similar.form.hEffect', { defaultValue: '作用' }), body: t('recommend.similar.form.timeSlotBody1', { defaultValue: '召回時先按當前餐段過濾候補：只提取「主營時段＝當前時段」的商家進入候補池，避免早餐時段被午餐／晚餐高分商家擠占；當前時段由業務系統傳入，本模塊不配時間區間。' }), tone: 'info' },
           { label: t('recommend.similar.form.timeSlotAdjacent', { defaultValue: '相鄰時段投流商家' }), body: t('recommend.similar.form.timeSlotBody2', { defaultValue: '先取當前主營時段；不足時先補相鄰主營時段，再補其餘時段。補充只來自已購投流且符合全部準入條件的商家。' }), tone: 'warn' },
           { label: t('recommend.similar.form.timeSlotAny', { defaultValue: '全時段投流商家' }), body: t('recommend.similar.form.timeSlotBody3', { defaultValue: '先取當前主營時段；不足時直接從其餘時段的合格商家補充，不設置相鄰時段優先層。' }), tone: 'neutral' },
@@ -279,7 +279,7 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
           { label: t('recommend.similar.form.hPersist', { defaultValue: '持久化邊界' }), body: t('recommend.similar.form.timeSlotBody5', { defaultValue: '時段字段與區域召回同已進入參數協議，隨算法保存下發；執行服務接入前僅作配置真源。' }), tone: 'neutral' },
         ]} />}>
           <div className="traffic-fields-inline">
-            <Form.Item layout="horizontal" name="timeSlotEnabled" label={t('recommend.similar.form.timeSlot', { defaultValue: '時段優先' })} valuePropName="checked"><Switch checkedChildren={t('recommend.trafficCfg.on', { defaultValue: '開啟' })} unCheckedChildren={t('recommend.trafficCfg.off', { defaultValue: '關閉' })} /></Form.Item>
+            <Form.Item layout="horizontal" name="timeSlotEnabled" label={t('recommend.similar.form.timeSlot', { defaultValue: '當前時段優先' })} valuePropName="checked"><Switch checkedChildren={t('recommend.trafficCfg.on', { defaultValue: '開啟' })} unCheckedChildren={t('recommend.trafficCfg.off', { defaultValue: '關閉' })} /></Form.Item>
             <Form.Item layout="horizontal" name="timeSlotFill" label={t('recommend.similar.form.timeSlotFill', { defaultValue: '候補不足補齊' })} hidden={!values.timeSlotEnabled} required><Select options={TIME_SLOT_FILL_OPTIONS.map(o => ({ value: o.value, label: t(`recommend.similar.form.fill.${o.value}`, { defaultValue: o.label }) }))} /></Form.Item>
           </div>
           {values.timeSlotEnabled && <p className="traffic-config__hint">{values.timeSlotFill === 'adjacent' ? t('recommend.similar.form.timeSlotChainAdjacent', { defaultValue: '當前時段 → 相鄰時段 → 其餘時段投流商家' }) : t('recommend.similar.form.timeSlotChainAny', { defaultValue: '當前時段 → 其餘時段投流商家' })}{t('recommend.similar.form.timeSlotChainTail', { defaultValue: '；層內排序、跨層去重，仍不足交瀑布流自然流兜底。' })}</p>}

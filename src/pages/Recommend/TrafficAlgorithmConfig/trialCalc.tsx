@@ -14,10 +14,9 @@ import { useTranslation } from 'react-i18next'
 import { CalculatorOutlined, DeleteOutlined, PlusOutlined, QuestionCircleOutlined, LineChartOutlined, ShopOutlined, UserOutlined, ClockCircleOutlined, ReloadOutlined, DownOutlined, SafetyOutlined, CheckCircleOutlined } from '@ant-design/icons'
 import HelpPopover from '@/components/HelpPopover'
 import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
-import { RANK_TIE_BREAK_OPTIONS, TRAFFIC_FIELDS, rankField, trafficOptionKey, trafficUnitKey, type RankPrefix, type TrafficAlgorithmValues } from './config'
-import { computeCoverage, decayState, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, normalizeRank, rankScore, tieBreakOrder, type RankNorms, type TagScore, type TrialMerchant, type RankInput, type Neighbor } from './trialCalcMath'
+import { RANK_TIE_BREAK_OPTIONS, RANK_TIE_TO_FACTOR, TRAFFIC_FIELDS, rankField, trafficOptionKey, trafficUnitKey, type RankPrefix, type TrafficAlgorithmValues } from './config'
+import { computeCoverage, decayState, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, normalizeRank, randomTieScore, rankScore, tieBreakOrder, tagSetJaccard, computeExplorationQuotas, type RankNorms, type SimRow, type TagScore, type TrialMerchant, type RankInput, type Neighbor, type TieRaw, type ExplorationQuotaSourceId } from './trialCalcMath'
 import { DocFormulaBlock, TrafficMath } from './TrafficMath'
-import { type FormulaId } from './trafficFormulaSpec'
 
 /** 试算触发按钮：只读态父 Form disabled 会连带禁用按钮，试算必须保留可用（对齐自然流量面板）。 */
 function TrialTrigger({ aria, onClick, label }: { aria: string; onClick: () => void; label?: string }) {
@@ -40,15 +39,29 @@ function TrialModal({ open, onClose, title, width = 600, maxHeight = 480, center
   )
 }
 
-function Num({ label, value, onChange, min, max, step, unit }: {
-  label: string; value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; unit?: string
+const newRandomSeed = () => Math.floor(Math.random() * 0xffffffff)
+
+function Num({ label, value, onChange, min, max, step, unit, labelHelp }: {
+  label: string; value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; unit?: string; labelHelp?: ReactNode
 }) {
   return (
     <label className="traffic-trial__field">
-      <span>{label}</span>
+      <span>{label}{labelHelp}</span>
       {/* 显式 aria-label：包装 label 内嵌数值控件的可访问名在不同渲染环境下不稳定，试算输入需确定性命名。 */}
       <InputNumber size="small" aria-label={label} value={value} min={min} max={max} step={step} style={{ width: 110 }} addonAfter={unit} onChange={v => onChange(typeof v === 'number' ? v : 0)} />
     </label>
+  )
+}
+
+/** 热度来源证据：只列出双方均达标交集标签的商家有效分，直接展示 H 的合计过程。 */
+function TagHeatEvidence({ name, rows }: { name: string; rows: SimRow[] }) {
+  const matched = rows.filter(row => row.a > 0 && row.b > 0)
+  const heat = matched.reduce((sum, row) => sum + row.a, 0)
+  return (
+    <div className="traffic-trial__row">
+      <strong>{name} 热度来源</strong>
+      <span>{matched.length > 0 ? `${matched.map(row => `${row.label}(${row.a})`).join(' + ')} → H = ${heat}` : '无双方达标交集标签 → H = 0'}</span>
+    </div>
   )
 }
 
@@ -276,6 +289,103 @@ const DEMO_MERCHANTS: MerchantDemo[] = [
 ]
 const DEMO_MAX_DISTANCE = 5
 
+/** 统一探索配额试算：三类来源同以本广告总坑位 L 为分母，合计受共享上限与固定优先级约束。 */
+export function ExplorationQuotaTrial({ values }: { values: Partial<TrafficAlgorithmValues> }) {
+  const [open, setOpen] = useState(false)
+  const initial = (): { totalSlots: number; capPercent: number; collaborative: QuotaSourceLocal; quasiEmpty: QuotaSourceLocal; merchantColdStart: QuotaSourceLocal } => ({
+    totalSlots: 10,
+    capPercent: values.explorationCapPercent ?? 30,
+    collaborative: { enabled: values.matchingUserSimilarEnabled === true, mode: (values.matchingUserSimilarMode ?? 'fill') as QuotaSourceLocal['mode'], ratio: values.matchingUserSimilarRatio ?? 10, slots: values.matchingUserSimilarSlots ?? 1, candidates: null },
+    quasiEmpty: { enabled: values.quasiEmptyEnabled === true, mode: (values.quasiEmptyReserveMode ?? 'ratio') as QuotaSourceLocal['mode'], ratio: values.quasiEmptyRatio ?? 10, slots: values.quasiEmptySlots ?? 1, candidates: null },
+    merchantColdStart: { enabled: values.merchantColdStartEnabled === true, mode: (values.merchantColdStartReserveMode ?? 'ratio') as QuotaSourceLocal['mode'], ratio: values.merchantColdStartRatio ?? 10, slots: values.merchantColdStartSlots ?? 1, candidates: null },
+  })
+  const [local, setLocal] = useState(initial)
+  const sourceLabel: Record<ExplorationQuotaSourceId, string> = { collaborative: '用户协同补充', quasiEmpty: '准空弱相关', merchantColdStart: '商家冷启动' }
+  const setSource = (id: ExplorationQuotaSourceId, patch: Partial<QuotaSourceLocal>) => setLocal(prev => ({ ...prev, [id]: { ...prev[id], ...patch } }))
+  const result = computeExplorationQuotas(local.totalSlots, local.capPercent, [
+    { id: 'collaborative', ...local.collaborative },
+    { id: 'quasiEmpty', ...local.quasiEmpty },
+    { id: 'merchantColdStart', ...local.merchantColdStart },
+  ])
+  const sourceControl = (id: ExplorationQuotaSourceId) => {
+    const source = local[id]
+    const modes = id === 'collaborative'
+      ? [{ value: 'fill', label: '不足时补充' }, { value: 'ratio', label: '按比例预留' }, { value: 'fixed', label: '固定坑位' }]
+      : [{ value: 'ratio', label: '按比例预留' }, { value: 'fixed', label: '固定坑位' }]
+    return (
+      <div className="traffic-trial__module" key={id}>
+        <div className="traffic-trial__module-title">
+          <Switch size="small" checked={source.enabled} onChange={enabled => setSource(id, { enabled })} /> {sourceLabel[id]}
+        </div>
+        <div className="traffic-trial__fields">
+          <label className="traffic-trial__field"><span>预留方式</span><Select size="small" value={source.mode} onChange={mode => setSource(id, { mode })} options={modes} style={{ width: 150 }} /></label>
+          {source.mode === 'ratio' && <Num label="请求比例" value={source.ratio} onChange={ratio => setSource(id, { ratio })} min={1} max={50} unit="%" />}
+          {source.mode === 'fixed' && <Num label="固定请求" value={source.slots} onChange={slots => setSource(id, { slots })} min={1} max={10} unit="个" />}
+          <label className="traffic-trial__field"><span>候选数（空=不限）</span><InputNumber size="small" value={source.candidates} onChange={candidates => setSource(id, { candidates })} min={0} max={100000} style={{ width: 130 }} placeholder="不限" /></label>
+        </div>
+        {source.mode === 'fill' && <p className="traffic-trial__note">不足时补充不参与探索预留，只在直接匹配填不满时补缺口。</p>}
+      </div>
+    )
+  }
+  return (
+    <>
+      <TrialTrigger aria="探索配额试算" onClick={() => { setLocal(initial()); setOpen(true) }} label="配额试算" />
+      <TrialModal open={open} onClose={() => setOpen(false)} title="探索预留共享配额试算" width="min(1160px, calc(100vw - 48px))">
+        <div className="traffic-trial__grid">
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">① 统一配额规则</div>
+              <div className="traffic-trial__formula"><TrafficMath display={false} latex={'E = \\left\\lfloor \\frac{L \\times C}{100} \\right\\rfloor'} /></div>
+              <p className="traffic-trial__note">L＝本广告本轮实际可用坑位；C＝共享探索总上限（默认 30%，硬上限 50%）；E＝三类探索来源合计最多预留坑位。</p>
+              <p className="traffic-trial__note">比例请求：⌊L×r÷100⌋；固定请求：min(X,L)。三类各自计算，不逐层扣减剩余坑位。</p>
+            </div>
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">② 封顶与优先级</div>
+              <p className="traffic-trial__note">匹配主路先保留 L−E；探索内部按「用户协同 &gt; 准空弱相关 &gt; 商家冷启动」分配，低优先级先被压缩。</p>
+              <p className="traffic-trial__note">候选不足释放的名额先让给后续探索来源，仍有余量回补匹配；任何情况下探索合计不超过 E。</p>
+            </div>
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">③ 边界示例</div>
+              <p className="traffic-trial__note">L=10、C=30% → E=3；三项均请求 10% 时各得 1，匹配保底 7。</p>
+              <p className="traffic-trial__note">L=10、三项均固定 2 → 协同 2、准空 1、冷启动 0，匹配保底 7。</p>
+              <p className="traffic-trial__note">L=3、C=30% → E=0；固定请求也会被统一护栏截为 0，3 个坑位全部归匹配。</p>
+            </div>
+          </div>
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">试算输入</div>
+              <div className="traffic-trial__fields">
+                <Num label="本广告可用坑位 L" value={local.totalSlots} onChange={totalSlots => setLocal(prev => ({ ...prev, totalSlots }))} min={0} max={1000} unit="个" />
+                <Num label="共享总上限 C" value={local.capPercent} onChange={capPercent => setLocal(prev => ({ ...prev, capPercent }))} min={10} max={50} unit="%" />
+              </div>
+            </div>
+            {sourceControl('collaborative')}
+            {sourceControl('quasiEmpty')}
+            {sourceControl('merchantColdStart')}
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">④ 配额分配结果</div>
+              <div className="traffic-quota-table-wrap">
+                <table className="traffic-quota-table">
+                  <thead><tr><th>来源</th><th>请求</th><th>优先级初配</th><th>候选数</th><th>最终占位</th><th>说明</th></tr></thead>
+                  <tbody>{result.rows.map(row => (
+                    <tr key={row.id}><th>{sourceLabel[row.id]}</th><td>{row.requested}</td><td>{row.initialQuota}</td><td>{row.candidates ?? '不限'}</td><td>{row.finalSlots}</td><td>{row.note}</td></tr>
+                  ))}</tbody>
+                </table>
+              </div>
+              <div className="traffic-trial__result">
+                <Tag color="processing">共享上限 E={result.capSlots}；探索合计 {result.reservedSlots}；匹配主路 {result.matchSlots}</Tag>
+              </div>
+              <p className="traffic-trial__note">请求合计 {result.requestedTotal}；{result.truncated ? '已发生共享上限/优先级裁剪。' : '未发生超限裁剪。'} 最终探索占位 {result.reservedSlots}/{result.capSlots}，匹配主路保底 {result.totalSlots - result.capSlots}。</p>
+            </div>
+          </div>
+        </div>
+      </TrialModal>
+    </>
+  )
+}
+
+type QuotaSourceLocal = { enabled: boolean; mode: 'fill' | 'ratio' | 'fixed'; ratio: number; slots: number; candidates: number | null }
+
 /** 相似度试算·推荐推演：四模块双栏——①标签准入 ②相似度计算 ③同分决胜 ④最终结果排序。
  * 门槛/算法/策略/决胜均读当前配置；落选商家给原因；输入即时重算；大面板尽量一屏看全。 */
 export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmValues> }) {
@@ -284,6 +394,7 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
   const [user, setUser] = useState<TagScore[]>(DEMO_USER)
   const [merchants, setMerchants] = useState<MerchantDemo[]>(DEMO_MERCHANTS)
   const [availableSlots, setAvailableSlots] = useState(3)
+  const [randomSeed, setRandomSeed] = useState(newRandomSeed)
   // 局部输入只覆盖本次试算；未调整项继续读取传入配置，不写父 Form 或 API。
   const [localParams, setLocalParams] = useState<Partial<Pick<TrafficAlgorithmValues,
     'similarityMetric' | 'userPreferenceMinScore' | 'merchantPreferenceMinScore' | 'coverageFilterEnabled' | 'matchThreshold'>>>({})
@@ -312,9 +423,9 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
       matchingIncludeSubthresholdTags: includeSubthresholdTags,
       qualityPreference: { enabled: (values.newUserDimensions ?? []).includes('qualityScore'), line: values.qualityScoreThreshold ?? 3.5 },
       coldStartDimensions: coldDims,
-      preset, factors, tieRule, direction, maxDistance: DEMO_MAX_DISTANCE, availableSlots,
+      preset, factors, tieRule, direction, maxDistance: DEMO_MAX_DISTANCE, availableSlots, randomSeed,
       userSimilarEnabled: values.matchingUserSimilarEnabled === true, userSimilarThreshold: values.matchingUserSimilarThreshold ?? Number.NaN,
-      mode: values.matchingUserSimilarMode ?? 'fill', ratio: values.matchingUserSimilarRatio ?? 10 },
+      mode: values.matchingUserSimilarMode ?? 'fill', ratio: values.matchingUserSimilarRatio ?? 10, slots: values.matchingUserSimilarSlots ?? 1 },
   })
   const { results, ranked, rejected } = trial.direct
   const { coldStart } = trial
@@ -346,14 +457,14 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
   }
   const tieOrder = tiePair ? tieBreakOrder(tiePair.a.m, tiePair.b.m, tieRule, 'moreFirst') : 0
   const tieText = tiePair
-    ? (tieRule === 'random' || tieOrder === 0 ? `本例同分：${tiePair.a.m.name} vs ${tiePair.b.m.name}，试算按输入顺序展示，未模拟随机` : `本例同分：${tiePair.a.m.name} vs ${tiePair.b.m.name} → ${tieOrder < 0 ? tiePair.a.m.name : tiePair.b.m.name} 胜出`)
+    ? (tieRule === 'random' || tieOrder === 0 ? `本例同分：${tiePair.a.m.name} vs ${tiePair.b.m.name} → ${tiePair.a.m.name} 胜出（随机探索）` : `本例同分：${tiePair.a.m.name} vs ${tiePair.b.m.name} → ${tieOrder < 0 ? tiePair.a.m.name : tiePair.b.m.name} 胜出`)
     : '本例未出现同分；最终得分相同时将自动按当前决胜规则排序。'
-  const tieDesc = tieRule === 'quality' ? '最终得分相同时，质量分高者先展示。'
-    : tieRule === 'distance' ? '最终得分相同时，距离近者先展示。'
-    : tieRule === 'trafficDirection' ? '最终得分相同时，剩余曝光次数多者先；不读取冷启动方向。'
-    : tieRule === 'tagHeat' ? '最终得分相同时，匹配标签热度高者先展示。'
-    : tieRule === 'match' ? '最终得分相同时，匹配分高者先展示。'
-    : '本地未模拟随机抽签；同分时按输入顺序显示，不代表线上随机结果。'
+  const tieDesc = tieRule === 'quality' ? '最终得分相同时，质量分高者先展示；质量分也相同时随机探索。'
+    : tieRule === 'distance' ? '最终得分相同时，距离近者先展示；距离也相同时随机探索。'
+    : tieRule === 'trafficDirection' ? '最终得分相同时，剩余曝光次数多者先；不读取冷启动方向，仍同分时随机探索。'
+    : tieRule === 'tagHeat' ? '最终得分相同时，匹配标签热度高者先展示；仍同分时随机探索。'
+    : tieRule === 'match' ? '最终得分相同时，匹配分高者先展示；仍同分时随机探索。'
+    : '最终得分相同时随机探索；本地试算使用本轮随机种子，可重新随机查看不同结果。'
   const handleLocalNumber = (name: 'userPreferenceMinScore' | 'merchantPreferenceMinScore' | 'matchThreshold', value: number) => {
     const field = TRAFFIC_FIELDS[name]
     if (!Number.isFinite(value) || !Number.isInteger(value) || value < (field.min ?? 1) || value > (field.max ?? Infinity)) return
@@ -395,11 +506,14 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
           <Button onClick={() => loadExample('cold')}>无用户偏好</Button>
           <Button onClick={() => loadExample('collaborative')}>协同补充案例</Button>
           <Num label="示例普通投流可用坑位" value={availableSlots} onChange={setAvailableSlots} min={0} max={1000} unit="个" />
+          <Button onClick={() => setRandomSeed(newRandomSeed())}>重新随机</Button>
         </div>
         <p className="traffic-trial__note">普通投流协同{values.matchingUserSimilarEnabled
           ? (values.matchingUserSimilarMode === 'ratio'
             ? `按比例预留 ${values.matchingUserSimilarRatio ?? 10}%：本例 ${trial.limit} 个坑位预留 ${trial.quota} 位给协同（向下取整）`
-            : '不足时补充')
+            : values.matchingUserSimilarMode === 'fixed'
+              ? `固定坑位预留 ${values.matchingUserSimilarSlots ?? 1} 个：本例 ${trial.limit} 个坑位预留 ${trial.quota} 位给协同`
+              : '不足时补充')
           : '未开启'}；展示数量按本轮可用坑位，不受点击后两家上限限制。</p>
         {coldStart && <Alert type="warning" showIcon message={`无有效偏好：本例按冷启动规则（${coldRule}）展示，不调用用户协同；未勾选维度不参与。`} />}
         <div className="traffic-trial__grid">
@@ -457,6 +571,10 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
               </p>
               {includeSubthresholdTags && !coldStart && <p className="traffic-trial__note">{t('recommend.trafficCfg.truncation.baselineNote')}</p>}
               <DocFormulaBlock specId={metric === 'weightedJaccard' ? 'jaccard' : 'cosine'} />
+              <div className="traffic-trial__formula">
+                <TrafficMath display={false} latex={'H = \\sum_{i \\in A \\cap B} a_i'} />
+                <span> 仅累计双方均达标交集标签的商家有效分。</span>
+              </div>
               {results.map(r => (
                 <div className="traffic-trial__rows" key={r.m.name}>
                   <div className="traffic-trial__row">
@@ -473,6 +591,7 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
                     <Tag color={metric === 'cosine' ? 'processing' : 'default'}>余弦 {(r.sim.cosine * 100).toFixed(2)}%</Tag>
                     <Tag color={metric === 'weightedJaccard' ? 'processing' : 'default'}>加权 Jaccard {(r.sim.jaccard * 100).toFixed(2)}%</Tag>
                   </div>
+                  <TagHeatEvidence name={r.m.name} rows={r.match.rows} />
                 </div>
               ))}
             </div>
@@ -560,6 +679,7 @@ export function ClickRecTrial({ values }: { values: Partial<TrafficAlgorithmValu
   const mMin = values.merchantPreferenceMinScore ?? 50
   const modes = values.similarRecModes ?? ['merchantSimilar']
   const [availableSlots, setAvailableSlots] = useState(2)
+  const [randomSeed, setRandomSeed] = useState(newRandomSeed)
   if (!open) return <TrialTrigger aria="点击后推荐试算" onClick={() => setOpen(true)} />
   const anchor = DEMO_MERCHANTS[0]
   const prefix = values.similarRankMode === 'independent' ? 'similarRank' : 'rank'
@@ -571,7 +691,7 @@ export function ClickRecTrial({ values }: { values: Partial<TrafficAlgorithmValu
       tieRule: values[rankField(prefix, 'TieBreak')] ?? 'quality', direction: 'moreFirst', maxDistance: DEMO_MAX_DISTANCE,
       similarityThreshold: values.similarityThreshold ?? Number.NaN, userSimilarThreshold: values.userSimilarThreshold ?? Number.NaN,
       modes, anchorCategory: anchor.category, enabled: values.generativeRecommendEnabled === true,
-      requestedCount: values.generativeMerchantCount ?? 0, availableSlots,
+      requestedCount: values.generativeMerchantCount ?? 0, availableSlots, randomSeed,
       slot1Source: values.similarRecSlot1Source ?? 'merchantSimilar', slot2Source: values.similarRecSlot2Source ?? 'userSimilar' },
   })
   const sourceLabel: Record<string, string> = { merchantSimilar: '商家相似', userSimilar: '用户协同', sameCategory: '同类目' }
@@ -581,6 +701,7 @@ export function ClickRecTrial({ values }: { values: Partial<TrafficAlgorithmValu
         <Alert type="info" showIcon message="局部试算：被点击商家 → 付费推荐名单" description="读取业务为第 1/2 位选择的优先来源，按位取人、不足回补其余已启用来源。候选需已购本广告，排除被点击商家、按商家 ID 去重。仅模拟选取，不执行真实瀑布流插入、曝光或扣量。" />
         <div className="traffic-trial__fields">
           <Num label="示例点击后可用投流坑位" value={availableSlots} onChange={setAvailableSlots} min={0} max={5} unit="个" />
+          <Button onClick={() => setRandomSeed(newRandomSeed())}>重新随机</Button>
           <span>配置数量 {values.generativeMerchantCount ?? '待配置'} 家；本轮最多 {limit} 家；{prefix === 'rank' ? '沿用匹配路径排序' : '独立排序'}；第 1 位优先 {sourceLabel[values.similarRecSlot1Source ?? 'merchantSimilar'] ?? '商家相似'}{limit >= 2 ? `，第 2 位优先 ${sourceLabel[values.similarRecSlot2Source ?? 'userSimilar'] ?? '用户协同'}` : ''}</span>
         </div>
         <div className="traffic-trial__grid">
@@ -611,7 +732,7 @@ export function ClickRecTrial({ values }: { values: Partial<TrafficAlgorithmValu
                   <Tag color="processing">#{i + 1}</Tag><strong>{x.m.name}</strong><Tag>{sourceLabel[x.source]}</Tag>
                 </div>)}
                 <p>本轮选中 {selected.length} 家；缺口 {shortfall} 家。不强行补位，自然兜底由瀑布流决定。</p>
-                <p className="traffic-trial__note">同分随机未模拟；仍同分时保持样例输入顺序，不代表线上随机结果。</p>
+                <p className="traffic-trial__note">同分且决胜仍同分时，按本轮随机探索结果展示；可点击“重新随机”查看不同结果。</p>
               </div>
             </div>
           </div>
@@ -625,56 +746,318 @@ type RankRaw = RankInput
 const DEMO_A: RankRaw = { match: 0.9, remaining: 900, total: 1000, quality: 4, distance: 4 }
 const DEMO_B: RankRaw = { match: 0.3, remaining: 1900, total: 10000, quality: 4.5, distance: 1 }
 
-/** 坑位排序试算：两商家原始值→归一→按当前预设/因子打分，即时看谁先。 */
+type RankFactorKey = 'match' | 'traffic' | 'quality' | 'distance' | 'tagHeat'
+type RankDisplayFactor = RankFactorKey | 'remaining'
+const RANK_FACTOR_LABEL: Record<RankDisplayFactor, string> = {
+  match: '匹配分', remaining: '剩余曝光次数', traffic: '剩余比例', quality: '质量分', distance: '距离', tagHeat: '匹配标签热度',
+}
+const RANK_FACTOR_SYMBOL: Record<RankFactorKey, string> = {
+  match: 'match', traffic: 'traffic', quality: 'quality', distance: 'distance', tagHeat: 'heat',
+}
+const RANK_FACTOR_LATEX: Record<RankFactorKey, string> = {
+  match: '\\hat{x}_{\\text{match}} = \\min(1,\\max(0,\\text{sim}))',
+  traffic: '\\hat{x}_{\\text{traffic}} = R \\div T',
+  quality: '\\hat{x}_{\\text{quality}} = q \\div 5',
+  distance: '\\hat{x}_{\\text{distance}} = 1 - \\min(1,d \\div d_{\\max})',
+  tagHeat: '\\hat{x}_{\\text{heat}} = H \\div H_{\\max}',
+}
+const rankFactorCalculationLatex = (factor: RankFactorKey, raw: RankRaw, norms: RankNorms, maxDistance: number, maxTagHeat: number) => {
+  if (factor === 'match') return `\\hat{x}_{\\text{match}} = \\min(1,\\max(0,${raw.match})) = ${norms.match.toFixed(4)}`
+  if (factor === 'traffic') return raw.total > 0
+    ? `\\hat{x}_{\\text{traffic}} = ${raw.remaining} \\div ${raw.total} = ${norms.traffic.toFixed(4)}`
+    : '\\hat{x}_{\\text{traffic}} = 0\\quad(T \\le 0)'
+  if (factor === 'quality') return `\\hat{x}_{\\text{quality}} = ${raw.quality} \\div 5 = ${norms.quality.toFixed(4)}`
+  if (factor === 'distance') return maxDistance > 0
+    ? `\\hat{x}_{\\text{distance}} = 1 - \\min(1,${raw.distance} \\div ${maxDistance}) = ${norms.distance.toFixed(4)}`
+    : '\\hat{x}_{\\text{distance}} = 0\\quad(d_{\\max} \\le 0)'
+  return maxTagHeat > 0
+    ? `\\hat{x}_{\\text{heat}} = ${raw.tagHeat ?? 0} \\div ${maxTagHeat} = ${norms.tagHeat.toFixed(4)}`
+    : '\\hat{x}_{\\text{heat}} = 0\\quad(H_{\\max} = 0)'
+}
+const customScoreCalculationLatex = (factors: RankFactorKey[], norms: RankNorms, score: number | null) =>
+  `S = \\frac{${factors.map(factor => norms[factor].toFixed(4)).join(' + ')}}{${factors.length}} = ${score === null ? '\\text{请选择有效因子}' : score.toFixed(4)}`
+const RANK_TIE_LATEX: Record<string, string> = {
+  quality: 'q_A > q_B \\Rightarrow A \\text{先}',
+  distance: 'd_A < d_B \\Rightarrow A \\text{先}',
+  trafficDirection: 'R_A > R_B \\Rightarrow A \\text{先}',
+  tagHeat: 'H_A > H_B \\Rightarrow A \\text{先}',
+  match: 'x_A > x_B \\Rightarrow A \\text{先}',
+}
+const RANK_TIE_DESC: Record<string, string> = {
+  quality: '主排序同分时，质量分高者先展示；质量分也相同时随机探索。',
+  distance: '主排序同分时，距离近者先展示；距离也相同时随机探索。',
+  trafficDirection: '主排序同分时，剩余曝光次数多者先展示；仍同分时随机探索。',
+  tagHeat: '主排序同分时，匹配标签热度高者先展示；仍同分时随机探索。',
+  match: '主排序同分时，匹配分高者先展示；仍同分时随机探索。',
+  random: '主排序同分时随机探索；可点击“重新随机”查看不同结果。',
+}
+
+/** 准空弱相关试算：公式仅在此展示（配置界面不摆公式）；标签名 Jaccard 不计分＋独立同分决胜。 */
+export function QuasiEmptyTrial({ values }: { values: Partial<TrafficAlgorithmValues> }) {
+  const [open, setOpen] = useState(false)
+  const [userTags, setUserTags] = useState('汉堡,薯条')
+  const [aTags, setATags] = useState('汉堡,薯条,可乐')
+  const [bTags, setBTags] = useState('汉堡,薯条,可乐')
+  const [a, setA] = useState<TieRaw>({ quality: 4, distance: 2, remaining: 900 })
+  const [b, setB] = useState<TieRaw>({ quality: 4, distance: 2, remaining: 900 })
+  const [randomSeed, setRandomSeed] = useState(newRandomSeed)
+  const parse = (s: string) => s.split(/[,，]/).map(x => x.trim()).filter(Boolean)
+  const userSet = [...new Set(parse(userTags))]
+  const setCalc = (raw: string) => {
+    const merchantSet = [...new Set(parse(raw))]
+    const mSet = new Set(merchantSet)
+    const inter = userSet.filter(x => mSet.has(x))
+    const union = [...new Set([...userSet, ...merchantSet])]
+    return { merchantSet, inter, union, value: tagSetJaccard(userSet, merchantSet) }
+  }
+  const ca = setCalc(aTags)
+  const cb = setCalc(bTags)
+  const jA = ca.value
+  const jB = cb.value
+  const tieRule = values.quasiEmptyTieBreak ?? 'random'
+  const tieLabel = RANK_TIE_BREAK_OPTIONS.find(o => o.value === tieRule)?.label ?? '随机探索'
+  const tieOrder = tieBreakOrder(a, b, tieRule, 'moreFirst')
+  const explorationOrder = randomTieScore('A', randomSeed) - randomTieScore('B', randomSeed)
+  const scoreOrder = jB - jA
+  const finalOrder = scoreOrder || tieOrder || explorationOrder || 'A'.localeCompare('B')
+  const winner = finalOrder < 0 ? 'A' : 'B'
+  const calculation = (label: string, c: ReturnType<typeof setCalc>, symbol: 'J_A' | 'J_B') => (
+    <div className="traffic-trial__module" aria-label={`${label}代入计算`}>
+      <div className="traffic-trial__module-title">{label} · 重合度代入计算</div>
+      <p className="traffic-trial__note">T_u = {'{' + userSet.join('、') + '}'}；T_m = {'{' + c.merchantSet.join('、') + '}'}</p>
+      <p className="traffic-trial__note">交集 = {'{' + c.inter.join('、') + '}'}（{c.inter.length}）；并集 = {'{' + c.union.join('、') + '}'}（{c.union.length}）</p>
+      <div className="traffic-trial__formula">
+        <TrafficMath display={false} latex={c.union.length > 0 ? `${symbol} = \\frac{${c.inter.length}}{${c.union.length}} = ${c.value.toFixed(4)}` : `${symbol} = 0`} />
+      </div>
+    </div>
+  )
+  return (
+    <>
+      <TrialTrigger aria="准空弱相关试算" onClick={() => setOpen(true)} label="准空试算" />
+      <TrialModal open={open} onClose={() => setOpen(false)} title="准空弱相关试算" width="min(1160px, calc(100vw - 48px))">
+        <div className="traffic-trial__grid">
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">① 准空重合度公式（不计标签分）</div>
+              <DocFormulaBlock specId="quasiJaccard" />
+            </div>
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">② 同分决胜（当前：{tieLabel}）</div>
+              <p className="traffic-trial__note">重合度不计分、易同分；同分按当前「准空同分决胜」配置打破，仍同分随机探索。</p>
+            </div>
+          </div>
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">配置输入（标签名，逗号分隔）</div>
+              <label className="traffic-trial__field"><span>用户达标标签</span><Input value={userTags} onChange={e => setUserTags(e.target.value)} /></label>
+              <label className="traffic-trial__field"><span>准空商家 A 标签</span><Input value={aTags} onChange={e => setATags(e.target.value)} /></label>
+              <label className="traffic-trial__field"><span>准空商家 B 标签</span><Input value={bTags} onChange={e => setBTags(e.target.value)} /></label>
+            </div>
+            <div className="traffic-trial__rows">
+              {calculation('商家 A', ca, 'J_A')}
+              {calculation('商家 B', cb, 'J_B')}
+            </div>
+            {jA === jB && tieRule !== 'random' && (
+              <div className="traffic-trial__module">
+                <div className="traffic-trial__module-title">同分决胜属性（当前：{tieLabel}）</div>
+                <div className="traffic-trial__fields">
+                  <Num label="A 质量分" value={a.quality} onChange={v => setA({ ...a, quality: v })} min={0} max={5} step={0.1} />
+                  <Num label="B 质量分" value={b.quality} onChange={v => setB({ ...b, quality: v })} min={0} max={5} step={0.1} />
+                  <Num label="A 距离" value={a.distance} onChange={v => setA({ ...a, distance: v })} min={0} max={50} unit="km" />
+                  <Num label="B 距离" value={b.distance} onChange={v => setB({ ...b, distance: v })} min={0} max={50} unit="km" />
+                  <Num label="A 剩余次数" value={a.remaining} onChange={v => setA({ ...a, remaining: v })} min={0} max={100000} />
+                  <Num label="B 剩余次数" value={b.remaining} onChange={v => setB({ ...b, remaining: v })} min={0} max={100000} />
+                </div>
+              </div>
+            )}
+            <div className="traffic-trial__result">
+              <Tag color="processing">J_A = {jA.toFixed(4)}；J_B = {jB.toFixed(4)} → {winner} 先展示</Tag>
+              {jA === jB && tieOrder === 0 && (
+                <Button size="small" icon={<ReloadOutlined />} onClick={() => setRandomSeed(newRandomSeed())}>重新随机</Button>
+              )}
+            </div>
+            <p className="traffic-trial__note">{jA !== jB
+              ? '重合度不同：直接按重合度排序，决胜属性不参与。'
+              : tieRule === 'random'
+                ? '重合度同分且决胜为随机探索：点「重新随机」查看不同结果。'
+                : tieOrder === 0
+                  ? '重合度同分且决胜仍同分：随机探索兜底，可「重新随机」。'
+                  : `重合度同分：按当前同分决胜「${tieLabel}」排序；改属性即改结果。`}</p>
+          </div>
+        </div>
+      </TrialModal>
+    </>
+  )
+}
+
+/** 坑位排序试算：只展示当前主排序策略与同分决胜实际使用的参数和公式。 */
 export function RankTrial({ values, prefix }: { values: Partial<TrafficAlgorithmValues>; prefix: RankPrefix }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [a, setA] = useState<RankRaw>(DEMO_A)
   const [b, setB] = useState<RankRaw>(DEMO_B)
   const [maxDistance, setMaxDistance] = useState(5)
+  const [randomSeed, setRandomSeed] = useState(newRandomSeed)
   const preset = values[rankField(prefix, 'Preset')] ?? 'matchFirst'
   const factors = values[rankField(prefix, 'Factors')] ?? []
-  const invalidSample = [a, b].some(row => row.total <= 0 || row.remaining < 0 || row.remaining > row.total)
+  const tieRule = values[rankField(prefix, 'TieBreak')] ?? 'quality'
+  const primaryFactors: RankDisplayFactor[] = preset === 'matchFirst' ? ['match']
+    : preset === 'consumeFirst' ? ['remaining']
+      : [...new Set(factors.filter((factor): factor is RankFactorKey => Object.hasOwn(RANK_FACTOR_SYMBOL, factor)))]
+  const mappedTieFactor = RANK_TIE_TO_FACTOR[tieRule]
+  const tieFactor: RankDisplayFactor | null = tieRule === 'random' ? null
+    : tieRule === 'trafficDirection' ? 'remaining'
+      : mappedTieFactor && Object.hasOwn(RANK_FACTOR_SYMBOL, mappedTieFactor) ? mappedTieFactor as RankFactorKey : null
+  const displayFactors = [...new Set([...primaryFactors, ...(tieFactor ? [tieFactor] : [])])]
+  const showMatch = displayFactors.includes('match')
+  const showRemaining = displayFactors.includes('remaining') || displayFactors.includes('traffic')
+  const showTotal = displayFactors.includes('traffic')
+  const showQuality = displayFactors.includes('quality')
+  const showDistance = displayFactors.includes('distance')
+  const showTagHeat = displayFactors.includes('tagHeat')
+  const showMaxDistance = primaryFactors.includes('distance')
+  const invalidSample = (showTotal && [a, b].some(row => row.total <= 0 || row.remaining > row.total))
+    || (showRemaining && [a, b].some(row => row.remaining < 0))
+  const invalidSampleText = showTotal ? '剩余次数必须在 0 与总次数之间' : '剩余曝光次数不能为负数'
   // 热度归一尺度取两商家中的较大值；两者都为 0 时 x̂_heat 记 0，与试算数学层口径一致。
   const maxTagHeat = Math.max(a.tagHeat ?? 0, b.tagHeat ?? 0)
   const na = normalizeRank(a, maxDistance, maxTagHeat)
   const nb = normalizeRank(b, maxDistance, maxTagHeat)
   const sa = rankScore(preset, factors, na)
   const sb = rankScore(preset, factors, nb)
-  const specId: FormulaId = preset === 'matchFirst' ? 'scoreMatchFirst' : preset === 'consumeFirst' ? 'scoreConsumeFirst' : 'scoreCustom'
   const name = prefix === 'rank' ? t('recommend.trafficCfg.slotRank', { defaultValue: '坑位排序' }) : t('recommend.trafficCfg.indepPriority', { defaultValue: '独立优先级' })
-  const row = (label: string, raw: RankRaw, set: (v: RankRaw) => void, n: RankNorms, s: number | null) => (
+  const tieLabel = RANK_TIE_BREAK_OPTIONS.find(option => option.value === tieRule)?.label ?? '未配置'
+  const presetLabel = preset === 'matchFirst' ? t('recommend.trafficCfg.matchFirst', { defaultValue: '匹配优先' })
+    : preset === 'consumeFirst' ? t('recommend.trafficCfg.consumeFirst', { defaultValue: '消耗优先' })
+      : `自定义因子（${primaryFactors.map(factor => RANK_FACTOR_LABEL[factor]).join(' + ') || '未选择'} 等权）`
+  const primaryFormula = preset === 'matchFirst' ? 'S = \\hat{x}_{\\text{match}}'
+    : preset === 'consumeFirst' ? 'S = R'
+      : primaryFactors.length > 0
+        ? `S = \\frac{1}{${primaryFactors.length}}\\left(${primaryFactors.map(factor => `\\hat{x}_{\\text{${RANK_FACTOR_SYMBOL[factor as RankFactorKey]}}}`).join(' + ')}\\right)`
+        : ''
+  const tieOrder = tieBreakOrder(a, b, tieRule, 'moreFirst')
+  const explorationOrder = randomTieScore('A', randomSeed) - randomTieScore('B', randomSeed)
+  const finalTieOrder = tieOrder || explorationOrder || 'A'.localeCompare('B')
+  const tieResult = tieRule === 'random' || tieOrder === 0 ? `随机探索：${finalTieOrder < 0 ? 'A' : 'B'} 先`
+    : tieOrder < 0 ? 'A 先' : 'B 先'
+  const tieValues = tieRule === 'quality' ? `质量分：A ${a.quality}；B ${b.quality}`
+    : tieRule === 'distance' ? `距离：A ${a.distance} km；B ${b.distance} km`
+      : tieRule === 'trafficDirection' ? `剩余曝光次数：A ${a.remaining}；B ${b.remaining}`
+        : tieRule === 'tagHeat' ? `匹配标签热度：A ${a.tagHeat ?? 0}；B ${b.tagHeat ?? 0}`
+          : tieRule === 'match' ? `匹配分：A ${a.match}；B ${b.match}` : ''
+  const resultText = invalidSample ? invalidSampleText
+    : sa === null || sb === null ? '请先选择有效排序因子'
+      : sa === sb ? `主排序同分（S_A = ${sa.toFixed(4)}；S_B = ${sb.toFixed(4)}）→ ${tieResult}`
+        : `S_A = ${sa.toFixed(4)}；S_B = ${sb.toFixed(4)} → ${sa > sb ? 'A' : 'B'} 先展示`
+  const row = (label: string, raw: RankRaw, set: (v: RankRaw) => void) => (
     <div className="traffic-trial__row">
       <strong>{label}</strong>
-      <Num label={t('recommend.trafficCfg.trial.t32', { defaultValue: '匹配分' })} value={raw.match} onChange={v => set({ ...raw, match: v })} min={0} max={1} step={0.1} />
-      <Num label="剩余曝光次数" value={raw.remaining} onChange={v => set({ ...raw, remaining: v })} min={0} max={1000000} />
-      <Num label="总曝光次数" value={raw.total} onChange={v => set({ ...raw, total: v })} min={1} max={1000000} />
-      <Num label={t('recommend.trafficCfg.trial.t34', { defaultValue: '质量分' })} value={raw.quality} onChange={v => set({ ...raw, quality: v })} min={0} max={5} step={0.5} />
-      <Num label={t('recommend.trafficCfg.trial.t35', { defaultValue: '距离' })} value={raw.distance} onChange={v => set({ ...raw, distance: v })} min={0} max={50} unit={t(trafficUnitKey('km'), { defaultValue: 'km' })} />
-      <Num label="匹配标签热度 H" value={raw.tagHeat ?? 0} onChange={v => set({ ...raw, tagHeat: v })} min={0} max={1000000} />
-      <span>x̂_match {n.match.toFixed(4)} · x̂_traffic {n.traffic.toFixed(4)} · x̂_quality {n.quality.toFixed(4)} · x̂_distance {n.distance.toFixed(4)} · x̂_heat {n.tagHeat.toFixed(4)} → S {s?.toFixed(4) ?? '请配置有效因子'}</span>
+      {showMatch && <Num label={t('recommend.trafficCfg.trial.t32', { defaultValue: '匹配分' })} value={raw.match} onChange={v => set({ ...raw, match: v })} min={0} max={1} step={0.1} />}
+      {showRemaining && <Num label="剩余曝光次数" value={raw.remaining} onChange={v => set({ ...raw, remaining: v })} min={0} max={1000000} />}
+      {showTotal && <Num label="总曝光次数" value={raw.total} onChange={v => set({ ...raw, total: v })} min={1} max={1000000} />}
+      {showQuality && <Num label={t('recommend.trafficCfg.trial.t34', { defaultValue: '质量分' })} value={raw.quality} onChange={v => set({ ...raw, quality: v })} min={0} max={5} step={0.5} />}
+      {showDistance && <Num label={t('recommend.trafficCfg.trial.t35', { defaultValue: '距离' })} value={raw.distance} onChange={v => set({ ...raw, distance: v })} min={0} max={50} unit={t(trafficUnitKey('km'), { defaultValue: 'km' })} />}
+      {showTagHeat && <Num label="匹配标签热度 H" value={raw.tagHeat ?? 0} onChange={v => set({ ...raw, tagHeat: v })} min={0} max={1000000} />}
+    </div>
+  )
+  const customCalculation = (label: string, raw: RankRaw, norms: RankNorms, score: number | null) => (
+    <div className="traffic-trial__module" aria-label={`${label}代入计算`}>
+      <div className="traffic-trial__module-title">{label} · 自定义因子代入计算</div>
+      {primaryFactors.map(factor => (
+        <div className="traffic-trial__row" key={factor}>
+          <span>{RANK_FACTOR_LABEL[factor]}</span>
+          <TrafficMath display={false} latex={rankFactorCalculationLatex(factor as RankFactorKey, raw, norms, maxDistance, maxTagHeat)} />
+        </div>
+      ))}
+      <div className="traffic-trial__formula">
+        <TrafficMath display={false} latex={customScoreCalculationLatex(primaryFactors as RankFactorKey[], norms, score)} />
+      </div>
     </div>
   )
   return (
     <>
       <TrialTrigger aria={`${name}试算`} onClick={() => setOpen(true)} />
-      <TrialModal open={open} onClose={() => setOpen(false)} title={`${name}试算`}>
-        <div className="traffic-trial__fields">
-          <Num label={t('recommend.trafficCfg.trial.t36', { defaultValue: '最大直线距离' })} value={maxDistance} onChange={setMaxDistance} min={1} max={50} unit={t(trafficUnitKey('km'), { defaultValue: 'km' })} />
-          <span className="traffic-trial__note">当前策略：{preset === 'matchFirst' ? t('recommend.trafficCfg.matchFirst', { defaultValue: '匹配优先' }) : preset === 'consumeFirst' ? t('recommend.trafficCfg.consumeFirst', { defaultValue: '消耗优先' }) : `自定义因子（${(factors.length > 0 ? factors : ['match', 'quality', 'distance']).join('+')} 等权）`}；消耗优先比较绝对剩余次数，自定义比较归一分。</span>
+      <TrialModal open={open} onClose={() => setOpen(false)} title={`${name}试算`} width="min(1160px, calc(100vw - 48px))">
+        <div className="traffic-trial__grid">
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">① 主排序规则（当前：{presetLabel}）</div>
+              {primaryFormula && <div className="traffic-trial__formula"><TrafficMath display={false} latex={primaryFormula} /></div>}
+              {preset !== 'consumeFirst' && primaryFactors.map(factor => (
+                <div className="traffic-trial__row" key={factor}>
+                  <span>{RANK_FACTOR_LABEL[factor]}</span>
+                  <TrafficMath display={false} latex={RANK_FACTOR_LATEX[factor as RankFactorKey]} />
+                </div>
+              ))}
+            </div>
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">② 同分决胜（当前：{tieLabel}）</div>
+              <p className="traffic-trial__note">{RANK_TIE_DESC[tieRule] ?? '按当前同分决胜选项排序。'}</p>
+              {RANK_TIE_LATEX[tieRule] && <div className="traffic-trial__formula"><TrafficMath display={false} latex={RANK_TIE_LATEX[tieRule]} /></div>}
+            </div>
+            {showTagHeat && (
+              <div className="traffic-trial__module">
+                <div className="traffic-trial__module-title">匹配标签热度来源</div>
+                <p className="traffic-trial__note">流程：商家全部标签 → 商家达标标签 → 与用户达标标签交集 → 交集标签商家有效分求和。</p>
+                <div className="traffic-trial__formula"><TrafficMath display={false} latex={'H = \\sum_{i \\in A \\cap B} a_i'} /></div>
+                <p className="traffic-trial__note">例：100 个标签 → 50 个达标 → 15 个匹配 → H = 这 15 个匹配标签的商家分合计；100 和 50 只表示筛选过程，不直接参与求和。</p>
+              </div>
+            )}
+          </div>
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module" aria-label="坑位排序配置输入">
+              <div className="traffic-trial__module-title">配置输入</div>
+              <div className="traffic-trial__fields">
+                {showMaxDistance && <Num
+                  label="候选池实际最大直线距离"
+                  labelHelp={<HelpPopover
+                    title="候选池实际最大直线距离说明"
+                    ariaLabel="候选池实际最大直线距离说明"
+                    width={460}
+                    maxHeight={360}
+                    content={[
+                      { label: '来源', body: '极马系统提供商家所属商圈方位与配送范围；用户所在位置先决定所属商圈，再用用户到商家的直线距离判断是否落在商家配送范围内。', tone: 'info' },
+                      { label: '这个值是什么', body: '本轮参与排序的合格候选商家中，用户到商家直线距离的实际最大值，仅作为距离归一化的分母：x̂_distance = 1 − d ÷ d_max。', tone: 'neutral' },
+                      { label: '与配送范围的区别', body: '配送范围是上游召回边界，已在进入排序前过滤完成；d_max 是过滤后候选池的实际统计值，不是人工配置的配送范围上限。', tone: 'warn' },
+                    ]}
+                  />}
+                  value={maxDistance} onChange={setMaxDistance} min={1} max={50} unit={t(trafficUnitKey('km'), { defaultValue: 'km' })} />}
+              </div>
+              <p className="traffic-trial__note">当前策略：{presetLabel}；同分决胜：{tieLabel}。仅展示当前策略与实际决胜所需的参数。</p>
+              <div className="traffic-trial__rows">
+                {row('商家 A', a, setA)}
+                {row('商家 B', b, setB)}
+              </div>
+            </div>
+            {preset === 'custom' && !invalidSample && primaryFactors.length > 0 && (
+              <div className="traffic-trial__rows">
+                {customCalculation('商家 A', a, na, sa)}
+                {customCalculation('商家 B', b, nb, sb)}
+              </div>
+            )}
+            {preset !== 'custom' && !invalidSample && sa !== null && sb !== null && (
+              <div className="traffic-trial__module" aria-label="坑位排序代入计算">
+                <div className="traffic-trial__module-title">③ 代入计算</div>
+                <div className="traffic-trial__formula">
+                  <TrafficMath display={false} latex={preset === 'matchFirst'
+                    ? `S_A = ${sa.toFixed(4)},\\quad S_B = ${sb.toFixed(4)}`
+                    : `S_A = R_A = ${a.remaining},\\quad S_B = R_B = ${b.remaining}`} />
+                </div>
+              </div>
+            )}
+            {tieValues && <p className="traffic-trial__note">{tieValues}</p>}
+            {showTagHeat && <p className="traffic-trial__note">当前原始热度：A H = {a.tagHeat ?? 0}；B H = {b.tagHeat ?? 0}；H_max = {maxTagHeat}。</p>}
+            <div className="traffic-trial__result">
+              <Tag color="processing">{resultText}</Tag>
+              {!invalidSample && sa !== null && sb !== null && sa === sb && tieOrder === 0 && (
+                <Button size="small" icon={<ReloadOutlined />} onClick={() => setRandomSeed(newRandomSeed())}>重新随机</Button>
+              )}
+            </div>
+            <p className="traffic-trial__note">{preset === 'matchFirst' ? '仅比较已合格候选；此处不模拟标签准入与频控。'
+              : preset === 'consumeFirst' ? '仅比较已合格候选：按剩余曝光次数降序，不受冷启动方向影响；此处不模拟标签准入与频控。'
+                : '仅比较已合格候选：所选因子先归一到 0–1 再等权平均；此处不模拟标签准入与频控。'}</p>
+          </div>
         </div>
-        <div className="traffic-trial__rows">
-          {row('商家 A', a, setA, na, sa)}
-          {row('商家 B', b, setB, nb, sb)}
-        </div>
-        <DocFormulaBlock specId={specId} />
-        <DocFormulaBlock specId="rankMatch" showExample={false} />
-        <DocFormulaBlock specId="rankTrafficQuality" showExample={false} />
-        <DocFormulaBlock specId="rankDistanceHeat" showExample={false} />
-        <div className="traffic-trial__result">
-          <Tag color="processing">{invalidSample ? '剩余次数必须在 0 与总次数之间' : sa === null || sb === null ? '请先选择有效排序因子' : sa === sb ? (tieBreakOrder(a, b, values[rankField(prefix, 'TieBreak')] ?? 'quality', 'moreFirst') < 0 ? '同分决胜：A 先' : tieBreakOrder(a, b, values[rankField(prefix, 'TieBreak')] ?? 'quality', 'moreFirst') > 0 ? '同分决胜：B 先' : '仍同分，未模拟随机') : sa > sb ? 'A 先展示' : 'B 先展示'}</Tag>
-        </div>
-        <p className="traffic-trial__note">仅比较已合格候选：消耗优先按剩余曝光次数降序，不受冷启动方向影响；自定义使用归一分。此处不模拟标签准入与频控。</p>
       </TrialModal>
     </>
   )

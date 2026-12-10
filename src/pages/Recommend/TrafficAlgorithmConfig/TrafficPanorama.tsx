@@ -170,6 +170,10 @@ function LayeredPanorama({ values = TRAFFIC_DEFAULTS, sourceLabel, onBack }: Pro
           <span>{t('recommend.trafficPanorama.ui.noticeLead')}<strong>{t('recommend.trafficPanorama.ui.noticeColdStart', { tags: layerNumber('tags'), matching: layerNumber('matching'), ranking: layerNumber('ranking') })}</strong>{t('recommend.trafficPanorama.ui.noticeTail')}</span>
         </div>
 
+        <div className="traffic-panorama__notice" role="note" aria-label="商圈与配送范围过滤约束链">
+          <InfoCircleOutlined /><span><strong>可展示候选池</strong>＝商家商圈归属 ∩ 用户所在位置所属商圈 ∩ 配送范围覆盖用户位置。先按用户所属商圈召回投流商家，再按直线距离是否落在商家配送范围内过滤；两道都通过才进入标签匹配、排序与频控。</span>
+        </div>
+
         <div className="traffic-panorama__notice" role="note" aria-label={t('recommend.trafficCfg.truncation.modeAria')}>
           <InfoCircleOutlined /><span>{values.matchingIncludeSubthresholdTags === true ? t('recommend.trafficCfg.truncation.summaryOn') : t('recommend.trafficCfg.truncation.summaryOff')} {t('recommend.trafficCfg.truncation.scopeHint')}</span>
         </div>

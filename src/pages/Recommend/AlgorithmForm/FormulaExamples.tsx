@@ -153,7 +153,52 @@ export function FormulaTopicContent({ topic, metric = 'cosine', rankPreset = 'ma
     <DocFormulaBlock specId="rankMatch" />
     <DocFormulaBlock specId="rankTrafficQuality" />
     <DocFormulaBlock specId="rankDistanceHeat" />
+    <DocFormulaBlock specId="rankTagHeat" />
+    <DocFormulaBlock specId="quasiJaccard" />
     <DocFormulaBlock specId={rankPreset === 'consumeFirst' ? 'scoreConsumeFirst' : rankPreset === 'custom' ? 'scoreCustom' : 'scoreMatchFirst'} />
     {rankPreset !== 'custom' && <section className="algorithm-formula-examples__section"><h3>補充對照 · 自定義等權歸一算例</h3><DocFormulaBlock specId="scoreCustom" /></section>}
+  </>
+}
+
+/** 随机计算（曝光分配）口径：抽样规则而非打分公式；固定教学算例，不参与任何计算。 */
+export function RandomExposureFormulaContent() {
+  return <>
+    <section className="algorithm-formula-examples__section">
+      <h3>① 計算對象與符號表</h3>
+      <p>隨機計算是「從合格候選中抽樣」的分配規則：不產生分數、不排序、不加權。</p>
+      <dl className="traffic-doc-formula__symbols">
+        <div><dt>N</dt><dd>本批合格候選數（已通過資格過濾、狀態與頻控等准入）。</dd></div>
+        <div><dt>s</dt><dd>本批可用坑位數，由瀑布流決定。</dd></div>
+        <div><dt>k</dt><dd>本批實際抽取數，k = min(s, N)。</dd></div>
+        <div><dt>P</dt><dd>單批內任一合格候選被抽中的概率，P = k ÷ N。</dd></div>
+      </dl>
+      <p>抽樣為等概率、無放回：同一批內不重複；每一種「抽中哪 k 家」的組合等概率，共 <TrafficMath latex={'\\binom{N}{k}'} display={false} /> 種。</p>
+    </section>
+    <section className="algorithm-formula-examples__section">
+      <h3>② 抽樣口徑</h3>
+      <TrafficMath latex={'k=\\min(s,\\,N),\\qquad P=\\frac{k}{N}'} />
+      <p>不按銷量、折扣、標籤分或任何權重加權；候選不足（s &gt; N）時抽滿 N 家，剩餘坑位交回瀑布流補位。</p>
+      <p>批內不重複，但跨批相互獨立：短期可能重複命中，也可能長期未出現，不保證均勻曝光。</p>
+    </section>
+    <section className="algorithm-formula-examples__section">
+      <h3>③ 標準算例</h3>
+      <div className="algorithm-formula-examples__table-wrap"><table>
+        <thead><tr><th>情境</th><th>N</th><th>s</th><th>k</th><th>P</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><th>坑位少於候選</th><td>5</td><td>2</td><td>2</td><td>2 ÷ 5 = 40%</td><td>抽 2 家，其餘 3 家本批不曝光。</td></tr>
+          <tr><th>坑位多於候選</th><td>3</td><td>5</td><td>3</td><td>3 ÷ 3 = 100%</td><td>抽滿 3 家，剩餘 2 個坑位交回瀑布流。</td></tr>
+        </tbody>
+      </table></div>
+      <p className="algorithm-formula-examples__result">同一組輸入只決定「抽幾家、每家被抽中的概率」，不決定具體抽中誰；具體名單由隨機抽樣產生。</p>
+    </section>
+    <section className="algorithm-formula-examples__section">
+      <h3>④ 與輪詢計算的差異與邊界</h3>
+      <ul>
+        <li>輪詢計算：按順序輪播、抽中後移至隊尾，保證機會均衡；隨機計算不保證。</li>
+        <li>當前配置：門店與商品推廣固定為隨機計算（控件鎖定），輪詢僅保留為存量記錄標籤。</li>
+        <li>投流廣告不使用隨機計算：其曝光策略已退役，保存時歸檔，不再參與現行排序。</li>
+        <li>執行端未接入：本頁只記錄合同口徑，真實推薦執行服務尚未對接，線上實際抽樣以執行側為準。</li>
+      </ul>
+    </section>
   </>
 }

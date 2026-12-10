@@ -2,15 +2,16 @@
 // 参数键与现有接口保持兼容：新键只加不改，旧键退役后仍挂载透传存量。
 import i18n from '@/i18n'
 
-export type TrafficGroup = 'availability' | 'recall' | 'matching' | 'ranking' | 'similarRec' | 'frequency'
+export type TrafficGroup = 'availability' | 'recall' | 'matching' | 'ranking' | 'exploration' | 'similarRec' | 'frequency'
 
-// 六组流水线：准入 → 召回范围（抓取范围，约束匹配/冷启动两路）→ 标签/匹配 → 排序规则（① 匹配路径 ② 冷启动）→ 点击后相似推荐 → 频控/展示。
-// 召回先定「谁能进候选池」，排序只定「池内谁先」；跨广告类型的坑位顺序由瀑布流策略的坑位序号决定。
+// 六组流水线：准入 → 召回范围（抓取范围，约束匹配/冷启动两路）→ 标签/匹配 → 排序规则（① 匹配路径 ② 用户冷启动）→ 探索与坑位填充（共享配额＋协同＋商家冷启动＋准空）→ 点击后相似推荐 → 频控/展示。
+// 召回先定「谁能进候选池」，排序只定「池内谁先」，探索配额只定「排序后坑位怎么分」（分母为坑位 L，非召回数量）；跨广告类型的坑位顺序由瀑布流策略的坑位序号决定。
 export const TRAFFIC_GROUPS: { key: TrafficGroup; title: string; translateTitle?: boolean }[] = [
   { key: 'availability', title: '基础与可用性' },
   { key: 'recall', title: '召回范围' },
   { key: 'matching', title: '标签与兴趣匹配' },
   { key: 'ranking', title: '排序规则' },
+  { key: 'exploration', title: '探索与坑位填充' },
   { key: 'similarRec', title: '相似推荐' },
   { key: 'frequency', title: '商家频控' },
 ]
@@ -85,11 +86,14 @@ export interface TrafficAlgorithmValues {
   qualityFilterEnabled: boolean
   coverageFilterEnabled: boolean
   matchThreshold: number | null
+  /** 三类探索来源共享的总预留上限（占本广告可用坑位比例），默认 30%，硬上限 50%。 */
+  explorationCapPercent: number | null
   userSimilarThreshold: number | null
   matchingUserSimilarEnabled: boolean
   matchingUserSimilarThreshold: number | null
   matchingUserSimilarMode: string
   matchingUserSimilarRatio: number | null
+  matchingUserSimilarSlots: number | null
   soldOutFilterEnabled: boolean
   productCheckInterval: number | null
   merchantFreqHours: number | null
@@ -127,6 +131,19 @@ export interface TrafficAlgorithmValues {
   completionRateThreshold: number | null
   completionMinOrderCount: number | null
   remainingTrafficDirection: string
+  merchantColdStartEnabled: boolean
+  merchantColdStartReserveMode: string
+  merchantColdStartRatio: number | null
+  merchantColdStartSlots: number | null
+  merchantColdStartDimensions: string[]
+  merchantColdStartQualityThreshold: number | null
+  merchantColdStartDirection: string
+  merchantColdStartTieBreak: string
+  quasiEmptyEnabled: boolean
+  quasiEmptyReserveMode: string
+  quasiEmptyRatio: number | null
+  quasiEmptySlots: number | null
+  quasiEmptyTieBreak: string
   newMerchantBoostEnabled: boolean
   newMerchantDays: number | null
   newMerchantExplorationSlots: number | null
@@ -174,9 +191,9 @@ export const TRAFFIC_DEFAULTS: TrafficAlgorithmValues = {
   merchantKeywordStatsMode: 'all', merchantKeywordStatsDays: 30,
   userKeywordStatsMode: 'all', userKeywordStatsDays: 30,
   userPreferenceMinScore: 10, merchantPreferenceMinScore: 50, matchingIncludeSubthresholdTags: false, qualityFilterEnabled: false,
-  coverageFilterEnabled: false, matchThreshold: 30, userSimilarThreshold: 60,
+  coverageFilterEnabled: false, matchThreshold: 30, explorationCapPercent: 30, userSimilarThreshold: 60,
   matchingUserSimilarEnabled: false, matchingUserSimilarThreshold: 60,
-  matchingUserSimilarMode: 'fill', matchingUserSimilarRatio: 10,
+  matchingUserSimilarMode: 'fill', matchingUserSimilarRatio: 10, matchingUserSimilarSlots: 1,
   soldOutFilterEnabled: true, productCheckInterval: 5,
   merchantFreqHours: 2, merchantFreqTimes: 1, keywordFreqHours: 1, keywordFreqTimes: 5,
   maxUserTags: 5, explorationSlots: 0, maxMerchantsPerKeyword: 3,
@@ -191,6 +208,9 @@ export const TRAFFIC_DEFAULTS: TrafficAlgorithmValues = {
   regionPopularStatsDays: 30, popularityMetrics: ['orderCount', 'visitCount'],
   regionPopularTopPercent: 20, completionRateThreshold: 80, completionMinOrderCount: 20,
   remainingTrafficDirection: 'moreFirst',
+  merchantColdStartEnabled: false, merchantColdStartReserveMode: 'ratio', merchantColdStartRatio: 10, merchantColdStartSlots: 1,
+  merchantColdStartDimensions: [...COLD_START_DEFAULT_DIMENSIONS], merchantColdStartQualityThreshold: 3.5, merchantColdStartDirection: 'moreFirst', merchantColdStartTieBreak: 'random',
+  quasiEmptyEnabled: false, quasiEmptyReserveMode: 'ratio', quasiEmptyRatio: 10, quasiEmptySlots: 1, quasiEmptyTieBreak: 'random',
   newMerchantBoostEnabled: false, newMerchantDays: 7, newMerchantExplorationSlots: 1,
   similarRecModes: ['merchantSimilar'], similarRecPriority: 'merchantFirst',
   similarRecSlot1Source: 'merchantSimilar', similarRecSlot2Source: 'userSimilar', similarityMetric: 'cosine', similarityThreshold: 60, categoryMatchLevel: 'secondary',
@@ -253,16 +273,19 @@ export const TRAFFIC_FIELDS: Record<TrafficFieldName, FieldDefinition> = {
   qualityFilterEnabled: { label: '启用商家质量门槛', group: 'availability', kind: 'boolean' },
   coverageFilterEnabled: { label: '启用最低覆盖比例', group: 'matching', kind: 'boolean' },
   matchThreshold: { ...numberField('最低覆盖比例', 'matching', 1, 100, '%', ['coverageFilterEnabled']) },
+  // 用户协同／商家冷启动／准空弱相关共享的探索总上限：分母是本广告可用坑位，默认 30%，硬上限 50%。
+  explorationCapPercent: { ...numberField('探索预留共享总上限', 'exploration', 10, 50, '%') },
   // 普通投流与点击后协同独立启用、独立调门槛，共用用户邻居与 CF 计算；旧记录缺省关闭。
-  matchingUserSimilarEnabled: { label: '启用用户协同补充', group: 'matching', kind: 'boolean' },
-  matchingUserSimilarThreshold: { ...numberField('协同补充最低用户相似度', 'matching', 1, 100, '%', ['matchingUserSimilarEnabled']) },
+  matchingUserSimilarEnabled: { label: '启用用户协同补充', group: 'exploration', kind: 'boolean' },
+  matchingUserSimilarThreshold: { ...numberField('协同补充最低用户相似度', 'exploration', 1, 100, '%', ['matchingUserSimilarEnabled']) },
   // 补充方式：不足时补充＝直接匹配优先、协同只补缺口（保护付费直接匹配曝光）；
-  // 按比例预留＝探索配额，即使直接匹配充足也先给协同留坑位×比例（向下取整），任一路不足回补另一路。
-  matchingUserSimilarMode: { label: '协同补充方式', group: 'matching', kind: 'select',
+  // 按比例预留＝探索配额，即使直接匹配充足也先给协同留坑位×比例（向下取整）；固定坑位＝预留指定 X 个请求，运行时受 min(X,L)、共享上限与优先级约束；任一路不足回补另一路。
+  matchingUserSimilarMode: { label: '协同补充方式', group: 'exploration', kind: 'select',
     dependencies: ['matchingUserSimilarEnabled'], options: [
-      { label: '不足时补充（默认・直接匹配优先）', value: 'fill' }, { label: '按比例预留（探索配额・直接充足也预留）', value: 'ratio' },
+      { label: '不足时补充（默认・直接匹配优先）', value: 'fill' }, { label: '按比例预留（探索配额・直接充足也预留）', value: 'ratio' }, { label: '固定坑位（指定 X 个・直接充足也预留）', value: 'fixed' },
     ] },
-  matchingUserSimilarRatio: { ...numberField('协同预留比例', 'matching', 1, 100, '%', ['matchingUserSimilarEnabled', 'matchingUserSimilarMode']) },
+  matchingUserSimilarRatio: { ...numberField('协同预留比例', 'exploration', 1, 100, '%', ['matchingUserSimilarEnabled', 'matchingUserSimilarMode']) },
+  matchingUserSimilarSlots: { ...numberField('协同固定坑位', 'exploration', 1, 10, '个', ['matchingUserSimilarEnabled', 'matchingUserSimilarMode']) },
   // 标签上限已退役：按分截断会漏掉排名靠后但与对方重合的标签；匹配改为全部达标标签参与，字段保持挂载透传存量。
   maxUserTags: numberField('参与匹配的标签上限', 'matching', 1, 20, '个'),
   // 探索位＝达标标签之外额外纳入的新标签数（加法，不再从上限里扣）；只参与相似度、不计入覆盖率分母。
@@ -301,7 +324,7 @@ export const TRAFFIC_FIELDS: Record<TrafficFieldName, FieldDefinition> = {
   ] },
   generativeDailyLimit: numberField('单用户每日触发上限', 'frequency', 1, 50, '次', ['generativeRecommendEnabled', 'generativeDailyLimitMode']),
   generativeSkipMerchantCount: numberField('再次触发前跳过商家点击', 'similarRec', 0, 50, '家', ['generativeRecommendEnabled']),
-  newUserDimensions: { label: '冷启动排序维度', group: 'ranking', kind: 'multiple', options: [
+  newUserDimensions: { label: '用户冷启动排序维度', group: 'ranking', kind: 'multiple', options: [
     { label: '剩余流量包', value: 'remainingTraffic' }, { label: '商家质量分', value: 'qualityScore' },
     { label: '区域热门度', value: 'regionPopular' }, { label: '订单完成率', value: 'completionRate' }, { label: '距离', value: 'distance' },
   ] },
@@ -317,7 +340,36 @@ export const TRAFFIC_FIELDS: Record<TrafficFieldName, FieldDefinition> = {
   remainingTrafficDirection: { label: '流量包排序方向', group: 'ranking', kind: 'select', options: [
     { label: '剩余多优先', value: 'moreFirst' }, { label: '剩余少优先', value: 'lessFirst' },
   ] },
-  // 新商家冷启动已退役：瀑布流已配置「新店广告」坑位承担新店曝光，本算法不再重复扶持；字段保持挂载透传存量。
+  // 商家冷启动（0 标签供给）：关闭＝全走匹配准入；开启＝预留坑位（探索配额，比例或固定），0 标签候选不足回补匹配路径。
+  // 与已退役 newMerchantBoost*（仅新店扶持）不同：覆盖新店＋标签清零老商家；比例上限 50%、固定上限 10 坑保护匹配主路。
+  merchantColdStartEnabled: { label: '启用商家冷启动预留', group: 'exploration', kind: 'boolean' },
+  // 预留方式：比例＝随本广告坑位数缩放（向下取整）；固定＝指定 X 个请求，运行时 min(X,L) 后受共享上限与优先级约束。
+  merchantColdStartReserveMode: { label: '商家冷启动预留方式', group: 'exploration', kind: 'select', dependencies: ['merchantColdStartEnabled'], options: [
+    { label: '按比例预留（随坑位数缩放）', value: 'ratio' }, { label: '固定坑位（指定 X 个）', value: 'fixed' },
+  ] },
+  merchantColdStartRatio: { ...numberField('商家冷启动预留比例', 'exploration', 1, 50, '%', ['merchantColdStartEnabled', 'merchantColdStartReserveMode']) },
+  merchantColdStartSlots: { ...numberField('商家冷启动固定坑位', 'exploration', 1, 10, '个', ['merchantColdStartEnabled', 'merchantColdStartReserveMode']) },
+  // 商家冷启动排序维度与用户冷启动同形态（勾选式・至少一项）：距离/剩余流量包归一等权综合，质量分软优选；独立字段不与用户侧耦合。
+  merchantColdStartDimensions: { label: '商家冷启动排序维度', group: 'exploration', kind: 'multiple', dependencies: ['merchantColdStartEnabled'], options: [
+    { label: '剩余流量包', value: 'remainingTraffic' }, { label: '商家质量分', value: 'qualityScore' }, { label: '距离', value: 'distance' },
+  ] },
+  merchantColdStartQualityThreshold: { ...numberField('商家冷启动评分优选线', 'exploration', 0, 5, '分', ['merchantColdStartEnabled', 'merchantColdStartDimensions']), precision: 1 },
+  merchantColdStartDirection: { label: '商家冷启动流量方向', group: 'exploration', kind: 'select', dependencies: ['merchantColdStartEnabled', 'merchantColdStartDimensions'], options: [
+    { label: '剩余多优先', value: 'moreFirst' }, { label: '剩余少优先', value: 'lessFirst' },
+  ] },
+  // 商家冷启动同分决胜：复用排序同分决胜枚举；0 标签商家匹配分与匹配标签热度恒 0，两轴永远打不平故剔除（与同分决胜死选项过滤同理念），默认随机探索。
+  merchantColdStartTieBreak: { label: '商家冷启动同分决胜', group: 'exploration', kind: 'select', dependencies: ['merchantColdStartEnabled'],
+    options: RANK_TIE_BREAK_OPTIONS.filter(o => !['match', 'tagHeat'].includes(o.value)) },
+  // 准空弱相关（有标签但全部低于 θ_m）：独立开关＋独立配额＋独立同分决胜；排序用标签名 Jaccard（不计分），公式仅在试算展示。
+  quasiEmptyEnabled: { label: '启用准空弱相关预留', group: 'exploration', kind: 'boolean' },
+  quasiEmptyReserveMode: { label: '准空预留方式', group: 'exploration', kind: 'select', dependencies: ['quasiEmptyEnabled'], options: [
+    { label: '按比例预留（随坑位数缩放）', value: 'ratio' }, { label: '固定坑位（指定 X 个）', value: 'fixed' },
+  ] },
+  quasiEmptyRatio: { ...numberField('准空预留比例', 'exploration', 1, 50, '%', ['quasiEmptyEnabled', 'quasiEmptyReserveMode']) },
+  quasiEmptySlots: { ...numberField('准空固定坑位', 'exploration', 1, 10, '个', ['quasiEmptyEnabled', 'quasiEmptyReserveMode']) },
+  quasiEmptyTieBreak: { label: '准空同分决胜', group: 'exploration', kind: 'select', dependencies: ['quasiEmptyEnabled'],
+    options: RANK_TIE_BREAK_OPTIONS.filter(o => !['match', 'tagHeat'].includes(o.value)) },
+  // 新商家扶持字段已退役：新店与标签清零商家统一走 merchantColdStart* 预留；旧字段保持挂载透传存量。
   newMerchantBoostEnabled: { label: '新商家冷启动扶持', group: 'ranking', kind: 'boolean' },
   newMerchantDays: numberField('新商家判定天数', 'ranking', 1, 90, '天', ['newMerchantBoostEnabled']),
   newMerchantExplorationSlots: numberField('新商家探索坑位', 'ranking', 0, 10, '个', ['newMerchantBoostEnabled']),
@@ -373,9 +425,9 @@ export const TRAFFIC_FIELDS: Record<TrafficFieldName, FieldDefinition> = {
   // 候选池上限已退役：坑位数由瀑布流策略决定，本算法对全量已购商家打分排序；
   // 截断会使长尾广告主永不轮转、违背按购买量消耗。保持挂载透传存量。
   rankPoolSize: numberField('候选池上限', 'ranking', 10, 2000, '家'),
-  // 时段优先＝排序前先按当前餐段过滤候选（主营时段＝当前时段）；不足时只在已购投流的商家内分层补，
+  // 当前时段优先＝召回后推荐按当前主营时段（餐段）优先展示：排序前先按当前餐段过滤候选；不足时只在已购投流的商家内分层补，
   // 仍不足由瀑布流按其配置的兜底自然流算法补位（不在本模块配）。
-  mealPeriodPriorityEnabled: { label: '时段优先', group: 'recall', kind: 'boolean' },
+  mealPeriodPriorityEnabled: { label: '当前时段优先', group: 'recall', kind: 'boolean' },
   mealPeriodFallback: { label: '候选不足补齐', group: 'recall', kind: 'select', dependencies: ['mealPeriodPriorityEnabled'], options: [
     { label: '相邻时段投流商家', value: 'adjacent' }, { label: '全时段投流商家', value: 'any' },
   ] },
@@ -517,6 +569,12 @@ export function serializeTrafficParams(values: unknown, currentVersion?: number)
     const checked = [...new Set(inputDims.filter(d => (V1_DIMENSIONS as readonly string[]).includes(d)))]
     result.newUserDimensions = checked.length > 0 ? checked : [...COLD_START_DEFAULT_DIMENSIONS]
   }
+  // 商家冷启动维度归一：剔除非法值、空选兜底默认勾选（与用户侧同口径，独立字段）。
+  const merchantDims = [...new Set(result.merchantColdStartDimensions.filter(d => (V1_DIMENSIONS as readonly string[]).includes(d)))]
+  result.merchantColdStartDimensions = merchantDims.length > 0 ? merchantDims : [...COLD_START_DEFAULT_DIMENSIONS]
+  // 共享探索总上限在任何写入路径都收敛到 10～50，避免直改参数绕过匹配主路保护。
+  const cap = Number.isFinite(result.explorationCapPercent) ? Math.trunc(result.explorationCapPercent as number) : 30
+  result.explorationCapPercent = Math.min(50, Math.max(10, cap))
   // 按坑位来源写入时归一到已勾选模式（read 保留原值以维持 defaults 不变量）；取消勾选后回退首个已勾选模式。
   if (result.generativeRecommendEnabled && result.similarRecModes.length > 0) {
     if (!result.similarRecModes.includes(result.similarRecSlot1Source)) result.similarRecSlot1Source = result.similarRecModes[0]
@@ -559,6 +617,18 @@ export function isTrafficFieldActive(name: TrafficFieldName, values: Partial<Tra
   if (name === 'matchingUserSimilarThreshold') return values.matchingUserSimilarEnabled === true
   if (name === 'matchingUserSimilarMode') return values.matchingUserSimilarEnabled === true
   if (name === 'matchingUserSimilarRatio') return values.matchingUserSimilarEnabled === true && values.matchingUserSimilarMode === 'ratio'
+  if (name === 'matchingUserSimilarSlots') return values.matchingUserSimilarEnabled === true && values.matchingUserSimilarMode === 'fixed'
+  if (name === 'merchantColdStartReserveMode') return values.merchantColdStartEnabled === true
+  if (name === 'merchantColdStartRatio') return values.merchantColdStartEnabled === true && values.merchantColdStartReserveMode === 'ratio'
+  if (name === 'merchantColdStartSlots') return values.merchantColdStartEnabled === true && values.merchantColdStartReserveMode === 'fixed'
+  if (name === 'merchantColdStartDimensions') return values.merchantColdStartEnabled === true
+  if (name === 'merchantColdStartQualityThreshold') return values.merchantColdStartEnabled === true && (values.merchantColdStartDimensions ?? []).includes('qualityScore')
+  if (name === 'merchantColdStartDirection') return values.merchantColdStartEnabled === true && (values.merchantColdStartDimensions ?? []).includes('remainingTraffic')
+  if (name === 'merchantColdStartTieBreak') return values.merchantColdStartEnabled === true
+  if (name === 'quasiEmptyReserveMode') return values.quasiEmptyEnabled === true
+  if (name === 'quasiEmptyRatio') return values.quasiEmptyEnabled === true && values.quasiEmptyReserveMode === 'ratio'
+  if (name === 'quasiEmptySlots') return values.quasiEmptyEnabled === true && values.quasiEmptyReserveMode === 'fixed'
+  if (name === 'quasiEmptyTieBreak') return values.quasiEmptyEnabled === true
   if (name === 'similarRecSlot2Source') return values.generativeRecommendEnabled === true && values.generativeMerchantCount === 2
   if (TRAFFIC_FIELDS[name].dependencies?.includes('generativeRecommendEnabled')) {
     if (!values.generativeRecommendEnabled) return false
@@ -614,6 +684,10 @@ export const trafficFieldKey = (name: TrafficFieldName): string => `recommend.tr
 export const trafficOptionKey = (name: TrafficFieldName, value: string): string => {
   const aliases: Partial<Record<TrafficFieldName, TrafficFieldName>> = {
     similarRankPreset: 'rankPreset', similarRankFactors: 'rankFactors', similarRankTieBreak: 'rankTieBreak',
+    merchantColdStartDimensions: 'newUserDimensions',
+    merchantColdStartTieBreak: 'rankTieBreak',
+    quasiEmptyReserveMode: 'merchantColdStartReserveMode',
+    quasiEmptyTieBreak: 'rankTieBreak',
   }
   return `recommend.trafficCfg.opt.${aliases[name] ?? name}.${value}`
 }

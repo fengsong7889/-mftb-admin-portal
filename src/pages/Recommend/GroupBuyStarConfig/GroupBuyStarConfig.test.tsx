@@ -92,6 +92,30 @@ describe('团购推广标题与策略命名统一', () => {
     expect(api.update).not.toHaveBeenCalled()
   })
 
+  it('商品与门店「算法策略」均提供随机计算公式与算例入口', async () => {
+    const store = mount(STORE)
+    const storeEntry = screen.getByRole('button', { name: 'recommend.formulaExamples.buttonAria' })
+    expect(storeEntry).not.toBeDisabled()
+    fireEvent.click(storeEntry)
+    const storeDialog = within(await screen.findByRole('dialog'))
+    expect(storeDialog.getByText('① 計算對象與符號表')).toBeInTheDocument()
+    expect(storeDialog.getByText('② 抽樣口徑')).toBeInTheDocument()
+    expect(storeDialog.getByText('③ 標準算例')).toBeInTheDocument()
+    expect(storeDialog.getByText('④ 與輪詢計算的差異與邊界')).toBeInTheDocument()
+    expect(storeDialog.getByText('坑位少於候選')).toBeInTheDocument()
+    expect(storeDialog.getByText('坑位多於候選')).toBeInTheDocument()
+    fireEvent.click(storeDialog.getByRole('button', { name: 'recommend.formulaExamples.close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    store.unmount()
+
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: 'recommend.formulaExamples.buttonAria' }))
+    const productDialog = within(await screen.findByRole('dialog'))
+    expect(productDialog.getByText('① 計算對象與符號表')).toBeInTheDocument()
+    // 诚实性边界：不得把合同口径说成线上已生效。
+    expect(productDialog.getByText(/執行端未接入/)).toBeInTheDocument()
+  })
+
   it('商品与门店曝光策略复用相同的随机计算翻译键，不附加建议字样', async () => {
     const store = mount(STORE)
     const storeLabel = screen.getByRole('combobox', { name: 'recommend.merchantExposureLabel' }).closest('.ant-select')!.textContent!.trim()

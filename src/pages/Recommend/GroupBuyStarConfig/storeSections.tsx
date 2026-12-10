@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 import MerchantStatusFields, { ConsistencyCheckField } from '../AlgorithmForm/MerchantStatusFields'
 import HelpPopover from '@/components/HelpPopover'
 import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
+import FormulaExamples, { RandomExposureFormulaContent } from '../AlgorithmForm/FormulaExamples'
 
 /** 门店星星版本化分区：商家资格与展示状态 / 一致性校验 / 算法策略（曝光策略合同固定随机，与后端 storeRules 校验一致）。 */
 export default function StoreStarSections({ readOnly }: { readOnly: boolean }) {
@@ -48,6 +49,8 @@ export default function StoreStarSections({ readOnly }: { readOnly: boolean }) {
             </span>
           </div>
         </div>
+        {/* 随机计算无打分公式，此入口只讲抽样口径与概率算例；三处界面共用同一份内容。 */}
+        <FormulaExamples title={t('recommend.randomCalc')}><RandomExposureFormulaContent /></FormulaExamples>
       </div>
     </AlgorithmSection>
   </>

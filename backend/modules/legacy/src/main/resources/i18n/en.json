@@ -8908,6 +8908,8 @@
         "enabled": "Enabled",
         "insufficient": "Insufficient candidates",
         "loop": "Closed loop",
+        "merchantColdStart": "No merchant tags",
+        "quasiEmpty": "Quasi-empty (all below line)",
         "optional": "Optional metric",
         "preference": "Preference profile",
         "selected": "Used by this config",
@@ -9239,6 +9241,54 @@
             "d3": {
               "title": "No collaborative filtering",
               "text": "Without user tags there is no vector to find similar neighbours, so collaborative filtering cannot be computed. Merchants may or may not have tags, but purchase, remaining impressions, fulfilment and frequency caps still apply."
+            }
+          }
+        },
+        "merchantCold": {
+          "title": "Merchant cold-start ranking",
+          "summary": "Merchants with no tags (new stores / decayed to zero) do not join match-score ranking; ranked independently when reservation is on.",
+          "params": "{{enabled}} · reserve {{reserve}} · {{dimensions}} · tie {{tie}}",
+          "condition": "Only when merchant cold-start reservation is enabled and the merchant has zero tags; when off, zero-tag merchants go through match admission",
+          "details": {
+            "d1": {
+              "title": "Trigger and sources",
+              "text": "New stores have not accumulated tags, or legacy stores' tags were decayed and idle-cleared to zero; both are equivalent to zero tags for the system."
+            },
+            "d2": {
+              "title": "Reservation and backfill",
+              "text": "Reserve by ratio (this ad's slots × ratio, floor) or by fixed slots; when zero-tag candidates are insufficient the leftover quota is backfilled from the match path, leaving no empty slot."
+            },
+            "d3": {
+              "title": "Independent ranking rule",
+              "text": "Match score is not used (similarity is always 0 and would distort); rank by the ticked-dimension composite plus quality soft preference, ties by the tie-break rule (random exploration by default)."
+            },
+            "d4": {
+              "title": "Boundary with new-store slots",
+              "text": "When the waterfall new-store ad slot is configured, new-store exposure is served by that slot first; this reservation only applies to purchased, eligible zero-tag merchants when it is not configured or not filled."
+            }
+          }
+        },
+        "quasiEmpty": {
+          "title": "Quasi-empty weak-relevance ranking",
+          "summary": "Has tags but all below θ_m (empty qualified set); ranked by tag-name Jaccard overlap (score-agnostic) in an independent reservation.",
+          "params": "{{enabled}} · reserve {{reserve}} · tie {{tie}}",
+          "condition": "Merchant has tags but an empty qualified set; independent switch and quota",
+          "details": {
+            "d1": {
+              "title": "Trigger",
+              "text": "The merchant has raw tags but all are below the merchant threshold θ_m, so the qualified set is empty; distinct from 0-tag cold start."
+            },
+            "d2": {
+              "title": "Overlap formula",
+              "text": "J = |T_m∩T_u| ÷ |T_m∪T_u|, comparing tag names only and ignoring effective scores; see the formula and example via the quasi-empty trial."
+            },
+            "d3": {
+              "title": "Tie-break",
+              "text": "Score-agnostic overlap ties easily; ties are broken by the quasi-empty tie-break config, then random exploration."
+            },
+            "d4": {
+              "title": "Quota and backfill",
+              "text": "Independent ratio/fixed-slot reservation; when quasi-empty candidates are insufficient the leftover quota backfills the match path, leaving no empty slot."
             }
           }
         },
@@ -10728,12 +10778,12 @@
         "caption": "Direct-match tag scope",
         "helpAria": "Tag truncation exemption details",
         "offTitle": "Off (default)",
-        "offBody": "Merchants and users independently retain qualified tags, then align their union. Scores below the respective threshold or missing on that side are set to 0.",
-        "onBody": "All valid positive-score tags from both sides contribute to direct-match similarity, including scores below the thresholds. Dimensions still use the union; only genuinely missing sides are filled with 0.",
+        "offBody": "Only qualified tags join direct matching; below-threshold or missing scores count as 0.",
+        "onBody": "All valid positive-score tags join direct-match similarity; coverage, cold start and heat stay unchanged.",
         "sourceTitle": "Score source",
         "sourceBody": "Scores are current effective values after decay and idle clearing, but before threshold truncation. Historical totals and cleared tags are not restored.",
         "boundaryTitle": "Scope boundaries",
-        "boundaryBody": "Only user-to-merchant direct-match similarity in this algorithm is affected. Coverage, shared-qualified-tag admission, cold start and matched-tag heat remain unchanged. Collaborative neighbor matching and post-browse merchant similarity are unaffected.",
+        "boundaryBody": "Only direct matching in this algorithm is affected; historical totals are not restored, and the production executor still needs integration.",
         "exampleTitle": "Example: threshold of 30",
         "exampleBody": "A tag with an effective score of 29 contributes 0 when off and 29 when on. If both sides score 29, enabling adds a (29, 29) dimension, but the tag still does not count toward qualified coverage.",
         "statusTitle": "Integration scope",
@@ -10764,6 +10814,7 @@
         "userPreferenceMinScore": "User preference min score",
         "merchantPreferenceMinScore": "Merchant preference min score",
         "matchThreshold": "Minimum coverage ratio",
+        "explorationCapPercent": "Shared exploration reservation cap",
         "maxUserTags": "Max matching tags (retired)",
         "explorationSlots": "New preference exploration tags",
         "maxMerchantsPerKeyword": "Max merchants per tag",
@@ -10791,7 +10842,7 @@
         "generativeDailyLimitMode": "Per-user daily trigger limit",
         "generativeDailyLimit": "Per-user daily trigger cap",
         "generativeSkipMerchantCount": "Skip merchant clicks before retrigger",
-        "newUserDimensions": "Cold-start ranking dimensions",
+        "newUserDimensions": "User cold-start ranking dimensions",
         "qualityScoreThreshold": "Quality score preference line",
         "regionPopularStatsDays": "Popularity stats window",
         "popularityMetrics": "Popularity metrics",
@@ -10817,7 +10868,7 @@
         "rankWeightDistance": "Weight: distance",
         "rankTieBreak": "Tie-break",
         "rankPoolSize": "Candidate pool cap (retired)",
-        "mealPeriodPriorityEnabled": "Meal-period priority",
+        "mealPeriodPriorityEnabled": "Prioritize current meal period",
         "mealPeriodFallback": "Candidate shortfall fallback",
         "similarRankMode": "Priority source",
         "similarRankPreset": "Independent ranking strategy",
@@ -10838,6 +10889,20 @@
         "matchingUserSimilarThreshold": "Minimum user similarity for collaborative supplement",
         "matchingUserSimilarMode": "Collaborative supplement mode",
         "matchingUserSimilarRatio": "Collaboration reserved ratio",
+        "matchingUserSimilarSlots": "Collaboration fixed slots",
+        "merchantColdStartEnabled": "Enable merchant cold-start reservation",
+        "merchantColdStartReserveMode": "Merchant cold-start reserve mode",
+        "merchantColdStartRatio": "Merchant cold-start reserve ratio",
+        "merchantColdStartSlots": "Merchant cold-start fixed slots",
+        "merchantColdStartDimensions": "Merchant cold-start ranking dimensions",
+        "merchantColdStartQualityThreshold": "Merchant cold-start quality preference line",
+        "merchantColdStartDirection": "Merchant cold-start traffic direction",
+        "merchantColdStartTieBreak": "Merchant cold-start tie-break",
+        "quasiEmptyEnabled": "Enable quasi-empty weak-relevance reservation",
+        "quasiEmptyReserveMode": "Quasi-empty reserve mode",
+        "quasiEmptyRatio": "Quasi-empty reserve ratio",
+        "quasiEmptySlots": "Quasi-empty fixed slots",
+        "quasiEmptyTieBreak": "Quasi-empty tie-break",
         "similarRecPriority": "Candidate fill order (retired)",
         "similarRecSlot1Source": "Preferred source for slot 1",
         "similarRecSlot2Source": "Preferred source for slot 2",
@@ -10945,7 +11010,12 @@
         },
         "matchingUserSimilarMode": {
           "fill": "Fill on shortfall (default · direct match first)",
-          "ratio": "Reserve by ratio (exploration quota · reserved even when direct match suffices)"
+          "ratio": "Reserve by ratio (exploration quota · reserved even when direct match suffices)",
+          "fixed": "Fixed slots (reserve X · reserved even when direct match suffices)"
+        },
+        "merchantColdStartReserveMode": {
+          "ratio": "Reserve by ratio (scales with slot count)",
+          "fixed": "Fixed slots (reserve X)"
         },
         "similarRecPriority": {
           "merchantFirst": "By order (merchant similarity first)",
@@ -10982,7 +11052,8 @@
         "coldStart": "Cold-start recommendation",
         "similarRec": "Similar recommendation",
         "frequency": "Merchant frequency control",
-        "ranking": "Ranking rules"
+        "ranking": "Ranking rules",
+        "exploration": "Exploration & slot filling"
       },
       "cap": {
         "c1": "Preference threshold",
@@ -10992,7 +11063,7 @@
         "c5": "User tag decay",
         "c6": "Same-merchant exposure frequency",
         "c7": "Similar-rec trigger frequency",
-        "c8": "Meal-period priority",
+        "c8": "Time period & fallback",
         "c9": "In-slot scoring & filling",
         "c10": "Region recall scope",
         "c11": "Recommendation modes",
@@ -11389,9 +11460,9 @@
         "regionScopeBody3": "Region scope applies before similarity: however similar the anchor is, out-of-range merchants do not enter this round; in-range candidates are still filtered by on-sale availability and admission gates.",
         "regionScopeBody4": "Region/time-slot fields are in the parameter protocol whitelist and saved with the algorithm; before the execution service is connected they are configuration truth only, and actual recall follows current logic.",
         "regionScopeHint": "Both recall paths (I2I/user-collaborative) pick candidates within this range; shortfalls are not filled by relaxing delivery — remaining slots go back to organic traffic.",
-        "timeSlot": "Time-slot priority",
-        "timeSlotHelpTitle": "Time-slot priority policy",
-        "timeSlotHelpAria": "Time-slot priority help",
+        "timeSlot": "Prioritize current meal period",
+        "timeSlotHelpTitle": "Current meal-period priority policy",
+        "timeSlotHelpAria": "Current meal-period priority help",
         "timeSlotAdjacent": "Adjacent time-slot merchants",
         "timeSlotAny": "All time-slot merchants",
         "timeSlotFill": "Shortfall fill",

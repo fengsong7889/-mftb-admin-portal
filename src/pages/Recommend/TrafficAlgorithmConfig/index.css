@@ -2,6 +2,49 @@
   min-width: 0;
 }
 
+/* ── 统一 12 列配置面板：同一套描边、圆角、内距与跨度，避免临时分栏造成视觉碎片 ── */
+.traffic-config__grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+
+.traffic-config__panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+}
+
+.traffic-config__panel--4 { grid-column: span 4; }
+.traffic-config__panel--6 { grid-column: span 6; }
+.traffic-config__panel--8 { grid-column: span 8; }
+.traffic-config__panel--12 { grid-column: span 12; }
+
+.traffic-config__panel .traffic-field-group__caption {
+  margin-bottom: 2px;
+}
+
+/* 面板内边距已提供底部留白；最后一段提示/说明不再额外外扩。 */
+.traffic-config__panel > :last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 1180px) {
+  .traffic-config__panel--4,
+  .traffic-config__panel--6,
+  .traffic-config__panel--8,
+  .traffic-config__panel--12 {
+    grid-column: 1 / -1;
+  }
+}
+
 .traffic-config__overview {
   background: var(--surface-2);
   border: 1px solid var(--border-3);
@@ -222,10 +265,11 @@
   gap: 2px;
 }
 
-/* 维度卡并排一行（自适应列宽）：每卡仅 0~1 个参数，不再纵向独占整行；窄屏自动折行。 */
+/* 维度卡并排一行（自适应列宽）：每卡仅 0~1 个参数，不再纵向独占整行；窄屏自动折行。
+   最小列宽 280px：容纳商家冷启动较长标签（如「商家冷启动流量方向」）＋卡内下拉，避免控件贴右边缘。 */
 .traffic-dim-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 10px;
   align-items: stretch;
   min-width: 0;
@@ -251,6 +295,39 @@
   color: var(--brand);
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* 冷启动维度紧凑选择：一排勾选＋行内子配置纵向堆叠，替代占空间的三大卡。 */
+.traffic-dim-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.traffic-dim-compact .traffic-fields-inline {
+  width: 100%;
+}
+
+/* 维度选项一排紧凑勾选 chips：全部选项可见可点，比标签输入更直观。 */
+.traffic-dim-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.traffic-dim-choices .traffic-dim-choice {
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--border-3);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.traffic-dim-choices .traffic-dim-choice.ant-checkbox-wrapper-checked {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
 }
 
 .traffic-dim-card {
@@ -375,10 +452,16 @@
   margin-bottom: 0;
 }
 
-/* 卡内下拉收窄（方向枚举仅 5 字），避免窄卡横向溢出。 */
+/* 卡内下拉收窄（方向枚举仅 5 字），避免窄卡横向溢出；max-width 护栏保证不超出卡内容区。 */
 .traffic-dim-card__body .traffic-fields-inline .ant-select {
   width: 120px;
+  max-width: 100%;
   min-width: 0;
+}
+
+/* 窄卡护栏：标签＋控件超宽时控件换行到标签下方，而非被 overflow:hidden 裁切贴边。 */
+.traffic-dim-card__body .traffic-fields-inline .ant-form-item.ant-form-item .ant-form-item-row {
+  flex-wrap: wrap;
 }
 
 .traffic-dim-card__hint {
@@ -595,6 +678,41 @@
   align-items: center;
   gap: 8px 16px;
   font-size: 13px;
+  color: var(--text-2);
+}
+
+.traffic-quota-table-wrap {
+  overflow-x: auto;
+  margin: 8px 0;
+}
+
+.traffic-quota-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.traffic-quota-table th,
+.traffic-quota-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-2);
+  text-align: left;
+  vertical-align: top;
+}
+
+.traffic-quota-table thead th {
+  color: var(--text-2);
+  background: var(--surface-3);
+  white-space: nowrap;
+}
+
+.traffic-quota-table tbody th {
+  color: var(--text-1);
+  white-space: nowrap;
+}
+
+.traffic-quota-table td:last-child {
+  min-width: 180px;
   color: var(--text-2);
 }
 

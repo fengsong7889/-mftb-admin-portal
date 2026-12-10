@@ -135,6 +135,23 @@ describe('算法库统一表单样式', () => {
     await api.fetch().catch(() => {})
   })
 
+  it('无敌星星算法策略提供随机计算公式入口，盘活复苏不挂该入口', async () => {
+    const star = mountPage(`type=${AlgorithmType.INVINCIBLE_STAR}`)
+    const entry = screen.getByRole('button', { name: 'recommend.formulaExamples.buttonAria' })
+    expect(entry).not.toBeDisabled()
+    fireEvent.click(entry)
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText('① 計算對象與符號表')).toBeInTheDocument()
+    expect(dialog.getByText('③ 標準算例')).toBeInTheDocument()
+    fireEvent.click(dialog.getByRole('button', { name: 'recommend.formulaExamples.close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    star.unmount()
+
+    // 盘活复苏的曝光策略是轮询计算，不得展示随机计算公式入口。
+    mountPage(`type=${AlgorithmType.HOT_REVIVE_AD}`)
+    expect(screen.queryByRole('button', { name: 'recommend.formulaExamples.buttonAria' })).not.toBeInTheDocument()
+  })
+
   it('商家状态改为开关后仍按原字段和布尔值提交', async () => {
     api.fetch.mockResolvedValueOnce({ id: 7, algoName: '状态测试', algoType: 1, brand: 'flashBee',
       params: JSON.stringify({ consistencyCheckInterval: 11, statusRest: false, statusClosedReservation: true }),

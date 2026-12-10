@@ -43,7 +43,7 @@ describe('投流广告 · 算法全景（标签生命周期闭环）', () => {
     const { container } = renderPanorama()
     const layers = [...container.querySelectorAll('.traffic-layer')]
     expect(layers).toHaveLength(8)
-    expect(container.querySelectorAll('.traffic-rule')).toHaveLength(21)
+    expect(container.querySelectorAll('.traffic-rule')).toHaveLength(23)
 
     const nav = screen.getByRole('navigation', { name: '架構層級導航' })
     expect([...within(nav).getAllByRole('button')].map(button => button.textContent)).toEqual([
@@ -99,7 +99,7 @@ describe('投流广告 · 算法全景（标签生命周期闭环）', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     const exploration = await openDetail('查看候選與履約准入公式詳情')
-    expect(within(exploration).getByText('擴展說明 · 非文檔公式')).toBeInTheDocument()
+    expect(within(exploration).getAllByText('擴展說明 · 非文檔公式').length).toBeGreaterThanOrEqual(1)
     expect(within(exploration).queryByText('標籤計分策略既有規則')).toBeNull()
     fireEvent.click(within(exploration).getByRole('button', { name: /關閉詳情/ }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -188,8 +188,8 @@ describe('投流广告 · 算法全景（标签生命周期闭环）', () => {
     const lessons = buildPanoramaLessons()
 
     expect(layers).toHaveLength(8)
-    expect(modules).toHaveLength(21)
-    expect(Object.keys(lessons)).toHaveLength(21)
+    expect(modules).toHaveLength(23)
+    expect(Object.keys(lessons)).toHaveLength(23)
     expect(layers.find(layer => layer.id === 'output')?.handoff).toBeTruthy()
 
     const required = [

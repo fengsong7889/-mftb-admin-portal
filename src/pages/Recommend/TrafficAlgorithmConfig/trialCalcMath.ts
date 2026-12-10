@@ -57,6 +57,17 @@ export function computeDecay(initial: number, t: number, decayDays: number, deca
   return { steps, score: Math.max(0, initial - steps * decayPoints) }
 }
 
+/** 准空弱相关：仅按标签名集合算 Jaccard 重合度（不计有效分），承认弱相关但非零；只供探索预留内排序。 */
+export function tagSetJaccard(userNames: string[], merchantNames: string[]): number {
+  const a = new Set(userNames)
+  const b = new Set(merchantNames)
+  if (a.size === 0 || b.size === 0) return 0
+  let inter = 0
+  for (const x of a) if (b.has(x)) inter++
+  const union = a.size + b.size - inter
+  return union > 0 ? inter / union : 0
+}
+
 /** 相似度中间量与两族结果；rows 为参与计算的标签向量（调用方先按门槛过滤）。 */
 export function computeSimilarity(rows: SimRow[], metric: string) {
   const dot = rows.reduce((s, r) => s + r.a * r.b, 0)
@@ -93,6 +104,18 @@ export function rankScore(preset: string, factors: string[], n: RankNorms): numb
   return selected.reduce((sum, factor) => sum + n[factor], 0) / selected.length
 }
 
+/** 最终同分兜底的稳定随机分：同一商家在同一随机种子下结果固定，换种子后重新探索。 */
+export function randomTieScore(id: string, seed = 0): number {
+  let hash = Number.isFinite(seed) ? Math.trunc(seed) | 0 : 0
+  for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 0x01000193)
+  hash ^= hash >>> 16
+  hash = Math.imul(hash, 0x85ebca6b)
+  hash ^= hash >>> 13
+  hash = Math.imul(hash, 0xc2b2ae35)
+  hash ^= hash >>> 16
+  return (hash >>> 0) / 0xffffffff
+}
+
 /** 无新增计数的天数单独计时，不被衰减任务更新时间重置；原始订单历史不删除。 */
 export function decayState(initial: number, elapsed: number, period: number, points: number, idleDays: number, clearDays: number | null, minimum: number) {
   const decayed = computeDecay(initial, elapsed, period, points)
@@ -111,6 +134,8 @@ export interface TrialSettings {
   coldStartDimensions?: readonly string[]
   /** 示例中由调用方给定的已展示/频控排除集合，不模拟真实计数。 */
   excludedMerchantIds?: readonly string[]
+  /** 最终同分兜底的随机种子；同一轮试算保持稳定，重新随机时由调用方更换。 */
+  randomSeed?: number
 }
 
 /** 两场景共用资格检查；样例必须明确标记已购本广告，不能把缺失资格当作已购。 */
@@ -125,6 +150,102 @@ function merchantExclusion(m: TrialMerchant, settings: TrialSettings): string {
 }
 
 const slotCount = (count: number) => Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0
+
+export type ExplorationQuotaSourceId = 'collaborative' | 'quasiEmpty' | 'merchantColdStart'
+export interface ExplorationQuotaSourceInput {
+  id: ExplorationQuotaSourceId
+  enabled: boolean
+  mode: 'fill' | 'ratio' | 'fixed'
+  ratio?: number | null
+  slots?: number | null
+  /** 为空表示未知候选数，只展示配额不模拟回补。 */
+  candidates?: number | null
+}
+export interface ExplorationQuotaRow {
+  id: ExplorationQuotaSourceId
+  requested: number
+  initialQuota: number
+  finalSlots: number
+  candidates: number | null
+  note: string
+}
+export interface ExplorationQuotaResult {
+  totalSlots: number
+  capPercent: number
+  capSlots: number
+  requestedTotal: number
+  reservedSlots: number
+  matchSlots: number
+  truncated: boolean
+  rows: ExplorationQuotaRow[]
+}
+
+/** 三类探索来源统一配额试算：同以本广告总坑位 L 为分母，合计受共享上限 E 约束。
+ * 固定优先级：用户协同 > 准空弱相关 > 商家冷启动；候选不足释放的名额先让给后续探索来源，再回匹配。 */
+export function computeExplorationQuotas(totalSlots: number, capPercent: number | null | undefined, sources: ExplorationQuotaSourceInput[]): ExplorationQuotaResult {
+  const total = slotCount(totalSlots)
+  const cap = Number.isFinite(capPercent) ? Math.min(50, Math.max(10, Math.trunc(capPercent as number))) : 30
+  const capSlots = Math.floor(total * cap / 100)
+  const order: ExplorationQuotaSourceId[] = ['collaborative', 'quasiEmpty', 'merchantColdStart']
+  const sourceMap = new Map(sources.map(source => [source.id, source]))
+  const requested = new Map<ExplorationQuotaSourceId, number>()
+  for (const id of order) {
+    const source = sourceMap.get(id)
+    if (!source?.enabled || source.mode === 'fill') {
+      requested.set(id, 0)
+    } else if (source.mode === 'fixed') {
+      requested.set(id, Math.min(slotCount(source.slots ?? 0), total))
+    } else {
+      const ratio = Number.isFinite(source.ratio) ? Math.max(0, source.ratio as number) : 0
+      requested.set(id, Math.floor(total * ratio / 100))
+    }
+  }
+  let remaining = capSlots
+  const initial = new Map<ExplorationQuotaSourceId, number>()
+  for (const id of order) {
+    const quota = Math.min(requested.get(id) ?? 0, remaining)
+    initial.set(id, quota)
+    remaining -= quota
+  }
+  const rows: ExplorationQuotaRow[] = order.map(id => {
+    const source = sourceMap.get(id)
+    const candidates = source?.candidates == null ? null : slotCount(source.candidates)
+    const initialQuota = initial.get(id) ?? 0
+    const finalSlots = candidates === null ? initialQuota : Math.min(initialQuota, candidates)
+    return { id, requested: requested.get(id) ?? 0, initialQuota, finalSlots, candidates, note: '' }
+  })
+  let released = rows.reduce((sum, row) => sum + (row.initialQuota - row.finalSlots), 0)
+  for (const row of rows) {
+    const candidateCap = row.candidates === null ? row.requested : Math.min(row.requested, row.candidates)
+    const extra = Math.min(released, Math.max(0, candidateCap - row.finalSlots))
+    row.finalSlots += extra
+    released -= extra
+  }
+  for (const row of rows) {
+    const source = sourceMap.get(row.id)
+    const notes: string[] = []
+    if (!source?.enabled) notes.push('未开启')
+    else if (source.mode === 'fill') notes.push('仅补缺口，不参与预留')
+    else {
+      if (row.requested > row.initialQuota) notes.push('共享上限按优先级裁剪')
+      if (row.candidates !== null && row.candidates < row.initialQuota) notes.push('候选不足，名额回补后续/匹配')
+      if (row.finalSlots > row.initialQuota) notes.push('承接其他来源回补')
+      if (!notes.length) notes.push('按请求预留')
+    }
+    row.note = notes.join('；')
+  }
+  const reservedSlots = rows.reduce((sum, row) => sum + row.finalSlots, 0)
+  return {
+    totalSlots: total,
+    capPercent: cap,
+    capSlots,
+    requestedTotal: rows.reduce((sum, row) => sum + row.requested, 0),
+    reservedSlots,
+    matchSlots: total - reservedSlots,
+    truncated: rows.some(row => row.requested > row.initialQuota),
+    rows,
+  }
+}
 
 /** 冷启动层内软优选分组：启用且已评分达线者先，其余合格者后；不跨层、不作硬准入。 */
 function coldQualityGroup(m: TrialMerchant, pref?: { enabled: boolean; line: number }): number {
@@ -169,12 +290,16 @@ export function evaluateInterestTrial(user: TagScore[], merchants: TrialMerchant
       r.score = parts.length > 0 ? parts.reduce((s, x) => s + x, 0) / parts.length : 0
     }
   }
+  const explorationScores = new Map(results.map(r => [r.m.id, randomTieScore(r.m.id, settings.randomSeed)]))
   const ranked = results.filter(r => r.admitted).sort((a, b) => {
     if (a.match.coldStart) {
       return coldQualityGroup(a.m, settings.qualityPreference) - coldQualityGroup(b.m, settings.qualityPreference)
         || (b.score ?? 0) - (a.score ?? 0)
     }
-    return (b.score ?? 0) - (a.score ?? 0) || tieBreakOrder({ ...a.m, tagHeat: a.norm.tagHeat, match: a.norm.match }, { ...b.m, tagHeat: b.norm.tagHeat, match: b.norm.match }, settings.tieRule, 'moreFirst')
+    return (b.score ?? 0) - (a.score ?? 0)
+      || tieBreakOrder({ ...a.m, tagHeat: a.norm.tagHeat, match: a.norm.match }, { ...b.m, tagHeat: b.norm.tagHeat, match: b.norm.match }, settings.tieRule, 'moreFirst')
+      || (explorationScores.get(a.m.id) ?? 0) - (explorationScores.get(b.m.id) ?? 0)
+      || a.m.id.localeCompare(b.m.id)
   })
   return { results, ranked, rejected: results.filter(r => !r.admitted) }
 }
@@ -219,11 +344,16 @@ function uniqueCandidates(items: TrialCandidate[]): TrialCandidate[] {
 
 /** 来源内按当前排序配置算分，来源间绝不把 CF 和商家相似度混成同一个排行榜。 */
 function rankSource(items: Array<{ m: TrialMerchant; matchScore: number | null }>, source: TrialSource, settings: TrialSettings): TrialCandidate[] {
-  return uniqueCandidates(items.flatMap(({ m, matchScore }) => {
+  const candidates = uniqueCandidates(items.flatMap(({ m, matchScore }) => {
     const norm = normalizeRank({ ...m, match: matchScore ?? 0 }, settings.maxDistance)
     const score = rankScore(settings.preset, settings.factors, norm)
     return score === null ? [] : [{ m, source, matchScore, score }]
-  }).sort((a, b) => b.score - a.score || tieBreakOrder({ ...a.m, match: a.matchScore ?? 0 }, { ...b.m, match: b.matchScore ?? 0 }, settings.tieRule, 'moreFirst')))
+  }))
+  const explorationScores = new Map(candidates.map(item => [item.m.id, randomTieScore(item.m.id, settings.randomSeed)]))
+  return candidates.sort((a, b) => b.score - a.score
+    || tieBreakOrder({ ...a.m, match: a.matchScore ?? 0 }, { ...b.m, match: b.matchScore ?? 0 }, settings.tieRule, 'moreFirst')
+    || (explorationScores.get(a.m.id) ?? 0) - (explorationScores.get(b.m.id) ?? 0)
+    || a.m.id.localeCompare(b.m.id))
 }
 
 interface CollaborativeTrialInput {
@@ -231,8 +361,8 @@ interface CollaborativeTrialInput {
 }
 export interface MatchingTrialSettings extends TrialSettings {
   userSimilarEnabled: boolean; userSimilarThreshold: number; availableSlots: number
-  /** fill＝直接匹配优先、协同只补缺口；ratio＝协同预留本广告坑位的固定比例（向下取整）。 */
-  mode: string; ratio: number
+  /** fill＝直接匹配优先、协同只补缺口；ratio＝按比例预留（向下取整）；fixed＝预留指定坑位数。 */
+  mode: string; ratio: number; slots?: number
 }
 
 /** 普通投流：先直接匹配，仅有缺口时尝试协同；无用户标签走冷启动，不套用点击后两家上限。
@@ -245,7 +375,7 @@ export function evaluateMatchingTrial(opts: CollaborativeTrialInput & { settings
   const primary = uniqueCandidates(direct.ranked.map(r => ({ m: r.m,
     source: coldStart ? 'coldStart' : 'direct', matchScore: coldStart ? null : r.sim.value, score: r.score ?? 0 })))
   // 比例模式即使直接匹配充足也要为协同预留配额；fill 模式仅在有缺口时计算协同。
-  const cfNeeded = settings.userSimilarEnabled && !coldStart && (settings.mode === 'ratio' || primary.length < limit)
+  const cfNeeded = settings.userSimilarEnabled && !coldStart && (settings.mode === 'ratio' || settings.mode === 'fixed' || primary.length < limit)
   const cf = cfNeeded ? collaborativeScores(opts.user, opts.neighbors, {
     currentUserId: opts.currentUserId, userMinimum: settings.userMinimum, metric: settings.metric, threshold: settings.userSimilarThreshold,
   }) : null
@@ -253,8 +383,12 @@ export function evaluateMatchingTrial(opts: CollaborativeTrialInput & { settings
   const collabPool = rankSource(opts.merchants
     .filter(m => !merchantExclusion(m, settings) && (scores.get(m.id) ?? 0) > 0)
     .map(m => ({ m, matchScore: scores.get(m.id)! })), 'userSimilar', settings)
-  // 比例预留：协同先占配额（向下取整），直接匹配填其余；任一路不足时名额回补另一路，不浪费坑位。
-  const quota = settings.mode === 'ratio' && cf ? Math.floor(limit * settings.ratio / 100) : 0
+  // 预留配额：比例＝⌊L×r÷100⌋（向下取整）；固定＝指定坑位数（不超过 L）；直接匹配填其余，任一路不足回补另一路。
+  const quota = cf
+    ? (settings.mode === 'ratio' ? Math.floor(limit * settings.ratio / 100)
+      : settings.mode === 'fixed' ? Math.min(slotCount(settings.slots ?? 0), limit)
+      : 0)
+    : 0
   let selCollab: TrialCandidate[]
   let selDirect: TrialCandidate[]
   if (quota > 0) {
@@ -330,7 +464,7 @@ export function evaluateClickTrial(opts: CollaborativeTrialInput & { anchorMerch
 }
 
 export interface TieRaw { quality: number; distance: number; remaining: number; qualityKnown?: boolean; tagHeat?: number; match?: number }
-/** 同分决胜：返回负数＝a 先、正数＝b 先、0＝仍同分（随机探索）。与配置页 RANK_TIE_BREAK_OPTIONS 同口径。 */
+/** 同分决胜：返回负数＝a 先、正数＝b 先、0＝仍同分（交由最终随机探索兜底）。与配置页 RANK_TIE_BREAK_OPTIONS 同口径。 */
 export function tieBreakOrder(a: TieRaw, b: TieRaw, rule: string, direction: string): number {
   if (rule === 'quality') return (b.qualityKnown === false ? 0 : b.quality) - (a.qualityKnown === false ? 0 : a.quality)
   if (rule === 'distance') return a.distance - b.distance

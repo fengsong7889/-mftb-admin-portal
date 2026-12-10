@@ -6,6 +6,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeftOutlined, SaveOutlined, AppstoreOutlined, PlusOutlined, DeleteOutlined, QuestionCircleOutlined, ShopOutlined } from '@ant-design/icons'
 import AlgorithmSection from './AlgorithmForm/AlgorithmSection'
 import MerchantStatusFields, { ConsistencyCheckField } from './AlgorithmForm/MerchantStatusFields'
+import FormulaExamples, { RandomExposureFormulaContent } from './AlgorithmForm/FormulaExamples'
 import { AlgorithmType, AppType, APP_OPTIONS } from '@mftb/contracts/recommendConstants'
 import dayjs from 'dayjs'
 import { fetchAdAlgorithmDetail, createAdAlgorithm, updateAdAlgorithm, appTypeToBrand, brandToAppType, type AdAlgorithmRequest } from '@/api/adPromotion'
@@ -1606,6 +1607,11 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                             </span>
                           </div>
                         </div>
+                      )}
+
+                      {/* 随机计算无打分公式，此入口只讲抽样口径与概率算例；盘活复苏为轮询计算，不挂本入口。 */}
+                      {selectedAlgorithmType === AlgorithmType.INVINCIBLE_STAR && (
+                        <FormulaExamples title={t('recommend:randomCalc')}><RandomExposureFormulaContent /></FormulaExamples>
                       )}
 
                       {/* 按商家维度配置 */}

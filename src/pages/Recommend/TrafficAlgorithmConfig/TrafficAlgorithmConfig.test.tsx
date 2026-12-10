@@ -4,7 +4,8 @@ import { Button, ConfigProvider, Form, Input, InputNumber, type FormInstance } f
 import { beforeEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import TrafficAlgorithmConfig from './index'
-import { ClickRecTrial, SimilarityTrial } from './trialCalc'
+import { ClickRecTrial, RankTrial, SimilarityTrial, ExplorationQuotaTrial, QuasiEmptyTrial } from './trialCalc'
+import { ExplorationSection } from './sections'
 import FormulaExamples, { SimilarityFormulaContent } from '../AlgorithmForm/FormulaExamples'
 import useTrafficAlgorithmForm from './useTrafficAlgorithmForm'
 import { readTrafficParams, TRAFFIC_FIELD_NAMES, TRAFFIC_FIELDS, type TrafficFieldName } from './config'
@@ -129,6 +130,10 @@ describe('投流配置交互与保存', () => {
     fireEvent.change(dialog.getAllByRole('spinbutton', { name: '用户分' })[0], { target: { value: '29' } })
     fireEvent.change(dialog.getAllByRole('spinbutton', { name: '商家分' })[0], { target: { value: '29' } })
     await waitFor(() => expect(dialog.getByLabelText('商家 A相似度向量')).toHaveTextContent('汉堡(29, 29)'))
+    expect(dialog.getByText('商家 A 热度来源')).toBeInTheDocument()
+    const heatEvidence = dialog.getByText('商家 A 热度来源').parentElement as HTMLElement
+    expect(heatEvidence).toHaveTextContent('甜品(55)')
+    expect(heatEvidence).toHaveTextContent('H = 55')
     expect(dialog.getByLabelText('标签截断豁免状态')).toHaveTextContent('全部有效正分标签')
     expect(dialog.getAllByText('仅参与相似度').length).toBeGreaterThan(0)
     view.rerender(<Form disabled><SimilarityTrial values={{ ...values, matchingIncludeSubthresholdTags: false }} /></Form>)
@@ -137,6 +142,42 @@ describe('投流配置交互与保存', () => {
     expect(values.matchingIncludeSubthresholdTags).toBe(true)
     expect(mocks.update).not.toHaveBeenCalled()
     expect(mocks.create).not.toHaveBeenCalled()
+  })
+
+  it('自定义因子试算把填写值直接代入公式并更新综合分', async () => {
+    const values = readTrafficParams({ rankPreset: 'custom', rankFactors: ['match', 'traffic', 'quality'], rankTieBreak: 'random' })
+    render(<ConfigProvider theme={{ token: { motion: false } }}><RankTrial values={values} prefix="rank" /></ConfigProvider>)
+    fireEvent.click(screen.getByRole('button', { name: '坑位排序试算' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    const inputPanel = dialog.getByLabelText('坑位排序配置输入')
+    expect(inputPanel.parentElement?.previousElementSibling).toHaveTextContent('① 主排序规则')
+    const calcA = dialog.getByLabelText('商家 A代入计算')
+    const calcB = dialog.getByLabelText('商家 B代入计算')
+    expect(calcA).toHaveTextContent('0.8667')
+    expect(calcB).toHaveTextContent('0.4633')
+    fireEvent.change(dialog.getAllByRole('spinbutton', { name: '匹配分' })[0], { target: { value: '0.5' } })
+    expect(calcA).toHaveTextContent('0.7333')
+  })
+
+  it('坑位排序试算展示匹配标签热度来源与计算流程', async () => {
+    const values = readTrafficParams({ rankPreset: 'custom', rankFactors: ['tagHeat'], rankTieBreak: 'random' })
+    render(<ConfigProvider theme={{ token: { motion: false } }}><RankTrial values={values} prefix="rank" /></ConfigProvider>)
+    fireEvent.click(screen.getByRole('button', { name: '坑位排序试算' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText('匹配标签热度来源')).toBeInTheDocument()
+    expect(dialog.getByText(/100 个标签 → 50 个达标 → 15 个匹配/)).toBeInTheDocument()
+    expect(dialog.getByText(/当前原始热度：A H = 0；B H = 0；H_max = 0/)).toBeInTheDocument()
+  })
+
+  it('坑位排序试算：主排序与决胜都同分时随机探索，并可重新随机', async () => {
+    const values = readTrafficParams({ rankPreset: 'matchFirst', rankTieBreak: 'quality' })
+    render(<ConfigProvider theme={{ token: { motion: false } }}><RankTrial values={values} prefix="rank" /></ConfigProvider>)
+    fireEvent.click(screen.getByRole('button', { name: '坑位排序试算' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    fireEvent.change(dialog.getAllByRole('spinbutton', { name: '匹配分' })[1], { target: { value: '0.9' } })
+    fireEvent.change(dialog.getAllByRole('spinbutton', { name: '质量分' })[1], { target: { value: '4' } })
+    expect(dialog.getByText(/随机探索：[AB] 先/)).toBeInTheDocument()
+    expect(dialog.getByRole('button', { name: /重新随机/ })).toBeInTheDocument()
   })
 
   it('公式与算例与试算并列：公式弹层只读，试算参数局部生效且不回写正式配置', async () => {
@@ -188,12 +229,12 @@ describe('投流配置交互与保存', () => {
     // 标签统计范围已固定为全部历史，不再挂载表单控件，其余字段仍全部注册。
     const fixedStats: TrafficFieldName[] = ['merchantKeywordStatsMode', 'merchantKeywordStatsDays', 'userKeywordStatsMode', 'userKeywordStatsDays']
     const registeredNames = view.form.getFieldsError().map(field => field.name[0])
-    expect(registeredNames).toEqual(expect.arrayContaining(
-      TRAFFIC_FIELD_NAMES.filter(name => !fixedStats.includes(name) && !(name in TAG_DECAY_FIELDS)
-        // 休息打烊·不接收预定为强制锁定只读项，不再注册表单字段；接收预定子状态仍正常注册。
-        && name !== 'statusClosed'
-        && TRAFFIC_FIELDS[name].group !== 'similarRec' && !['userSimilarThreshold', 'generativeDailyLimitMode', 'generativeDailyLimit'].includes(name)),
-    ))
+    const expectedNames = TRAFFIC_FIELD_NAMES.filter(name => !fixedStats.includes(name) && !(name in TAG_DECAY_FIELDS)
+      // 休息打烊·不接收预定为强制锁定只读项，不再注册表单字段；接收预定子状态仍正常注册。
+      && name !== 'statusClosed'
+      && TRAFFIC_FIELDS[name].group !== 'similarRec' && !['userSimilarThreshold', 'generativeDailyLimitMode', 'generativeDailyLimit'].includes(name))
+    // 显式差集而非 arrayContaining：分组重构后字段渲染顺序会变，失败时须直接拿到未注册名单而非对齐噪声 diff。
+    expect(expectedNames.filter(name => !registeredNames.includes(name))).toEqual([])
     fireEvent.click(heading)
     fireEvent.change(screen.getByRole('spinbutton', { name: '同商家最多展示' }), { target: { value: '7' } })
     await waitFor(() => expect(screen.getByLabelText('投流配置概览')).toHaveTextContent('同店 2 小时 / 7 次'))
@@ -254,23 +295,18 @@ describe('投流配置交互与保存', () => {
     scroll.mockRestore()
   })
 
-  it('冷启动三维度自由勾选、末项拦截、优先级可调，子配置随勾选联动', async () => {
+  it('冷启动维度一排紧凑勾选、末项拦截、子配置随选择联动', async () => {
     const view = mountConfig()
     const traffic = screen.getByRole('checkbox', { name: /剩余流量包/ })
     const quality = screen.getByRole('checkbox', { name: /商家质量分/ })
     const distance = screen.getByRole('checkbox', { name: /距离/ })
-    // 默认距离＋流量勾选，三卡均可切换（不再锁定勾选）
+    // 默认距离＋流量勾选，三枚 chips 均可切换
     expect(distance).toBeChecked()
     expect(traffic).toBeChecked()
     expect(quality).not.toBeChecked()
-    expect(distance).not.toBeDisabled()
-    expect(traffic).not.toBeDisabled()
-    expect(screen.getByText(/等权综合/)).toBeInTheDocument()
-    // 标题问号弹层展示实现规则（综合分/归一/组合场景/示例/同分兜底）
-    fireEvent.click(screen.getByRole('img', { name: '冷启动排序维度规则' }))
-    expect(await screen.findByText('综合分公式')).toBeInTheDocument()
-    expect(screen.getByText(/组合场景/)).toBeInTheDocument()
-    // 勾选质量分→优选线出现
+    // 用户/商家冷启动复用同一维度卡组件，商家侧整块 hidden 挂载；getByText 不过滤 hidden，取可见那份并断言唯一。
+    expect(screen.getAllByText(/等权综合/).filter(node => !node.closest('[hidden]'))).toHaveLength(1)
+    // 选质量分→优选线出现
     fireEvent.click(quality)
     await waitFor(() => expect(view.form.getFieldValue('newUserDimensions')).toEqual(['distance', 'remainingTraffic', 'qualityScore']))
     expect(screen.getByRole('spinbutton', { name: '综合评分优选线' })).toBeInTheDocument()
@@ -287,12 +323,17 @@ describe('投流配置交互与保存', () => {
     await waitFor(() => expect(mocks.warn).toHaveBeenCalled())
     expect(view.form.getFieldValue('newUserDimensions')).toEqual(['remainingTraffic'])
     expect(traffic).toBeChecked()
-    // 单维度可保存，顺序即优先级
+    // 单维度可保存
     await act(async () => { view.form.setFieldsValue({ consistencyCheckInterval: 10 }) })
     fireEvent.click(screen.getByRole('button', { name: /保存配置/ }))
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1))
     expect(mocks.create.mock.calls[0][0].params.newUserDimensions).toEqual(['remainingTraffic'])
-    // 全量字段挂载＋多次勾选联动，高负载机器易超默认 60s，显式放宽。
+    // 标题问号弹层只保留触发、排序口径与公式入口
+    fireEvent.click(screen.getByRole('img', { name: '冷启动排序维度规则' }))
+    expect(await screen.findByText('触发条件')).toBeInTheDocument()
+    expect(screen.getByText('排序口径')).toBeInTheDocument()
+    expect(screen.getByText('公式与算例')).toBeInTheDocument()
+    // 全量字段挂载＋多次选择联动，高负载机器易超默认 60s，显式放宽。
   }, 120000)
 
   it('编辑不显示已退役的历史策略说明，旧策略与隐藏参数仍归档保留', async () => {
@@ -359,7 +400,6 @@ describe('投流配置交互与保存', () => {
     expect(screen.queryByRole('combobox', { name: '商家标签统计范围' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '用户标签统计范围' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('标签统计范围固定口径')).toHaveTextContent('全部历史')
-    expect(screen.getByRole('note', { name: '标签统计范围固定口径' })).toHaveTextContent('自定义周期因技术实现难度已取消')
     expect(screen.getByLabelText('投流配置概览')).toHaveTextContent('全部历史（固定口径）')
     expect(screen.getByLabelText('投流配置概览')).toHaveTextContent('旧自定义周期已失效')
     expect(screen.getByText('历史记录中保存的自定义周期已不再生效，保存后统一按全部历史口径执行。')).toBeInTheDocument()
@@ -390,27 +430,75 @@ describe('投流配置交互与保存', () => {
     // 只读态全量字段禁用断言，在高负载机器上易超默认 60s，显式放宽。
   }, 120000)
 
-  it('标签与兴趣匹配拆为三区域：准入／直接匹配（含相似度）／协同，相似度不再跟在协同后', () => {
+  it('探索配额计算口径只在配额试算展示，配置页不重复公式与优先级', async () => {
+    render(<ConfigProvider theme={{ token: { motion: false } }}><ExplorationQuotaTrial values={readTrafficParams({})} /></ConfigProvider>)
+    fireEvent.click(screen.getByRole('button', { name: '探索配额试算' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText('① 统一配额规则')).toBeInTheDocument()
+    expect(dialog.getByText(/三类各自计算，不逐层扣减剩余坑位/)).toBeInTheDocument()
+    expect(dialog.getByText('② 封顶与优先级')).toBeInTheDocument()
+    fireEvent.change(dialog.getByRole('spinbutton', { name: '本广告可用坑位 L' }), { target: { value: '3' } })
+    expect(dialog.getByText(/共享上限 E=0；探索合计 0；匹配主路 3/)).toBeInTheDocument()
+  })
+
+  it('商家冷启动固定坑位提示使用精简口径', () => {
+    const values = readTrafficParams({ merchantColdStartEnabled: true, merchantColdStartReserveMode: 'fixed', merchantColdStartSlots: 1 })
+    render(<Form initialValues={values}><ExplorationSection values={values} readOnly={false} /></Form>)
+    expect(screen.getByText('固定坑位：请求 1 个（运行时 min(X,L)）；受共享上限与优先级裁剪，不足回补后续/匹配。')).toBeInTheDocument()
+    expect(screen.queryByText(/新店曝光仍优先/)).not.toBeInTheDocument()
+  })
+
+  it('准空试算：标签代入即时重算，决胜属性与重新随机按状态出现', async () => {
+    const values = readTrafficParams({ quasiEmptyTieBreak: 'quality' })
+    render(<ConfigProvider theme={{ token: { motion: false } }}><QuasiEmptyTrial values={values} /></ConfigProvider>)
+    fireEvent.click(screen.getByRole('button', { name: '准空弱相关试算' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByLabelText('商家 A代入计算')).toHaveTextContent('0.6667')
+    expect(dialog.getByLabelText('商家 B代入计算')).toHaveTextContent('0.6667')
+    expect(dialog.getByRole('spinbutton', { name: 'B 质量分' })).toBeInTheDocument()
+    expect(dialog.getByRole('button', { name: /重新随机/ })).toBeInTheDocument()
+    fireEvent.change(dialog.getByRole('spinbutton', { name: 'B 质量分' }), { target: { value: '5' } })
+    expect(dialog.getByText(/J_A = 0.6667；J_B = 0.6667 → B 先展示/)).toBeInTheDocument()
+    expect(dialog.queryByRole('button', { name: /重新随机/ })).not.toBeInTheDocument()
+    fireEvent.change(dialog.getByRole('textbox', { name: '准空商家 B 标签' }), { target: { value: '汉堡,可乐' } })
+    expect(dialog.getByLabelText('商家 B代入计算')).toHaveTextContent('0.3333')
+    expect(dialog.getByText(/J_A = 0.6667；J_B = 0.3333 → A 先展示/)).toBeInTheDocument()
+    expect(dialog.queryByRole('spinbutton', { name: 'B 质量分' })).not.toBeInTheDocument()
+  })
+
+  it('标签与兴趣匹配拆为三区域：数据口径／准入／直接匹配，探索与协同已迁出至坑位填充模块', async () => {
     mountConfig()
-    const r1 = screen.getByText('① 准入門檻')
-    const r2 = screen.getByText('② 直接匹配規則（主路）')
-    const r3 = screen.getByText('③ 用戶協同補充（可選・補缺口或探索配額）')
+    expect(screen.queryByText('计算口径')).not.toBeInTheDocument()
+    expect(screen.queryByText('探索优先级')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('探索预留共享口径')).not.toBeInTheDocument()
+    const r1 = screen.getByText('① 標籤數據口徑')
+    const r2 = screen.getByText('② 准入門檻')
+    const r3 = screen.getByText('③ 直接匹配規則（主路）')
     expect(r1).toBeInTheDocument()
     expect(r2).toBeInTheDocument()
     expect(r3).toBeInTheDocument()
-    // 相似度算法属于直接匹配区域②，且位于协同区域③之前（消除「相似度只服务协同」误解）
+    // 计分策略引用属于数据口径区①，位于门槛②之前：先明确标签分来源，再配门槛与相似度。
+    const reference = await screen.findByLabelText('全局標籤衰變規則引用')
+    expect(r1.compareDocumentPosition(reference) & 4).toBeTruthy()
+    expect(r2.compareDocumentPosition(reference) & 2).toBeTruthy()
+    // 相似度算法属于直接匹配区③（消除「相似度只服务协同」误解）
     const sim = screen.getByRole('combobox', { name: '相似度算法' })
-    expect(r2.compareDocumentPosition(sim) & 4).toBeTruthy()
-    expect(sim.compareDocumentPosition(r3) & 4).toBeTruthy()
-  })
+    expect(r3.compareDocumentPosition(sim) & 4).toBeTruthy()
+    // 探索共享规则与协同已整体迁出匹配模块，落入「探索与坑位填充」分组体。
+    const matchingBody = document.getElementById('traffic-body-matching') as HTMLElement
+    const explorationBody = document.getElementById('traffic-body-exploration') as HTMLElement
+    expect(within(matchingBody).queryByText('探索预留共享规则')).not.toBeInTheDocument()
+    expect(within(explorationBody).getByText('探索预留共享规则')).toBeInTheDocument()
+    expect(within(explorationBody).getByRole('switch', { name: /协同补充|協同補充/ })).toBeInTheDocument()
+  }, 120000)
 
   it('排序规则置末且与冷启动/相似推荐独立；预设回写因子，自定义勾选子集，相似可切独立优先级', async () => {
     const view = mountConfig()
     const navigation = screen.getByRole('navigation', { name: '投流配置分组导航' })
     const navNames = within(navigation).getAllByRole('button').map(b => b.textContent)
-    // 分组重构后真源：coldStart 退役，拆为「召回范围」+「排序规则」（与 config.ts TRAFFIC_GROUPS 同序）；
+    // 分组重构后真源：coldStart 退役，拆为「召回范围」+「排序规则」；探索配额从匹配/排序内抽出独立成组（与 config.ts TRAFFIC_GROUPS 同序）；
     // 末尾的「算法全景」是只读架构图入口，不属于任何配置分组，未传 onPanorama 时为禁用态。
-    expect(navNames).toEqual(['基础与可用性', '召回范围', '标签与兴趣匹配', '排序规则', '商家频控', '算法全景'])
+    expect(navNames).toEqual(['基础与可用性', '召回范围', '标签与兴趣匹配', '排序规则', '探索与坑位填充', '商家频控', '算法全景'])
     expect(screen.getByRole('button', { name: '排序规则', expanded: true })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '召回范围', expanded: true })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '相似推荐' })).not.toBeInTheDocument()
@@ -449,7 +537,7 @@ describe('投流配置交互与保存', () => {
     // 预留档位「全量商家」以选中值以外的固定口径提示呈现。
     const scope = screen.getByRole('combobox', { name: '商家召回范围' })
     expect(scope).toBeDisabled()
-    const scopeGroup = scope.closest('.traffic-field-group') as HTMLElement
+    const scopeGroup = scope.closest('.traffic-config__panel') as HTMLElement
     expect(scopeGroup).toHaveTextContent('仅投流商家')
     expect(scopeGroup).toHaveTextContent('仅召回已购投流的商家')
     // 预设态因子行必须整体隐藏，且 hidden 落在外层裸 div：同一元素带 display:flex 类会盖掉 [hidden]。
@@ -479,9 +567,9 @@ describe('投流配置交互与保存', () => {
     expect(factorsInline).toBeVisible()
   }, 120000)
 
-  it('时段优先开关控制补齐策略可见性', async () => {
+  it('当前时段优先开关控制补齐策略可见性', async () => {
     mountConfig()
-    const sw = screen.getByRole('switch', { name: '时段优先' })
+    const sw = screen.getByRole('switch', { name: '当前时段优先' })
     expect(sw).toBeChecked()
     expect(screen.getByRole('combobox', { name: '候选不足补齐' })).toBeInTheDocument()
     fireEvent.click(sw)

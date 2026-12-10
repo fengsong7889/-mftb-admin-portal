@@ -6,9 +6,73 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 import { describe, expect, it } from 'vitest'
-import { computeCoverage, computeDecay, computeSimilarity, matchOf, buildAllPositiveRows, normalizeRank, rankScore, tieBreakOrder, decayState, evaluateInterestTrial, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, MAX_NEIGHBORS, type TrialMerchant, type ClickTrialSettings, type TrialSettings } from './trialCalcMath'
+import { FORMULA_SPECS } from './trafficFormulaSpec'
+import { computeCoverage, computeDecay, computeSimilarity, matchOf, buildAllPositiveRows, normalizeRank, randomTieScore, rankScore, tieBreakOrder, tagSetJaccard, computeExplorationQuotas, decayState, evaluateInterestTrial, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, MAX_NEIGHBORS, type TrialMerchant, type ClickTrialSettings, type TrialSettings } from './trialCalcMath'
 
 describe('投流公式试算纯函数', () => {
+  it('匹配标签热度公式与算例说明 100 → 50 → 15 的来源流程', () => {
+    const spec = FORMULA_SPECS.rankTagHeat
+    expect(spec.latex).toContain('A \\cap B')
+    expect(spec.example?.steps.join(' ')).toContain('100 个全部标签 → 50 个达标标签 → 与用户达标标签交集 15 个')
+    expect(spec.example?.result).toContain('H_A = 1200 > H_B = 900')
+  })
+
+  it('准空重合度只按标签名集合计算，空集与重复标签不污染结果', () => {
+    expect(tagSetJaccard(['汉堡', '薯条'], ['汉堡', '薯条', '可乐'])).toBeCloseTo(2 / 3, 6)
+    expect(tagSetJaccard(['汉堡', '汉堡'], ['汉堡', '可乐'])).toBeCloseTo(1 / 2, 6)
+    expect(tagSetJaccard([], ['汉堡'])).toBe(0)
+    expect(tagSetJaccard(['汉堡'], [])).toBe(0)
+  })
+
+  it('三类探索配额同以总坑位为分母，比例请求互不扣减', () => {
+    const result = computeExplorationQuotas(10, 30, [
+      { id: 'collaborative', enabled: true, mode: 'ratio', ratio: 10 },
+      { id: 'quasiEmpty', enabled: true, mode: 'ratio', ratio: 10 },
+      { id: 'merchantColdStart', enabled: true, mode: 'ratio', ratio: 10 },
+    ])
+    expect(result).toMatchObject({ totalSlots: 10, capPercent: 30, capSlots: 3, requestedTotal: 3, reservedSlots: 3, matchSlots: 7, truncated: false })
+    expect(result.rows.map(row => [row.requested, row.finalSlots])).toEqual([[1, 1], [1, 1], [1, 1]])
+  })
+
+  it('固定坑位先 min(X,L)，再按共享上限与优先级裁剪', () => {
+    const result = computeExplorationQuotas(10, 30, [
+      { id: 'collaborative', enabled: true, mode: 'fixed', slots: 2 },
+      { id: 'quasiEmpty', enabled: true, mode: 'fixed', slots: 2 },
+      { id: 'merchantColdStart', enabled: true, mode: 'fixed', slots: 2 },
+    ])
+    expect(result.rows.map(row => [row.requested, row.initialQuota, row.finalSlots])).toEqual([[2, 2, 2], [2, 1, 1], [2, 0, 0]])
+    expect(result).toMatchObject({ capSlots: 3, reservedSlots: 3, matchSlots: 7, truncated: true })
+  })
+
+  it('极小坑位共享上限归零时，固定请求也不能顶爆匹配主路', () => {
+    const result = computeExplorationQuotas(3, 30, [
+      { id: 'collaborative', enabled: true, mode: 'fixed', slots: 1 },
+      { id: 'quasiEmpty', enabled: true, mode: 'fixed', slots: 1 },
+      { id: 'merchantColdStart', enabled: true, mode: 'fixed', slots: 1 },
+    ])
+    expect(result).toMatchObject({ capSlots: 0, reservedSlots: 0, matchSlots: 3, truncated: true })
+    expect(result.rows.map(row => row.finalSlots)).toEqual([0, 0, 0])
+  })
+
+  it('候选不足释放的名额先让后续探索来源，仍有余量才回匹配', () => {
+    const result = computeExplorationQuotas(10, 30, [
+      { id: 'collaborative', enabled: true, mode: 'fixed', slots: 2, candidates: 1 },
+      { id: 'quasiEmpty', enabled: true, mode: 'fixed', slots: 2 },
+      { id: 'merchantColdStart', enabled: true, mode: 'fixed', slots: 2 },
+    ])
+    expect(result.rows.map(row => [row.initialQuota, row.finalSlots])).toEqual([[2, 1], [1, 2], [0, 0]])
+    expect(result).toMatchObject({ reservedSlots: 3, matchSlots: 7 })
+    expect(result.rows[1].note).toContain('承接其他来源回补')
+  })
+
+  it('共享上限硬收敛到 10%～50%，fill 模式不参与预留', () => {
+    expect(computeExplorationQuotas(100, 5, []).capPercent).toBe(10)
+    expect(computeExplorationQuotas(100, 80, []).capPercent).toBe(50)
+    const result = computeExplorationQuotas(10, 30, [{ id: 'collaborative', enabled: true, mode: 'fill' }])
+    expect(result.rows[0]).toMatchObject({ requested: 0, finalSlots: 0 })
+    expect(result.rows[0].note).toContain('仅补缺口')
+  })
+
   it('覆盖率：正常比例、分母 0 记 0、封顶 100', () => {
     expect(computeCoverage(2, 5)).toBe(40)
     expect(computeCoverage(0, 0)).toBe(0)
@@ -73,7 +137,7 @@ describe('投流公式试算纯函数', () => {
     expect(normalizeRank({ match: 0.5, remaining: 100, total: 1000, quality: 2, distance: 4, tagHeat: 3000 }, 5).tagHeat).toBe(0)
   })
 
-  it('同分决胜：质量高者先/距离近者先/余量方向反转/随机仍同分', () => {
+  it('同分决胜：质量高者先/距离近者先/余量方向反转/随机决胜返回 0', () => {
     const a = { quality: 2, distance: 4, remaining: 0.8 }
     const b = { quality: 4.5, distance: 1, remaining: 0.2 }
     expect(tieBreakOrder(a, b, 'quality', 'moreFirst')).toBeGreaterThan(0)
@@ -125,7 +189,7 @@ describe('投流公式试算纯函数', () => {
   })
 
   const settings: TrialSettings = { userMinimum: 10, merchantMinimum: 50, coverageMinimum: 0, metric: 'cosine',
-    qualityPreference: { enabled: false, line: 3.5 }, preset: 'consumeFirst', factors: [], tieRule: 'quality', direction: 'lessFirst', maxDistance: 5 }
+    qualityPreference: { enabled: false, line: 3.5 }, preset: 'consumeFirst', factors: [], tieRule: 'quality', direction: 'lessFirst', maxDistance: 5, randomSeed: 1 }
   const user = [{ label: '汉堡', score: 10 }]
   const merchants = [
     { id: 'A', paid: true, name: 'A', tags: [{ label: '汉堡', score: 50 }], remaining: 900, total: 1000, quality: 4, distance: 1 },
@@ -135,6 +199,18 @@ describe('投流公式试算纯函数', () => {
     expect(evaluateInterestTrial(user, merchants, settings).ranked.map(r => r.m.name)).toEqual(['B', 'A'])
     expect(evaluateInterestTrial(user, merchants, { ...settings, direction: 'moreFirst' }).ranked.map(r => r.m.name)).toEqual(['B', 'A'])
     expect(evaluateInterestTrial(user, merchants, { ...settings, preset: 'custom', factors: ['traffic'] }).ranked.map(r => r.m.name)).toEqual(['A', 'B'])
+  })
+
+  it('主排序与决胜都同分时进入随机探索，种子稳定且换种子可换序', () => {
+    const tied = ['A', 'B'].map(id => ({
+      id, paid: true, name: id, tags: [{ label: '汉堡', score: 50 }],
+      remaining: 100, total: 1000, quality: 4, distance: 1,
+    }))
+    const opts = { ...settings, preset: 'matchFirst', tieRule: 'quality' }
+    expect(randomTieScore('A', 1)).toBe(randomTieScore('A', 1))
+    expect(randomTieScore('A', 1)).not.toBe(randomTieScore('A', 2))
+    expect(evaluateInterestTrial(user, tied, { ...opts, randomSeed: 1 }).ranked.map(r => r.m.name)).toEqual(['A', 'B'])
+    expect(evaluateInterestTrial(user, tied, { ...opts, randomSeed: 2 }).ranked.map(r => r.m.name)).toEqual(['B', 'A'])
   })
   it.each(['cosine', 'weightedJaccard'])('截断豁免只扩展相似度向量，准入集合及热度不变且实例隔离：%s', metric => {
     const u = [{ label: '汉堡', score: 100 }, { label: '沙拉', score: 80 }, { label: '共同弱标签', score: 29 }]

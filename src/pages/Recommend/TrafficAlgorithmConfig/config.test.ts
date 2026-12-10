@@ -165,6 +165,10 @@ describe('投流参数契约', () => {
   it('总排序/冷启动/相似推荐各自独立成组，触发频次归频控', () => {
     // 第四轮分组归位：冷启动维度/优选线入「排序规则」组，区域召回范围入「召回」组；旧 coldStart 分组已退役
     expect(getTrafficGroup('newUserDimensions')).toBe('ranking')
+    // 探索配额分组：共享上限与三类探索源（协同/商家冷启动/准空）统一入「探索与坑位填充」组；用户冷启动无配额、仍属排序组。
+    expect(getTrafficGroup('explorationCapPercent')).toBe('exploration')
+    expect(getTrafficGroup('merchantColdStartEnabled')).toBe('exploration')
+    expect(getTrafficGroup('quasiEmptyEnabled')).toBe('exploration')
     expect(getTrafficGroup('coldStartRegionScope')).toBe('recall')
     expect(getTrafficGroup('rankPreset')).toBe('ranking')
     expect(getTrafficGroup('rankPoolSize')).toBe('ranking')
@@ -392,8 +396,8 @@ describe('投流参数契约', () => {
     const old = readTrafficParams({ trafficConfigVersion: 3, similarRecModes: ['userSimilar'], userSimilarThreshold: 72 })
     expect(old.matchingUserSimilarEnabled).toBe(false)
     expect(old.matchingUserSimilarThreshold).toBe(60)
-    expect(getTrafficGroup('matchingUserSimilarEnabled')).toBe('matching')
-    expect(getTrafficGroup('matchingUserSimilarThreshold')).toBe('matching')
+    expect(getTrafficGroup('matchingUserSimilarEnabled')).toBe('exploration')
+    expect(getTrafficGroup('matchingUserSimilarThreshold')).toBe('exploration')
     const enabled = { ...old, matchingUserSimilarEnabled: true, matchingUserSimilarThreshold: 85, generativeRecommendEnabled: false }
     expect(isTrafficFieldActive('matchingUserSimilarThreshold', enabled)).toBe(true)
     expect(isTrafficFieldActive('userSimilarThreshold', enabled)).toBe(false)
@@ -403,6 +407,41 @@ describe('投流参数契约', () => {
     const off = readTrafficParams({ ...saved, matchingUserSimilarEnabled: false })
     expect(buildTrafficParams(off).matchingUserSimilarThreshold).toBe(85)
     expect(off.similarRecModes).toEqual(['userSimilar'])
+  })
+
+  it('探索预留、商家冷启动与准空字段：默认值、激活规则、校验和保存归一', () => {
+    const base = readTrafficParams({})
+    expect(base).toMatchObject({
+      explorationCapPercent: 30, matchingUserSimilarMode: 'fill', matchingUserSimilarSlots: 1,
+      merchantColdStartEnabled: false, merchantColdStartReserveMode: 'ratio', merchantColdStartRatio: 10, merchantColdStartSlots: 1, merchantColdStartTieBreak: 'random',
+      quasiEmptyEnabled: false, quasiEmptyReserveMode: 'ratio', quasiEmptyRatio: 10, quasiEmptySlots: 1, quasiEmptyTieBreak: 'random',
+    })
+    expect(isTrafficFieldActive('matchingUserSimilarSlots', { ...base, matchingUserSimilarEnabled: true, matchingUserSimilarMode: 'fixed' })).toBe(true)
+    expect(isTrafficFieldActive('matchingUserSimilarRatio', { ...base, matchingUserSimilarEnabled: true, matchingUserSimilarMode: 'fixed' })).toBe(false)
+    const merchantOn = { ...base, merchantColdStartEnabled: true, merchantColdStartReserveMode: 'fixed' }
+    expect(isTrafficFieldActive('merchantColdStartSlots', merchantOn)).toBe(true)
+    expect(isTrafficFieldActive('merchantColdStartRatio', merchantOn)).toBe(false)
+    expect(isTrafficFieldActive('merchantColdStartDimensions', merchantOn)).toBe(true)
+    expect(isTrafficFieldActive('merchantColdStartTieBreak', merchantOn)).toBe(true)
+    const quasiOn = { ...base, quasiEmptyEnabled: true, quasiEmptyReserveMode: 'ratio' }
+    expect(isTrafficFieldActive('quasiEmptyRatio', quasiOn)).toBe(true)
+    expect(isTrafficFieldActive('quasiEmptySlots', quasiOn)).toBe(false)
+    expect(isTrafficFieldActive('quasiEmptyTieBreak', quasiOn)).toBe(true)
+    expect(getTrafficFieldError('explorationCapPercent', 5, base)).toBeDefined()
+    expect(getTrafficFieldError('explorationCapPercent', 51, base)).toBeDefined()
+    expect(getTrafficFieldError('merchantColdStartSlots', 11, merchantOn)).toBeDefined()
+    expect(getTrafficFieldError('quasiEmptyRatio', 51, quasiOn)).toBeDefined()
+    expect(TRAFFIC_FIELDS.merchantColdStartTieBreak.options?.map(option => option.value)).not.toContain('match')
+    expect(TRAFFIC_FIELDS.quasiEmptyTieBreak.options?.map(option => option.value)).not.toContain('tagHeat')
+    expect(buildTrafficParams({ ...base, explorationCapPercent: 5 }).explorationCapPercent).toBe(10)
+    expect(buildTrafficParams({ ...base, explorationCapPercent: 80 }).explorationCapPercent).toBe(50)
+    const saved = buildTrafficParams({
+      ...base, matchingUserSimilarEnabled: true, matchingUserSimilarMode: 'fixed', matchingUserSimilarSlots: 3,
+      merchantColdStartEnabled: true, merchantColdStartReserveMode: 'fixed', merchantColdStartSlots: 2,
+      quasiEmptyEnabled: true, quasiEmptyReserveMode: 'ratio', quasiEmptyRatio: 20,
+    })
+    expect(saved).toMatchObject({ matchingUserSimilarSlots: 3, merchantColdStartSlots: 2, quasiEmptyRatio: 20 })
+    expect(buildTrafficParams(readTrafficParams(saved), saved)).toEqual(saved)
   })
 
   it('普通协同门槛只在开启时必填并校验 1～100，不受覆盖开关控制', () => {

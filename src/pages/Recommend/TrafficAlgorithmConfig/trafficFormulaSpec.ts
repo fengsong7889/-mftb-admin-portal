@@ -23,9 +23,10 @@ export interface FormulaExample { input: string; steps: string[]; result: string
 export type FormulaId =
   | 'tagSets' | 'coverage' | 'cosine' | 'jaccard'
   | 'decaySteps' | 'decayScore' | 'decayFinal'
-  | 'rankMatch' | 'rankTrafficQuality' | 'rankDistanceHeat'
+  | 'rankMatch' | 'rankTrafficQuality' | 'rankDistanceHeat' | 'rankTagHeat'
   | 'scoreMatchFirst' | 'scoreConsumeFirst' | 'scoreCustom'
   | 'coldScore' | 'coldDistance' | 'coldTraffic'
+  | 'quasiJaccard'
   | 'cf' | 'quota' | 'clickLimit'
 
 export interface FormulaSpec {
@@ -220,14 +221,45 @@ export const FORMULA_SPECS: Record<FormulaId, FormulaSpec> = {
     latex: '\\hat{x}_{\\text{distance}} = 1 - \\min\\left(1,\\ \\frac{d}{d_{\\max}}\\right),\\qquad \\hat{x}_{\\text{heat}} = \\frac{H}{H_{\\max}}',
     symbols: [
       { symbol: 'd', meaning: '用户与商家的直线距离（公里）' },
-      { symbol: 'd_max', meaning: '示例或配置的最大直线距离（公里）' },
+      { symbol: 'd_max', meaning: '本轮参与排序的合格候选商家中，用户到商家直线距离的实际最大值；不是人工配置的配送范围上限' },
       { symbol: 'H', meaning: '命中标签热度：商家在双方均达标交集标签上的有效分之和' },
       { symbol: 'H_max', meaning: '本轮全部候选中 H 的最大值' },
     ],
     conditions: [
       'H 只统计已命中的交集标签，因此只在匹配达标者内部起次级排序作用。',
+      '配送范围只作为上游召回边界；d_max 是召回过滤后候选池的实际最大直线距离，仅用于距离归一化。',
       '零分母：d_max = 0 时 x̂_distance 记 0；H_max = 0 时 x̂_heat 记 0，均不做除法、不作硬过滤。',
     ],
+  },
+  rankTagHeat: {
+    id: 'rankTagHeat', section: 'SECTION 10', title: '匹配标签热度计算流程',
+    latex: 'A = \\{\\,i \\mid a_i \\ge \\theta_m\\,\\},\\qquad B = \\{\\,j \\mid b_j \\ge \\theta_u\\,\\},\\qquad H = \\sum_{i \\in A \\cap B} a_i,\\qquad \\hat{x}_{\\text{heat}} = \\frac{H}{H_{\\max}}',
+    symbols: [
+      { symbol: 'N', meaning: '商家全部标签数，仅用于说明来源，不直接进入热度计算' },
+      { symbol: 'A', meaning: '商家达标标签集合，由商家标签门槛决定' },
+      { symbol: 'B', meaning: '用户达标标签集合，由用户标签门槛决定' },
+      { symbol: 'A ∩ B', meaning: '双方均达标的交集标签，只有这些标签贡献热度' },
+      { symbol: 'a_i', meaning: '交集标签在商家侧的有效分' },
+      { symbol: 'H', meaning: '交集标签商家有效分之和；交集标签个数仅用于说明来源' },
+      { symbol: 'H_max', meaning: '本轮候选商家中 H 的最大值，用于归一' },
+    ],
+    conditions: [
+      '流程：商家全部标签 → 商家达标集合 A → 与用户达标集合 B 取交集 → 对交集标签的商家有效分求和。',
+      '未达商家门槛、未达用户门槛或未匹配的标签都不贡献热度。',
+      '同侧重复标签只取最高有效分，不重复累计。',
+      '标签截断豁免只扩展相似度向量，不扩大热度统计范围。',
+      'H_max = 0 时 x̂_heat 记 0，不做除法。',
+    ],
+    example: {
+      input: '商家 A 共 100 个标签，其中 50 个达到商家门槛；用户达标标签中有 15 个与 A 匹配。15 个匹配标签的商家有效分合计为 1200；候选 B 的热度为 900。',
+      steps: [
+        '商家 A：100 个全部标签 → 50 个达标标签 → 与用户达标标签交集 15 个。',
+        'H_A = 这 15 个交集标签的商家有效分之和 = 1200；100 和 50 只表示筛选过程，不直接参与求和。',
+        'H_max = max(1200, 900) = 1200。',
+        'x̂_heat_A = 1200 ÷ 1200 = 1.0000；x̂_heat_B = 900 ÷ 1200 = 0.7500。',
+      ],
+      result: 'A 的热度归一值 1.0000 高于 B 的 0.7500；若仅比较原始热度，则 H_A = 1200 > H_B = 900。',
+    },
   },
   scoreMatchFirst: {
     id: 'scoreMatchFirst', section: 'SECTION 10', title: '匹配优先得分',
@@ -248,7 +280,7 @@ export const FORMULA_SPECS: Record<FormulaId, FormulaSpec> = {
       steps: [
         'S_A = 800，S_B = 800，主排序同分。',
         '进入决胜：B 的 4.6 > A 的 4.2，B 先。',
-        '若决胜仍同分，按商家 ID 确定性兜底（规划中，当前实现为随机探索）。',
+        '若决胜仍同分，进入随机探索，避免固定输入顺序造成曝光偏差。',
       ],
       result: 'B 排在 A 之前。',
     },
@@ -305,10 +337,11 @@ export const FORMULA_SPECS: Record<FormulaId, FormulaSpec> = {
     latex: '\\hat{c}_{\\text{distance}} = 1 - \\min\\left(1,\\ \\frac{d}{d_{\\max}}\\right)',
     symbols: [
       { symbol: 'd', meaning: '用户与商家直线距离（公里）' },
-      { symbol: 'd_max', meaning: '最大直线距离（公里）' },
+      { symbol: 'd_max', meaning: '本轮合格候选商家中，用户到商家直线距离的实际最大值；不是人工配置的配送范围上限' },
     ],
     conditions: [
       '越近分越高；不硬排除远商家。',
+      '配送范围已在上游作为召回边界完成过滤；d_max 只用于候选池内的距离归一化。',
       '零分母：d_max = 0 时 ĉ_distance 记 0，不做除法、不作硬过滤。',
     ],
   },
@@ -323,6 +356,27 @@ export const FORMULA_SPECS: Record<FormulaId, FormulaSpec> = {
       'R_max 不是流量包总量 T；方向由「流量包排序方向」决定。',
       '零分母：R_max = 0 时 ĉ_traffic 记 0，不做除法、不作硬过滤。',
     ],
+  },
+  quasiJaccard: {
+    id: 'quasiJaccard', section: 'SECTION 10', title: '准空标签重合度（不计分）',
+    latex: 'J_{\\text{quasi}} = \\frac{|T_m \\cap T_u|}{|T_m \\cup T_u|}',
+    symbols: [
+      { symbol: 'T_m', meaning: '准空商家的全部有效正分标签名集合（达标集为空，故取全部正分标签名）' },
+      { symbol: 'T_u', meaning: '用户达标偏好标签名集合' },
+      { symbol: 'J_quasi', meaning: '标签名重合度（0~1），忽略有效分幅度；仅用于探索预留内排序' },
+    ],
+    conditions: [
+      '触发：商家有标签但全部低于商家门槛 θ_m（达标集为空）；与 0 标签冷启动区分。',
+      '不计有效分：只比标签名是否重合，承认弱相关但非零；不进主匹配榜，仅在探索预留内排序。',
+    ],
+    example: {
+      input: '用户达标标签 {汉堡, 薯条}；准空商家标签 {汉堡, 薯条, 可乐}（均 < θ_m）。',
+      steps: [
+        '交集 = {汉堡, 薯条} = 2；并集 = {汉堡, 薯条, 可乐} = 3。',
+        'J = 2 ÷ 3 ≈ 0.667。',
+      ],
+      result: '准空商家获得 0.667 的弱相关分，在探索预留内参与排序。',
+    },
   },
   cf: {
     id: 'cf', section: 'SECTION 12', title: '用户协同得分',
@@ -359,6 +413,9 @@ export const FORMULA_SPECS: Record<FormulaId, FormulaSpec> = {
     conditions: [
       '「按比例预留」模式下协同先占 Q 个坑位，直接匹配填其余；任一路不足时名额回补另一路，回补以另一路仍有合格候选为前提。',
       '「不足时补充」模式下 Q = 0，仅当直接匹配候选数 < L 时才计算协同。',
+      '三类探索来源共享上限 E = ⌊L × C ÷ 100⌋，C 默认 30%、硬上限 50%；协同／准空／商家冷启动合计不超过 E，匹配主路至少保留 L − E。',
+      '固定坑位请求先取 min(X,L)，再与比例请求一起按「用户协同 > 准空弱相关 > 商家冷启动」分配；候选不足先让后续探索来源，仍有余量回补匹配。',
+      '比例向下取整，不是不足 1 个也留 1 个：10% 时坑位 ≥10 才预留 1 个，3 坑×10%=0.3→0 不预留；「固定坑位」模式先请求 min(X,L)，再受共享上限与优先级裁剪，不保证给满。',
       '两路合计仍不足 L 时保留真实缺口，交外层补齐与瀑布流兜底，不复制商家凑满。',
     ],
     example: {

@@ -8791,6 +8791,8 @@
         "enabled": "已开启",
         "insufficient": "候选不足",
         "loop": "闭环",
+        "merchantColdStart": "商家无标签",
+        "quasiEmpty": "准空（全不过线）",
         "optional": "可选算法",
         "preference": "偏好画像",
         "selected": "本配置使用",
@@ -9122,6 +9124,54 @@
             "d3": {
               "title": "不走协同",
               "text": "用户无标签就没有找相似邻居的向量，不能计算协同。商家可有或没有标签，但仍受付费、余量、履约与频控约束。"
+            }
+          }
+        },
+        "merchantCold": {
+          "title": "商家冷启动排序",
+          "summary": "商家无标签（新店／标签清零），不参与匹配分排序；开启预留时独立排序。",
+          "params": "{{enabled}} · 预留 {{reserve}} · {{dimensions}} · 同分{{tie}}",
+          "condition": "仅当启用商家冷启动预留且商家 0 标签；关闭时 0 标签商家走匹配准入",
+          "details": {
+            "d1": {
+              "title": "触发与来源",
+              "text": "新店尚未积累标签，或老商家标签经衰减＋闲置清理后全部归零；两者对系统等同 0 标签。"
+            },
+            "d2": {
+              "title": "预留与补位",
+              "text": "按比例（本广告坑位 × 比例，向下取整）或固定坑位预留；0 标签候选不足时空余名额回补匹配路径，不留空坑。"
+            },
+            "d3": {
+              "title": "独立排序口径",
+              "text": "不用匹配分（相似度恒 0 会失真）；按勾选维度综合分＋质量软优选排序，同分按同分决胜（默认随机探索）。"
+            },
+            "d4": {
+              "title": "与新店坑位边界",
+              "text": "已配置瀑布流「新店广告」坑位时新店曝光优先由该坑位承担；未配置或未填满时本预留才对已购投流且满足准入的 0 标签商家生效。"
+            }
+          }
+        },
+        "quasiEmpty": {
+          "title": "准空弱相关排序",
+          "summary": "有标签但全低于 θ_m（达标集为空）；按标签名 Jaccard 重合度（不计分）独立预留排序。",
+          "params": "{{enabled}} · 预留 {{reserve}} · 同分{{tie}}",
+          "condition": "商家有标签但达标集为空；独立开关与配额",
+          "details": {
+            "d1": {
+              "title": "触发条件",
+              "text": "商家有原始标签但全部低于商家门槛 θ_m，达标集为空；与 0 标签冷启动区分。"
+            },
+            "d2": {
+              "title": "重合度公式",
+              "text": "J = |T_m∩T_u| ÷ |T_m∪T_u|，仅比标签名、不计有效分；公式与算例点「准空试算」查看。"
+            },
+            "d3": {
+              "title": "同分决胜",
+              "text": "重合度不计分易同分；同分按准空同分决胜配置打破，仍同分随机探索。"
+            },
+            "d4": {
+              "title": "配额与补位",
+              "text": "独立按比例/固定坑位预留；准空候选不足时空余名额回补匹配路径，不留空坑。"
             }
           }
         },
@@ -10611,12 +10661,12 @@
         "caption": "直接匹配标签范围",
         "helpAria": "标签截断豁免说明",
         "offTitle": "关闭（预设）",
-        "offBody": "商家与用户分别保留达标标签，再以并集对齐；未达本侧门槛或缺失的分值记 0。",
-        "onBody": "商家与用户的全部有效正分标签参与直接匹配相似度，未达门槛仍保留当前有效分。两侧仍取并集，真正缺失的一侧补 0。",
+        "offBody": "仅达标标签参与直接匹配，未达门槛或缺失记 0。",
+        "onBody": "全部有效正分标签参与直接匹配相似度；覆盖率、冷启动与热度不变。",
         "sourceTitle": "分值来源",
         "sourceBody": "保留的是门槛截断前、衰减及闲置清理后的当前有效分，不恢复历史累计分或已清零的标签。",
         "boundaryTitle": "作用边界",
-        "boundaryBody": "仅影响本算法的用户 × 商家直接匹配相似度。覆盖率、共同达标标签准入、冷启动与匹配标签热度维持原口径；不联动用户协同找邻居或浏览后商家相似。",
+        "boundaryBody": "仅影响本算法直接匹配，不恢复历史累计分；真实执行端仍需接入。",
         "exampleTitle": "30 分门槛示例",
         "exampleBody": "标签有效分为 29：关闭时计 0，开启时计 29。若两侧均为 29，开启后新增 (29, 29) 维度，但该标签仍不计入达标覆盖数。",
         "statusTitle": "接入范围",
@@ -10647,6 +10697,7 @@
         "userPreferenceMinScore": "用户偏好识别最低分",
         "merchantPreferenceMinScore": "商家偏好识别最低分",
         "matchThreshold": "最低覆盖比例",
+        "explorationCapPercent": "探索预留共享总上限",
         "maxUserTags": "参与匹配的标签上限",
         "explorationSlots": "新偏好探索标签数",
         "maxMerchantsPerKeyword": "同标签商家展示上限",
@@ -10674,7 +10725,7 @@
         "generativeDailyLimitMode": "单用户每日触发限制",
         "generativeDailyLimit": "单用户每日触发上限",
         "generativeSkipMerchantCount": "再次触发前跳过商家点击",
-        "newUserDimensions": "冷启动排序维度",
+        "newUserDimensions": "用户冷启动排序维度",
         "qualityScoreThreshold": "综合评分优选线",
         "regionPopularStatsDays": "热门度统计周期",
         "popularityMetrics": "热门度指标",
@@ -10700,7 +10751,7 @@
         "rankWeightDistance": "权重·距离",
         "rankTieBreak": "同分决胜",
         "rankPoolSize": "候选池上限",
-        "mealPeriodPriorityEnabled": "时段优先",
+        "mealPeriodPriorityEnabled": "当前时段优先",
         "mealPeriodFallback": "候选不足补齐",
         "similarRankMode": "优先级来源",
         "similarRankPreset": "独立排序策略",
@@ -10721,6 +10772,20 @@
         "matchingUserSimilarThreshold": "协同补充最低用户相似度",
         "matchingUserSimilarMode": "协同补充方式",
         "matchingUserSimilarRatio": "协同预留比例",
+        "matchingUserSimilarSlots": "协同固定坑位",
+        "merchantColdStartEnabled": "启用商家冷启动预留",
+        "merchantColdStartReserveMode": "商家冷启动预留方式",
+        "merchantColdStartRatio": "商家冷启动预留比例",
+        "merchantColdStartSlots": "商家冷启动固定坑位",
+        "merchantColdStartDimensions": "商家冷启动排序维度",
+        "merchantColdStartQualityThreshold": "商家冷启动评分优选线",
+        "merchantColdStartDirection": "商家冷启动流量方向",
+        "merchantColdStartTieBreak": "商家冷启动同分决胜",
+        "quasiEmptyEnabled": "启用准空弱相关预留",
+        "quasiEmptyReserveMode": "准空预留方式",
+        "quasiEmptyRatio": "准空预留比例",
+        "quasiEmptySlots": "准空固定坑位",
+        "quasiEmptyTieBreak": "准空同分决胜",
         "similarRecPriority": "候补填充顺序（已退役）",
         "similarRecSlot1Source": "第 1 位优先来源",
         "similarRecSlot2Source": "第 2 位优先来源",
@@ -10805,7 +10870,12 @@
         },
         "matchingUserSimilarMode": {
           "fill": "不足时补充（默认・直接匹配优先）",
-          "ratio": "按比例预留（探索配额・直接充足也预留）"
+          "ratio": "按比例预留（探索配额・直接充足也预留）",
+          "fixed": "固定坑位（指定 X 个・直接充足也预留）"
+        },
+        "merchantColdStartReserveMode": {
+          "ratio": "按比例预留（随坑位数缩放）",
+          "fixed": "固定坑位（指定 X 个）"
         },
         "similarRecPriority": {
           "merchantFirst": "按顺序（商家相似优先）",
@@ -10857,7 +10927,8 @@
         "coldStart": "冷启动推荐",
         "similarRec": "相似推荐",
         "frequency": "商家频控",
-        "ranking": "排序规则"
+        "ranking": "排序规则",
+        "exploration": "探索与坑位填充"
       },
       "cap": {
         "c1": "偏好门槛",
@@ -10867,7 +10938,7 @@
         "c5": "用户标签衰减",
         "c6": "同商家曝光频控",
         "c7": "相似推荐触发频次",
-        "c8": "时段优先",
+        "c8": "时段与候补",
         "c9": "坑位内打分与填充",
         "c10": "区域召回范围",
         "c11": "推荐模式",
@@ -11494,7 +11565,7 @@
         "styleItemStore": "持久化边界",
         "tieHintCustom": "自定义模式：同分决胜只能从已勾选因子映射、随机探索或匹配标签热度中选择（随勾选联动显示），未勾选的因子不会进入决胜；仅勾单因子时该同轴决胜项同样剔除。",
         "tieHintDefault": "预设模式：无因子勾选，同分决胜是独立于主排序的次级准则，用主排序未用的维度打破平局；与主排序同轴的选项已剔除（如匹配优先无「匹配分高者优先」——同分已意味着相似度相等，再比匹配分永远打不平）。",
-        "timeSlot": "时段优先",
+        "timeSlot": "当前时段优先",
         "timeSlotAdjacent": "相邻时段投流商家",
         "timeSlotAny": "全时段投流商家",
         "timeSlotBody1": "召回时先按当前餐段过滤候补：只提取「主营时段＝当前时段」的商家进入候补池，避免早餐时段被午餐／晚餐高分商家挤占；当前时段由业务系统传入，本模块不配时间区间。",
@@ -11506,8 +11577,8 @@
         "timeSlotChainAny": "当前时段 → 其余时段投流商家",
         "timeSlotChainTail": "；层内排序、跨层去重，仍不足交瀑布流自然流兜底。",
         "timeSlotFill": "候补不足补齐",
-        "timeSlotHelpAria": "时段优先说明",
-        "timeSlotHelpTitle": "时段优先口径",
+        "timeSlotHelpAria": "当前时段优先说明",
+        "timeSlotHelpTitle": "当前时段优先推荐口径",
         "titleCreate": "新增算法",
         "titleDetail": "算法详情",
         "titleEdit": "编辑算法",
