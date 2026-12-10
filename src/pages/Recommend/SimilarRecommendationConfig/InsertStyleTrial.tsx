@@ -8,7 +8,7 @@
 import { Fragment, useEffect, useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, ConfigProvider, InputNumber, Modal, Select, Tag } from 'antd'
-import { ArrowLeftOutlined, CalculatorOutlined, ReloadOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined, EyeOutlined, ReloadOutlined } from '@ant-design/icons'
 import { PhoneShell } from '../../waterfallConfig/WaterfallPreview'
 import DeliveryStoreCard, { type DeliveryStore } from '../../AppPreview/DeliveryStoreCard'
 import { HOME_DELIVERY_STORES, HOME_DELIVERY_AD_STORES } from '../../AppPreview/consumerHomeFeed'
@@ -27,9 +27,10 @@ interface Plan { above: number; below: number }
 export default function InsertStyleTrial({ values }: { values: PrototypeValues }) {
   const [open, setOpen] = useState(false)
   const { t } = useTranslation()
+  const previewAria = t('recommend.similar.trial.insertPreviewAria', { defaultValue: '插入動效預覽' })
   return <>
-    <Button type="link" size="small" aria-label={t('recommend.similar.trial.insertAria', { defaultValue: '插入樣式試算' })} icon={<CalculatorOutlined aria-hidden />} onClick={() => setOpen(true)}>{t('recommend.similar.trial.button', { defaultValue: '試算' })}</Button>
-    <Modal open={open} title={t('recommend.similar.trial.insertAria', { defaultValue: '插入樣式試算' })} onCancel={() => setOpen(false)} footer={null} width={1000} centered destroyOnClose
+    <Button type="link" size="small" aria-label={previewAria} icon={<EyeOutlined aria-hidden />} onClick={() => setOpen(true)}>{t('recommend.similar.trial.insertPreviewButton', { defaultValue: '動效預覽' })}</Button>
+    <Modal open={open} title={previewAria} onCancel={() => setOpen(false)} footer={null} width={1000} centered destroyOnClose
       styles={{ body: { maxHeight: 'calc(100vh - 120px)', overflow: 'auto', padding: '20px 28px 24px' } }}>
       <ConfigProvider componentDisabled={false}>
         {open && <TrialSession values={values} />}

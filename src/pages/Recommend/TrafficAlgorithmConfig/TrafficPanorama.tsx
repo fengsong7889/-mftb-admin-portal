@@ -9,7 +9,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Button, ConfigProvider, Modal } from 'antd'
 import { ArrowDownOutlined, ArrowLeftOutlined, ClockCircleOutlined, FileTextOutlined, InfoCircleOutlined, ReadOutlined, SyncOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
-import { TRAFFIC_DEFAULTS, TRAFFIC_FIELDS, type TrafficAlgorithmValues } from './config'
+import { TRAFFIC_DEFAULTS, trafficFieldLabel, type TrafficAlgorithmValues } from './config'
 import { buildPanoramaLayers, buildPanoramaModules, layerNumber, panoramaValue, type PanoramaLayer, type PanoramaModule, type PanoramaModuleId } from './panoramaModel'
 import { buildPanoramaLessons, type PanoramaLesson } from './panoramaLessons'
 import { DocFormulaBlock } from './TrafficMath'
@@ -72,6 +72,9 @@ function FormulaDetails({ module, lessons, values, sourceLabel }: {
   return (
     <div className="traffic-formula">
       <div className="traffic-formula__notice" role="note"><InfoCircleOutlined aria-hidden /><span>{t('recommend.trafficPanorama.ui.formulaNoticeLead', { title: DOC_SOURCE.title, version: DOC_SOURCE.version, status: DOC_SOURCE.status })}<strong>{t('recommend.trafficPanorama.ui.formulaNoticeStrong')}</strong>{t('recommend.trafficPanorama.ui.formulaNoticeTail')}</span></div>
+      {values.matchingIncludeSubthresholdTags === true && <div className="traffic-formula__notice" role="note">
+        <InfoCircleOutlined /><span>{t('recommend.trafficCfg.truncation.baselineNote')} {t('recommend.trafficCfg.truncation.boundaryBody')}</span>
+      </div>}
       {lessons.map(lesson => <LessonBlock key={lesson.origin === 'doc' ? lesson.specId : lesson.title} lesson={lesson} />)}
       {module.matrix && <section className="traffic-formula__matrix">
         <h3>{module.matrix.caption}</h3>
@@ -89,7 +92,7 @@ function FormulaDetails({ module, lessons, values, sourceLabel }: {
         <p className="traffic-formula__source">{t('recommend.trafficPanorama.ui.configSource', { source: sourceLabel })}</p>
         <p>{module.params}</p>
         {module.fields.length > 0 ? <dl className="traffic-formula__fields">{module.fields.map(field => <div key={field}>
-          <dt>{TRAFFIC_FIELDS[field].label}<small>{field}</small></dt><dd>{panoramaValue(values, field)}</dd>
+          <dt>{trafficFieldLabel(field)}<small>{field}</small></dt><dd>{panoramaValue(values, field)}</dd>
         </div>)}</dl> : <p className="traffic-formula__source">{module.policyRefs?.length
           ? t('recommend.trafficPanorama.ui.noFieldsPolicy')
           : t('recommend.trafficPanorama.ui.noFields')}</p>}
@@ -167,6 +170,9 @@ function LayeredPanorama({ values = TRAFFIC_DEFAULTS, sourceLabel, onBack }: Pro
           <span>{t('recommend.trafficPanorama.ui.noticeLead')}<strong>{t('recommend.trafficPanorama.ui.noticeColdStart', { tags: layerNumber('tags'), matching: layerNumber('matching'), ranking: layerNumber('ranking') })}</strong>{t('recommend.trafficPanorama.ui.noticeTail')}</span>
         </div>
 
+        <div className="traffic-panorama__notice" role="note" aria-label={t('recommend.trafficCfg.truncation.modeAria')}>
+          <InfoCircleOutlined /><span>{values.matchingIncludeSubthresholdTags === true ? t('recommend.trafficCfg.truncation.summaryOn') : t('recommend.trafficCfg.truncation.summaryOff')} {t('recommend.trafficCfg.truncation.scopeHint')}</span>
+        </div>
         <div className="traffic-panorama__layers" aria-label={t('recommend.trafficPanorama.ui.layersAria')}>
           {layers.map((layer, index) => {
             const headingId = `${pageId}-${layer.id}`
@@ -201,7 +207,9 @@ function LayeredPanorama({ values = TRAFFIC_DEFAULTS, sourceLabel, onBack }: Pro
         </div>
         <div className="traffic-panorama__time-branch" role="note">
           <div className="traffic-panorama__loop-head"><ClockCircleOutlined aria-hidden /><b>{t('recommend.trafficPanorama.ui.timeTitle')}</b><span>{t('recommend.trafficPanorama.ui.timeFlow')}</span></div>
-          <p>{t('recommend.trafficPanorama.ui.timeBody')}</p>
+          <p>{values.matchingIncludeSubthresholdTags === true
+            ? `${t('recommend.trafficCfg.truncation.sourceBody')} ${t('recommend.trafficCfg.truncation.onBody')}`
+            : t('recommend.trafficPanorama.ui.timeBody')}</p>
           {/* 文案是「查看」，且目标层就在本块正上方：直接开详情弹窗，不依赖滚动位移才能感知。 */}
           <Button size="small" aria-haspopup="dialog" onClick={() => setDetailId('lifecycleDecay')}>{t('recommend.trafficPanorama.ui.timeButton')}</Button>
         </div>

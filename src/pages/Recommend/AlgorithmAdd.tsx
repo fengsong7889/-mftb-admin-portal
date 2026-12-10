@@ -536,6 +536,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
             if (p.statusRest !== undefined) form.setFieldsValue({ statusRest: p.statusRest })
             if (p.statusOverwhelmed !== undefined) form.setFieldsValue({ statusOverwhelmed: p.statusOverwhelmed })
             if (p.statusClosed !== undefined) form.setFieldsValue({ statusClosed: p.statusClosed })
+                        if (p.statusClosedReservation !== undefined) form.setFieldsValue({ statusClosedReservation: p.statusClosedReservation })
             // 金字招牌：回填招牌標籤條件配置（新結構 scenarios；舊結構 conditions 按範圍拆入場景）
             if (Array.isArray(p.signboardItems) && p.signboardItems.length > 0) {
               const restoredEnabled: Record<string, boolean> = {}
@@ -749,12 +750,14 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
               }
             }),
           } : {
-            // 非人氣商家/金字招牌：商家狀態計算 + 數據一致性校驗定時器
+            // 非人氣商家/金字招牌：商家資格與展示狀態 + 數據一致性校驗定時器
             consistencyCheckInterval: values.consistencyCheckInterval,
-            statusOpen: values.statusOpen ?? true,
+            // 營業中強制納入；休息打烊·不接收預定強制排除（頁面只讀，不接受寫入）。
+            statusOpen: true,
             statusRest: values.statusRest ?? false,
             statusOverwhelmed: values.statusOverwhelmed ?? false,
-            statusClosed: values.statusClosed ?? false,
+            statusClosed: false,
+            statusClosedReservation: values.statusClosedReservation ?? false,
           }),
         },
       }
@@ -1383,10 +1386,10 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
             </AlgorithmSection>
           )}
 
-          {/* ===== 其他算法：商家狀態計算 + 數據一致性校驗 ===== */}
+          {/* ===== 其他算法：商家資格與展示狀態 + 數據一致性校驗 ===== */}
           {selectedAlgorithmType !== AlgorithmType.POPULAR_MERCHANT_KA && selectedAlgorithmType !== AlgorithmType.GOLDEN_SIGNBOARD && (
-            <AlgorithmSection title={t('recommend.merchantStatusCalc')} icon={<ShopOutlined />} tone="info"
-              extra={<span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('recommend.merchantStatusCalcHint')}</span>}>
+            <AlgorithmSection title={t('recommend.merchantQualificationTitle', { defaultValue: '商家资格与展示状态' })} icon={<ShopOutlined />} tone="info"
+              extra={<span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('recommend.merchantQualificationHint', { defaultValue: '按状态控制可推荐商家；强制状态不可开启。当前记录配置意图，执行端待接入。' })}</span>}>
               <MerchantStatusFields readOnly={isDetailMode} initializeOpen />
               <ConsistencyCheckField readOnly={isDetailMode} />
             </AlgorithmSection>

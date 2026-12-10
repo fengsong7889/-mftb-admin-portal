@@ -7,7 +7,7 @@
  */
 import { useMemo, useState } from 'react'
 import { Alert, Button, Form, Input, Select, Spin } from 'antd'
-import { ArrowLeftOutlined, AppstoreOutlined, EyeOutlined, SaveOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined, AppstoreOutlined, SaveOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import dayjs from 'dayjs'
 import { APP_OPTIONS } from '@mftb/contracts/recommendConstants'
@@ -52,7 +52,6 @@ export default function GroupBuyStarConfig({ algorithmId = '', initialReadOnly =
           <div className="group-buy-star-config__title-row">
             <h2>{isEdit ? t('recommend.editAlgo') : t('recommend.addAlgo')}</h2>{scope}
           </div>
-          {!isEdit && <Button className="group-buy-star-config__preview" icon={<EyeOutlined />} onClick={() => setReadOnly(true)}>{t('recommend.starProduct.preview')}</Button>}
         </div>
       </div>
     )}

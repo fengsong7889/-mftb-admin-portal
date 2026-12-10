@@ -94,7 +94,7 @@ describe('团购推广标题与策略命名统一', () => {
 
   it('商品与门店曝光策略复用相同的随机计算翻译键，不附加建议字样', async () => {
     const store = mount(STORE)
-    const storeLabel = screen.getByRole('combobox', { name: 'recommend.starStore.strategyLabel' }).closest('.ant-select')!.textContent!.trim()
+    const storeLabel = screen.getByRole('combobox', { name: 'recommend.merchantExposureLabel' }).closest('.ant-select')!.textContent!.trim()
     store.unmount()
     mount()
     const productLabel = strategySelect().closest('.ant-select')!.textContent!.trim()
@@ -118,6 +118,12 @@ describe('团购商品无敌星星真实读写', () => {
     expect(strategySelect().closest('.ant-select')).toHaveTextContent('recommend.randomCalc')
     expect(strategySelect()).toBeDisabled()
     expect(PRODUCT_STAR_PREVIEW_DEFAULTS).toEqual({ consistencyCheckInterval: 5, exposureStrategy: ProductExposureStrategy.RANDOM })
+    // 瀑布流范围规则保留在注册表，但本页不呈现；门店聚合为静态裁决表，无任何交互控件。
+    expect(screen.queryByText('recommend.starProduct.ruleWaterfallScopeLabel')).not.toBeInTheDocument()
+    const aggregation = screen.getByRole('table', { name: 'recommend.starProduct.aggTitle' })
+    expect(within(aggregation).getAllByRole('row')).toHaveLength(5)
+    expect(within(aggregation).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(aggregation).queryByRole('combobox')).not.toBeInTheDocument()
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
     expect(screen.queryByTestId('algorithm-merchant-status')).not.toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()

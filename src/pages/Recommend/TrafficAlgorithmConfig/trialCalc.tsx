@@ -9,7 +9,7 @@
  * 交互形态对齐自然流量计分面板试算（小按钮+弹层、输入即时重算、只读态仍可用）；
  * 纯函数导出供单测，弹层只做演示计算，不写库、不替代后端重验。 */
 import { useState, type ReactNode } from 'react'
-import { Alert, Button, ConfigProvider, Input, InputNumber, Modal, Radio, Select, Space, Tag } from 'antd'
+import { Alert, Button, ConfigProvider, Input, InputNumber, Modal, Radio, Select, Space, Switch, Tag } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { CalculatorOutlined, DeleteOutlined, PlusOutlined, QuestionCircleOutlined, LineChartOutlined, ShopOutlined, UserOutlined, ClockCircleOutlined, ReloadOutlined, DownOutlined, SafetyOutlined, CheckCircleOutlined } from '@ant-design/icons'
 import HelpPopover from '@/components/HelpPopover'
@@ -20,10 +20,11 @@ import { DocFormulaBlock, TrafficMath } from './TrafficMath'
 import { type FormulaId } from './trafficFormulaSpec'
 
 /** 试算触发按钮：只读态父 Form disabled 会连带禁用按钮，试算必须保留可用（对齐自然流量面板）。 */
-function TrialTrigger({ aria, onClick, label = '试算' }: { aria: string; onClick: () => void; label?: string }) {
+function TrialTrigger({ aria, onClick, label }: { aria: string; onClick: () => void; label?: string }) {
+  const { t } = useTranslation()
   return (
     <Button type="link" size="small" disabled={false} aria-label={aria} icon={<CalculatorOutlined aria-hidden />} onClick={onClick}>
-      {label}
+      {label ?? t('recommend.similar.trial.button', { defaultValue: '試算' })}
     </Button>
   )
 }
@@ -283,13 +284,20 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
   const [user, setUser] = useState<TagScore[]>(DEMO_USER)
   const [merchants, setMerchants] = useState<MerchantDemo[]>(DEMO_MERCHANTS)
   const [availableSlots, setAvailableSlots] = useState(3)
+  // 局部输入只覆盖本次试算；未调整项继续读取传入配置，不写父 Form 或 API。
+  const [localParams, setLocalParams] = useState<Partial<Pick<TrafficAlgorithmValues,
+    'similarityMetric' | 'userPreferenceMinScore' | 'merchantPreferenceMinScore' | 'coverageFilterEnabled' | 'matchThreshold'>>>({})
+  const handleClose = () => { setOpen(false); setLocalParams({}) }
   // 弹层关闭时不重算：父表单每次键入都会重渲染本组件，CF/全量匹配只在打开时计算。
-  if (!open) return <TrialTrigger aria="相似度试算" onClick={() => setOpen(true)} />
-  const metric = values.similarityMetric ?? 'cosine'
+  if (!open) return <TrialTrigger aria="相似度试算" onClick={() => { setLocalParams({}); setOpen(true) }} />
+  const metric = localParams.similarityMetric ?? values.similarityMetric ?? 'cosine'
   const metricLabel = t(trafficOptionKey('similarityMetric', metric), { defaultValue: TRAFFIC_FIELDS.similarityMetric.options?.find(o => o.value === metric)?.label })
-  const uMin = values.userPreferenceMinScore ?? 10
-  const mMin = values.merchantPreferenceMinScore ?? 50
-  const covMin = values.coverageFilterEnabled ? (values.matchThreshold ?? 30) : 0
+  const uMin = localParams.userPreferenceMinScore ?? values.userPreferenceMinScore ?? 10
+  const mMin = localParams.merchantPreferenceMinScore ?? values.merchantPreferenceMinScore ?? 50
+  const coverageEnabled = localParams.coverageFilterEnabled ?? values.coverageFilterEnabled ?? false
+  const coverageThreshold = localParams.matchThreshold ?? values.matchThreshold ?? 30
+  const covMin = coverageEnabled ? coverageThreshold : 0
+  const includeSubthresholdTags = values.matchingIncludeSubthresholdTags === true
   const preset = values.rankPreset ?? 'matchFirst'
   const factors = values.rankFactors ?? []
   const direction = values.remainingTrafficDirection ?? 'moreFirst'
@@ -301,6 +309,7 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
   const presetLabel = preset === 'matchFirst' ? t('recommend.trafficCfg.matchFirst', { defaultValue: '匹配优先' }) : preset === 'consumeFirst' ? t('recommend.trafficCfg.consumeFirst', { defaultValue: '消耗优先' }) : `自定义因子（${(factors.length > 0 ? factors : ['match', 'quality', 'distance']).join('+')} 等权）`
   const trial = evaluateMatchingTrial({ currentUserId: 'current-user', user, neighbors: DEMO_NEIGHBORS, merchants,
     settings: { userMinimum: uMin, merchantMinimum: mMin, coverageMinimum: covMin, metric,
+      matchingIncludeSubthresholdTags: includeSubthresholdTags,
       qualityPreference: { enabled: (values.newUserDimensions ?? []).includes('qualityScore'), line: values.qualityScoreThreshold ?? 3.5 },
       coldStartDimensions: coldDims,
       preset, factors, tieRule, direction, maxDistance: DEMO_MAX_DISTANCE, availableSlots,
@@ -345,14 +354,39 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
     : tieRule === 'tagHeat' ? '最终得分相同时，匹配标签热度高者先展示。'
     : tieRule === 'match' ? '最终得分相同时，匹配分高者先展示。'
     : '本地未模拟随机抽签；同分时按输入顺序显示，不代表线上随机结果。'
+  const handleLocalNumber = (name: 'userPreferenceMinScore' | 'merchantPreferenceMinScore' | 'matchThreshold', value: number) => {
+    const field = TRAFFIC_FIELDS[name]
+    if (!Number.isFinite(value) || !Number.isInteger(value) || value < (field.min ?? 1) || value > (field.max ?? Infinity)) return
+    setLocalParams(current => ({ ...current, [name]: value }))
+  }
   const patchUser = (i: number, key: keyof TagScore, v: string | number) => setUser(us => us.map((t, j) => (j === i ? { ...t, [key]: v } : t)))
   const patchMerchant = (mi: number, patch: Partial<MerchantDemo>) => setMerchants(ms => ms.map((m, j) => (j === mi ? { ...m, ...patch } : m)))
   const patchTag = (mi: number, ti: number, key: keyof TagScore, v: string | number) =>
     setMerchants(ms => ms.map((m, j) => (j === mi ? { ...m, tags: m.tags.map((t, k) => (k === ti ? { ...t, [key]: v } : t)) } : m)))
   return (
     <>
-      <TrialModal open={open} onClose={() => setOpen(false)} title="兴趣匹配试算 · 标签与商家" width="min(1160px, calc(100vw - 48px))" maxHeight="calc(100vh - 140px)">
+      <TrialModal open={open} onClose={handleClose} title="兴趣匹配试算 · 标签与商家" width="min(1160px, calc(100vw - 48px))" maxHeight="calc(100vh - 140px)">
         <Alert type="info" showIcon message="局部试算：当前用户 → 候选商家" description="直接匹配优先；协同按所选补充方式参与（不足时补充／按比例预留）；无用户标签走冷启动。全部输出只选已购本广告商家。本例视为同一区域/餐段，未模拟真实频控、跨时段补齐、自然流或扣量；输入不写库。" />
+        <div className="traffic-trial__fields" role="group" aria-label={t('recommend.trafficCfg.trial.localGroup', { defaultValue: '試算參數調整' })}>
+          <label className="traffic-trial__field"><span>{t('recommend.trafficCfg.trial.localMetric', { defaultValue: '試算相似度算法' })}</span>
+            <Select size="small" aria-label={t('recommend.trafficCfg.trial.localMetric', { defaultValue: '試算相似度算法' })} value={metric} style={{ width: 180 }}
+              options={TRAFFIC_FIELDS.similarityMetric.options?.map(option => ({ value: option.value,
+                label: t(trafficOptionKey('similarityMetric', option.value), { defaultValue: option.label }) }))}
+              onChange={value => setLocalParams(current => ({ ...current, similarityMetric: value }))} />
+          </label>
+          <Num label={t('recommend.trafficCfg.trial.localUserMin', { defaultValue: '試算用戶門檻' })} value={uMin} min={TRAFFIC_FIELDS.userPreferenceMinScore.min} max={TRAFFIC_FIELDS.userPreferenceMinScore.max}
+            unit="分" onChange={value => handleLocalNumber('userPreferenceMinScore', value)} />
+          <Num label={t('recommend.trafficCfg.trial.localMerchantMin', { defaultValue: '試算商家門檻' })} value={mMin} min={TRAFFIC_FIELDS.merchantPreferenceMinScore.min} max={TRAFFIC_FIELDS.merchantPreferenceMinScore.max}
+            unit="分" onChange={value => handleLocalNumber('merchantPreferenceMinScore', value)} />
+          <label className="traffic-trial__field"><span>{t('recommend.trafficCfg.trial.localCoverage', { defaultValue: '試算覆蓋率過濾' })}</span>
+            <Switch size="small" aria-label={t('recommend.trafficCfg.trial.localCoverage', { defaultValue: '試算覆蓋率過濾' })} checked={coverageEnabled}
+              onChange={checked => setLocalParams(current => ({ ...current, coverageFilterEnabled: checked }))} />
+          </label>
+          {coverageEnabled && <Num label={t('recommend.trafficCfg.trial.localCoverageMin', { defaultValue: '試算最低覆蓋比例' })} value={coverageThreshold} min={TRAFFIC_FIELDS.matchThreshold.min} max={TRAFFIC_FIELDS.matchThreshold.max}
+            unit="%" onChange={value => handleLocalNumber('matchThreshold', value)} />}
+          <Button size="small" onClick={() => setLocalParams({})}>{t('recommend.trafficCfg.trial.localReset', { defaultValue: '還原配置參數' })}</Button>
+        </div>
+        <p className="traffic-trial__note">{t('recommend.trafficCfg.trial.localNote', { defaultValue: '以上參數僅對本次試算有效；調整即時重算，關閉不保存，也不修改算法正式配置。' })}</p>
         <div className="traffic-trial__fields">
           <Button onClick={() => loadExample('default')}>重置示例</Button>
           <Button onClick={() => loadExample('weak')}>强弱偏好</Button>
@@ -377,6 +411,7 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
                   <Input size="small" value={tag.label} style={{ width: 70 }} aria-label={`用户标签${i + 1}`} onChange={e => patchUser(i, 'label', e.target.value)} />
                   <Num label={t('recommend.trafficCfg.trial.t27', { defaultValue: '用户分' })} value={tag.score} onChange={v => patchUser(i, 'score', v)} min={0} max={1000} />
                   <Tag color={tag.score >= uMin ? 'success' : 'default'}>{tag.score >= uMin ? t('recommend.trafficCfg.sel', { defaultValue: '入选' }) : t('recommend.trafficCfg.unsel', { defaultValue: '未入选' })}</Tag>
+                  {includeSubthresholdTags && !coldStart && tag.score > 0 && tag.score < uMin && <Tag color="processing">{t('recommend.trafficCfg.truncation.similarityOnly', { defaultValue: '仅参与相似度' })}</Tag>}
                   <Button size="small" type="text" danger aria-label={`删除用户标签${i + 1}`} icon={<DeleteOutlined />} onClick={() => setUser(us => us.filter((_, j) => j !== i))} />
                 </div>
               ))}
@@ -400,6 +435,7 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
                         <Num label={t('recommend.trafficCfg.trial.t28', { defaultValue: '商家分' })} value={tag.score} onChange={v => patchTag(mi, ti, 'score', v)} min={0} max={1000} />
                         <Tag color={tag.score >= mMin ? 'success' : 'default'}>{tag.score >= mMin ? t('recommend.trafficCfg.qual', { defaultValue: '达标' }) : t('recommend.trafficCfg.unqual', { defaultValue: '未达标' })}</Tag>
                         {covered && <Tag color="processing">{t('recommend.trafficCfg.counted', { defaultValue: '计入' })}</Tag>}
+                        {includeSubthresholdTags && !coldStart && tag.score > 0 && tag.score < mMin && <Tag color="processing">{t('recommend.trafficCfg.truncation.similarityOnly', { defaultValue: '仅参与相似度' })}</Tag>}
                         <Button size="small" type="text" danger aria-label={`删除${r.m.name}标签${ti + 1}`} icon={<DeleteOutlined />} onClick={() => patchMerchant(mi, { tags: r.m.tags.filter((_, k) => k !== ti) })} />
                       </div>
                     )
@@ -414,12 +450,18 @@ export function SimilarityTrial({ values }: { values: Partial<TrafficAlgorithmVa
           <div className="traffic-trial__col">
             <div className="traffic-trial__module">
               <div className="traffic-trial__module-title">② 完整向量相似度（当前：{metricLabel}）</div>
+              <p className="traffic-trial__note" aria-label={t('recommend.trafficCfg.truncation.modeAria', { defaultValue: '标签截断豁免状态' })}>
+                {coldStart ? t('recommend.trafficCfg.truncation.coldMode', { defaultValue: '用户无达标标签：仍走冷启动，不使用低分标签相似度。' })
+                  : includeSubthresholdTags ? t('recommend.trafficCfg.truncation.summaryOn', { defaultValue: '直接匹配：全部有效正分标签参与相似度' })
+                    : t('recommend.trafficCfg.truncation.summaryOff', { defaultValue: '直接匹配：仅达标标签参与相似度' })}
+              </p>
+              {includeSubthresholdTags && !coldStart && <p className="traffic-trial__note">{t('recommend.trafficCfg.truncation.baselineNote')}</p>}
               <DocFormulaBlock specId={metric === 'weightedJaccard' ? 'jaccard' : 'cosine'} />
               {results.map(r => (
                 <div className="traffic-trial__rows" key={r.m.name}>
                   <div className="traffic-trial__row">
                     <strong>{r.m.name}</strong>
-                    <span>维度：{r.match.rows.map(x => `${x.label}(${x.a}, ${x.b})`).join('、') || '无'}（商家分，用户分）</span>
+                    <span aria-label={t('recommend.trafficCfg.truncation.vectorAria', { name: r.m.name, defaultValue: '{{name}}相似度向量' })}>维度：{r.similarityRows.map(x => `${x.label}(${x.a}, ${x.b})`).join('、') || '无'}（商家分，用户分）</span>
                   </div>
                   <div className="traffic-trial__formula">
                     <TrafficMath display={false} latex={`\\sum_{i=1}^{n} a_i b_i = ${r.sim.dot},\\quad \\sum_{i=1}^{n} a_i^{2} = ${r.sim.sumA2},\\quad \\sum_{i=1}^{n} b_i^{2} = ${r.sim.sumB2},\\quad \\sum_{i=1}^{n}\\min(a_i,b_i) = ${r.sim.sumMin},\\quad \\sum_{i=1}^{n}\\max(a_i,b_i) = ${r.sim.sumMax}`} />

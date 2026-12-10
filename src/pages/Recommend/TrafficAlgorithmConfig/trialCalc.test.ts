@@ -6,7 +6,7 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 import { describe, expect, it } from 'vitest'
-import { computeCoverage, computeDecay, computeSimilarity, matchOf, normalizeRank, rankScore, tieBreakOrder, decayState, evaluateInterestTrial, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, MAX_NEIGHBORS, type TrialMerchant, type ClickTrialSettings, type TrialSettings } from './trialCalcMath'
+import { computeCoverage, computeDecay, computeSimilarity, matchOf, buildAllPositiveRows, normalizeRank, rankScore, tieBreakOrder, decayState, evaluateInterestTrial, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, MAX_NEIGHBORS, type TrialMerchant, type ClickTrialSettings, type TrialSettings } from './trialCalcMath'
 
 describe('投流公式试算纯函数', () => {
   it('覆盖率：正常比例、分母 0 记 0、封顶 100', () => {
@@ -136,6 +136,83 @@ describe('投流公式试算纯函数', () => {
     expect(evaluateInterestTrial(user, merchants, { ...settings, direction: 'moreFirst' }).ranked.map(r => r.m.name)).toEqual(['B', 'A'])
     expect(evaluateInterestTrial(user, merchants, { ...settings, preset: 'custom', factors: ['traffic'] }).ranked.map(r => r.m.name)).toEqual(['A', 'B'])
   })
+  it.each(['cosine', 'weightedJaccard'])('截断豁免只扩展相似度向量，准入集合及热度不变且实例隔离：%s', metric => {
+    const u = [{ label: '汉堡', score: 100 }, { label: '沙拉', score: 80 }, { label: '共同弱标签', score: 29 }]
+    const ms = [{ ...merchants[0], tags: [{ label: '汉堡', score: 40 }, { label: '沙拉', score: 29 },
+      { label: '共同弱标签', score: 29 }, { label: '商家尾部', score: 1 }, { label: '门槛边界', score: 30 }] },
+      { ...merchants[1], tags: [{ label: '汉堡', score: 80 }] }]
+    const before = structuredClone({ u, ms })
+    const opts = { ...settings, userMinimum: 30, merchantMinimum: 30, coverageMinimum: 30, metric, preset: 'matchFirst' }
+    const old = evaluateInterestTrial(u, ms, opts)
+    const off = evaluateInterestTrial(u, ms, { ...opts, matchingIncludeSubthresholdTags: false })
+    const on = evaluateInterestTrial(u, ms, { ...opts, matchingIncludeSubthresholdTags: true })
+    expect(off).toEqual(old)
+    expect(on.results[0].match).toEqual(off.results[0].match)
+    expect(on.results[0].match.coverage).toBe(50)
+    expect(on.results[0].norm.tagHeat).toBe(off.results[0].norm.tagHeat)
+    expect(on.ranked).toHaveLength(2)
+    expect(on.results[0].norm.tagHeat).toBe(0.5)
+    expect(off.results[0].similarityRows.find(r => r.label === '沙拉')).toEqual({ label: '沙拉', a: 0, b: 80 })
+    expect(off.results[0].similarityRows.some(r => r.label === '共同弱标签')).toBe(false)
+    expect(on.results[0].similarityRows).toEqual([
+      { label: '汉堡', a: 40, b: 100 }, { label: '沙拉', a: 29, b: 80 }, { label: '共同弱标签', a: 29, b: 29 },
+      { label: '商家尾部', a: 1, b: 0 }, { label: '门槛边界', a: 30, b: 0 },
+    ])
+    expect(on.results[0].sim.dot).toBe(7161)
+    expect(on.results[0].sim.cosine).toBeCloseTo(7161 / Math.sqrt(4183 * 17241), 10)
+    expect(on.results[0].sim.jaccard).toBeCloseTo(98 / 240, 10)
+    expect(on.results[0].score).not.toBe(off.results[0].score)
+    expect(evaluateInterestTrial(u, ms, opts)).toEqual(old)
+    expect({ u, ms }).toEqual(before)
+  })
+
+  it('豁免仍过滤非法/归零分值、规范化名称、同名取最大值，不截取尾部标签', () => {
+    const u = [{ label: ' Ａ ', score: 1 }, { label: 'A', score: 2 }, { label: '', score: 9 },
+      { label: '零', score: 0 }, { label: '负', score: -1 }, { label: '坏', score: NaN }, { label: '无限', score: Infinity }]
+    const m = [{ label: 'A', score: 3 }, ...Array.from({ length: 25 }, (_, i) => ({ label: `尾部${i}`, score: 1 }))]
+    const rows = buildAllPositiveRows(u, m)
+    expect(rows).toHaveLength(26)
+    expect(rows[0]).toEqual({ label: 'A', a: 3, b: 2 })
+    expect(rows.at(-1)).toEqual({ label: '尾部24', a: 1, b: 0 })
+    expect(buildAllPositiveRows([], [])).toEqual([])
+  })
+
+  it('低分共同标签不得绕过覆盖率、共同达标标签和付费等资格；冷启动不变', () => {
+    const u = [{ label: '汉堡', score: 100 }, { label: '沙拉', score: 80 }]
+    const ms = [{ ...merchants[0], tags: [{ label: '汉堡', score: 40 }, { label: '沙拉', score: 29 }] },
+      { ...merchants[1], tags: [{ label: '汉堡', score: 29 }, { label: '沙拉', score: 29 }] },
+      { ...merchants[0], paid: false }, { ...merchants[0], remaining: 0 }, { ...merchants[0], distance: 6 },
+      { ...merchants[0], id: 'blocked' }]
+    const opts = { ...settings, userMinimum: 30, merchantMinimum: 30, excludedMerchantIds: ['blocked'] }
+    for (const coverageMinimum of [0, 51]) {
+      const off = evaluateInterestTrial(u, ms, { ...opts, coverageMinimum })
+      const on = evaluateInterestTrial(u, ms, { ...opts, coverageMinimum, matchingIncludeSubthresholdTags: true })
+      expect(on.results.map(r => [r.match.coverage, r.reason, r.admitted])).toEqual(off.results.map(r => [r.match.coverage, r.reason, r.admitted]))
+      expect(on.results[1].sim.value).toBeGreaterThan(0)
+      expect(on.results[1].admitted).toBe(false)
+    }
+    const cold = [{ label: '汉堡', score: 29 }]
+    expect(evaluateInterestTrial(cold, ms, { ...opts, matchingIncludeSubthresholdTags: true })).toEqual(evaluateInterestTrial(cold, ms, opts))
+  })
+
+  it('豁免不改变协同邻居或点击后商家相似的门槛向量', () => {
+    const u = [{ label: '汉堡', score: 100 }, { label: '沙拉', score: 29 }]
+    const tags = [{ label: '汉堡', score: 100 }, { label: '沙拉', score: 100 }]
+    const input = { currentUserId: 'u', user: u, neighbors: [{ id: 'v', tags, purchased: ['A'] }], merchants: [{ ...merchants[0], tags }] }
+    const base = { ...settings, userMinimum: 30, merchantMinimum: 30, userSimilarEnabled: true,
+      userSimilarThreshold: 80, availableSlots: 2, mode: 'ratio', ratio: 50 }
+    const off = evaluateMatchingTrial({ ...input, settings: base })
+    const on = evaluateMatchingTrial({ ...input, settings: { ...base, matchingIncludeSubthresholdTags: true } })
+    expect(on.cf).toEqual(off.cf)
+    expect(on.cf?.neighbors).toHaveLength(0)
+    const click = { ...base, enabled: true, similarityThreshold: 80, requestedCount: 2,
+      modes: ['merchantSimilar'], slot1Source: 'merchantSimilar', slot2Source: 'merchantSimilar' }
+    const anchor = { anchorMerchantId: 'anchor', anchorTags: u }
+    expect(evaluateClickTrial({ ...input, ...anchor, settings: { ...click, matchingIncludeSubthresholdTags: true } }))
+      .toEqual(evaluateClickTrial({ ...input, ...anchor, settings: click }))
+    expect(evaluateClickTrial({ ...input, ...anchor, settings: click }).selected).toHaveLength(0)
+  })
+
   it('关闭覆盖率仍不能推荐无重合者；耗尽/超范围/未购仍拦截', () => {
     const trial = evaluateInterestTrial(user, [
       { ...merchants[0], tags: [] }, { ...merchants[0], remaining: 0 },

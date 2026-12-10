@@ -161,6 +161,27 @@ describe('投流广告 · 算法全景（标签生命周期闭环）', () => {
     expect(screen.getByRole('button', { name: 'View rules and examples for Merchant tag origin' })).toBeInTheDocument()
   })
 
+  it.each([['zh-TW', '標籤截斷豁免'], ['zh-CN', '标签截断豁免'], ['en', 'Tag truncation exemption']])('豁免全景展示当前范围、翻译字段和原文基线，切回关闭即恢复：%s', async (language, label) => {
+    await i18n.changeLanguage(language)
+    const page = (enabled: boolean) => <ConfigProvider theme={{ token: { motion: false } }}>
+      <TrafficPanorama values={{ matchingIncludeSubthresholdTags: enabled }} onBack={() => {}} />
+    </ConfigProvider>
+    const view = render(page(true))
+    expect(view.container.querySelector('.traffic-panorama__time-branch')).not.toHaveTextContent(i18n.t('recommend.trafficPanorama.ui.timeBody'))
+    expect(screen.getByLabelText(i18n.t('recommend.trafficCfg.truncation.modeAria'))).toHaveTextContent(i18n.t('recommend.trafficCfg.truncation.summaryOn'))
+    const dialog = await openDetail(i18n.t('recommend.trafficPanorama.ui.detailFormulaAria', { module: i18n.t('recommend.trafficPanorama.modules.vector.title') }))
+    expect(within(dialog).getByText(label)).toBeInTheDocument()
+    expect(within(dialog).getByText(i18n.t('recommend.trafficCfg.truncation.onBody'))).toBeInTheDocument()
+    expect(dialog).toHaveTextContent(i18n.t('recommend.trafficCfg.truncation.baselineNote'))
+    view.rerender(page(false))
+    expect(dialog).not.toHaveTextContent(i18n.t('recommend.trafficCfg.truncation.baselineNote'))
+    expect(dialog).toHaveTextContent(i18n.t('recommend.trafficCfg.truncation.summaryOff'))
+    expect(buildPanoramaModules({ matchingIncludeSubthresholdTags: true }).find(m => m.id === 'coverage'))
+      .toEqual(buildPanoramaModules({ matchingIncludeSubthresholdTags: false }).find(m => m.id === 'coverage'))
+    expect(view.container.querySelector('.traffic-panorama__time-branch')).toHaveTextContent(i18n.t('recommend.trafficPanorama.ui.timeBody'))
+    view.unmount()
+  })
+
   it('数据层按语言生成：层、模块、规则说明三处 key 齐备且不为空', () => {
     const layers = buildPanoramaLayers()
     const modules = buildPanoramaModules({})

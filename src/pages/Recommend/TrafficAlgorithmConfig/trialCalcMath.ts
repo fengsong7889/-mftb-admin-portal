@@ -23,13 +23,23 @@ function selectedTags(tags: TagScore[], minimum: number): Map<string, number> {
   return scores
 }
 
+/** 统一对齐维度；输入是独立的新 Map，不改写上游画像或其他算法实例的数据。 */
+function alignTagScores(user: Map<string, number>, merchant: Map<string, number>): SimRow[] {
+  return [...new Set([...user.keys(), ...merchant.keys()])]
+    .map(label => ({ label, a: merchant.get(label) ?? 0, b: user.get(label) ?? 0 }))
+}
+
+/** 截断豁免只作用于排序输入：保留当前有效正分，不恢复已清零分，也不改变准入集合。 */
+export function buildAllPositiveRows(user: TagScore[], merchant: TagScore[]): SimRow[] {
+  return alignTagScores(selectedTags(user, 0), selectedTags(merchant, 0))
+}
+
 /** 两侧独立过门槛，覆盖率用交集；相似度使用并集维度，单侧不存在或不达标时补零。 */
 export function matchOf(user: TagScore[], merchant: TagScore[], uMin: number, mMin: number) {
   const userSelected = selectedTags(user, uMin)
   const merchantSelected = selectedTags(merchant, mMin)
   const coveredLabels = [...userSelected.keys()].filter(id => merchantSelected.has(id))
-  const rows: SimRow[] = [...new Set([...userSelected.keys(), ...merchantSelected.keys()])]
-    .map(label => ({ label, a: merchantSelected.get(label) ?? 0, b: userSelected.get(label) ?? 0 }))
+  const rows = alignTagScores(userSelected, merchantSelected)
   return { userSelCount: userSelected.size, merchantSelCount: merchantSelected.size,
     coveredCount: coveredLabels.length, coveredLabels, coldStart: userSelected.size === 0,
     coverage: computeCoverage(coveredLabels.length, userSelected.size), rows }
@@ -94,6 +104,8 @@ export function decayState(initial: number, elapsed: number, period: number, poi
 export interface TrialMerchant { id: string; name: string; tags: TagScore[]; remaining: number; total: number; quality: number; distance: number; qualityKnown?: boolean; paid: boolean; category?: string }
 export interface TrialSettings {
   userMinimum: number; merchantMinimum: number; coverageMinimum: number; metric: string;
+  /** 缺省关闭，仅直接匹配相似度消费；协同和点击后推荐不读取此项。 */
+  matchingIncludeSubthresholdTags?: boolean
   qualityPreference?: { enabled: boolean; line: number }; preset: string; factors: string[]; tieRule: string; direction: string; maxDistance: number
   /** 冷启动勾选维度（集合语义、无优先级）：距离/流量归一等权综合分，质量软优选；不传默认距离＋流量。 */
   coldStartDimensions?: readonly string[]
@@ -124,13 +136,15 @@ function coldQualityGroup(m: TrialMerchant, pref?: { enabled: boolean; line: num
 export function evaluateInterestTrial(user: TagScore[], merchants: TrialMerchant[], settings: TrialSettings) {
   const prelim = merchants.map(m => {
     const match = matchOf(user, m.tags, settings.userMinimum, settings.merchantMinimum)
-    const sim = computeSimilarity(match.rows, settings.metric)
+    const similarityRows = settings.matchingIncludeSubthresholdTags === true && !match.coldStart
+      ? buildAllPositiveRows(user, m.tags) : match.rows
+    const sim = computeSimilarity(similarityRows, settings.metric)
     // 命中标签热度：商家在「双方均达标」交集标签上的有效分之和，反映“卖得更好”的供给强度。
     const rawTagHeat = match.rows.reduce((s, r) => s + (r.a > 0 && r.b > 0 ? r.a : 0), 0)
-    return { m, match, sim, rawTagHeat }
+    return { m, match, similarityRows, sim, rawTagHeat }
   })
   const maxTagHeat = Math.max(0, ...prelim.map(p => p.rawTagHeat))
-  const results = prelim.map(({ m, match, sim, rawTagHeat }) => {
+  const results = prelim.map(({ m, match, similarityRows, sim, rawTagHeat }) => {
     const norm = normalizeRank({ ...m, match: sim.value, tagHeat: rawTagHeat }, settings.maxDistance, maxTagHeat)
     const score = match.coldStart ? 0 : rankScore(settings.preset, settings.factors, norm)
     let reason = merchantExclusion(m, settings)
@@ -138,7 +152,7 @@ export function evaluateInterestTrial(user: TagScore[], merchants: TrialMerchant
     else if (!match.coldStart && match.coveredCount === 0) reason = '没有双方达标的共同标签'
     else if (!match.coldStart && settings.coverageMinimum > 0 && match.coverage < settings.coverageMinimum) reason = '未达到最低覆盖比例'
     else if (score === null) reason = '排序策略未配置有效因子'
-    return { m, match, sim, norm, score, reason, admitted: reason === '' }
+    return { m, match, similarityRows, sim, norm, score, reason, admitted: reason === '' }
   })
   // 冷启动综合分：勾选的距离/流量归一后等权平均；最大余量取本轮合格候选，避免被排除商家拉偏尺度。
   if (results.some(r => r.match.coldStart)) {

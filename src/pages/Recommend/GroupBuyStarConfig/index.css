@@ -11,7 +11,6 @@
   background-size: 200% 100%; animation: headerGradientShift 4s ease infinite;
 }
 .group-buy-star-config__header-body { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; padding: 16px 24px; }
-.group-buy-star-config__preview { margin-left: auto; }
 .group-buy-star-config__header-body > div { min-width: 0; border-left: 1px solid var(--border-3); padding-left: 16px; }
 .group-buy-star-config__header-body > button { flex-shrink: 0; border-radius: 8px; height: 36px; }
 .group-buy-star-config__title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
@@ -60,3 +59,18 @@
 }
 .group-buy-star-config__scope-label { color: var(--text-3); flex-shrink: 0; }
 .group-buy-star-config__scope-value { color: var(--text-2); line-height: 1.6; }
+
+/* ── 适用门店聚合状态：静态裁决表（不落参数） ── */
+.store-aggregation { margin-top: 8px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--surface-3); overflow: hidden; min-width: 0; }
+.store-aggregation__title { margin: 12px 0 8px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.store-aggregation__summary { margin: 0; padding: 9px 12px; border-bottom: 1px solid var(--border-2); color: var(--text-2); font-size: 12px; line-height: 1.6; }
+.store-aggregation__table-wrap { overflow-x: auto; }
+.store-aggregation__table { width: 100%; min-width: 560px; border-collapse: collapse; table-layout: fixed; font-size: 12px; }
+.store-aggregation__table th,
+.store-aggregation__table td { padding: 7px 12px; border-bottom: 1px solid var(--border-2); text-align: left; vertical-align: middle; line-height: 1.5; }
+.store-aggregation__table th { background: var(--surface-2); color: var(--text-3); font-weight: 500; }
+.store-aggregation__table td { color: var(--text-2); }
+.store-aggregation__table tr:last-child td { border-bottom: 0; }
+.store-aggregation__table th:nth-child(1) { width: 34%; }
+.store-aggregation__table th:nth-child(2) { width: 16%; }
+.store-aggregation__tag { margin-inline-end: 0; white-space: nowrap; }

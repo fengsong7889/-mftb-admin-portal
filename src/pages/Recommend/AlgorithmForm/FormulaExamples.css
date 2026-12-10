@@ -1,0 +1,110 @@
+/*
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ * 本文件属专有软件组成部分，未经著作权人书面许可不得使用、复制或再分发。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+.algorithm-formula-examples__actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.algorithm-formula-examples .ant-modal-body {
+  max-height: min(72vh, 760px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.algorithm-formula-examples__body,
+.algorithm-formula-examples__rules {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.algorithm-formula-examples__body h3,
+.algorithm-formula-examples__body h4 {
+  margin: 0 0 10px;
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.algorithm-formula-examples__body h4 {
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.algorithm-formula-examples__body p {
+  margin: 8px 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.algorithm-formula-examples__body ol,
+.algorithm-formula-examples__body ul {
+  margin: 8px 0;
+  padding-left: 22px;
+}
+
+.algorithm-formula-examples__body li {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.algorithm-formula-examples__notice {
+  padding: 10px 14px;
+  border: 1px solid var(--info-border);
+  border-radius: 8px;
+  background: var(--info-soft);
+  color: var(--info-deep);
+}
+
+.algorithm-formula-examples__section,
+.algorithm-formula-examples__body > .traffic-doc-formula {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border-3);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.algorithm-formula-examples__section--warn,
+.algorithm-formula-examples__section--danger {
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+}
+
+.algorithm-formula-examples__body .algorithm-formula-examples__result {
+  margin-bottom: 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  color: var(--success-deep);
+  background: var(--success-soft);
+}
+
+.algorithm-formula-examples__table-wrap {
+  overflow-x: auto;
+}
+
+.algorithm-formula-examples__table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.algorithm-formula-examples__table-wrap th,
+.algorithm-formula-examples__table-wrap td {
+  padding: 8px 12px;
+  border: 1px solid var(--border-3);
+}
+
+.algorithm-formula-examples__table-wrap th {
+  background: var(--surface-3);
+  color: var(--text-1);
+  font-weight: 500;
+}

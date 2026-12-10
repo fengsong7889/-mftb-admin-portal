@@ -14,6 +14,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.dto.AdAlgorithmQuery;
+import com.mftb.admin.dto.AdAlgorithmRequest;
 import com.mftb.admin.entity.AdAlgorithm;
 import com.mftb.admin.mapper.AdAlgorithmMapper;
 import com.mftb.admin.mapper.AdWaterfallMapper;
@@ -85,6 +86,54 @@ class AdAlgorithmQueryScopeTest {
         LambdaQueryWrapper<AdAlgorithm> wrapper = captureWrapper(query);
         return wrapper.getSqlSegment().contains("algo_type <>")
                 && wrapper.getParamNameValuePairs().containsValue(AdSimilarAlgorithmParams.ALGORITHM_TYPE);
+    }
+
+    @Test
+    void trafficTruncationBooleanRoundTripsThroughBothWritePaths() {
+        AdAlgorithm existing = new AdAlgorithm();
+        existing.setId(15L);
+        existing.setAlgoType(15);
+        existing.setParams("{}");
+        when(algorithmMapper.selectOne(any())).thenReturn(existing);
+        for (boolean enabled : new boolean[]{true, false}) {
+            Map<String, Object> params = Map.of("matchingIncludeSubthresholdTags", enabled, "extraRule", "keep");
+            AdAlgorithmRequest request = trafficRequest(params);
+            assertEquals(params, AdStarAlgorithmParams.read(service.create(request).getParams()));
+            assertEquals(params, AdStarAlgorithmParams.read(service.update(15L, request).getParams()));
+            assertEquals(enabled, request.getParams().get("matchingIncludeSubthresholdTags"));
+        }
+        // 缺省键继续兼容旧协议，不强制写回默认值或丢弃其他参数。
+        Map<String, Object> legacy = Map.of("matchThreshold", 30);
+        assertEquals(legacy, AdStarAlgorithmParams.read(service.update(15L, trafficRequest(legacy)).getParams()));
+        assertEquals(legacy, AdStarAlgorithmParams.read(service.create(trafficRequest(legacy)).getParams()));
+    }
+
+    @Test
+    void trafficTruncationRejectsInvalidTypesBeforeInsertOrUpdate() {
+        AdAlgorithm existing = new AdAlgorithm();
+        existing.setId(15L);
+        existing.setAlgoType(15);
+        existing.setParams("{}");
+        when(algorithmMapper.selectOne(any())).thenReturn(existing);
+        for (Object invalid : java.util.Arrays.asList(null, "true", "false", 1, 0, Map.of(), java.util.List.of())) {
+            Map<String, Object> params = new java.util.HashMap<>();
+            params.put("matchingIncludeSubthresholdTags", invalid);
+            AdAlgorithmRequest request = trafficRequest(params);
+            assertEquals(422, assertThrows(BusinessException.class, () -> service.create(request)).getCode());
+            assertEquals(422, assertThrows(BusinessException.class, () -> service.update(15L, request)).getCode());
+        }
+        org.mockito.Mockito.verify(algorithmMapper, org.mockito.Mockito.never()).insert(any(AdAlgorithm.class));
+        org.mockito.Mockito.verify(algorithmMapper, org.mockito.Mockito.never()).updateById(any(AdAlgorithm.class));
+        assertEquals("{}", existing.getParams());
+    }
+
+    private AdAlgorithmRequest trafficRequest(Map<String, Object> params) {
+        AdAlgorithmRequest request = new AdAlgorithmRequest();
+        request.setAlgoName("截断豁免测试");
+        request.setAlgoType(15);
+        request.setBrand("flashBee");
+        request.setParams(params);
+        return request;
     }
 
     @Test

@@ -5,6 +5,7 @@ import { beforeEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import TrafficAlgorithmConfig from './index'
 import { ClickRecTrial, SimilarityTrial } from './trialCalc'
+import FormulaExamples, { SimilarityFormulaContent } from '../AlgorithmForm/FormulaExamples'
 import useTrafficAlgorithmForm from './useTrafficAlgorithmForm'
 import { readTrafficParams, TRAFFIC_FIELD_NAMES, TRAFFIC_FIELDS, type TrafficFieldName } from './config'
 import { getTagDecayPolicy, saveTagDecayPolicy, TAG_DECAY_FIELDS } from '../TagDecaySettings/store'
@@ -92,6 +93,92 @@ beforeEach(() => {
 })
 
 describe('投流配置交互与保存', () => {
+  it('标签截断豁免注册正式参数，默认关闭，保存回读后可关闭且不改变准入参数', async () => {
+    const first = mountConfig()
+    const toggle = screen.getByRole('switch', { name: '标签截断豁免' })
+    expect(toggle).not.toBeChecked()
+    expect(screen.queryByText(/僅介面預覽/)).not.toBeInTheDocument()
+    await act(async () => { first.form.setFieldsValue({ consistencyCheckInterval: 10 }) })
+    fireEvent.click(toggle)
+    await waitFor(() => expect(first.form.getFieldValue('matchingIncludeSubthresholdTags')).toBe(true))
+    expect(screen.getByLabelText('投流配置概览')).toHaveTextContent('全部有效正分标签')
+    fireEvent.click(screen.getByRole('button', { name: /保存配置/ }))
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1))
+    const params = mocks.create.mock.calls[0][0].params
+    expect(params).toMatchObject({ matchingIncludeSubthresholdTags: true, userPreferenceMinScore: 10,
+      merchantPreferenceMinScore: 50, coverageFilterEnabled: false, matchThreshold: 30 })
+    first.unmount()
+    mocks.fetch.mockResolvedValue(fixture(params))
+    const second = mountConfig({ id: '7' })
+    await waitFor(() => expect(screen.getByLabelText('加载状态')).toHaveTextContent('ready'))
+    expect(screen.getByRole('switch', { name: '标签截断豁免' })).toBeChecked()
+    fireEvent.click(screen.getByRole('switch', { name: '标签截断豁免' }))
+    await waitFor(() => expect(second.form.getFieldValue('matchingIncludeSubthresholdTags')).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: /保存配置/ }))
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1))
+    expect(mocks.update.mock.calls[0][1].params).toMatchObject({ matchingIncludeSubthresholdTags: false,
+      userPreferenceMinScore: 10, merchantPreferenceMinScore: 50, coverageFilterEnabled: false, matchThreshold: 30 })
+    expect(params.matchingIncludeSubthresholdTags).toBe(true)
+  }, 120000)
+
+  it('豁免试算展示实际全量向量，切回关闭不残留低分维度，不修改正式参数', async () => {
+    const values = readTrafficParams({ matchingIncludeSubthresholdTags: true, userPreferenceMinScore: 30, merchantPreferenceMinScore: 30 })
+    const view = render(<Form disabled><SimilarityTrial values={values} /></Form>)
+    fireEvent.click(screen.getByRole('button', { name: '相似度试算' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    fireEvent.change(dialog.getAllByRole('spinbutton', { name: '用户分' })[0], { target: { value: '29' } })
+    fireEvent.change(dialog.getAllByRole('spinbutton', { name: '商家分' })[0], { target: { value: '29' } })
+    await waitFor(() => expect(dialog.getByLabelText('商家 A相似度向量')).toHaveTextContent('汉堡(29, 29)'))
+    expect(dialog.getByLabelText('标签截断豁免状态')).toHaveTextContent('全部有效正分标签')
+    expect(dialog.getAllByText('仅参与相似度').length).toBeGreaterThan(0)
+    view.rerender(<Form disabled><SimilarityTrial values={{ ...values, matchingIncludeSubthresholdTags: false }} /></Form>)
+    await waitFor(() => expect(dialog.getByLabelText('商家 A相似度向量')).not.toHaveTextContent('汉堡'))
+    expect(dialog.getByLabelText('标签截断豁免状态')).toHaveTextContent('仅达标标签')
+    expect(values.matchingIncludeSubthresholdTags).toBe(true)
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+
+  it('公式与算例与试算并列：公式弹层只读，试算参数局部生效且不回写正式配置', async () => {
+    const values = readTrafficParams({ userPreferenceMinScore: 30, merchantPreferenceMinScore: 30 })
+    const before = structuredClone(values)
+    const view = render(<ConfigProvider theme={{ token: { motion: false } }}><Form disabled>
+      <FormulaExamples title="相似度算法" trial={<SimilarityTrial values={values} />}>
+        <SimilarityFormulaContent metric="cosine" />
+      </FormulaExamples>
+    </Form></ConfigProvider>)
+    const formula = screen.getByRole('button', { name: '公式與算例：相似度算法' })
+    const trial = screen.getByRole('button', { name: '相似度试算' })
+    expect(formula).not.toBeDisabled()
+    expect(trial).not.toBeDisabled()
+    expect(formula.compareDocumentPosition(trial) & 4).toBeTruthy()
+    fireEvent.click(trial)
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByLabelText('試算參數調整')).toBeInTheDocument()
+    expect(dialog.getByRole('spinbutton', { name: '試算用戶門檻' })).toHaveValue('30')
+    fireEvent.change(dialog.getByRole('spinbutton', { name: '試算用戶門檻' }), { target: { value: '100' } })
+    await waitFor(() => expect(dialog.getByText(/① 标签准入（用户 ≥ 100 入选/)).toBeInTheDocument())
+    expect(dialog.getByText(/无有效偏好：本例按冷启动规则/)).toBeInTheDocument()
+    fireEvent.change(dialog.getByRole('spinbutton', { name: '試算用戶門檻' }), { target: { value: '100000' } })
+    expect(dialog.getByText(/① 标签准入（用户 ≥ 100 入选/)).toBeInTheDocument()
+    fireEvent.click(dialog.getByRole('button', { name: '還原配置參數' }))
+    await waitFor(() => expect(dialog.getByText(/① 标签准入（用户 ≥ 30 入选/)).toBeInTheDocument())
+    expect(values).toEqual(before)
+    view.rerender(<ConfigProvider theme={{ token: { motion: false } }}><Form disabled>
+      <FormulaExamples title="相似度算法">
+        <SimilarityFormulaContent metric="cosine" />
+      </FormulaExamples>
+    </Form></ConfigProvider>)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: '公式與算例：相似度算法' }))
+    const formulaDialog = within(await screen.findByRole('dialog'))
+    expect(formulaDialog.getByText('① 計算對象與符號表')).toBeInTheDocument()
+    expect(formulaDialog.getByText(/余弦 70\.71%/)).toBeInTheDocument()
+    expect(formulaDialog.queryByRole('spinbutton')).toBeNull()
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+
   it('频控组默认折叠，全部字段仍注册且摘要跟随修改', async () => {
     const view = mountConfig()
     const heading = screen.getByRole('button', { name: '商家频控', expanded: false })
@@ -103,6 +190,8 @@ describe('投流配置交互与保存', () => {
     const registeredNames = view.form.getFieldsError().map(field => field.name[0])
     expect(registeredNames).toEqual(expect.arrayContaining(
       TRAFFIC_FIELD_NAMES.filter(name => !fixedStats.includes(name) && !(name in TAG_DECAY_FIELDS)
+        // 休息打烊·不接收预定为强制锁定只读项，不再注册表单字段；接收预定子状态仍正常注册。
+        && name !== 'statusClosed'
         && TRAFFIC_FIELDS[name].group !== 'similarRec' && !['userSimilarThreshold', 'generativeDailyLimitMode', 'generativeDailyLimit'].includes(name)),
     ))
     fireEvent.click(heading)
@@ -147,7 +236,7 @@ describe('投流配置交互与保存', () => {
     fireEvent.click(screen.getByRole('button', { name: /保存配置/ }))
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1))
     expect(mocks.create.mock.calls[0][0].params).toMatchObject({
-      consistencyCheckInterval: 17, statusRest: true, statusClosed: false, coverageFilterEnabled: false, matchThreshold: 30,
+      consistencyCheckInterval: 17, statusOpen: true, statusRest: true, statusClosed: false, statusClosedReservation: false, coverageFilterEnabled: false, matchThreshold: 30,
       generativeRecommendEnabled: false, soldOutFilterEnabled: false, dwellTimeThreshold: null, productCheckInterval: null,
     })
     expect(view.form.getFieldValue('dwellTimeThreshold')).toBeNull()
@@ -284,8 +373,11 @@ describe('投流配置交互与保存', () => {
   }, 120000)
 
   it('详情模式只读，无保存入口，仍可展开基础分组', async () => {
+    mocks.fetch.mockResolvedValue(fixture({ matchingIncludeSubthresholdTags: true }))
     const view = mountConfig({ id: '7', readOnly: true })
     await waitFor(() => expect(screen.getByLabelText('加载状态')).toHaveTextContent('ready'))
+    expect(screen.getByRole('switch', { name: '标签截断豁免' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: '标签截断豁免' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '保存配置' })).not.toBeInTheDocument()
     expect(screen.queryByText('历史策略说明（不参与当前排序）')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '曝光比例试算' })).not.toBeInTheDocument()

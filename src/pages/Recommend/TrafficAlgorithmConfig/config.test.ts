@@ -1,24 +1,61 @@
 import { describe, expect, it } from 'vitest'
+import i18n from '@/i18n'
 import { getTrafficFieldError, getTrafficGroup, isTrafficFieldActive, readTrafficParams, serializeTrafficParams, TRAFFIC_DEFAULTS, TRAFFIC_FIELDS, TRAFFIC_FIELD_NAMES, trafficStrategyLabel, V1_DIMENSIONS, buildTrafficParams, TRAFFIC_RETIRED_FIELDS, trafficUnitKey } from './config'
 
 describe('投流参数契约', () => {
+  it('标签截断豁免缺省关闭、独立保存、false 可覆盖原 true 且不触发版本迁移', () => {
+    const old = readTrafficParams({ trafficConfigVersion: 4, newUserDimensions: ['qualityScore'] })
+    expect(old.matchingIncludeSubthresholdTags).toBe(false)
+    const enabled = { ...old, matchingIncludeSubthresholdTags: true }
+    const saved = buildTrafficParams(enabled)
+    expect(saved.matchingIncludeSubthresholdTags).toBe(true)
+    expect(saved.trafficConfigVersion).toBe(4)
+    expect(saved.newUserDimensions).toEqual(['qualityScore'])
+    expect(buildTrafficParams(readTrafficParams(saved), saved)).toEqual(saved)
+    expect(buildTrafficParams(old, saved).matchingIncludeSubthresholdTags).toBe(false)
+    expect(old.matchingIncludeSubthresholdTags).toBe(false)
+    expect(TRAFFIC_DEFAULTS.matchingIncludeSubthresholdTags).toBe(false)
+    expect(getTrafficGroup('matchingIncludeSubthresholdTags')).toBe('matching')
+    expect(isTrafficFieldActive('matchingIncludeSubthresholdTags', { ...old, coverageFilterEnabled: false, generativeRecommendEnabled: false })).toBe(true)
+  })
+
+  it.each([null, 'true', 'false', 1, 0, {}, []])('标签截断豁免拒绝非布尔配置：%j', invalid => {
+    expect(() => readTrafficParams({ matchingIncludeSubthresholdTags: invalid })).toThrow('配置')
+    expect(() => buildTrafficParams({ matchingIncludeSubthresholdTags: invalid })).toThrow('配置')
+    expect(getTrafficFieldError('matchingIncludeSubthresholdTags', invalid, TRAFFIC_DEFAULTS)).toBeDefined()
+  })
+
+  it.each([['zh-TW', '標籤截斷豁免'], ['zh-CN', '标签截断豁免'], ['en', 'Tag truncation exemption']])('标签截断豁免的真实语言包齐备：%s', (language, label) => {
+    const translate = i18n.getFixedT(language)
+    expect(translate('recommend.trafficCfg.field.matchingIncludeSubthresholdTags')).toBe(label)
+    for (const key of ['caption', 'helpAria', 'offTitle', 'offBody', 'onBody', 'sourceTitle', 'sourceBody', 'boundaryTitle', 'boundaryBody',
+      'exampleTitle', 'exampleBody', 'statusTitle', 'statusBody', 'summaryOn', 'summaryOff', 'scopeHint', 'baselineNote', 'similarityOnly', 'modeAria', 'coldMode', 'vectorAria']) {
+      const path = `recommend.trafficCfg.truncation.${key}`
+      expect(i18n.getResource(language, 'translation', path), path).toBeTruthy()
+      expect(translate(path, { name: 'M1' })).not.toContain('{{')
+    }
+  })
+
   it('字段默认值、分组和序列化白名单一致', () => {
     expect(Object.keys(TRAFFIC_FIELDS).sort()).toEqual([...TRAFFIC_FIELD_NAMES].sort())
     expect(readTrafficParams({})).toEqual(TRAFFIC_DEFAULTS)
     expect(serializeTrafficParams({ name: '不属于参数的算法名称' })).not.toHaveProperty('name')
   })
 
-  it('false、0、历史策略和关闭功能的子参数完整往返', () => {
+  it('false、0、历史策略和关闭功能的子参数完整往返，强制状态在保存时归一', () => {
     const input = {
-      statusOpen: false, statusRest: true, statusOverwhelmed: false, statusClosed: true,
+      statusOpen: false, statusRest: true, statusOverwhelmed: false, statusClosed: true, statusClosedReservation: true,
       consistencyCheckInterval: 17, soldOutFilterEnabled: false, productCheckInterval: 11,
       generativeRecommendEnabled: false, generativePriorityMode: 'hybrid', generativePriorityMode2: 'trafficBalance',
       generativeSkipMerchantCount: 0, explorationSlots: 0, qualityScoreThreshold: 0,
       merchantExposureStrategy: 'legacy-strategy', newUserDimensions: ['distance'],
       popularityMetrics: [],
     }
-    const saved = buildTrafficParams(readTrafficParams(input), input)
-    expect(saved).toMatchObject({ statusOpen: false, statusRest: true, statusClosed: true,
+    const values = readTrafficParams(input)
+    // 读取保留存量原值，避免编辑态静默改写；保存才执行强制口径归一。
+    expect(values).toMatchObject({ statusOpen: false, statusRest: true, statusClosed: true, statusClosedReservation: true })
+    const saved = buildTrafficParams(values, input)
+    expect(saved).toMatchObject({ statusOpen: true, statusRest: true, statusClosed: false, statusClosedReservation: true,
       consistencyCheckInterval: 17, soldOutFilterEnabled: false, productCheckInterval: 11,
       generativeRecommendEnabled: false, qualityScoreThreshold: 0,
       newUserDimensions: ['distance', 'remainingTraffic'], legacyTrafficParams: { merchantExposureStrategy: 'legacy-strategy', generativePriorityMode: 'hybrid' } })
@@ -52,7 +89,7 @@ describe('投流参数契约', () => {
     expect(TRAFFIC_DEFAULTS.popularityMetrics).toEqual(['orderCount', 'visitCount'])
   })
 
-  it.each([null, [], 'invalid', { matchThreshold: '30' }, { statusRest: 1 }, { newUserDimensions: [1] }])('错误数据不覆盖成默认配置：%j', raw => {
+  it.each([null, [], 'invalid', { matchThreshold: '30' }, { statusRest: 1 }, { statusClosedReservation: 1 }, { newUserDimensions: [1] }])('错误数据不覆盖成默认配置：%j', raw => {
     expect(() => readTrafficParams(raw)).toThrow('配置')
   })
 
@@ -106,6 +143,16 @@ describe('投流参数契约', () => {
     expect(getTrafficFieldError('generativePriorityMode2', '', { ...TRAFFIC_DEFAULTS, generativeMerchantCount: 2 })).toBeUndefined()
     expect(getTrafficFieldError('dwellTimeThreshold', null, { ...TRAFFIC_DEFAULTS, generativeTriggerMode: 'instant' })).toBeUndefined()
     expect(getTrafficFieldError('generativeDailyLimit', null, { ...TRAFFIC_DEFAULTS, generativeDailyLimitMode: 'unlimited' })).toBeUndefined()
+  })
+
+  it('营业中强制纳入，打烊不接收预定强制排除，接收预定子状态独立保存', () => {
+    expect(TRAFFIC_DEFAULTS).toMatchObject({ statusOpen: true, statusClosed: false, statusClosedReservation: false })
+    expect(getTrafficGroup('statusClosedReservation')).toBe('availability')
+    expect(getTrafficFieldError('statusClosedReservation', true, TRAFFIC_DEFAULTS)).toBeUndefined()
+    expect(getTrafficFieldError('statusClosedReservation', 'true', TRAFFIC_DEFAULTS)).toBeDefined()
+    expect(buildTrafficParams({ ...TRAFFIC_DEFAULTS, statusClosedReservation: true })).toMatchObject({
+      statusOpen: true, statusClosed: false, statusClosedReservation: true,
+    })
   })
 
   it('所有参数均可定位到分组，基础信息交由父表单定位', () => {

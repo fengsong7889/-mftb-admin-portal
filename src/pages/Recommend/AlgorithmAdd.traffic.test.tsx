@@ -106,7 +106,7 @@ describe('算法库统一表单样式', () => {
 
   it.each(cases)('类型 $type 的 $mode 模式使用同一商家状态组件', async ({ type, mode }) => {
     api.fetch.mockResolvedValueOnce({ id: 7, algoName: '统一样式', algoType: type, brand: 'flashBee',
-      params: JSON.stringify({ consistencyCheckInterval: 11, statusOpen: true, statusRest: true, statusOverwhelmed: false, statusClosed: false }),
+      params: JSON.stringify({ consistencyCheckInterval: 11, statusOpen: true, statusRest: true, statusOverwhelmed: false, statusClosed: false, statusClosedReservation: true }),
     })
     const { container } = mountPage(`type=${type}${mode !== 'add' ? '&id=7' : ''}${mode === 'detail' ? '&mode=detail' : ''}`)
     if (mode !== 'add') await waitFor(() => expect(screen.getByRole('textbox', { name: 'recommend.algoName' })).toHaveValue('统一样式'))
@@ -117,6 +117,12 @@ describe('算法库统一表单样式', () => {
     expect(group.getByRole('switch', { name: 'recommend.statusOpen' })).toBeChecked()
     const rest = group.getByRole('switch', { name: 'recommend.statusRest' })
     expect(rest).toHaveAttribute('aria-checked', mode === 'add' ? 'false' : 'true')
+    const closedReservation = group.getByRole('switch', { name: 'recommend.statusClosedReservation' })
+    expect(closedReservation).toHaveAttribute('aria-checked', mode === 'add' ? 'false' : 'true')
+    // 强制不展示状态只读呈现，不注册开关或表单字段。
+    expect(group.getByText('recommend.statusClosedNoReservation')).toBeInTheDocument()
+    expect(group.getByText('recommend.statusPendingSign')).toBeInTheDocument()
+    expect(group.queryByRole('switch', { name: 'recommend.statusClosedNoReservation' })).not.toBeInTheDocument()
     if (mode === 'detail') {
       group.getAllByRole('switch').forEach(control => expect(control).toBeDisabled())
       expect(screen.queryByRole('button', { name: /common:save/ })).not.toBeInTheDocument()
@@ -131,14 +137,14 @@ describe('算法库统一表单样式', () => {
 
   it('商家状态改为开关后仍按原字段和布尔值提交', async () => {
     api.fetch.mockResolvedValueOnce({ id: 7, algoName: '状态测试', algoType: 1, brand: 'flashBee',
-      params: JSON.stringify({ consistencyCheckInterval: 11, statusRest: false }),
+      params: JSON.stringify({ consistencyCheckInterval: 11, statusRest: false, statusClosedReservation: true }),
     })
     mountPage('type=1&id=7')
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'recommend.algoName' })).toHaveValue('状态测试'))
     fireEvent.click(screen.getByRole('switch', { name: 'recommend.statusRest' }))
     fireEvent.click(screen.getByRole('button', { name: /common:save/ }))
     await waitFor(() => expect(api.update).toHaveBeenCalledTimes(1))
-    expect(api.update.mock.calls[0][1].params).toMatchObject({ statusOpen: true, statusRest: true, statusOverwhelmed: false, statusClosed: false, consistencyCheckInterval: 11 })
+    expect(api.update.mock.calls[0][1].params).toMatchObject({ statusOpen: true, statusRest: true, statusOverwhelmed: false, statusClosed: false, statusClosedReservation: true, consistencyCheckInterval: 11 })
   })
 
   it('金字招牌详情可切换标签查看，字段仍只读', async () => {
@@ -313,17 +319,39 @@ describe('算法库父页面投流接入', () => {
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'recommend.algoName' })).toHaveValue('实际父页面投流'))
     expect(api.fetch).toHaveBeenCalledTimes(1)
     expect(screen.getAllByLabelText('投流配置概览')).toHaveLength(1)
+    const exemption = screen.getByRole('switch', { name: 'recommend.trafficCfg.field.matchingIncludeSubthresholdTags' })
+    expect(exemption).not.toBeChecked()
+    fireEvent.click(exemption)
+    await waitFor(() => expect(exemption).toBeChecked())
     fireEvent.click(screen.getByRole('button', { name: /common:save/ }))
     await waitFor(() => expect(api.update).toHaveBeenCalledTimes(1))
     expect(api.update.mock.calls[0]).toEqual([7, expect.objectContaining({
       algoName: '实际父页面投流', algoType: 15, brand: 'flashBee',
       // 曝光策略已退役：保存时归档到 legacyTrafficParams，不再回顶层
-      params: expect.objectContaining({ statusRest: true, consistencyCheckInterval: 15, trafficConfigVersion: 4,
+      params: expect.objectContaining({ statusRest: true, consistencyCheckInterval: 15, trafficConfigVersion: 4, matchingIncludeSubthresholdTags: true,
         legacyTrafficParams: expect.objectContaining({ merchantExposureStrategy: 'trafficProportional' }) }),
     })])
     expect(api.update.mock.calls[0][1].params).not.toHaveProperty('merchantExposureStrategy')
     await waitFor(() => expect(screen.getByLabelText('当前路由').textContent).toBe('/promotion-algorithm'), { timeout: 5000 })
   })
+
+  it('投流实例切换及返回新增时不残留前一条的截断豁免', async () => {
+    api.fetch.mockImplementation((id: number) => Promise.resolve({ id, algoName: `投流${id}`, algoType: 15, brand: 'flashBee',
+      params: JSON.stringify({ ...readTrafficParams({}), consistencyCheckInterval: 15, matchingIncludeSubthresholdTags: id === 7 }),
+    }))
+    mountPage('type=15&id=7', ['type=15&id=8', 'type=15'])
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'recommend.algoName' })).toHaveValue('投流7'))
+    expect(screen.getByRole('switch', { name: 'recommend.trafficCfg.field.matchingIncludeSubthresholdTags' })).toBeChecked()
+    fireEvent.click(screen.getByRole('link', { name: 'type=15&id=8' }))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'recommend.algoName' })).toHaveValue('投流8'))
+    expect(screen.getByRole('switch', { name: 'recommend.trafficCfg.field.matchingIncludeSubthresholdTags' })).not.toBeChecked()
+    fireEvent.click(screen.getByRole('switch', { name: 'recommend.trafficCfg.field.matchingIncludeSubthresholdTags' }))
+    fireEvent.click(screen.getByRole('link', { name: 'type=15' }))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'recommend.algoName' })).toHaveValue(''))
+    expect(screen.getByRole('switch', { name: 'recommend.trafficCfg.field.matchingIncludeSubthresholdTags' })).not.toBeChecked()
+    expect(api.create).not.toHaveBeenCalled()
+    expect(api.update).not.toHaveBeenCalled()
+  }, 120000)
 
   it('真实父页面加载失败时显示重试且保存被禁用', async () => {
     api.fetch.mockRejectedValueOnce(new Error('不可用'))

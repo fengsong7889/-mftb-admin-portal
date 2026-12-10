@@ -71,6 +71,8 @@ export interface TrafficAlgorithmValues {
   statusRest: boolean
   statusOverwhelmed: boolean
   statusClosed: boolean
+  /** 休息打烊·接收预定：仅该子状态可纳入；不接收预定（statusClosed）强制不展示。 */
+  statusClosedReservation: boolean
   consistencyCheckInterval: number | null
   merchantExposureStrategy: string
   merchantKeywordStatsMode: string
@@ -79,6 +81,7 @@ export interface TrafficAlgorithmValues {
   userKeywordStatsDays: number | null
   userPreferenceMinScore: number | null
   merchantPreferenceMinScore: number | null
+  matchingIncludeSubthresholdTags: boolean
   qualityFilterEnabled: boolean
   coverageFilterEnabled: boolean
   matchThreshold: number | null
@@ -166,11 +169,11 @@ export interface TrafficFormIssue { name: string; message: string }
 
 /** 集中维护默认值，缺失字段才补默认；false、0 和显式空值不被覆盖。 */
 export const TRAFFIC_DEFAULTS: TrafficAlgorithmValues = {
-  statusOpen: true, statusRest: false, statusOverwhelmed: false, statusClosed: false,
+  statusOpen: true, statusRest: false, statusOverwhelmed: false, statusClosed: false, statusClosedReservation: false,
   consistencyCheckInterval: null, merchantExposureStrategy: 'trafficProportional',
   merchantKeywordStatsMode: 'all', merchantKeywordStatsDays: 30,
   userKeywordStatsMode: 'all', userKeywordStatsDays: 30,
-  userPreferenceMinScore: 10, merchantPreferenceMinScore: 50, qualityFilterEnabled: false,
+  userPreferenceMinScore: 10, merchantPreferenceMinScore: 50, matchingIncludeSubthresholdTags: false, qualityFilterEnabled: false,
   coverageFilterEnabled: false, matchThreshold: 30, userSimilarThreshold: 60,
   matchingUserSimilarEnabled: false, matchingUserSimilarThreshold: 60,
   matchingUserSimilarMode: 'fill', matchingUserSimilarRatio: 10,
@@ -225,10 +228,12 @@ const numberField = (label: string, group: TrafficGroup, min: number, max: numbe
   ({ label, group, kind: 'number', min, max, unit, precision: 0, dependencies })
 
 export const TRAFFIC_FIELDS: Record<TrafficFieldName, FieldDefinition> = {
-  statusOpen: { label: '纳入营业中商家', group: 'availability', kind: 'boolean', disabled: true },
-  statusRest: { label: '纳入暂时休息商家', group: 'availability', kind: 'boolean' },
-  statusOverwhelmed: { label: '纳入爆单暂停接单商家', group: 'availability', kind: 'boolean' },
-  statusClosed: { label: '纳入已打烊商家', group: 'availability', kind: 'boolean' },
+  statusOpen: { label: '营业中', group: 'availability', kind: 'boolean', disabled: true },
+  statusRest: { label: '休息一会，马上回来', group: 'availability', kind: 'boolean' },
+  statusOverwhelmed: { label: '爆单了，暂停接单一会', group: 'availability', kind: 'boolean' },
+  // 休息打烊已拆分为两个子状态：接收预定可配（statusClosedReservation），不接收预定强制不展示（statusClosed 恒 false）。
+  statusClosed: { label: '休息打烊 · 不接收预定', group: 'availability', kind: 'boolean', disabled: true },
+  statusClosedReservation: { label: '休息打烊 · 接收预定', group: 'availability', kind: 'boolean' },
   soldOutFilterEnabled: { label: '售罄与下架过滤', group: 'availability', kind: 'boolean' },
   consistencyCheckInterval: numberField('数据一致性检查周期', 'availability', 1, 1440, '分钟'),
   productCheckInterval: numberField('商品可用性检查周期', 'availability', 1, 60, '分钟', ['soldOutFilterEnabled']),
@@ -242,6 +247,8 @@ export const TRAFFIC_FIELDS: Record<TrafficFieldName, FieldDefinition> = {
   // 商家标签由众多买家订单聚合、用户标签仅本人订单累加，量级不对称，门槛分侧独立配置。
   userPreferenceMinScore: numberField('用户偏好识别最低分', 'matching', 1, 100, '分'),
   merchantPreferenceMinScore: numberField('商家偏好识别最低分', 'matching', 1, 1000, '分'),
+  // 仅豁免直接匹配相似度的标签截断；覆盖率、准入、热度及协同仍使用达标标签。
+  matchingIncludeSubthresholdTags: { label: '标签截断豁免', group: 'matching', kind: 'boolean' },
   // 全局质量硬开关已退役：付费但暂无评分的商家不应被排除；质量改为冷启动软优选（qualityScore 维度）。
   qualityFilterEnabled: { label: '启用商家质量门槛', group: 'availability', kind: 'boolean' },
   coverageFilterEnabled: { label: '启用最低覆盖比例', group: 'matching', kind: 'boolean' },
@@ -495,6 +502,9 @@ export function serializeTrafficParams(values: unknown, currentVersion?: number)
   // 避免旧记录的自定义周期透传回参数、误导后续接入的执行服务。
   const fix = <K extends TrafficFieldName>(name: K) => { result[name] = TRAFFIC_DEFAULTS[name] }
   for (const name of TRAFFIC_FIXED_STATS_FIELDS) fix(name)
+  // 营业中强制纳入、休息打烊·不接收预定强制排除：存量 true 在保存时归一，不把旧口径透传回执行端。
+  result.statusOpen = true
+  result.statusClosed = false
   // 重叠系数与 Jaccard 同族易混，一期收敛：存量 overlap 归一为加权 Jaccard。
   if (result.similarityMetric === 'overlap') result.similarityMetric = 'weightedJaccard'
   // 区域召回收敛为两档：存量「同行政区/同城」归一为「配送范围内」，不把已废弃枚举透传回参数。

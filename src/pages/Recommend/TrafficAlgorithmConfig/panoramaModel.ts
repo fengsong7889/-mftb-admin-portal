@@ -102,6 +102,7 @@ const RULE_DETAIL_LABEL = () => i18n.t('recommend.trafficPanorama.ui.detailRules
 export function buildPanoramaModules(values: Partial<TrafficAlgorithmValues>, _language?: string): PanoramaModule[] {
   const value = (name: TrafficFieldName) => panoramaValue(values, name)
   const coverageOn = values.coverageFilterEnabled === true
+  const truncationExempt = values.matchingIncludeSubthresholdTags === true
   const metric = values.similarityMetric
   return [
     {
@@ -109,7 +110,7 @@ export function buildPanoramaModules(values: Partial<TrafficAlgorithmValues>, _l
       summary: i18n.t('recommend.trafficPanorama.modules.recall.summary'),
       params: i18n.t('recommend.trafficPanorama.modules.recall.params', { region: value('coldStartRegionScope'), meal: value('mealPeriodPriorityEnabled') }),
       condition: i18n.t('recommend.trafficPanorama.modules.recall.condition'),
-      fields: ['recallMerchantScope', 'coldStartRegionScope', 'mealPeriodPriorityEnabled', 'mealPeriodFallback', 'statusOpen', 'statusRest', 'statusOverwhelmed', 'statusClosed', 'soldOutFilterEnabled', 'consistencyCheckInterval', 'productCheckInterval'],
+      fields: ['recallMerchantScope', 'coldStartRegionScope', 'mealPeriodPriorityEnabled', 'mealPeriodFallback', 'statusOpen', 'statusRest', 'statusOverwhelmed', 'statusClosed', 'statusClosedReservation', 'soldOutFilterEnabled', 'consistencyCheckInterval', 'productCheckInterval'],
       details: [
         { title: i18n.t('recommend.trafficPanorama.modules.recall.details.d1.title'), text: i18n.t('recommend.trafficPanorama.modules.recall.details.d1.text') },
         { title: i18n.t('recommend.trafficPanorama.modules.recall.details.d2.title'), text: i18n.t('recommend.trafficPanorama.modules.recall.details.d2.text') },
@@ -126,20 +127,20 @@ export function buildPanoramaModules(values: Partial<TrafficAlgorithmValues>, _l
       details: [
         { title: i18n.t('recommend.trafficPanorama.modules.tags.details.d1.title'), text: i18n.t('recommend.trafficPanorama.modules.tags.details.d1.text', { source: layerNumber('source') }) },
         { title: i18n.t('recommend.trafficPanorama.modules.tags.details.d2.title'), text: i18n.t('recommend.trafficPanorama.modules.tags.details.d2.text') },
-        { title: i18n.t('recommend.trafficPanorama.modules.tags.details.d3.title'), text: i18n.t('recommend.trafficPanorama.modules.tags.details.d3.text') },
+        { title: i18n.t('recommend.trafficPanorama.modules.tags.details.d3.title'), text: truncationExempt ? i18n.t('recommend.trafficCfg.truncation.boundaryBody') : i18n.t('recommend.trafficPanorama.modules.tags.details.d3.text') },
         { title: i18n.t('recommend.trafficPanorama.modules.tags.details.d4.title'), text: i18n.t('recommend.trafficPanorama.modules.tags.details.d4.text') },
       ],
     },
     {
       id: 'vector', title: i18n.t('recommend.trafficPanorama.modules.vector.title'),
-      summary: i18n.t('recommend.trafficPanorama.modules.vector.summary'),
-      params: i18n.t('recommend.trafficPanorama.modules.vector.params'),
+      summary: truncationExempt ? i18n.t('recommend.trafficCfg.truncation.summaryOn') : i18n.t('recommend.trafficPanorama.modules.vector.summary'),
+      params: truncationExempt ? i18n.t('recommend.trafficCfg.truncation.summaryOn') : i18n.t('recommend.trafficCfg.truncation.summaryOff'),
       condition: i18n.t('recommend.trafficPanorama.modules.vector.condition', { ranking: layerNumber('ranking') }),
-      fields: [],
+      fields: ['matchingIncludeSubthresholdTags'],
       details: [
-        { title: i18n.t('recommend.trafficPanorama.modules.vector.details.d1.title'), text: i18n.t('recommend.trafficPanorama.modules.vector.details.d1.text') },
+        { title: i18n.t('recommend.trafficPanorama.modules.vector.details.d1.title'), text: truncationExempt ? i18n.t('recommend.trafficCfg.truncation.onBody') : i18n.t('recommend.trafficPanorama.modules.vector.details.d1.text') },
         { title: i18n.t('recommend.trafficPanorama.modules.vector.details.d2.title'), text: i18n.t('recommend.trafficPanorama.modules.vector.details.d2.text') },
-        { title: i18n.t('recommend.trafficPanorama.modules.vector.details.d3.title'), text: i18n.t('recommend.trafficPanorama.modules.vector.details.d3.text', { source: layerNumber('source'), lifecycle: layerNumber('lifecycle') }) },
+        { title: i18n.t('recommend.trafficPanorama.modules.vector.details.d3.title'), text: truncationExempt ? i18n.t('recommend.trafficCfg.truncation.sourceBody') : i18n.t('recommend.trafficPanorama.modules.vector.details.d3.text', { source: layerNumber('source'), lifecycle: layerNumber('lifecycle') }) },
       ],
     },
     {
@@ -165,7 +166,7 @@ export function buildPanoramaModules(values: Partial<TrafficAlgorithmValues>, _l
       condition: i18n.t('recommend.trafficPanorama.modules.cosine.condition'),
       fields: ['similarityMetric'],
       details: [
-        { title: i18n.t('recommend.trafficPanorama.modules.cosine.details.d1.title'), text: i18n.t('recommend.trafficPanorama.modules.cosine.details.d1.text') },
+        { title: i18n.t('recommend.trafficPanorama.modules.cosine.details.d1.title'), text: truncationExempt ? i18n.t('recommend.trafficCfg.truncation.onBody') : i18n.t('recommend.trafficPanorama.modules.cosine.details.d1.text') },
         { title: i18n.t('recommend.trafficPanorama.modules.cosine.details.d2.title'), text: i18n.t('recommend.trafficPanorama.modules.cosine.details.d2.text') },
       ],
     },
@@ -177,7 +178,7 @@ export function buildPanoramaModules(values: Partial<TrafficAlgorithmValues>, _l
       condition: i18n.t('recommend.trafficPanorama.modules.jaccard.condition'),
       fields: ['similarityMetric'],
       details: [
-        { title: i18n.t('recommend.trafficPanorama.modules.jaccard.details.d1.title'), text: i18n.t('recommend.trafficPanorama.modules.jaccard.details.d1.text') },
+        { title: i18n.t('recommend.trafficPanorama.modules.jaccard.details.d1.title'), text: truncationExempt ? i18n.t('recommend.trafficCfg.truncation.onBody') : i18n.t('recommend.trafficPanorama.modules.jaccard.details.d1.text') },
         { title: i18n.t('recommend.trafficPanorama.modules.jaccard.details.d2.title'), text: i18n.t('recommend.trafficPanorama.modules.jaccard.details.d2.text') },
       ],
     },

@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { Checkbox, Form, Input, InputNumber, Select, Switch, message, type FormInstance } from 'antd'
 import { CheckCircleOutlined, EnvironmentOutlined, FireOutlined, LockOutlined, StarOutlined, WalletOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import MerchantStatusFields from '../AlgorithmForm/MerchantStatusFields'
 import { TIME_PERIOD_KEYS, TIME_PERIOD_LABELS } from '../organicTrafficConfig'
 import HelpPopover, { type HelpSection } from '@/components/HelpPopover'
+import FormulaExamples, { FormulaTopicContent, SimilarityFormulaContent } from '../AlgorithmForm/FormulaExamples'
 import { CoverageTrial, SimilarityTrial, RankTrial, ClickRecTrial } from './trialCalc'
 import { TagDecayReference } from '../TagDecaySettings'
 import { getTrafficFieldError, isTrafficFieldActive, RANK_CUSTOM_DEFAULT_FACTORS, RANK_TIE_BREAK_OPTIONS, RANK_TIE_TO_FACTOR, deadTieBreaks, rankField, TRAFFIC_FIELDS, trafficFieldKey, trafficOptionKey, trafficUnitKey, V1_DIMENSIONS, type RankPrefix, type TrafficAlgorithmValues, type TrafficFieldName } from './config'
@@ -75,16 +76,18 @@ function Fields({ names, values, readOnly, compact = false, disabledWhen, onChan
 }
 
 export function AvailabilitySection(props: TrafficSectionProps) {
+  const { t } = useTranslation()
   return (
     <>
       <p className="traffic-config__hint">本期适用外卖到家。是否可配送、可接单、商品可购买，需由推荐执行服务统一检查。</p>
+      <h4 className="traffic-config__subtitle">{t('recommend.merchantQualificationTitle', { defaultValue: '商家资格与展示状态' })}</h4>
       <MerchantStatusFields readOnly={props.readOnly} rulesForField={name => [{ validator: (_, value: unknown) => {
         const error = getTrafficFieldError(name, value, props.values)
         return error ? Promise.reject(new Error(error)) : Promise.resolve()
       } }]} />
       <Fields {...props} names={['soldOutFilterEnabled']} />
       <p className="traffic-config__hint">付费投流以购买流量包为投放资格；暂无综合评分的已购商家不被排除。评分仅作冷启动「软优选」（见排序规则·冷启动排序），不作全局硬准入。</p>
-      {(props.values.statusRest || props.values.statusOverwhelmed || props.values.statusClosed || !props.values.soldOutFilterEnabled) && (
+      {(props.values.statusRest || props.values.statusOverwhelmed || props.values.statusClosedReservation || !props.values.soldOutFilterEnabled) && (
         <p className="traffic-config__warning" role="status">当前允许部分不可即时购买的候选进入配置范围；请核查营业状态与售罄过滤，避免用户看到买不到的商品。</p>
       )}
       <h4 className="traffic-config__subtitle">数据与商品检查（高级设置）</h4>
@@ -120,22 +123,44 @@ function FixedStatsCard({ staleCustom }: { staleCustom: boolean }) {
   )
 }
 
-/** 行内不再渲染公式本体：公式、符号表与标准算例统一收进问号弹层（HelpPopover），试算按钮仍在同一行。
- * 运营用户默认不面对公式，需要时点问号按需获取；试算弹窗内的推导不受此限制。 */
-function FormulaHelp({ title, ariaLabel, sections, width, maxHeight, trial }: {
-  title: string
-  ariaLabel: string
-  sections: HelpSection[]
-  width?: number
-  maxHeight?: number
-  trial?: ReactNode
-}) {
+/** 独立注册实例级开关；仅改变直接匹配的排序输入，不改准入字段或全局画像。 */
+function TagTruncationExemption({ readOnly, values }: TrafficSectionProps) {
+  const { t } = useTranslation()
+  const switchId = useId()
+
   return (
-    <div className="traffic-config__formula-actions">
-      <span className="traffic-config__formula-hint">公式与算例</span>
-      <HelpPopover title={title} content={sections} ariaLabel={ariaLabel} width={width} maxHeight={maxHeight} />
-      {trial}
-    </div>
+    <FieldGroup caption={t('recommend.trafficCfg.truncation.caption', { defaultValue: '直接匹配标签范围' })} help={<HelpPopover
+      title={t(trafficFieldKey('matchingIncludeSubthresholdTags'), { defaultValue: '标签截断豁免' })}
+      ariaLabel={t('recommend.trafficCfg.truncation.helpAria', { defaultValue: '标签截断豁免说明' })}
+      width={560}
+      maxHeight={420}
+      content={[
+        { label: t('recommend.trafficCfg.truncation.offTitle', { defaultValue: '关闭（默认）' }), body: t('recommend.trafficCfg.truncation.offBody', { defaultValue: '商家与用户分别保留达标标签，再以并集对齐；未达本侧门槛或缺失的分值记 0。' }), tone: 'neutral' },
+        { label: t('recommend.trafficCfg.on', { defaultValue: '开启' }), body: t('recommend.trafficCfg.truncation.onBody', { defaultValue: '商家与用户的全部有效正分标签参与直接匹配相似度，未达门槛仍保留当前有效分。两侧仍取并集，真正缺失的一侧补 0。' }), tone: 'info' },
+        { label: t('recommend.trafficCfg.truncation.sourceTitle', { defaultValue: '分值来源' }), body: t('recommend.trafficCfg.truncation.sourceBody', { defaultValue: '保留的是门槛截断前、衰减及闲置清理后的当前有效分，不恢复历史累计分或已清零的标签。' }), tone: 'neutral' },
+        { label: t('recommend.trafficCfg.truncation.boundaryTitle', { defaultValue: '作用边界' }), body: t('recommend.trafficCfg.truncation.boundaryBody', { defaultValue: '仅影响本算法的用户 × 商家直接匹配相似度。覆盖率、共同达标标签准入、冷启动与匹配标签热度维持原口径；不联动用户协同找邻居或浏览后商家相似。' }), tone: 'warn' },
+        { label: t('recommend.trafficCfg.truncation.exampleTitle', { defaultValue: '30 分门槛示例' }), body: t('recommend.trafficCfg.truncation.exampleBody', { defaultValue: '标签有效分为 29：关闭时计 0，开启时计 29。若两侧均为 29，开启后新增 (29, 29) 维度，但该标签仍不计入达标覆盖数。' }), tone: 'info' },
+        { label: t('recommend.trafficCfg.truncation.statusTitle', { defaultValue: '接入范围' }), body: t('recommend.trafficCfg.truncation.statusBody', { defaultValue: '按算法实例保存，并用于本地直接匹配试算；真实 APP 推荐执行端仍需独立接入。' }), tone: 'warn' },
+      ]}
+    />}>
+      <div className="traffic-fields-inline">
+        <Form.Item name="matchingIncludeSubthresholdTags" valuePropName="checked"
+          label={t(trafficFieldKey('matchingIncludeSubthresholdTags'), { defaultValue: '标签截断豁免' })}
+          htmlFor={switchId} layout="horizontal"
+          rules={[{ validator: (_, value: unknown) => {
+            const error = getTrafficFieldError('matchingIncludeSubthresholdTags', value, values)
+            return error ? Promise.reject(new Error(error)) : Promise.resolve()
+          } }]}>
+          <Switch
+            id={switchId}
+            aria-label={t(trafficFieldKey('matchingIncludeSubthresholdTags'), { defaultValue: '标签截断豁免' })}
+            disabled={readOnly || undefined}
+            checkedChildren={t('recommend.trafficCfg.on', { defaultValue: '開啟' })}
+            unCheckedChildren={t('recommend.trafficCfg.off', { defaultValue: '關閉' })}
+          />
+        </Form.Item>
+      </div>
+    </FieldGroup>
   )
 }
 
@@ -162,10 +187,8 @@ export function MatchingSection(props: TrafficSectionProps) {
           ? '开启后，直接标签匹配须达到该覆盖比例；仅约束用户—商家直接匹配，协同与冷启动不适用。'
           : '关闭时不额外限制覆盖比例，但直接标签匹配仍须至少命中一个双方达标的有效标签。'}</p>
       </FieldGroup>
-      <FormulaHelp
-        title="现有覆盖率口径"
-        ariaLabel="覆盖率口径说明"
-        trial={<CoverageTrial values={props.values} />}
+      <FormulaExamples
+        title="標籤覆蓋率" trial={<CoverageTrial values={props.values} />}
         sections={[
           { label: '计入条件', body: '用户侧标签得分达用户门槛、商家侧达商家门槛，才计入覆盖（两侧门槛独立配置）。', tone: 'info' },
           { label: '口径含义', body: '分母＝用户全部达标偏好标签数 |B|（不截断）；该比例是数量覆盖，不代表兴趣强弱。\n例：用户鸡翅 100 分、沙拉 12 分（均达门槛），两家各只覆盖一种，覆盖率同为 50%。', tone: 'neutral' },
@@ -177,46 +200,18 @@ export function MatchingSection(props: TrafficSectionProps) {
           { label: '文档公式与标准算例', body: <DocFormulaBlock specId="coverage" />, tone: 'neutral' }
         ]}
       />
-      <FieldGroup
-        caption={t('recommend.trafficCfg.cap.c3', { defaultValue: '相似度算法（算法级）' })}
-        help={<HelpPopover
-          title="相似度算法与统一口径"
-          ariaLabel="算法级相似度算法说明"
-          width={560}
-          maxHeight={420}
-          content={[
-            { label: '作用对象', body: '相似度首先是「直接匹配」的打分：当前用户 × 候选商家 的标签向量相似度，匹配优先预设即按它排序。它同时被用户协同复用于找 用户×用户 邻居；但协同的商家得分是 CF 投票、不是相似度本身。故本配置属于直接匹配主路，而非仅服务协同。', tone: 'info' },
-            { label: '两种算法可独立对照', body: '每条投流算法配置可选择余弦或加权 Jaccard，再由不同瀑布流引用。比较效果时保持其他筛选、时段与排序条件一致。同一公式不保证不同场景的分数分布一致，门槛需要分别验证。', tone: 'info' },
-            { label: '余弦相似度（sim_cos）', body: '两侧各自按门槛筛选，以标签并集对齐，缺失一侧补 0。分值点积除以完整向量模长，比较偏好分布；不能只保留共同标签计算分母。', tone: 'neutral' },
-            { label: '加权 Jaccard（sim_wJ）', body: '完整向量的 Σ min(a_i,b_i) ÷ Σ max(a_i,b_i)，权重使用各侧有效分；完整公式与标准算例见「相似度算法与口径」。它对绝对量级敏感；与余弦得分不同是正常的，不能直接复用同一个阈值。两种算法均保留供业务对照。', tone: 'neutral' },
-          ]}
-        />}
-      >
+      <FieldGroup caption={t('recommend.trafficCfg.cap.c3', { defaultValue: '相似度算法（算法级）' })}>
         <Fields compact {...props} names={['similarityMetric']} />
       </FieldGroup>
-      <FormulaHelp
-        title="相似度算法与口径"
-        ariaLabel="相似度算法说明"
-        trial={<SimilarityTrial values={props.values} />}
-        sections={[
-          { label: '计算口径', body: '双方独立筛出有效标签，统一标签 ID，按并集构造向量；未达到本侧门槛或没有该标签时该侧记 0。交集只用于计算覆盖数量，分母不删除单侧标签。', tone: 'warn' },
-          { label: '零分母', body: '分母为 0 时相似度记 0，不编造分值。', tone: 'warn' },
-          { label: '适用范围', body: '兴趣匹配比较当前用户与候选商家，覆盖率过滤可关闭；点击后商家相似比较被点击商家与候选商家，使用独立相似度门槛。同类目属于补充规则，不编造相似度。', tone: 'info' },
-          { label: '文档公式与标准算例 · 余弦相似度', body: <DocFormulaBlock specId="cosine" />, tone: 'neutral' },
-          { label: '文档公式与标准算例 · 加权 Jaccard', body: <DocFormulaBlock specId="jaccard" />, tone: 'neutral' },
-          { label: '达标标签集合', body: <DocFormulaBlock specId="tagSets" showExample={false} />, tone: 'neutral' },
-        ]}
-      />
-      <FormulaHelp
-        title="标签选取规则"
-        ariaLabel="标签选取规则说明"
-        width={560}
-        sections={[
-          { label: '向量维度', body: '向量维度 = A ∪ B（两侧达标集合的并集）；单侧缺失或未达本侧门槛的维度该侧记 0，已被门槛过滤的标签不进入维度。', tone: 'info' },
-          { label: '不截断', body: '双方凡达偏好门槛的标签全部参与匹配与覆盖率，不按分数截取前 N 个——排名第 6~10 但与对方重合的标签同样计入，避免高分截断漏配。', tone: 'info' },
-          { label: '标签一致性', body: '正式数据按标准标签 ID 对齐。试算使用标签名代替 ID，空名称不参与，同名重复行合并取最高分，不重复累加分值或覆盖数量。', tone: 'neutral' },
-        ]}
-      />
+      <TagTruncationExemption {...props} />
+      <FormulaExamples title="相似度算法" trial={<SimilarityTrial values={props.values} />} sections={[
+        { label: '度量與開關範圍', body: '相似度算法選擇為算法級：直接匹配比較用戶 × 商家，協同以同一度量尋找用戶 × 用戶鄰居；協同的商家得分仍是 CF 投票。標籤截斷豁免則僅作用於直接匹配，不擴展協同的標籤範圍。', tone: 'info' },
+        { label: '獨立對照', body: '每條投流算法配置可獨立選擇度量，由不同瀑布流引用；比較時保持其餘篩選、時段與排序條件一致，不把不同場景或不同度量的門檻直接互換。', tone: 'neutral' },
+        { label: '准入與排序', body: t('recommend.trafficCfg.truncation.boundaryBody'), tone: 'info' },
+        { label: '標籤一致性', body: '正式資料按標準標籤 ID 對齊；空名稱、非有限分值或非正分不參與。同側重複標籤取最高有效分，不重複累計覆蓋數，也不截取前 N 個標籤。', tone: 'neutral' },
+      ]}>
+        <SimilarityFormulaContent metric={props.values.similarityMetric} includeSubthresholdTags={props.values.matchingIncludeSubthresholdTags} />
+      </FormulaExamples>
       <p className="traffic-config__hint">管線：准入門檻篩有效標籤 → 覆蓋比例（可選）作直接匹配准入 → 相似度即直接匹配的排序分（匹配優先預設按它排序）→ 排序规则（匹配路径）取前 L。覆蓋率只作准入、不作排序分。</p>
       <h4 className="traffic-config__subtitle">③ 用戶協同補充（可選・補缺口或探索配額）</h4>
       <FieldGroup caption={t('recommend.trafficCfg.cap.c20', { defaultValue: '用户协同补充（普通投流）' })} help={<HelpPopover
@@ -473,15 +468,12 @@ function RankingRule(props: TrafficSectionProps & { prefix: RankPrefix; caption:
       <Fields compact {...props} names={[tieField]} optionsFor={n => (n === tieField ? tieOptions : undefined)} />
       <p className="traffic-config__hint">{isCustom ? '自定义模式：同分决胜只能从已勾选因子（或随机探索）中选择，未勾选的因子不会进入决胜，避免「没勾质量却能按质量决胜」的歧义；仅勾单因子时该同轴决胜项同样剔除。' : '预设模式：无因子勾选，同分决胜是独立于主排序的次级准则，用主排序未用的维度打破平局；与主排序同轴的选项已剔除（如匹配优先无「匹配分高者优先」——同分已意味着匹配分相等，再比匹配分永远打不平）。'}</p>
       <p className="traffic-config__hint">管線：准入門檻 → 覆蓋比例（可選准入）→ 匹配分（相似度＝相關性，主排序）→ 可選因子（熱度/餘量/質量/距離）等權平均 → 坑位取前 L。匹配分不是「重疊標籤得分之和」（那是熱度/覆蓋的口徑）；熱度只在匹配達標者內部比「誰賣得更強」。</p>
-      <FormulaHelp
-        title={`${caption}公式`}
-        ariaLabel={`${caption}公式说明`}
-        trial={<RankTrial values={props.values} prefix={prefix} />}
-        sections={[
-          { label: '因子', body: RANK_FACTORS.map(f => `${f.label}：${f.norm}`).join('\n'), tone: 'info' },
-          { label: '冷启动路径', body: '无有效用户偏好时走排序规则②冷启动排序：用户冷启动按距离/剩余流量包归一等权综合、分高者先，质量分软优选达线者先；商家 0 标签不在本算法探索（新店曝光由瀑布流新店广告承担）。这里的匹配／消耗／自定义策略只排序有匹配依据的候选。', tone: 'warn' },
-        ]}
-      />
+      <FormulaExamples title={`${caption}公式`} trial={<RankTrial values={props.values} prefix={prefix} />} sections={[
+        { label: '因子', body: RANK_FACTORS.map(f => `${f.label}：${f.norm}`).join('\n'), tone: 'info' },
+        { label: '冷启动路径', body: '无有效用户偏好时走排序规则②冷启动排序：用户冷启动按距离/剩余流量包归一等权综合、分高者先，质量分软优选达线者先；商家 0 标签不在本算法探索（新店曝光由瀑布流新店广告承担）。这里的匹配／消耗／自定义策略只排序有匹配依据的候选。', tone: 'warn' },
+      ]}>
+        <FormulaTopicContent topic="ranking" rankPreset={preset} />
+      </FormulaExamples>
     </FieldGroup>
   )
 }
@@ -684,7 +676,7 @@ export function SimilarRecSection(props: TrafficSectionProps) {
           />}
         >
           <Fields compact {...props} names={['similarRecModes']} />
-          <div className="traffic-trial__fields"><ClickRecTrial values={props.values} /></div>
+          <FormulaExamples title="相似推薦來源與數量" trial={<ClickRecTrial values={props.values} />}><FormulaTopicContent topic="sources" /></FormulaExamples>
         </FieldGroup>
         {/* 模式配置紧邻勾选行：商家/用户相似共用相似度计算（含锚点），同类目单独配类目层级，不与其他组穿插。 */}
         <div hidden={!showSimilar}>

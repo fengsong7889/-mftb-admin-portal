@@ -93,6 +93,9 @@ export default function TrafficAlgorithmConfig({ form, readOnly = false, errors,
           <div><dt>{t('recommend.trafficCfg.dt.18', { defaultValue: '兴趣门槛' })}</dt><dd>用户 ≥ {amount(values.userPreferenceMinScore)} 分 / 商家 ≥ {amount(values.merchantPreferenceMinScore)} 分；{values.coverageFilterEnabled ? `最低覆盖 ${amount(values.matchThreshold)}%` : '覆盖过滤关闭（仍须共同标签）'}；{values.matchingUserSimilarEnabled ? (values.matchingUserSimilarMode === 'ratio' ? `协同预留 ${amount(values.matchingUserSimilarRatio)}% 坑位` : '不足时协同补充投流商家') : '普通协同补充关闭'}</dd></div>
           <div><dt>{t('recommend.trafficCfg.dt.19', { defaultValue: '单用户频控' })}</dt><dd>同店 {amount(values.merchantFreqHours)} 小时 / {amount(values.merchantFreqTimes)} 次</dd></div>
           <div><dt>排序规则</dt><dd>匹配：{t(trafficOptionKey('rankPreset', values.rankPreset ?? 'matchFirst'), { defaultValue: TRAFFIC_FIELDS.rankPreset.options?.find(o => o.value === (values.rankPreset ?? 'matchFirst'))?.label })} · 冷启动 {(values.newUserDimensions ?? []).length} 维综合</dd></div>
+          <div><dt>{t('recommend.trafficCfg.field.matchingIncludeSubthresholdTags', { defaultValue: '标签截断豁免' })}</dt><dd>{values.matchingIncludeSubthresholdTags === true
+            ? t('recommend.trafficCfg.truncation.summaryOn', { defaultValue: '直接匹配：全部有效正分标签参与相似度' })
+            : t('recommend.trafficCfg.truncation.summaryOff', { defaultValue: '直接匹配：仅达标标签参与相似度' })}</dd></div>
         </dl>
         <nav className="traffic-config__navigation" aria-label="投流配置分组导航">
           {VISIBLE_GROUPS.map(group => <Button key={group.key} size="small" disabled={false} onClick={() => handleNavigate(group.key)}>{groupTitleOf(group, t)}</Button>)}

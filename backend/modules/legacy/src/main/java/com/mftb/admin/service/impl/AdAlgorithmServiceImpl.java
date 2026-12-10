@@ -55,6 +55,9 @@ import java.util.function.Function;
 @RequiredArgsConstructor
 public class AdAlgorithmServiceImpl implements AdAlgorithmService {
 
+    private static final int TRAFFIC_ALGORITHM_TYPE = 15;
+    private static final String TRAFFIC_TRUNCATION_EXEMPTION = "matchingIncludeSubthresholdTags";
+
     private final AdAlgorithmMapper algorithmMapper;
     private final AdWaterfallSlotMapper waterfallSlotMapper;
     private final AdWaterfallMapper waterfallMapper;
@@ -280,7 +283,14 @@ public class AdAlgorithmServiceImpl implements AdAlgorithmService {
                 || (current != null && AdOrganicAlgorithmParams.isOrganicType(current.getAlgoType()))) {
             return AdOrganicAlgorithmParams.prepare(current, request);
         }
-        return AdStarAlgorithmParams.prepare(current, request);
+        Map<String, Object> params = AdStarAlgorithmParams.prepare(current, request);
+        // 新开关必须由服务端重验；不强制旧记录补键，也不把字符串或数字悄悄转换为布尔值。
+        if (Integer.valueOf(TRAFFIC_ALGORITHM_TYPE).equals(request.getAlgoType())
+                && params != null && params.containsKey(TRAFFIC_TRUNCATION_EXEMPTION)
+                && !(params.get(TRAFFIC_TRUNCATION_EXEMPTION) instanceof Boolean)) {
+            throw new BusinessException(422, "標籤截斷豁免必須為布林值");
+        }
+        return params;
     }
 
     @Override

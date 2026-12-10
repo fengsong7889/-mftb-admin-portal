@@ -89,8 +89,9 @@ export default function useStarStoreForm({ algorithmId, readOnly, form, onLoaded
             consistencyCheckInterval: params.storeRules.consistencyCheckInterval,
             statusOpen: true,
             statusRest: params.storeRules.statusRest,
-            statusOverwhelmed: params.storeRules.statusOverwhelmed,
-            statusClosed: params.storeRules.statusClosed,
+            // 爆单与打烊不属于门店状态集合：页面不渲染，保存与回填统一固定关闭（后端 6 键契约不变）。
+            statusOverwhelmed: false,
+            statusClosed: false,
             merchantExposureStrategy: 'random',
           })
         } else {
@@ -106,8 +107,8 @@ export default function useStarStoreForm({ algorithmId, readOnly, form, onLoaded
             consistencyCheckInterval: interval,
             statusOpen: true,
             statusRest: booleanOf(flat.statusRest),
-            statusOverwhelmed: booleanOf(flat.statusOverwhelmed),
-            statusClosed: booleanOf(flat.statusClosed),
+            statusOverwhelmed: false,
+            statusClosed: false,
             merchantExposureStrategy: 'random',
           })
         }
@@ -134,8 +135,8 @@ export default function useStarStoreForm({ algorithmId, readOnly, form, onLoaded
         merchantExposureStrategy: 'random',
         statusOpen: true,
         statusRest: values.statusRest,
-        statusOverwhelmed: values.statusOverwhelmed,
-        statusClosed: values.statusClosed,
+        statusOverwhelmed: false,
+        statusClosed: false,
       }, revision.current, legacyParams.current)
       const payload: AdAlgorithmRequest = {
         algoName: (values.name ?? '').trim(),
