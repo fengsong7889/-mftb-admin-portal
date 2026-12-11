@@ -4,7 +4,7 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Alert, Button, ConfigProvider, Form, InputNumber, Modal, Select, Spin, Tabs, Tag, message } from 'antd'
+import { Alert, Button, ConfigProvider, Form, InputNumber, Modal, Spin, Switch, Tabs, Tag, message } from 'antd'
 import { SettingOutlined, SaveOutlined, TagsOutlined, ShopOutlined, UserOutlined, EditOutlined, CalculatorOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Trans, useTranslation } from 'react-i18next'
@@ -13,12 +13,14 @@ import HelpPopover from '@/components/HelpPopover'
 import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
 import { PrototypeHeader } from '../SimilarRecommendationConfig/PrototypeParts'
 import { DecayTrial } from '../TrafficAlgorithmConfig/trialCalc'
+import { validScoringValues, type TagScoringValues } from '@/api/tagDecay'
 import {
-  TAG_DECAY_CHANNELS, TAG_DECAY_FIELDS, TAG_DECAY_FIELD_NAMES, decayFieldError, decayFieldKey, decayUnitKey,
-  decayScopeLabel, isDecayScope, resolveTagDecayValues, resolveTagScoringValues, saveTagDecayScope, useTagDecayPolicy,
-  TAG_SCORING_FIELDS, TAG_SCORING_FIELD_NAMES, scoringFieldError, scoringFieldKey,
-  type DecayChannel, type DecayField, type DecayScope, type TagDecayOverrides, type TagDecayPolicy, type TagDecayValues,
-  type ScoringField, type TagScoringValues, type TagScoringOverrides,
+  TAG_DECAY_CHANNELS, TAG_DECAY_FIELDS, TAG_DECAY_FIELD_NAMES, TAG_DECAY_SYSTEM_DEFAULTS, TAG_SCORING_SYSTEM_DEFAULTS,
+  ORDER_TAG_CAP_DEFAULT, ORDER_TAG_CAP_FIELD, ORDER_TAG_CAP_LIMITS,
+  decayFieldError, decayFieldKey, decayUnitKey, orderTagCapError,
+  decayScopeLabel, isDecayScope, resolveTagDecayValues, resolveTagScoringValues, saveTagDecayScope, scoringFieldKey, useTagDecayPolicy,
+  TAG_SCORING_FIELDS, TAG_SCORING_FIELD_NAMES, scoringFieldError,
+  type DecayChannel, type DecayField, type DecayScope, type ScoringDraftField, type TagDecayPolicy, type TagDecayValues,
 } from './store'
 import './index.css'
 
@@ -28,20 +30,25 @@ const TAG_SCORING_TITLE = '標籤計分策略'
 const TAG_SCORING_REFERENCE_TITLE = '標籤計分策略引用'
 
 /** 表单允许暂时清空输入，提交时按共享元数据重验；服务端仍独立重验。 */
-type ScoringDraft = Record<ScoringField, number | null>
+type ScoringDraft = { [K in keyof TagScoringValues]: number | null }
 const scoringText = (value: number | null, count = 1) => value !== null && Number.isInteger(value) && value >= 1 && value <= 100 ? `+${value * count}` : '—'
+/** 试算里的商品种类数算例：固定样本才能让人对比开/关差异，不是可配参数。 */
+const TRIAL_ORDER_KINDS = 2
+const TRIAL_BULK_KINDS = 30
 
-/** 仅配置既有三项加分，固定计数口径不提供开关；业务频道直接编辑，值与全局不同即视为覆写。 */
-function TagScoringRules({ scope, values, globalValues, disabled, changed, canTrial, renderLimit, onChange, onReset }: {
-  scope: DecayScope; values: ScoringDraft; globalValues: Readonly<TagScoringValues>; disabled: boolean; changed: boolean; canTrial: boolean
+/** 三项加分与用户侧同订单上限共同构成该业务的计分口径；各业务独立维护，不存在继承关系。 */
+function TagScoringRules({ scope, values, disabled, changed, canTrial, renderLimit, onChange }: {
+  scope: DecayScope; values: ScoringDraft; disabled: boolean; changed: boolean; canTrial: boolean
   renderLimit: (side: 'merchant' | 'user') => ReactNode
-  onChange: (name: ScoringField, value: number | null) => void
-  onReset: () => void
+  onChange: (name: ScoringDraftField, value: number | null) => void
 }) {
   const { t } = useTranslation()
   const [trialOpen, setTrialOpen] = useState(false)
-  const ownCount = TAG_SCORING_FIELD_NAMES.filter(name => scope !== 'global' && !Object.is(values[name], globalValues[name])).length
-  const trialValid = TAG_SCORING_FIELD_NAMES.every(name => !scoringFieldError(name, values[name]))
+  // 上限直接取自该业务的草稿：null＝不启用，随参数一起保存，不再是仅试算态。
+  const capError = orderTagCapError(values[ORDER_TAG_CAP_FIELD])
+  const capLimit = capError ? null : values[ORDER_TAG_CAP_FIELD]
+  const capped = (kinds: number) => capLimit === null ? kinds : Math.min(kinds, capLimit)
+  const trialValid = TAG_SCORING_FIELD_NAMES.every(name => !scoringFieldError(name, values[name])) && !capError
   const num = <span className="tag-scoring-num" />
   // 显式标注行类型：t() 返回 string、正文是 JSX，不标注会被推成 (string | Element)[]，
   // 解构出的 title 就不再是合法的 React key。
@@ -90,31 +97,26 @@ function TagScoringRules({ scope, values, globalValues, disabled, changed, canTr
     <AlgorithmSection title={<span className="tag-decay-title-with-help">
       {t('recommend.tagDecay.rulesSection', { defaultValue: '標籤加分規則' })}
       <HelpPopover title={t('recommend.tagDecay.scoring.helpTitle')} ariaLabel={t('recommend.tagDecay.scoring.helpAria')} placement="bottom" width={420} maxHeight={440} content={[
-        { label: t('recommend.tagDecay.scoring.valuesTitle'), body: t('recommend.tagDecay.scoring.valuesBody'), tone: 'info' },
-        { label: t('recommend.tagDecay.scoring.limitsTitle'), body: t('recommend.tagDecay.scoring.limitsBody'), tone: 'neutral' },
-        { label: t('recommend.tagDecay.scoring.boundaryTitle'), body: t('recommend.tagDecay.scoring.boundaryBody'), tone: 'warn' },
-        { label: t('recommend.tagDecay.scoring.commonTitle'), body: t('recommend.tagDecay.scoring.commonBody'), tone: 'neutral' },
+        { body: t('recommend.tagDecay.scoring.valuesBody'), tone: 'info' },
       ]} />
     </span>} icon={<TagsOutlined />} tone="strategy" extra={<div className="tag-scoring-toolbar">
       <Tag color={changed ? 'orange' : 'blue'}>{changed ? t('recommend.tagDecay.unsaved') : t('recommend.tagDecay.savedConfig')}</Tag>
-      {!disabled && <Button size="small" disabled={!changed && (scope === 'global' || !ownCount)} onClick={onReset}>{scope === 'global' ? t('recommend.tagDecay.scoring.restoreGlobal') : t('recommend.tagDecay.scoring.restoreChannel')}</Button>}
       <Button type="link" size="small" disabled={!canTrial || !trialValid} icon={<CalculatorOutlined />} onClick={() => setTrialOpen(true)}>{t('recommend.tagDecay.scoring.trialButton')}</Button>
     </div>}>
       {sides.map(side => <div key={side.key} className="tag-decay-side">
         <h4 className="tag-decay-side__title">{side.icon}<span>{side.title}</span>
-          <HelpPopover title={side.title} ariaLabel={t('recommend.tagDecay.scoring.sideHelpAria', { name: side.title })} placement="bottom" width={420} maxHeight={440} content={[
-            { label: side.badge, body: side.sub, tone: 'info' },
-            ...side.steps.map(([label, body]) => ({ label, body, tone: 'neutral' as const })),
-          ]} />
+          {/* 商家侧问号只保留第 3~5 点（逐件计分 / 复购沉淀 / 有效订单口径）；用户侧保持完整说明。 */}
+          <HelpPopover title={side.title} ariaLabel={t('recommend.tagDecay.scoring.sideHelpAria', { name: side.title })} placement="bottom" width={420} maxHeight={440} content={side.key === 'merchant'
+            ? side.steps.slice(1).map(([label, body]) => ({ label, body, tone: 'neutral' as const }))
+            : [{ label: side.badge, body: side.sub, tone: 'info' as const }, ...side.steps.map(([label, body]) => ({ label, body, tone: 'neutral' as const }))]} />
         </h4>
         <div className="tag-decay-fields">
           {TAG_SCORING_FIELD_NAMES.filter(name => TAG_SCORING_FIELDS[name].side === side.key).map(name => {
             const field = { name, ...TAG_SCORING_FIELDS[name] }
-            const label = t(scoringFieldKey(name))
-            const own = scope !== 'global' && !Object.is(values[name], globalValues[name])
+            const label = t(scoringFieldKey(name), { defaultValue: TAG_SCORING_FIELDS[name].label })
             const error = scoringFieldError(name, values[name])
             const inputId = `tag-scoring-${name}`
-            return <div key={field.name} className={`tag-decay-param tag-scoring-param${own ? ' tag-decay-param--override' : ''}`}>
+            return <div key={field.name} className="tag-decay-param tag-scoring-param">
               <div className="tag-decay-param__input">
                 <Form.Item label={label} htmlFor={inputId} layout="horizontal" validateStatus={error ? 'error' : undefined} help={error}>
                   <InputNumber<number> id={inputId} aria-label={label} aria-invalid={!!error}
@@ -126,6 +128,21 @@ function TagScoringRules({ scope, values, globalValues, disabled, changed, canTr
             </div>
           })}
           {renderLimit(side.key)}
+          {side.key === 'user' && <div className="tag-decay-param tag-scoring-cap">
+            <div className="tag-scoring-cap__row">
+              <span className="tag-scoring-cap__label" id="tag-scoring-cap-label">{t('recommend.tagDecay.cap.title')}</span>
+              <Switch size="small" checkedChildren="啟用" unCheckedChildren="停用" checked={values[ORDER_TAG_CAP_FIELD] !== null} disabled={disabled}
+                aria-labelledby="tag-scoring-cap-label"
+                onChange={checked => onChange(ORDER_TAG_CAP_FIELD, checked ? ORDER_TAG_CAP_DEFAULT : null)} />
+              {values[ORDER_TAG_CAP_FIELD] !== null && <InputNumber<number> aria-label={t('recommend.tagDecay.cap.limitAria')} value={values[ORDER_TAG_CAP_FIELD]}
+                min={ORDER_TAG_CAP_LIMITS.min} max={ORDER_TAG_CAP_LIMITS.max} precision={0} step={1}
+                disabled={disabled} status={capError ? 'error' : undefined} onChange={value => onChange(ORDER_TAG_CAP_FIELD, value)}
+                suffix={<span className="tag-decay-unit">{t('recommend.tagDecay.cap.unit')}</span>} />}
+            </div>
+            <p className="tag-scoring-cap__hint">{t('recommend.tagDecay.cap.hint')}</p>
+            {capError && <p className="tag-scoring-cap__hint">{capError}</p>}
+            <p className="tag-scoring-cap__note">{t('recommend.tagDecay.cap.note')}</p>
+          </div>}
         </div>
       </div>)}
     </AlgorithmSection>
@@ -134,11 +151,18 @@ function TagScoringRules({ scope, values, globalValues, disabled, changed, canTr
       footer={<Button disabled={false} onClick={() => setTrialOpen(false)}>{t('recommend.tagDecay.trial.close')}</Button>}>
       <div className="tag-scoring-trial">
         <Tag color="blue">{t('recommend.tagDecay.scoring.trialSource')}</Tag>
+        <Tag color={capLimit === null ? 'default' : 'orange'}>{capLimit === null ? t('recommend.tagDecay.cap.trialTagOff') : t('recommend.tagDecay.cap.trialTagOn', { limit: capLimit })}</Tag>
         <div className="tag-scoring-example">
           <h4>{t('recommend.tagDecay.scoring.orderTitle')}</h4>
           <p>{t('recommend.tagDecay.scoring.orderExample')}</p>
           <div className="tag-scoring-example__result"><span>{t('recommend.tagDecay.scoring.merchantFormula', { count: 4, points: values.merchantOrderItemPoints ?? '—' })}</span><strong>{scoringText(values.merchantOrderItemPoints, 4)} {t('recommend.scoreUnit')}</strong></div>
-          <div className="tag-scoring-example__result"><span>{t('recommend.tagDecay.scoring.userFormula', { count: 2, points: values.userOrderProductPoints ?? '—' })}</span><strong>{scoringText(values.userOrderProductPoints, 2)} {t('recommend.scoreUnit')}</strong></div>
+          <div className="tag-scoring-example__result"><span>{t('recommend.tagDecay.scoring.userFormula', { count: capped(TRIAL_ORDER_KINDS), points: values.userOrderProductPoints ?? '—' })}</span><strong>{scoringText(values.userOrderProductPoints, capped(TRIAL_ORDER_KINDS))} {t('recommend.scoreUnit')}</strong></div>
+        </div>
+        <div className="tag-scoring-example">
+          <h4>{t('recommend.tagDecay.cap.trialTitle')}</h4>
+          <p>{t('recommend.tagDecay.cap.trialBody', { kinds: TRIAL_BULK_KINDS })}</p>
+          <div className="tag-scoring-example__result"><span>{t('recommend.tagDecay.cap.trialMerchant', { kinds: TRIAL_BULK_KINDS, points: values.merchantOrderItemPoints ?? '—' })}</span><strong>{scoringText(values.merchantOrderItemPoints, TRIAL_BULK_KINDS)} {t('recommend.scoreUnit')}</strong></div>
+          <div className="tag-scoring-example__result"><span>{t('recommend.tagDecay.cap.trialUser', { kinds: capped(TRIAL_BULK_KINDS), points: values.userOrderProductPoints ?? '—', note: capLimit === null ? t('recommend.tagDecay.cap.trialNoCap') : t('recommend.tagDecay.cap.trialCapped', { limit: capLimit }) })}</span><strong>{scoringText(values.userOrderProductPoints, capped(TRIAL_BULK_KINDS))} {t('recommend.scoreUnit')}</strong></div>
         </div>
         <div className="tag-scoring-example">
           <h4>{t('recommend.tagDecay.scoring.favoriteTitle')}</h4>
@@ -151,62 +175,20 @@ function TagScoringRules({ scope, values, globalValues, disabled, changed, canTr
   </>
 }
 
-/** 算法只展示同一引用，不再提供私有衰减编辑器。 */
-export function TagDecayReference({ channels }: { channels?: readonly DecayChannel[] }) {
+/** 引用面只读说明 + 跳转入口：标签计分口径由引用本算法的瀑布流业务频道决定，算法侧不配置、不选频道。
+ *  channels 入参暂留占位（第二阶段随 businessTab → channels 链路一并清理），本轮不再用于渲染。 */
+export function TagDecayReference(_props: { channels?: readonly DecayChannel[] }) {
   const { t } = useTranslation()
-  const { policy, loadState, error, reason, reload } = useTagDecayPolicy()
-  const [scope, setScope] = useState<DecayScope>('global')
-  const [attempts, setAttempts] = useState(0)
-  const [retrying, setRetrying] = useState(false)
-  const [lastAttemptAt, setLastAttemptAt] = useState<number | null>(null)
-  // 重试必须看得见：请求确实会重发，但失败被静默头吞掉、文案又与重试前完全一致，
-  // 且重试瞬间按钮会随 loadState 切到 loading 分支而消失，用户只会认为「点了没反应」。
-  const retry = async () => {
-    setAttempts(count => count + 1)
-    setLastAttemptAt(Date.now())
-    setRetrying(true)
-    try { await reload() } finally { setRetrying(false) }
-  }
-  if (loadState !== 'ready') {
-    const failed = loadState === 'error' || attempts > 0
-    return <div className="traffic-config__formula-row" role="status">
-      <span>{retrying ? '正在重新載入…' : error || t('recommend.tagDecay.loading')}</span>
-      {failed && <Button type="link" disabled={false} loading={retrying} onClick={() => void retry()}>{t('recommend.tagDecay.reload')}</Button>}
-      {attempts > 0 && <span className="traffic-config__formula-hint">已重試 {attempts} 次，最近嘗試 {lastAttemptAt ? new Date(lastAttemptAt).toLocaleTimeString() : '—'}</span>}
-      {!retrying && failed && reason && <span className="traffic-config__formula-hint">原因：{reason}</span>}
-    </div>
-  }
-  // 业务线只允许引用对应频道；存量记录指向不允许的频道时按全局预设展示，避免展示越权口径。
-  const allowed = channels ?? TAG_DECAY_CHANNELS.map(channel => channel.value)
-  const activeScope: DecayScope = scope === 'global' || allowed.includes(scope) ? scope : 'global'
-  const v = resolveTagDecayValues(policy, activeScope)
-  // 闲置清理可关：拆成两个 key 而不是 i18next select，避免嵌套花括号在简中生成与工作台链路上出错。
-  // key 一律写字面量：动态拼接的 key 不在 check:i18n 的引用解析射程内，会变成无人看守的缺口。
-  const sideBody = (side: 'merchant' | 'user') => {
-    const days = side === 'merchant' ? v.merchantDecayDays : v.userDecayDays
-    const points = side === 'merchant' ? v.merchantDecayPoints : v.userDecayPoints
-    const clearDays = side === 'merchant' ? v.merchantTagIdleClearDays : v.userTagIdleClearDays
-    if (clearDays === null) {
-      return side === 'merchant'
-        ? t('recommend.tagDecay.refMerchantOff', { days, points, defaultValue: `每 ${days} 天減 ${points} 分；不按閒置天數清理。` })
-        : t('recommend.tagDecay.refUserOff', { days, points, defaultValue: `每 ${days} 天減 ${points} 分；不按閒置天數清理。` })
-    }
-    return side === 'merchant'
-      ? t('recommend.tagDecay.refMerchant', { days, points, clearDays, defaultValue: `每 ${days} 天減 ${points} 分；${clearDays} 天無新增清理。` })
-      : t('recommend.tagDecay.refUser', { days, points, clearDays, defaultValue: `每 ${days} 天減 ${points} 分；${clearDays} 天無新增清理。` })
-  }
-  return <div className="traffic-config__formula-row" role="note" aria-label={t('recommend.tagDecay.referenceAria', { defaultValue: '全局標籤衰變規則引用' })}>
-    {/* 只切换策略说明，不改变当前算法配置、绑定频道或已有试算的输入。 */}
+  return <div className="traffic-config__formula-row" role="note" aria-label={t('recommend.tagDecay.referenceAria')}>
     <span>{TAG_SCORING_REFERENCE_TITLE}</span>
-    <Select<DecayScope> className="tag-decay-reference__scope" aria-label={t('recommend.tagDecay.previewScopeAria')} disabled={false} value={activeScope}
-      options={[{ value: 'global', label: decayScopeLabel('global') }, ...TAG_DECAY_CHANNELS.filter(channel => allowed.includes(channel.value)).map(channel => ({ value: channel.value, label: decayScopeLabel(channel.value) }))]} onChange={setScope} />
-    <HelpPopover title={t('recommend.tagDecay.referenceScopeTitle', { name: decayScopeLabel(activeScope) })} ariaLabel={t('recommend.tagDecay.referenceHelpAria')} content={[
-      ...(channels ? [{ label: '可引用範圍', body: '本業務線僅可引用對應頻道與全局預設。', tone: 'info' as const }] : []),
-      { label: t('recommend.tagDecay.refSingleSourceTitle'), body: t('recommend.tagDecay.refSingleSource'), tone: 'info' },
-      { label: t('recommend.tagDecay.sideMerchant', { defaultValue: '商家' }), body: sideBody('merchant'), tone: 'neutral' },
-      { label: t('recommend.tagDecay.sideUser', { defaultValue: '用戶' }), body: sideBody('user'), tone: 'neutral' },
-      { label: t('recommend.tagDecay.refBoundaryTitle', { defaultValue: '接入邊界' }), body: t('recommend.tagDecay.refBoundary', { defaultValue: '本輪只統一前端配置來源，尚未發布到真實標籤計算服務。既有後端參數待第二階段遷移，原始訂單計數不變。' }), tone: 'warn' },
+    <span className="traffic-config__formula-hint">标签计分口径由引用本算法的瀑布流业务频道决定（美食外卖／超市百货／团购到店各自独立一套），本算法不配置。</span>
+    <HelpPopover title="标签计分策略引用口径" ariaLabel={t('recommend.tagDecay.referenceHelpAria')} width={520} maxHeight={360} content={[
+      { label: '口径来源', body: '同一算法可被不同频道的瀑布流引用，标签计分口径随引用频道而定，算法侧不再选择频道。', tone: 'info' },
+      { label: '各频道独立', body: '美食外卖／超市百货／团购到店各自维护完整一套计分与衰变参数，不存在全局继承。', tone: 'neutral' },
+      { label: '接入边界', body: '推荐执行端尚未接入标签计分；当前仅统一配置来源，原始订单计数不变。', tone: 'warn' },
     ]} />
+    {/* HashRouter 深链：不依赖 Router 上下文，无 Router 的独立渲染（配置组件单测）不会崩。 */}
+    <Button type="link" size="small" href="#/promotion-algorithm?settings=tag-decay">查看标签计分策略</Button>
   </div>
 }
 export function TagDecayEntry() {
@@ -242,10 +224,11 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const [form] = Form.useForm<TagDecayValues>()
-  const [scope, setScope] = useState<DecayScope>('global')
+  // 去全局后默认落在第一个业务频道；各业务独立维护完整 11 项，不再有继承关系。
+  const [scope, setScope] = useState<DecayScope>(TAG_DECAY_CHANNELS[0].value)
   const [basePolicy, setBasePolicy] = useState(policy)
-  const [values, setValues] = useState<TagDecayValues>({ ...policy.values })
-  const [scoringValues, setScoringValues] = useState<ScoringDraft>({ ...policy.scoringValues })
+  const [values, setValues] = useState<TagDecayValues>(resolveTagDecayValues(policy, TAG_DECAY_CHANNELS[0].value))
+  const [scoringValues, setScoringValues] = useState<ScoringDraft>({ ...resolveTagScoringValues(policy, TAG_DECAY_CHANNELS[0].value) })
   const [showDiff, setShowDiff] = useState(false)
   const [editing, setEditing] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -257,30 +240,34 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
   const canEditRef = useRef(canEdit)
   canEditRef.current = canEdit
   const scopeLabel = decayScopeLabel(scope)
-  const originalOverrides: Readonly<TagDecayOverrides> = scope === 'global' ? {} : basePolicy.channelOverrides[scope] ?? {}
-  const originalScoringOverrides: Readonly<TagScoringOverrides> = scope === 'global' ? {} : basePolicy.channelScoringOverrides[scope] ?? {}
-  // 业务频道不再用勾选门控：与全局基线值不同即视为覆写，改回全局值即恢复继承。
-  const isDecayOwn = (name: DecayField) => scope !== 'global' && !Object.is(values[name], basePolicy.values[name])
-  const isScoringOwn = (name: ScoringField) => scope !== 'global' && !Object.is(scoringValues[name], basePolicy.scoringValues[name])
-  const changedFields = TAG_DECAY_FIELD_NAMES.filter(name => !Object.is(values[name], resolveTagDecayValues(basePolicy, scope)[name]))
+  const formatValue = (name: DecayField, value: number | null) => value === null
+    ? name.endsWith('IdleClearDays') ? t('recommend.tagDecay.noCleanup') : t('recommend.tagDecay.pendingValue')
+    : `${value} ${t(decayUnitKey(TAG_DECAY_FIELDS[name].unit), { defaultValue: TAG_DECAY_FIELDS[name].unit })}`
+  const formatScoringValue = (value: number | null) => value === null ? t('recommend.tagDecay.pendingValue') : `${value} ${t('recommend.scoreUnit')}`
+  const scoringLabel = (name: ScoringDraftField) => name === ORDER_TAG_CAP_FIELD ? t('recommend.tagDecay.cap.title')
+    : t(scoringFieldKey(name), { defaultValue: TAG_SCORING_FIELDS[name].label })
+  // 上限用「不啟用 / N 次」呈现，避免把 null 当成 0 误读为一个很低的上限。
+  const scoringDisplay = (name: ScoringDraftField, value: number | null) => name === ORDER_TAG_CAP_FIELD
+    ? (value === null ? t('recommend.tagDecay.cap.off') : `${value} ${t('recommend.tagDecay.cap.unit')}`)
+    : formatScoringValue(value)
+  const savedDecay = resolveTagDecayValues(basePolicy, scope)
+  const savedScoring = resolveTagScoringValues(basePolicy, scope)
+  const allScoringFields = [...TAG_SCORING_FIELD_NAMES, ORDER_TAG_CAP_FIELD] as ScoringDraftField[]
+  const changedFields = TAG_DECAY_FIELD_NAMES.filter(name => !Object.is(values[name], savedDecay[name]))
   const dirty = changedFields.length > 0
-  const scoringChangedFields = TAG_SCORING_FIELD_NAMES.filter(name => !Object.is(scoringValues[name], resolveTagScoringValues(basePolicy, scope)[name]))
-  const scoringDirty = scoringChangedFields.length > 0
+  const scoringChanges = allScoringFields.filter(name => !Object.is(scoringValues[name], savedScoring[name]))
+    .map(name => ({ name, label: scoringLabel(name), from: scoringDisplay(name, savedScoring[name]), to: scoringDisplay(name, scoringValues[name]) }))
+  const scoringDirty = scoringChanges.length > 0
   const hasChanges = dirty || scoringDirty
-  const changedCount = changedFields.length + scoringChangedFields.length
-  const overrideCount = TAG_DECAY_FIELD_NAMES.filter(isDecayOwn).length + TAG_SCORING_FIELD_NAMES.filter(isScoringOwn).length
+  const changedCount = changedFields.length + scoringChanges.length
   const stale = editing && policy.revision !== basePolicy.revision
   const saveBlocked = !available || refreshing || !!error || stale
-  const patch = Object.fromEntries(TAG_DECAY_FIELD_NAMES.filter(isDecayOwn).map(name => [name, values[name]])) as TagDecayOverrides
-  const draftPolicy: TagDecayPolicy = scope === 'global' ? { ...basePolicy, values }
-    : { ...basePolicy, channelOverrides: { ...basePolicy.channelOverrides, [scope]: patch } }
-  // 试算跟随当前 Tab，避免全局参数与业务频道的试算来源不一致。
-  const trialValues = resolveTagDecayValues(draftPolicy, scope)
+  // 试算直接读当前业务草稿：各业务独立维护后，草稿即该业务的完整生效值。
+  const trialValues = values
   const trialValid = TAG_DECAY_FIELD_NAMES.every(name => !decayFieldError(name, trialValues[name]))
-  const affectedChannels = TAG_DECAY_CHANNELS.map(channel => ({ ...channel, fields: scope === 'global'
-    ? [...changedFields.filter(name => !Object.hasOwn(basePolicy.channelOverrides[channel.value] ?? {}, name)),
-      ...scoringChangedFields.filter(name => !Object.hasOwn(basePolicy.channelScoringOverrides[channel.value] ?? {}, name))]
-    : channel.value === scope ? [...changedFields, ...scoringChangedFields] : [] })).filter(channel => channel.fields.length > 0)
+  // 「恢复默认」只有在当前值与系统默认值不同的时候才有意义。
+  const atDefaults = TAG_DECAY_FIELD_NAMES.every(name => Object.is(values[name], TAG_DECAY_SYSTEM_DEFAULTS[name]))
+    && allScoringFields.every(name => Object.is(scoringValues[name], TAG_SCORING_SYSTEM_DEFAULTS[name]))
 
   // 账号切换或离开页面后销毁确认框，防止旧操作者的弹窗继续保存原型状态。
   useEffect(() => {
@@ -307,35 +294,29 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
       okText: t('recommend.tagDecay.discardOk', { defaultValue: '放棄變更' }), cancelText: t('recommend.tagDecay.keepEditing', { defaultValue: '繼續編輯' }),
       okButtonProps: { danger: true }, onOk: () => { if (active.current) action() } })
   }
-  const handleScoringChange = (name: ScoringField, value: number | null) => {
+  const handleScoringChange = (name: ScoringDraftField, value: number | null) => {
     if (disabled) return
     setScoringValues(current => ({ ...current, [name]: value }))
-  }
-  const handleScoringReset = () => {
-    if (disabled || (!scoringDirty && (scope === 'global' || !TAG_SCORING_FIELD_NAMES.some(isScoringOwn)))) return
-    confirmDialog.current = Modal.confirm({ className: 'custom-confirm-modal', icon: <div className="confirm-icon-wrapper confirm-icon-wrapper--danger"><span className="confirm-icon-text">!</span></div>,
-      title: scope === 'global' ? t('recommend.tagDecay.scoring.restoreGlobalTitle') : t('recommend.tagDecay.scoring.restoreChannelTitle'),
-      content: scope === 'global' ? t('recommend.tagDecay.scoring.restoreGlobalBody') : t('recommend.tagDecay.scoring.restoreChannelBody'),
-      okText: t('recommend.tagDecay.scoring.restoreOk'), cancelText: t('recommend.tagDecay.keepEditing'), okButtonProps: { danger: true },
-      onOk: () => { if (active.current && canEditRef.current) setScoringValues({ ...basePolicy.scoringValues }) } })
   }
   const handleBack = () => handleDiscard(() => {
     const next = new URLSearchParams(params); next.delete('settings'); navigate(`/promotion-algorithm?${next}`)
   })
   const handleScopeChange = (key: string) => {
-    const next = key === 'global' ? 'global' : Number(key)
+    const next = Number(key)
     if (!isDecayScope(next) || next === scope) return
     handleDiscard(() => { setEditing(false); setScope(next) })
   }
-  const handleRestore = () => {
-    if (disabled || scope === 'global' || !overrideCount) return
+  // 恢复默认＝写回系统默认值（与后端 AdTagDecayPolicy.DEFAULTS / v3 上限默认对齐），不再有「恢复继承」。
+  const handleRestoreDefaults = () => {
+    if (disabled || atDefaults) return
     confirmDialog.current = Modal.confirm({ className: 'custom-confirm-modal', icon: <div className="confirm-icon-wrapper confirm-icon-wrapper--danger"><span className="confirm-icon-text">!</span></div>,
-      title: t('recommend.tagDecay.restoreTitle', { name: scopeLabel }), content: t('recommend.tagDecay.restoreBody'),
-      okText: t('recommend.tagDecay.restoreAll'), cancelText: t('recommend.tagDecay.saveConfirmCancel'), okButtonProps: { danger: true }, onOk: () => {
+      title: t('recommend.tagDecay.restoreDefaultsTitle', { name: scopeLabel }),
+      content: t('recommend.tagDecay.restoreDefaultsBody', { total: allScoringFields.length + TAG_DECAY_FIELD_NAMES.length }),
+      okText: t('recommend.tagDecay.restoreDefaultsOk'), cancelText: t('recommend.tagDecay.saveConfirmCancel'), okButtonProps: { danger: true }, onOk: () => {
         if (!active.current || !canEditRef.current) return
-        setValues({ ...basePolicy.values })
-        setScoringValues({ ...basePolicy.scoringValues })
-        form.setFields(TAG_DECAY_FIELD_NAMES.map(name => ({ name, value: basePolicy.values[name], errors: [] })))
+        setValues({ ...TAG_DECAY_SYSTEM_DEFAULTS })
+        setScoringValues({ ...TAG_SCORING_SYSTEM_DEFAULTS })
+        form.setFields(TAG_DECAY_FIELD_NAMES.map(name => ({ name, value: TAG_DECAY_SYSTEM_DEFAULTS[name], errors: [] })))
       } })
   }
   const handleApplyLatest = () => {
@@ -373,15 +354,17 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
       release(); return
     }
     if (!active.current) { release(); return }
-    const scoringError = TAG_SCORING_FIELD_NAMES.map(name => scoringFieldError(name, scoringValues[name])).find(Boolean)
+    const scoringError = TAG_SCORING_FIELD_NAMES.map(name => scoringFieldError(name, scoringValues[name])).find(Boolean) ?? orderTagCapError(scoringValues[ORDER_TAG_CAP_FIELD])
     if (scoringError) { message.warning(scoringError); release(); return }
-    const scoringPayload: TagScoringOverrides = {}
-    for (const name of scope === 'global' ? TAG_SCORING_FIELD_NAMES : TAG_SCORING_FIELD_NAMES.filter(isScoringOwn)) {
+    // 每个业务各存一套完整参数：三项加分必填，上限允许 null（不启用）。
+    const scoringPayload: Partial<TagScoringValues> = { userOrderTagCapLimit: scoringValues[ORDER_TAG_CAP_FIELD] }
+    for (const name of TAG_SCORING_FIELD_NAMES) {
       const points = scoringValues[name]
-      if (points === null) { release(); return }
+      if (points === null) { message.warning(t('recommend.tagDecay.invalidFields')); release(); return }
       scoringPayload[name] = points
     }
-    const payload = scope === 'global' ? { ...values } : { ...patch }
+    if (!validScoringValues(scoringPayload)) { message.warning(t('recommend.tagDecay.invalidFields')); release(); return }
+    const payload: TagDecayValues = { ...values }
     confirmDialog.current = Modal.confirm({ className: 'custom-confirm-modal', icon: <div className="confirm-icon-wrapper"><span className="confirm-icon-text">!</span></div>,
       title: t('recommend.tagDecay.saveConfirmTitle', { name: scopeLabel }),
       content: <div className="confirm-info-card">
@@ -389,13 +372,11 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
         <div className="confirm-info-row"><span>{t('recommend.tagDecay.changedItems')}</span><b>{t('recommend.tagDecay.changedCount', { count: changedCount })}</b></div>
         <div className="tag-decay-confirm__changes">{changedFields.map(name => <div className="tag-decay-change" key={name}>
           <span>{t(decayFieldKey(name), { defaultValue: TAG_DECAY_FIELDS[name].label })}</span>
-          <span>{formatValue(name, resolveTagDecayValues(basePolicy, scope)[name])} → <b>{formatValue(name, values[name])}</b>
-            {scope !== 'global' && <small>{Object.hasOwn(originalOverrides, name) ? t('recommend.tagDecay.overridden') : t('recommend.tagDecay.inherited')} → {isDecayOwn(name) ? t('recommend.tagDecay.overridden') : t('recommend.tagDecay.inherited')}</small>}</span>
-        </div>)}{scoringChangedFields.map(name => <div className="tag-decay-change" key={name}>
-          <span>{t(scoringFieldKey(name))}</span><span>{formatScoringValue(resolveTagScoringValues(basePolicy, scope)[name])} → <b>{formatScoringValue(scoringValues[name])}</b>
-            {scope !== 'global' && <small>{Object.hasOwn(originalScoringOverrides, name) ? t('recommend.tagDecay.overridden') : t('recommend.tagDecay.inherited')} → {isScoringOwn(name) ? t('recommend.tagDecay.overridden') : t('recommend.tagDecay.inherited')}</small>}</span>
+          <span>{formatValue(name, savedDecay[name])} → <b>{formatValue(name, values[name])}</b></span>
+        </div>)}{scoringChanges.map(row => <div className="tag-decay-change" key={row.name}>
+          <span>{row.label}</span><span>{row.from} → <b>{row.to}</b></span>
         </div>)}</div>
-        <div className="confirm-info-row"><span>{t('recommend.tagDecay.affectedChannels')}</span><b>{affectedChannels.map(channel => t('recommend.tagDecay.impactItem', { name: decayScopeLabel(channel.value), count: channel.fields.length })).join(' / ') || t('recommend.tagDecay.defaultOnly')}</b></div>
+        <div className="confirm-info-row"><span>{t('recommend.tagDecay.impactLabel')}</span><b>{t('recommend.tagDecay.impactOnlySelf', { name: scopeLabel })}</b></div>
         <p>{t('recommend.tagDecay.saveConfirmBody')}</p>
       </div>,
       okText: t('recommend.tagDecay.saveConfirmOk'), cancelText: t('recommend.tagDecay.saveConfirmCancel'), onCancel: release, onOk: async () => {
@@ -414,23 +395,16 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
         } finally { release() }
       } })
   }
-  const formatValue = (name: DecayField, value: number | null) => value === null
-    ? name.endsWith('IdleClearDays') ? t('recommend.tagDecay.noCleanup') : t('recommend.tagDecay.pendingValue')
-    : `${value} ${t(decayUnitKey(TAG_DECAY_FIELDS[name].unit), { defaultValue: TAG_DECAY_FIELDS[name].unit })}`
-  const formatScoringValue = (value: number | null) => value === null ? t('recommend.tagDecay.pendingValue') : `${value} ${t('recommend.scoreUnit')}`
   const differenceRows = [
-    ...TAG_DECAY_FIELD_NAMES.map(name => ({ key: name, label: t(decayFieldKey(name)),
-      base: formatValue(name, resolveTagDecayValues(basePolicy, scope)[name]), remote: formatValue(name, resolveTagDecayValues(policy, scope)[name]), draft: formatValue(name, values[name]),
-      baseOwn: Object.hasOwn(originalOverrides, name), remoteOwn: scope !== 'global' && Object.hasOwn(policy.channelOverrides[scope] ?? {}, name), draftOwn: isDecayOwn(name) })),
-    ...TAG_SCORING_FIELD_NAMES.map(name => ({ key: name, label: t(scoringFieldKey(name)),
-      base: formatScoringValue(resolveTagScoringValues(basePolicy, scope)[name]), remote: formatScoringValue(resolveTagScoringValues(policy, scope)[name]), draft: formatScoringValue(scoringValues[name]),
-      baseOwn: Object.hasOwn(originalScoringOverrides, name), remoteOwn: scope !== 'global' && Object.hasOwn(policy.channelScoringOverrides[scope] ?? {}, name), draftOwn: isScoringOwn(name) })),
-  ].filter(row => row.base !== row.remote || row.base !== row.draft || (scope !== 'global' && (row.baseOwn !== row.remoteOwn || row.baseOwn !== row.draftOwn)))
+    ...TAG_DECAY_FIELD_NAMES.map(name => ({ key: name as string, label: t(decayFieldKey(name)),
+      base: formatValue(name, savedDecay[name]), remote: formatValue(name, resolveTagDecayValues(policy, scope)[name]), draft: formatValue(name, values[name]) })),
+    ...allScoringFields.map(name => ({ key: name, label: scoringLabel(name),
+      base: scoringDisplay(name, savedScoring[name]), remote: scoringDisplay(name, resolveTagScoringValues(policy, scope)[name]), draft: scoringDisplay(name, scoringValues[name]) })),
+  ].filter(row => row.base !== row.remote || row.base !== row.draft)
   // 字段只移动展示位置；六项衰变和两项上限仍共用原 Form、校验与保存载荷。
   const renderPolicyField = (name: DecayField) => {
     const { label, unit, min, max } = TAG_DECAY_FIELDS[name]
-    const own = isDecayOwn(name)
-    return <div key={name} className={`tag-decay-param${own ? ' tag-decay-param--override' : ''}`}>
+    return <div key={name} className="tag-decay-param">
       <div className="tag-decay-param__input">
         <Form.Item name={name} label={t(decayFieldKey(name), { defaultValue: label })} layout="horizontal" rules={[{ validator: (_, value: unknown) => {
           const error = decayFieldError(name, value); return error ? Promise.reject(new Error(error)) : Promise.resolve()
@@ -451,24 +425,17 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
       action={error && <Button loading={refreshing} disabled={confirming} onClick={() => void onReload()}>{t('recommend.tagDecay.sync.retry')}</Button>} />}
     <AlgorithmSection title={<span className="tag-decay-title-with-help">{t('recommend.tagDecay.scopeTitle')}
       <HelpPopover title={t('recommend.tagDecay.ui.scopeHelpTitle')} ariaLabel={t('recommend.tagDecay.ui.scopeHelpAria')} placement="bottom" width={420} content={[
-        { label: scopeLabel, body: scope === 'global' ? t('recommend.tagDecay.defaultScopeHint') : t('recommend.tagDecay.channelScopeHint'), tone: 'info' },
-        { label: t('recommend.tagDecay.ui.configTitle'), body: t('recommend.tagDecay.notice'), tone: 'warn' },
-        { label: t('recommend.tagDecay.ui.saveScopeTitle'), body: t('recommend.tagDecay.ui.saveScopeBody'), tone: 'neutral' },
-        { label: t('recommend.tagDecay.sync.helpTitle'), body: t('recommend.tagDecay.sync.helpBody'), tone: 'neutral' },
+        { label: scopeLabel, body: t('recommend.tagDecay.scopeIndependent'), tone: 'info' },
       ]} />
     </span>} tone="info">
-      <Tabs className="tag-decay-scopes" activeKey={String(scope)} onChange={handleScopeChange} items={[
-        { key: 'global', label: decayScopeLabel('global'), disabled: confirming },
-        ...TAG_DECAY_CHANNELS.map(channel => ({ key: String(channel.value), disabled: confirming, label: <span>{decayScopeLabel(channel.value)}<span className="tag-decay-scopes__badge">{Object.keys(policy.channelOverrides[channel.value] ?? {}).length ? t('recommend.tagDecay.overridden') : t('recommend.tagDecay.inherited')}</span></span> })),
-      ]} />
-      <div className="tag-decay-scope-summary">
-        <strong>{scopeLabel}</strong>
-        {scope !== 'global' && <div className="tag-decay-scope-summary__actions">
-          <span className="tag-decay-scope-summary__label">{t('recommend.tagDecay.ui.configuredFields')}</span>
-          <Tag color={overrideCount ? 'orange' : 'blue'}>{overrideCount ? t('recommend.tagDecay.inheritanceCount', { count: overrideCount, inherited: TAG_DECAY_FIELD_NAMES.length + TAG_SCORING_FIELD_NAMES.length - overrideCount }) : t('recommend.tagDecay.allInherited')}</Tag>
-          {editing && canEdit && <Button disabled={disabled || !overrideCount} onClick={handleRestore}>{t('recommend.tagDecay.restoreAll')}</Button>}
+      {/* 业务名称与 Tab 重复，已删除；参数项数与「恢复默认」上移到 Tab 行右侧。 */}
+      <Tabs className="tag-decay-scopes" activeKey={String(scope)} onChange={handleScopeChange}
+        tabBarExtraContent={<div className="tag-decay-scope-summary__actions">
+          <span className="tag-decay-scope-summary__label">{t('recommend.tagDecay.ui.independentBadge')}</span>
+          <Tag color="blue">{t('recommend.tagDecay.paramCount', { total: allScoringFields.length + TAG_DECAY_FIELD_NAMES.length })}</Tag>
+          {editing && canEdit && <Button disabled={disabled || atDefaults} onClick={handleRestoreDefaults}>{t('recommend.tagDecay.restoreDefaultsOk')}</Button>}
         </div>}
-      </div>
+        items={TAG_DECAY_CHANNELS.map(channel => ({ key: String(channel.value), disabled: confirming, label: decayScopeLabel(channel.value) }))} />
     </AlgorithmSection>
     {stale && <Alert className="similar-prototype__notice" type="warning" showIcon
       message={t('recommend.tagDecay.sync.changed', { revision: policy.revision, baseRevision: basePolicy.revision })}
@@ -476,17 +443,14 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
         <Button disabled={confirming} onClick={() => setShowDiff(true)}>{t('recommend.tagDecay.sync.diff')}</Button>
         <Button disabled={confirming || refreshing} onClick={handleApplyLatest}>{t('recommend.tagDecay.sync.applyLatest')}</Button>
       </div>} />}
-    <Form form={form} layout="vertical" disabled={disabled} initialValues={policy.values} onValuesChange={(_, next: TagDecayValues) => setValues(next)}>
-      <TagScoringRules key={scope} scope={scope} values={scoringValues} globalValues={basePolicy.scoringValues} disabled={disabled} changed={scoringDirty} canTrial={available && !confirming}
+    <Form form={form} layout="vertical" disabled={disabled} initialValues={resolveTagDecayValues(policy, scope)} onValuesChange={(_, next: TagDecayValues) => setValues(next)}>
+      <TagScoringRules key={scope} scope={scope} values={scoringValues} disabled={disabled} changed={scoringDirty} canTrial={available && !confirming}
         renderLimit={side => renderPolicyField(side === 'merchant' ? 'merchantSaturationCap' : 'userSaturationCap')}
-        onChange={handleScoringChange} onReset={handleScoringReset} />
+        onChange={handleScoringChange} />
       <AlgorithmSection title={<span className="tag-decay-title-with-help">{t('recommend.tagDecay.paramsTitle', { name: scopeLabel })}
         <HelpPopover title={t('recommend.tagDecay.helpTitle')} ariaLabel={t('recommend.tagDecay.helpAria')} placement="bottom" width={420} maxHeight={440} content={[
           { label: t('recommend.tagDecay.linearTitle'), body: t('recommend.tagDecay.baselineHelp'), tone: 'info' },
-          { label: t('recommend.tagDecay.inherited'), body: t('recommend.tagDecay.inheritanceHelp'), tone: 'neutral' },
           { label: t('recommend.tagDecay.idleTitle'), body: t('recommend.tagDecay.cleanupHelp'), tone: 'warn' },
-          { label: t('recommend.tagDecay.sharedTitle'), body: t('recommend.tagDecay.sharedHelp'), tone: 'neutral' },
-          { label: t('recommend.tagDecay.ui.trialSourceTitle'), body: t('recommend.tagDecay.ui.trialSourceBody'), tone: 'neutral' },
         ]} />
       </span>} extra={<div className="tag-decay-module-actions">
         <Tag color={dirty ? 'orange' : 'blue'}>{dirty ? t('recommend.tagDecay.unsaved') : t('recommend.tagDecay.savedConfig')}</Tag>
@@ -506,8 +470,8 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
     {hasChanges && <div className="tag-decay-draft-status" role="status">
       <Tag color="orange">{t('recommend.tagDecay.ui.changedConfigCount', { count: changedCount })}</Tag>
       <HelpPopover title={t('recommend.tagDecay.ui.impactHelpTitle')} ariaLabel={t('recommend.tagDecay.ui.impactHelpAria')} content={[
-        { label: scopeLabel, body: [...changedFields.map(name => t(decayFieldKey(name))), ...scoringChangedFields.map(name => t(scoringFieldKey(name)))].join('、'), tone: 'info' },
-        { label: t('recommend.tagDecay.affectedChannels'), body: affectedChannels.map(channel => t('recommend.tagDecay.impactItem', { name: decayScopeLabel(channel.value), count: channel.fields.length })).join(' / ') || t('recommend.tagDecay.defaultOnly'), tone: 'neutral' },
+        { label: scopeLabel, body: [...changedFields.map(name => t(decayFieldKey(name), { defaultValue: TAG_DECAY_FIELDS[name].label })), ...scoringChanges.map(row => row.label)].join('、'), tone: 'info' },
+        { label: t('recommend.tagDecay.impactLabel'), body: t('recommend.tagDecay.impactOnlySelf', { name: scopeLabel }), tone: 'neutral' },
       ]} />
     </div>}
     <div className="similar-prototype__footer">
@@ -522,7 +486,7 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
       {differenceRows.length ? <div className="tag-decay-diff"><table>
         <thead><tr><th scope="col">{t('recommend.tagDecay.sync.field')}</th><th scope="col">{t('recommend.tagDecay.sync.base')}</th><th scope="col">{t('recommend.tagDecay.sync.remote')}</th><th scope="col">{t('recommend.tagDecay.sync.draft')}</th></tr></thead>
         <tbody>{differenceRows.map(row => <tr key={row.key}><th scope="row">{row.label}</th>{(['base', 'remote', 'draft'] as const).map(column => <td key={column}>
-          {row[column]}{scope !== 'global' && <small>{row[`${column}Own`] ? t('recommend.tagDecay.overridden') : t('recommend.tagDecay.inherited')}</small>}
+          {row[column]}
         </td>)}</tr>)}</tbody>
       </table></div> : <Alert type="info" showIcon message={t('recommend.tagDecay.sync.noDifferences')} />}
     </Modal>

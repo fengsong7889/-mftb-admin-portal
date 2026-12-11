@@ -13,6 +13,8 @@ import com.mftb.admin.service.AdTagDecayPolicyService.Effective;
 import com.mftb.admin.service.AdTagDecayPolicyService.Snapshot;
 import com.mftb.admin.service.AdTagDecayPolicyService.SnapshotV2;
 import com.mftb.admin.service.AdTagDecayPolicyService.EffectiveV2;
+import com.mftb.admin.service.AdTagDecayPolicyService.EffectiveV3;
+import com.mftb.admin.service.AdTagDecayPolicyService.SnapshotV3;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -84,6 +86,35 @@ public class AdTagDecayPolicyController {
     @Operation(summary = "最近二十个标签策略完整版本", description = "v1历史在响应中映射三个+1默认值，历史原记录不修改；不存在修改或删除历史接口。")
     public Result<List<SnapshotV2>> revisionsV2() {
         return Result.success(service.revisionsV2());
+    }
+
+    @GetMapping("/v3")
+    @RequirePermission(menu = "promotion-algorithm")
+    @Operation(summary = "读取标签策略 v3", description = "schemaVersion=3；channelValues 与 channelScoring 的键为业务频道 1/2/3，每个频道各自完整（八项衰变 + 三项加分 + 可空上限）。已无全局默认层；v3 未启用或迁移未完成返回 503，不以默认值替代失败。")
+    public Result<SnapshotV3> currentV3() {
+        return Result.success(service.currentV3());
+    }
+
+    @PutMapping("/v3/{scope}")
+    @RequirePermission(menu = "promotion-algorithm", action = "edit")
+    @Operation(summary = "保存单个业务的完整策略", description = "scope 只接受 1/2/3（全局作用域已废弃）。严格接收 expectedRevision、values（完整八项）、scoringValues（完整四项，userOrderTagCapLimit 可为 null）。同事务写当前版本与不可变历史，409 冲突不覆盖；保存不触发画像计算。")
+    @ApiResponse(responseCode = "200", description = "Result.code：200成功；409冲突；422非法参数；401/403拒绝；503未就绪。")
+    public Result<SnapshotV3> updateV3(@Parameter(description = "1=美食外卖、2=超市百货、3=团购到店") @PathVariable String scope, @RequestBody JsonNode request) {
+        return Result.success(service.updateV3(scope, request));
+    }
+
+    @GetMapping("/v3/effective")
+    @RequirePermission(menu = "promotion-algorithm")
+    @Operation(summary = "读取指定业务的完整策略 v3", description = "bizChannel 必填且只能为 1/2/3；返回该业务自己的 values 与 scoringValues，不再逐字段区分来源。")
+    public Result<EffectiveV3> effectiveV3(@RequestParam int bizChannel) {
+        return Result.success(service.effectiveV3(bizChannel));
+    }
+
+    @GetMapping("/v3/revisions")
+    @RequirePermission(menu = "promotion-algorithm")
+    @Operation(summary = "最近二十个标签策略 v3 快照", description = "v1/v2 历史按展平后的 v3 视图返回，历史原记录不修改；无修改或删除历史接口。")
+    public Result<List<SnapshotV3>> revisionsV3() {
+        return Result.success(service.revisionsV3());
     }
 
     @GetMapping("/revisions")

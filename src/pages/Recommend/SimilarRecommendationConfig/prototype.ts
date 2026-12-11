@@ -138,7 +138,7 @@ export function validatePrototype(values: PrototypeValues): PrototypeIssue[] {
   if (!BRAND_OPTIONS.some(option => option.value === values.brand)) add('brand', msg(2, '請選擇有效品牌'))
   if (!['delivery', 'groupBuy'].includes(values.business)) add('business', msg(3, '業務範圍必須來自有效的算法庫 Tab'))
   if (!CREATABLE_SCENES.some(scene => scene.code === values.scene)) add('scene', msg(4, '請選擇可建立算法的場景'))
-  if (values.tagDecayPolicy !== TAG_DECAY_POLICY) add('tagDecayPolicy', msg(5, '必須引用全局標籤衰變規則'))
+  if (values.tagDecayPolicy !== TAG_DECAY_POLICY) add('tagDecayPolicy', msg(5, '必須引用標籤計分策略'))
   if (!values.modes?.length || values.modes.some(m => !SOURCE_OPTIONS.some(s => s.value === m))) add('modes', msg(6, '至少選擇一種推薦來源'))
   if (!values.modes.includes(values.slot1)) add('slot1', msg(7, '請選擇已啟用的來源'))
   if (values.count === 2 && !values.modes.includes(values.slot2)) add('slot2', msg(8, '請選擇已啟用的來源'))

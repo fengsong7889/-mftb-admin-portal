@@ -6,12 +6,12 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import i18n from '@/i18n'
 import { useAuth } from '@/contexts/AuthContext'
-import { fetchTagPolicyV2, updateTagPolicyV2, validScoringValues, TAG_DECAY_LIMITS, TAG_SCORING_LIMITS, type DecayScope, type TagDecayOverrides, type TagPolicyV2, type TagDecayValues, type TagScoringValues, type TagScoringOverrides } from '@/api/tagDecay'
+import { fetchTagPolicyV3, updateTagPolicyV3, validDecayValues, validScoringValues, TAG_DECAY_CHANNEL_KEYS, TAG_DECAY_LIMITS, TAG_SCORING_LIMITS, type DecayScope, type TagPolicyV3, type TagDecayValues, type TagScoringValues } from '@/api/tagDecay'
 import { registerSessionCleaner } from '@/utils/sessionCaches'
-export type { DecayChannel, DecayScope, TagDecayOverrides, TagDecayValues, TagScoringValues, TagScoringOverrides } from '@/api/tagDecay'
-export type TagDecayPolicy = TagPolicyV2
+export type { DecayChannel, DecayScope, TagDecayValues, TagScoringValues } from '@/api/tagDecay'
+export type TagDecayPolicy = TagPolicyV3
 
-/** 保留既有策略中心标识；频道覆盖属于同一中心，不生成算法私有副本。 */
+/** 策略中心标识保持不变：它是既有原型数据的引用值，改名会让存量草稿校验失败。 */
 export const TAG_DECAY_POLICY = 'global-tag-decay' as const
 /** 业务字典编码，不能与含“大首页”的 RecommendChannel 编码混用。 */
 export const TAG_DECAY_CHANNELS = [
@@ -20,9 +20,8 @@ export const TAG_DECAY_CHANNELS = [
   { value: 3, label: '團購到店' },
 ] as const
 export const isDecayScope = (value: unknown): value is DecayScope =>
-  value === 'global' || TAG_DECAY_CHANNELS.some(channel => channel.value === value)
+  TAG_DECAY_CHANNEL_KEYS.some(channel => channel === value)
 export const decayScopeLabel = (scope: DecayScope): string => {
-  if (scope === 'global') return i18n.t('recommend.tagDecay.scopeGlobal', { defaultValue: '全局預設' })
   if (scope === 1) return i18n.t('recommend.tagDecay.scopeFood', { defaultValue: '美食外賣' })
   if (scope === 2) return i18n.t('recommend.tagDecay.scopeSupermarket', { defaultValue: '超市百貨' })
   if (scope === 3) return i18n.t('recommend.tagDecay.scopeGroupBuy', { defaultValue: '團購到店' })
@@ -39,19 +38,27 @@ export const TAG_DECAY_FIELDS = {
   merchantSaturationCap: { label: '商家有效分上限', unit: '分', ...TAG_DECAY_LIMITS.merchantSaturationCap },
   userSaturationCap: { label: '用戶有效分上限', unit: '分', ...TAG_DECAY_LIMITS.userSaturationCap },
 } as const
-/** 保留饱和参数分组标识；频道界面按商家／用户侧归组，饱和计算仍待后端接入。 */
+/** 保留饱和参数分组标识；界面按商家／用户侧归组，饱和计算仍待后端接入。 */
 export const SATURATION_CAP_FIELDS = ['merchantSaturationCap', 'userSaturationCap'] as const
 export type DecayField = keyof typeof TAG_DECAY_FIELDS
 export const TAG_DECAY_FIELD_NAMES = Object.keys(TAG_DECAY_FIELDS) as DecayField[]
 export const TAG_SCORING_FIELDS = {
-  merchantOrderItemPoints: { side: 'merchant', label: '每件完成商品加分', unit: '分', ...TAG_SCORING_LIMITS.merchantOrderItemPoints },
-  userOrderProductPoints: { side: 'user', label: '每種完成商品加分', unit: '分', ...TAG_SCORING_LIMITS.userOrderProductPoints },
-  userFavoriteMerchantTagPoints: { side: 'user', label: '收藏每標籤加分', unit: '分', ...TAG_SCORING_LIMITS.userFavoriteMerchantTagPoints },
+  merchantOrderItemPoints: { side: 'merchant', label: '售出商品加分', unit: '分', ...TAG_SCORING_LIMITS.merchantOrderItemPoints },
+  userOrderProductPoints: { side: 'user', label: '下單商品加分', unit: '分', ...TAG_SCORING_LIMITS.userOrderProductPoints },
+  userFavoriteMerchantTagPoints: { side: 'user', label: '收藏加分', unit: '分', ...TAG_SCORING_LIMITS.userFavoriteMerchantTagPoints },
 } as const
 export type ScoringField = keyof TagScoringValues
-export const TAG_SCORING_FIELD_NAMES = Object.keys(TAG_SCORING_FIELDS) as ScoringField[]
-export const scoringFieldKey = (name: ScoringField): string => `recommend.tagDecay.scoring.field.${name}`
-export const scoringFieldLabel = (name: ScoringField): string => i18n.t(scoringFieldKey(name), { defaultValue: TAG_SCORING_FIELDS[name].label })
+export type ScoringPointField = keyof typeof TAG_SCORING_FIELDS
+/** 加分网格字段：上限不进网格，由独立开关行编辑。 */
+export const TAG_SCORING_FIELD_NAMES = Object.keys(TAG_SCORING_FIELDS) as ScoringPointField[]
+/** 用户侧同订单商品同标签加分上限：null 表示不启用，与闲置清理的显式 null 同口径。 */
+export const ORDER_TAG_CAP_FIELD = 'userOrderTagCapLimit' as const
+export const ORDER_TAG_CAP_LIMITS = TAG_SCORING_LIMITS[ORDER_TAG_CAP_FIELD]
+/** 开启时写入的起始值：外卖场景常见 2~3 种同类商品，取 3 作为可改起点而非硬限制。 */
+export const ORDER_TAG_CAP_DEFAULT = 3
+export type ScoringDraftField = ScoringPointField | typeof ORDER_TAG_CAP_FIELD
+export const scoringFieldKey = (name: ScoringPointField): string => `recommend.tagDecay.scoring.field.${name}`
+export const scoringFieldLabel = (name: ScoringPointField): string => i18n.t(scoringFieldKey(name), { defaultValue: TAG_SCORING_FIELDS[name].label })
 /** 字段文案 key（与投流 trafficFieldKey 同口径）：label 只作 defaultValue 兜底，真源在 zh-TW/en 静态包。 */
 export const decayFieldKey = (name: DecayField): string => `recommend.tagDecay.field.${name}`
 /** 单位复用全站既有分值/天数键，避免同一单位两种译法；其余单位按码位编码。 */
@@ -60,14 +67,21 @@ export const decayUnitKey = (unit: string): string => unit === '天' ? 'recommen
     : `recommend.tagDecay.unit.u${Array.from(unit, c => c.codePointAt(0)!.toString(16)).join('_')}`
 export const decayFieldLabel = (name: DecayField): string => i18n.t(decayFieldKey(name), { defaultValue: TAG_DECAY_FIELDS[name].label })
 export const decayUnitLabel = (unit: string): string => i18n.t(decayUnitKey(unit), { defaultValue: unit })
-/** 仅供加载前保持组件类型稳定；调用方必须按 loadState 禁用编辑与试算，不作为远端失败兜底。 */
-const DEFAULT_POLICY: TagDecayPolicy = { schemaVersion: 2, revision: 1, channelOverrides: {}, channelScoringOverrides: {},
-  scoringValues: { merchantOrderItemPoints: 1, userOrderProductPoints: 1, userFavoriteMerchantTagPoints: 1 }, updatedBy: '', updatedAt: '', values: {
+/** 系统默认值：与后端 AdTagDecayPolicy.DEFAULTS / v3 上限默认逐项对齐，仅供「恢复默认」动作写回表单；
+ *  不作为远端加载失败的兜底。上限默认 null，保证改造前后行为一致。 */
+export const TAG_DECAY_SYSTEM_DEFAULTS: TagDecayValues = {
   merchantDecayDays: 7, merchantDecayPoints: 1, merchantTagIdleClearDays: 30,
   userDecayDays: 14, userDecayPoints: 1, userTagIdleClearDays: 30,
-  // 飽和壓縮（B）的默認基礎上線：商家日出單量大、走量累積極快，故給高預設避免過早觸頂；用戶去重增長較慢。
+  // 饱和压缩（B）的默认基础上线：商家日出单量大、走量累积极快，故给高预设避免过早触顶；用户去重增长较慢。
   merchantSaturationCap: 50000, userSaturationCap: 1000,
-} }
+}
+export const TAG_SCORING_SYSTEM_DEFAULTS: TagScoringValues = {
+  merchantOrderItemPoints: 1, userOrderProductPoints: 1, userFavoriteMerchantTagPoints: 1, userOrderTagCapLimit: null,
+}
+/** 仅供加载前保持组件类型稳定；调用方必须按 loadState 禁用编辑与试算，不作为远端失败兜底。 */
+const DEFAULT_POLICY: TagDecayPolicy = { schemaVersion: 3, revision: 1, updatedBy: '', updatedAt: '',
+  channelValues: { 1: { ...TAG_DECAY_SYSTEM_DEFAULTS }, 2: { ...TAG_DECAY_SYSTEM_DEFAULTS }, 3: { ...TAG_DECAY_SYSTEM_DEFAULTS } },
+  channelScoring: { 1: { ...TAG_SCORING_SYSTEM_DEFAULTS }, 2: { ...TAG_SCORING_SYSTEM_DEFAULTS }, 3: { ...TAG_SCORING_SYSTEM_DEFAULTS } } }
 type LoadState = 'idle' | 'loading' | 'ready' | 'error'
 interface PolicyState { policy: TagDecayPolicy | null; loadState: LoadState; error: string; refreshing: boolean; lastCheckedAt: number | null; reason?: string }
 const EMPTY_STATE: PolicyState = { policy: null, loadState: 'idle', error: '', refreshing: false, lastCheckedAt: null }
@@ -141,7 +155,7 @@ export function loadTagDecayPolicy(account: string, force = false): Promise<void
   if (!force && previous.loadState === 'ready') return Promise.resolve()
   const epoch = generation
   states.set(account, { ...previous, loadState: previous.policy ? 'ready' : 'loading', refreshing: true, error: '' }); emit()
-  const task = Promise.resolve().then(fetchTagPolicyV2).then(policy => {
+  const task = Promise.resolve().then(fetchTagPolicyV3).then(policy => {
     if (epoch !== generation) return
     const newer = getState(account).policy
     states.set(account, { policy: newer && newer.revision > policy.revision ? newer : policy,
@@ -164,19 +178,31 @@ export function loadTagDecayPolicy(account: string, force = false): Promise<void
   return task
 }
 
-/** 只用于界面生效值预览，不承担真实画像转换或推荐执行。 */
+/** v3 没有默认层：生效值就是该业务自己那一套，只用于界面展示与试算，不承担真实画像转换或推荐执行。 */
 export function resolveTagDecayValues(policy: TagDecayPolicy, scope: DecayScope): TagDecayValues {
   if (!isDecayScope(scope)) throw new Error(i18n.t('recommend.tagDecay.error.invalidPolicy', { defaultValue: '標籤衰變策略格式或取值無效' }))
-  return { ...policy.values, ...(scope === 'global' ? {} : policy.channelOverrides[scope]) }
+  return policy.channelValues[scope]
 }
 export function resolveTagScoringValues(policy: TagDecayPolicy, scope: DecayScope): TagScoringValues {
-  if (!isDecayScope(scope)) throw new Error(i18n.t('recommend.tagDecay.error.invalidPolicy'))
-  return { ...policy.scoringValues, ...(scope === 'global' ? {} : policy.channelScoringOverrides[scope]) }
+  if (!isDecayScope(scope)) throw new Error(i18n.t('recommend.tagDecay.error.invalidPolicy', { defaultValue: '標籤衰變策略格式或取值無效' }))
+  return policy.channelScoring[scope]
 }
-export function scoringFieldError(name: ScoringField, value: unknown): string | undefined {
+export function scoringFieldError(name: ScoringPointField, value: unknown): string | undefined {
   const { min, max, unit } = TAG_SCORING_FIELDS[name]
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
     return i18n.t('recommend.tagDecay.error.integerRange', { label: scoringFieldLabel(name), min, max, unit: decayUnitLabel(unit) })
+  }
+}
+/** 上限允许留空（＝不启用），一旦填值必须落在区间内，避免半启用状态写进服务端。 */
+export function orderTagCapError(value: unknown): string | undefined {
+  if (value === null) return
+  const { min, max } = ORDER_TAG_CAP_LIMITS
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    return i18n.t('recommend.tagDecay.error.integerRange', {
+      label: i18n.t('recommend.tagDecay.cap.title', { defaultValue: '同訂單商品同標籤加分上限' }), min, max,
+      unit: i18n.t('recommend.tagDecay.cap.unit', { defaultValue: '次' }),
+      defaultValue: '{{label}}須為 {{min}}–{{max}} {{unit}} 之間的整數',
+    })
   }
 }
 export function decayFieldError(name: DecayField, value: unknown): string | undefined {
@@ -190,24 +216,16 @@ export function decayFieldError(name: DecayField, value: unknown): string | unde
     })
   }
 }
-/** 默认值与频道覆盖均走同一真实保存端点；不再接受内存保存作为成功。 */
-export function saveTagDecayPolicy(account: string, values: TagDecayValues, expectedRevision: number) {
-  return saveTagDecayScope(account, 'global', values, expectedRevision)
-}
-export async function saveTagDecayScope(account: string, scope: DecayScope, values: TagDecayOverrides, expectedRevision: number, scoringValues?: TagScoringOverrides) {
-  if (!account || !isDecayScope(scope) || !values || typeof values !== 'object' || Array.isArray(values)
-    || Object.keys(values).some(key => !Object.hasOwn(TAG_DECAY_FIELDS, key))
-    || (scope === 'global' && TAG_DECAY_FIELD_NAMES.some(key => !Object.hasOwn(values, key)))
-    || TAG_DECAY_FIELD_NAMES.some(key => (scope === 'global' || Object.hasOwn(values, key)) && decayFieldError(key, values[key]))) {
+/** 每个业务各存一套完整参数：保存必须同时带齐八项衰变与四项加分，不接受差量。 */
+export async function saveTagDecayScope(account: string, scope: DecayScope, values: TagDecayValues, expectedRevision: number, scoringValues: TagScoringValues) {
+  if (!account || !isDecayScope(scope) || !validDecayValues(values) || !validScoringValues(scoringValues)) {
     throw new Error(i18n.t('recommend.tagDecay.error.invalidPolicy', { defaultValue: '標籤衰變策略格式或取值無效' }))
   }
   const current = getState(account)
   if (current.loadState !== 'ready' || !current.policy || current.refreshing || current.error) throw new Error(i18n.t('recommend.tagDecay.loadRequired', { defaultValue: '請先成功載入服務端策略' }))
   if (current.policy.revision !== expectedRevision) throw new Error(i18n.t('recommend.tagDecay.error.revisionConflict', { defaultValue: '規則已更新，請重新載入後再保存' }))
-  const scoring = scoringValues ?? (scope === 'global' ? current.policy.scoringValues : current.policy.channelScoringOverrides[scope] ?? {})
-  if (!validScoringValues(scoring, scope === 'global')) throw new Error(i18n.t('recommend.tagDecay.error.invalidPolicy'))
   const epoch = generation
-  const next = await updateTagPolicyV2(scope, { values, scoringValues: scoring, expectedRevision })
+  const next = await updateTagPolicyV3(scope, { values, scoringValues, expectedRevision })
   if (epoch !== generation) throw new Error(i18n.t('recommend.tagDecay.sessionChanged', { defaultValue: '登入狀態已改變，請重新載入' }))
   const newer = getState(account).policy
   states.set(account, { policy: newer && newer.revision > next.revision ? newer : next, loadState: 'ready', error: '',
@@ -232,5 +250,4 @@ export function useTagDecayPolicy() {
   }
   return { account, policy: state.policy ?? DEFAULT_POLICY, loadState: state.loadState, error: state.error,
     reason: state.reason ?? '', refreshing: state.refreshing, lastCheckedAt: state.lastCheckedAt, reload }
-
 }

@@ -89,6 +89,12 @@ ls frontend/packages/platform-client/src/api/mock/*.ts | grep -v '\.test\.'
 v1 写入保留三项加分数据。配置恢复通过带 `expectedRevision` 的保存生成新版本，不删除历史、不回退 revision。
 此开关只控制配置管理，不代表真实画像或推荐执行已接入。
 
+标签策略 v3 使用 `AD_TAG_DECAY_V3_ENABLED`（默认 `false`）控制迁移及 `/api/ad/tag-decay-policy/v3` 接口。
+与 v2 的区别是**存储结构去掉全局预设层**：`channelValues` / `channelScoring` 按业务频道 1/2/3 各存一套完整参数（八项衰变 + 三项加分 + 可空的 `userOrderTagCapLimit`），不再存在 `values` / `channelOverrides` / `scoringValues` / `channelScoringOverrides` 四组键。
+升级顺序与 v2 相同：先部署兼容后端并确认旧实例退出，再置 `true` 重启；启动迁移在命名锁内把版本 CHECK 放宽到 1/2/3（可从 v1 或 v2 直接升级，不要求先跑 v2），再按 `effective` 逐频道展平写入、递增 revision 并追加历史，旧历史不改写。
+存储升到 v3 后，依赖全局层的 `/v1` 与 `/v2` 读写接口一律 503 关闭；**回退必须同时从历史表取旧配置回写当前行并回滚后端**，只改环境变量会让页面不可用。
+同样只控制配置管理：上限开关与上限值已落库，但真实标签画像重算与推荐执行端仍未接入。
+
 ### 2.2 生产环境后端
 
 | 项 | 值 |

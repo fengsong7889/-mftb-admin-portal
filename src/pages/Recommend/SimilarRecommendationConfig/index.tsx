@@ -25,7 +25,7 @@ import { DecayTrial, RankTrial, SimilarityTrial } from '../TrafficAlgorithmConfi
 import type { TrafficAlgorithmValues } from '../TrafficAlgorithmConfig/config'
 import { RANK_FACTOR_OPTIONS, RANK_TIE_BREAK_OPTIONS, RANK_TIE_TO_FACTOR, deadTieBreaks } from '../TrafficAlgorithmConfig/config'
 import { TagDecayReference } from '../TagDecaySettings'
-import { TAG_DECAY_POLICY, useTagDecayPolicy } from '../TagDecaySettings/store'
+import { TAG_DECAY_POLICY, resolveTagDecayValues, useTagDecayPolicy } from '../TagDecaySettings/store'
 import '../TrafficAlgorithmConfig/index.css'
 import {
   BRAND_OPTIONS, CATEGORY_LEVEL_OPTIONS, INSERT_STYLE_OPTIONS, NUMBER_FIELDS, PROTOTYPE_DEFAULTS, REGION_SCOPE_OPTIONS, SIMILAR_ALGO_NAME, SIMILAR_PREVIEW_TYPE,
@@ -81,16 +81,18 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
   const disabled = readOnly || !canEdit || !loaded
   const sourceOptions = SOURCE_OPTIONS.filter(option => values.modes.includes(option.value))
   const { policy, loadState: policyLoadState } = useTagDecayPolicy()
+  // v3 已无全局层：原型试算按业务线取对应频道（团购到店→3，其余按美食外卖→1）。
+  const decay = resolveTagDecayValues(policy, values.business === 'groupBuy' ? 3 : 1)
   // 恢复原有试算字段映射；只传入配置，不把弹层内调整回写正式表单。
   const trialValues = useMemo<Partial<TrafficAlgorithmValues>>(() => ({
     similarityMetric: values.metric,
     userPreferenceMinScore: values.userMinimum, merchantPreferenceMinScore: values.merchantMinimum,
     rankPreset: values.rankPreset, rankFactors: values.factors, rankTieBreak: values.tieBreak,
-    merchantDecayDays: policy.values.merchantDecayDays, merchantDecayPoints: policy.values.merchantDecayPoints,
-    merchantTagIdleClearDays: policy.values.merchantTagIdleClearDays,
-    userDecayDays: policy.values.userDecayDays, userDecayPoints: policy.values.userDecayPoints,
-    userTagIdleClearDays: policy.values.userTagIdleClearDays,
-  }), [values.metric, values.userMinimum, values.merchantMinimum, values.rankPreset, values.factors, values.tieBreak, policy])
+    merchantDecayDays: decay.merchantDecayDays, merchantDecayPoints: decay.merchantDecayPoints,
+    merchantTagIdleClearDays: decay.merchantTagIdleClearDays,
+    userDecayDays: decay.userDecayDays, userDecayPoints: decay.userDecayPoints,
+    userTagIdleClearDays: decay.userTagIdleClearDays,
+  }), [values.metric, values.userMinimum, values.merchantMinimum, values.rankPreset, values.factors, values.tieBreak, decay])
 
   useEffect(() => {
     if (!algorithmId) return

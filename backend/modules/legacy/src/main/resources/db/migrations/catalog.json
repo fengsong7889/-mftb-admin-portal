@@ -3,6 +3,18 @@
   "comment": "运行时数据库迁移登记表：唯一登记在启动期被自动执行的迁移。backend/sql/ 下的历史脚本为参考文档，不在此表者不参与自动执行。执行阶段与顺序由 SchemaPhase 决定，同阶段内按 dependencies 排序。",
   "migrations": [
     {
+      "versionKey": "adpromo:tag-policy-v3.0",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adTagDecaySchema",
+      "status": "ACTIVE",
+      "dependencies": ["adpromo:tag-decay-policy-v1.0"],
+      "scriptFiles": ["370_ad_tag_policy_v3.sql"],
+      "author": "fengsong7889",
+      "comment": "用户拍定去掉全局预设层：对外解析接口本就必填 bizChannel、全局键无任何业务消费者，而隐式继承的爆炸半径远大于收益。v3 改为三个业务各存一套完整参数（八项衰变+三项加分+可空的 userOrderTagCapLimit）。AD_TAG_DECAY_V3_ENABLED 默认关闭：先部署兼容后端，旧实例退出后再开启。命名锁内原子替换版本CHECK至1/2/3（可从v1或v2直接升级，不要求先跑v2）；事务把旧结构的「全局+频道差量」按 effective 逐频道展平写入，递增 revision 并追加新历史，旧历史不改写。存储升到 v3 后依赖全局层的 /v1 /v2 读写接口一律 503 关闭，回退必须同时回滚当前行与后端。仅配置管理，不接真实画像引擎。"
+    },
+    {
       "versionKey": "adpromo:tag-policy-v2.0",
       "module": "adpromo",
       "phase": "MODULE_STRUCTURE",

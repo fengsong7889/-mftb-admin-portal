@@ -53,6 +53,7 @@ public class AdTagDecayPolicyServiceTest {
         when(operator.currentOperatorAccount()).thenReturn("test-operator");
         AdTagDecayPolicyService target = new AdTagDecayPolicyService(jdbc, operator);
         ReflectionTestUtils.setField(target, "v2Enabled", true);
+        ReflectionTestUtils.setField(target, "v3Enabled", true);
         ProxyFactory factory = new ProxyFactory(target);
         factory.setProxyTargetClass(true);
         factory.addAdvice(new TransactionInterceptor(new DataSourceTransactionManager(ds), new AnnotationTransactionAttributeSource()));
@@ -243,5 +244,111 @@ public class AdTagDecayPolicyServiceTest {
         jdbc.update("UPDATE biz_ad_tag_decay_policy SET config_json = '{}' WHERE id = 1");
         assertEquals(503, assertThrows(BusinessException.class, () -> service.current()).getCode());
         assertThrows(BusinessException.class, () -> service.effective(4));
+    }
+
+    private ObjectNode v3Values(int channel) {
+        return ((ObjectNode) AdTagDecayPolicy.v3Defaults().get("channelValues").get(Integer.toString(channel))).deepCopy();
+    }
+
+    private ObjectNode v3Scoring(int channel) {
+        return ((ObjectNode) AdTagDecayPolicy.v3Defaults().get("channelScoring").get(Integer.toString(channel))).deepCopy();
+    }
+
+    private ObjectNode v3Request(int revision, ObjectNode values, ObjectNode scoring) {
+        ObjectNode node = request(revision, values);
+        node.set("scoringValues", scoring);
+        return node;
+    }
+
+    @Test
+    void v3FlattensLegacyStorageAndClosesOldEndpointsButKeepsHistoryReadable() {
+        service.upgradeStorageToV2();
+        service.updateV2("3", v2Request(2, json.createObjectNode().put("userDecayDays", 45).putNull("userTagIdleClearDays"),
+                json.createObjectNode().put("userFavoriteMerchantTagPoints", 7)));
+        service.upgradeStorageToV3();
+        var current = service.currentV3();
+        assertEquals(3, current.schemaVersion());
+        assertEquals(4, current.revision());
+        assertEquals(45, current.channelValues().get("3").get("userDecayDays").asInt());
+        assertTrue(current.channelValues().get("3").get("userTagIdleClearDays").isNull());
+        assertEquals(14, current.channelValues().get("1").get("userDecayDays").asInt());
+        assertEquals(7, current.channelScoring().get("3").get("userFavoriteMerchantTagPoints").asInt());
+        assertTrue(current.channelScoring().get("1").get(AdTagDecayPolicy.ORDER_TAG_CAP_KEY).isNull());
+        // 存储升到 v3 后，依赖全局层的旧接口一律关闭；历史仍保留原始 v1/v2 快照
+        assertEquals(503, assertThrows(BusinessException.class, service::current).getCode());
+        assertEquals(503, assertThrows(BusinessException.class, service::currentV2).getCode());
+        assertEquals(503, assertThrows(BusinessException.class, () -> service.effective(3)).getCode());
+        assertEquals(503, assertThrows(BusinessException.class, service::revisions).getCode());
+        assertEquals(4, service.revisionsV3().size());
+        assertEquals(1, service.revisionsV3().get(3).revision());
+        assertEquals(14, service.revisionsV3().get(3).channelValues().get("3").get("userDecayDays").asInt());
+        service.upgradeStorageToV3();
+        assertEquals(4, service.currentV3().revision());
+    }
+
+    @Test
+    void v3SavesOneBusinessCompletelyAndRejectsGlobalPartialAndStaleWrites() {
+        service.upgradeStorageToV3();
+        var values = v3Values(2).put("userDecayDays", 45).putNull("userTagIdleClearDays");
+        var scoring = v3Scoring(2).put("userOrderTagCapLimit", 5);
+        var saved = service.updateV3("2", v3Request(2, values, scoring));
+        assertEquals(3, saved.revision());
+        assertEquals(5, service.effectiveV3(2).scoringValues().get(AdTagDecayPolicy.ORDER_TAG_CAP_KEY).asInt());
+        assertTrue(service.effectiveV3(1).scoringValues().get(AdTagDecayPolicy.ORDER_TAG_CAP_KEY).isNull());
+        // 关闭上限＝写回 null，不是 0
+        var cleared = service.updateV3("2", v3Request(3, v3Values(2), v3Scoring(2)));
+        assertEquals(4, cleared.revision());
+        assertTrue(cleared.channelScoring().get("2").get(AdTagDecayPolicy.ORDER_TAG_CAP_KEY).isNull());
+        assertEquals(14, cleared.channelValues().get("2").get("userDecayDays").asInt());
+        assertEquals(14, service.effectiveV3(2).values().get("userDecayDays").asInt());
+        assertEquals(422, assertThrows(BusinessException.class, () -> service.updateV3("global", v3Request(4, v3Values(1), v3Scoring(1)))).getCode());
+        assertEquals(422, assertThrows(BusinessException.class, () -> service.updateV3("1", v3Request(4, json.createObjectNode().put("userDecayDays", 21), v3Scoring(1)))).getCode());
+        assertEquals(422, assertThrows(BusinessException.class, () -> service.updateV3("1", v3Request(4, v3Values(1), v3Scoring(1).put("userOrderTagCapLimit", 0)))).getCode());
+        assertEquals(409, assertThrows(BusinessException.class, () -> service.updateV3("1", v3Request(1, v3Values(1), v3Scoring(1)))).getCode());
+        assertEquals(4, service.currentV3().revision());
+    }
+
+    @Test
+    void v3IsFailClosedUntilEnabledAndMigrated() {
+        var disabled = new AdTagDecayPolicyService(jdbc, operator);
+        assertEquals(503, assertThrows(BusinessException.class, disabled::currentV3).getCode());
+        assertEquals(503, assertThrows(BusinessException.class, disabled::upgradeStorageToV3).getCode());
+        assertEquals(503, assertThrows(BusinessException.class, service::currentV3).getCode());
+        // 未跑过 v2 也能从 v1 直接展平
+        service.upgradeStorageToV3();
+        assertEquals(3, service.currentV3().schemaVersion());
+        assertEquals(14, service.currentV3().channelValues().get("1").get("userDecayDays").asInt());
+    }
+
+    @Test
+    void v3AuditFailureRollsBackBothGroupsAndKeepsLegacyRowIntact() {
+        service.upgradeStorageToV3();
+        var before = service.currentV3();
+        jdbc.execute("ALTER TABLE biz_ad_tag_decay_revision ADD CONSTRAINT reject_v3 CHECK (revision <= 2)");
+        assertThrows(RuntimeException.class, () -> service.updateV3("1",
+                v3Request(2, v3Values(1).put("userDecayDays", 33), v3Scoring(1).put("userOrderTagCapLimit", 4))));
+        assertEquals(before, service.currentV3());
+        assertEquals(2, service.revisionsV3().size());
+    }
+
+    @Test
+    void v3ConcurrentSavesHaveExactlyOneWinner() throws Exception {
+        service.upgradeStorageToV3();
+        var executor = Executors.newFixedThreadPool(2);
+        var start = new CountDownLatch(1);
+        try {
+            var task = (java.util.concurrent.Callable<Integer>) () -> {
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                try { service.updateV3("1", v3Request(2, v3Values(1).put("userDecayDays", 30), v3Scoring(1))); return 200; }
+                catch (BusinessException error) { return error.getCode(); }
+            };
+            var first = executor.submit(task);
+            var second = executor.submit(task);
+            start.countDown();
+            var outcomes = java.util.List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+            assertEquals(1, outcomes.stream().filter(code -> code == 200).count());
+            assertEquals(1, outcomes.stream().filter(code -> code == 409).count());
+            assertEquals(3, service.currentV3().revision());
+        } finally { executor.shutdownNow(); }
     }
 }

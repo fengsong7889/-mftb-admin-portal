@@ -27,6 +27,17 @@
 .tag-scoring-toolbar .ant-tag,
 .tag-decay-module-actions .ant-tag { margin-inline-end: 0; }
 
+/* 同订单同标签加分上限：整块独占一行，开关与上限值同行，说明文字下沉。 */
+.tag-scoring-cap { grid-column: 1 / -1; }
+.tag-scoring-cap__row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+/* 名称整行不换行：宽度按内容撑开（不短于 132px，与上方参数标签右对齐基准一致）。 */
+.tag-scoring-cap__label { flex: 0 0 auto; min-width: 132px; text-align: right; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+/* 上限输入框沿用本页参数控件标准宽度（148px），不随整行拉伸。 */
+.tag-decay-fields .tag-scoring-cap__row .ant-input-number,
+.tag-decay-fields .tag-scoring-cap__row .ant-input-number-affix-wrapper { flex: 0 0 148px; width: 148px; }
+.tag-scoring-cap__hint { margin: 8px 0 0; color: var(--text-3); font-size: 12px; line-height: 1.8; }
+.tag-scoring-cap__note { margin: 4px 0 0; color: var(--text-3); font-size: 12px; line-height: 1.8; }
+
 .tag-scoring-example {
   margin-top: 14px;
   padding: 12px 14px;
@@ -114,22 +125,8 @@
 }
 
 .tag-decay-settings .tag-decay-scopes .ant-tabs-nav { margin-bottom: 14px; }
-.tag-decay-scopes__badge {
-  margin-left: 8px;
-  font-size: 11px;
-  color: var(--text-3);
-}
 
-.tag-decay-scope-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.tag-decay-scope-summary strong { color: var(--text-1); font-size: 14px; }
-
+/* Tab 行右侧的计数与恢复默认入口（原作用域汇总行上移后的保留部分）。 */
 .tag-decay-scope-summary__actions {
   display: flex;
   align-items: center;
@@ -156,11 +153,6 @@
   border: 1px solid var(--border-2);
   border-radius: 8px;
   background: var(--surface-3);
-}
-
-.tag-decay-param--override {
-  border-color: var(--brand-border);
-  background: var(--brand-soft);
 }
 
 .tag-decay-param__input {

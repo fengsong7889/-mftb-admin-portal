@@ -29,6 +29,8 @@ public class AdTagDecayPolicyService {
     private final OperatorResolver operator;
     @Value("${ad.tag-decay.v2-enabled:${AD_TAG_DECAY_V2_ENABLED:false}}")
     private boolean v2Enabled;
+    @Value("${ad.tag-decay.v3-enabled:${AD_TAG_DECAY_V3_ENABLED:false}}")
+    private boolean v3Enabled;
 
     public record Snapshot(int schemaVersion, int revision, JsonNode values, JsonNode channelOverrides,
                            String updatedBy, String updatedAt) { }
@@ -38,6 +40,10 @@ public class AdTagDecayPolicyService {
                              JsonNode scoringValues, JsonNode channelScoringOverrides, String updatedBy, String updatedAt) { }
     public record EffectiveV2(int schemaVersion, int revision, int bizChannel, JsonNode values, JsonNode sources,
                               JsonNode scoringValues, JsonNode scoringSources) { }
+    /** v3 快照：三个业务各自完整，不再有全局默认与差量覆盖，因此也不返回逐字段来源。 */
+    public record SnapshotV3(int schemaVersion, int revision, JsonNode channelValues, JsonNode channelScoring,
+                             String updatedBy, String updatedAt) { }
+    public record EffectiveV3(int schemaVersion, int revision, int bizChannel, JsonNode values, JsonNode scoringValues) { }
     private record Stored(int schemaVersion, int revision, ObjectNode config, String updatedBy, String updatedAt) { }
 
     private static final RowMapper<Stored> ROW = (rs, index) -> {
@@ -54,7 +60,9 @@ public class AdTagDecayPolicyService {
 
     @Transactional(readOnly = true)
     public Snapshot current() {
-        return legacy(requireCurrent(false));
+        Stored stored = requireCurrent(false);
+        requireLegacyStorage(stored);
+        return legacy(stored);
     }
 
     @Transactional(readOnly = true)
@@ -77,17 +85,77 @@ public class AdTagDecayPolicyService {
         return full(updateStored(scope, request, true));
     }
 
+    @Transactional(readOnly = true)
+    public SnapshotV3 currentV3() {
+        requireV3Enabled();
+        Stored stored = requireCurrent(false);
+        requireV3Storage(stored);
+        return fullV3(stored);
+    }
+
+    /** 单业务保存：只改本业务的八项衰变与四项加分，不触及其它业务。 */
+    @Transactional(rollbackFor = Exception.class)
+    public SnapshotV3 updateV3(String scope, JsonNode request) {
+        requireV3Enabled();
+        AdTagDecayPolicy.channelCode(scope);
+        int expected = AdTagDecayPolicy.expectedRevision(request, true);
+        AdTagDecayPolicy.validateValues(request.get("values"), true);
+        AdTagDecayPolicy.validateScoringV3(request.get("scoringValues"));
+        String actor = currentActor();
+        Stored before = requireCurrent(true);
+        requireV3Storage(before);
+        if (before.revision() != expected) throw new BusinessException(409, "規則已更新，請檢查更新後再保存");
+        ObjectNode next = AdTagDecayPolicy.updateV3(before.config(), scope, request.get("values"), request.get("scoringValues"));
+        // 无变化不增加审计版本；过期请求即便值相同仍拒绝，避免隐藏并发修改。
+        if (next.equals(before.config())) return fullV3(before);
+        return fullV3(writeSnapshot(before, next, AdTagDecayPolicy.SCHEMA_VERSION_V3, actor, AdTagDecayPolicy.channelCode(scope)));
+    }
+
+    /** 只提供本业务的完整参数快照，不宣称外部画像引擎已消费它。 */
+    @Transactional(readOnly = true)
+    public EffectiveV3 effectiveV3(int channel) {
+        requireV3Enabled();
+        if (!AdTagDecayPolicy.CHANNELS.contains(Integer.toString(channel))) throw AdTagDecayPolicy.invalid();
+        Stored snapshot = requireCurrent(false);
+        requireV3Storage(snapshot);
+        return new EffectiveV3(AdTagDecayPolicy.SCHEMA_VERSION_V3, snapshot.revision(), channel,
+                AdTagDecayPolicy.channelValues(snapshot.config(), channel), AdTagDecayPolicy.channelScoring(snapshot.config(), channel));
+    }
+
+    /** 有界历史读取用于审计与人工恢复；v1/v2 旧快照按展平后的 v3 视图呈现，原记录不改写。 */
+    @Transactional(readOnly = true)
+    public List<SnapshotV3> revisionsV3() {
+        requireV3Enabled();
+        requireV3Storage(requireCurrent(false));
+        return history().stream().map(this::fullV3).toList();
+    }
+
+    /** 显式启用才升级，避免兼容发布的首个实例让仍在运行的旧实例读不了数据。 */
+    @Transactional(rollbackFor = Exception.class)
+    public void upgradeStorageToV3() {
+        requireV3Enabled();
+        Stored before = requireCurrent(true);
+        if (before.schemaVersion() == AdTagDecayPolicy.SCHEMA_VERSION_V3) return;
+        writeSnapshot(before, AdTagDecayPolicy.upgradeToV3(before.config()), AdTagDecayPolicy.SCHEMA_VERSION_V3, "system", 0);
+    }
+
+    private String currentActor() {
+        String actor = operator.currentOperatorAccount();
+        if (actor == null || actor.isBlank() || actor.length() > 64 || "anonymousUser".equals(actor)) {
+            throw new BusinessException(401, "請先登入");
+        }
+        return actor;
+    }
+
     private Stored updateStored(String scope, JsonNode request, boolean v2) {
         int code = AdTagDecayPolicy.scopeCode(scope);
         int expected = AdTagDecayPolicy.expectedRevision(request, v2);
         AdTagDecayPolicy.validateValues(request.get("values"), code == 0);
         if (v2) AdTagDecayPolicy.validateScoringValues(request.get("scoringValues"), code == 0);
-        String actor = operator.currentOperatorAccount();
-        if (actor == null || actor.isBlank() || actor.length() > 64 || "anonymousUser".equals(actor)) {
-            throw new BusinessException(401, "請先登入");
-        }
+        String actor = currentActor();
         Stored before = requireCurrent(true);
         if (v2) requireV2Storage(before);
+        else requireLegacyStorage(before);
         if (before.revision() != expected) throw new BusinessException(409, "規則已更新，請檢查更新後再保存");
         ObjectNode next = v2
                 ? AdTagDecayPolicy.updateV2(before.config(), scope, request.get("values"), request.get("scoringValues"))
@@ -113,6 +181,7 @@ public class AdTagDecayPolicyService {
     public Effective effective(int channel) {
         if (!AdTagDecayPolicy.CHANNELS.contains(Integer.toString(channel))) throw AdTagDecayPolicy.invalid();
         Stored snapshot = requireCurrent(false);
+        requireLegacyStorage(snapshot);
         return new Effective(AdTagDecayPolicy.SCHEMA_VERSION, snapshot.revision(), channel,
                 AdTagDecayPolicy.effective(snapshot.config(), channel), sources(snapshot.config(), "channelOverrides", channel, false));
     }
@@ -140,6 +209,7 @@ public class AdTagDecayPolicyService {
     /** 有界历史读取用于审计与人工恢复，不提供改写历史的入口。 */
     @Transactional(readOnly = true)
     public List<Snapshot> revisions() {
+        requireLegacyStorage(requireCurrent(false));
         return history().stream().map(this::legacy).toList();
     }
 
@@ -175,6 +245,14 @@ public class AdTagDecayPolicyService {
                 config.get("scoringValues"), config.get("channelScoringOverrides"), stored.updatedBy(), stored.updatedAt());
     }
 
+    private SnapshotV3 fullV3(Stored stored) {
+        ObjectNode config = stored.schemaVersion() == AdTagDecayPolicy.SCHEMA_VERSION_V3
+                ? AdTagDecayPolicy.validateV3(stored.config())
+                : AdTagDecayPolicy.upgradeToV3(stored.config());
+        return new SnapshotV3(AdTagDecayPolicy.SCHEMA_VERSION_V3, stored.revision(), config.get("channelValues"),
+                config.get("channelScoring"), stored.updatedBy(), stored.updatedAt());
+    }
+
     private ObjectNode sources(ObjectNode config, String overridesKey, int channel, boolean scoring) {
         ObjectNode sources = config.objectNode();
         JsonNode overrides = config.path(overridesKey).path(Integer.toString(channel));
@@ -190,5 +268,20 @@ public class AdTagDecayPolicyService {
     private void requireV2Storage(Stored stored) {
         if (stored.schemaVersion() != AdTagDecayPolicy.SCHEMA_VERSION_V2)
             throw new BusinessException(503, "標籤策略 v2 遷移尚未完成，請聯絡管理員");
+    }
+
+    private void requireV3Enabled() {
+        if (!v3Enabled) throw new BusinessException(503, "標籤策略 v3 尚未啟用，請聯絡管理員");
+    }
+
+    private void requireV3Storage(Stored stored) {
+        if (stored.schemaVersion() != AdTagDecayPolicy.SCHEMA_VERSION_V3)
+            throw new BusinessException(503, "標籤策略 v3 遷移尚未完成，請聯絡管理員");
+    }
+
+    /** 存储升到 v3 后，依赖全局层的老接口一律拒绝，不让旧调用方误读展平前的语义。 */
+    private void requireLegacyStorage(Stored stored) {
+        if (stored.schemaVersion() == AdTagDecayPolicy.SCHEMA_VERSION_V3)
+            throw new BusinessException(503, "標籤策略已升級至 v3，請改用 /v3 介面");
     }
 }

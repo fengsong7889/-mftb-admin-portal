@@ -16,12 +16,17 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
-/** 标签策略唯一协议：缺键继承、显式 null 关闭闲置清理；不读取算法私有衰变参数。 */
+/** 标签策略唯一协议：v3 起三个业务各自持有完整参数；v1/v2 的全局加继承结构仅供迁移与历史读取。 */
 public final class AdTagDecayPolicy {
     public static final int SCHEMA_VERSION = 1;
     public static final int SCHEMA_VERSION_V2 = 2;
+    public static final int SCHEMA_VERSION_V3 = 3;
     public static final Map<String, Integer> SCORING_DEFAULTS = Map.of(
             "merchantOrderItemPoints", 1, "userOrderProductPoints", 1, "userFavoriteMerchantTagPoints", 1);
+    /** 用户侧「同订单商品同标签加分上限」键：null 表示不启用上限，沿用闲置清理的显式 null 口径。 */
+    public static final String ORDER_TAG_CAP_KEY = "userOrderTagCapLimit";
+    public static final Set<String> SCORING_V3_KEYS = Set.of(
+            "merchantOrderItemPoints", "userOrderProductPoints", "userFavoriteMerchantTagPoints", ORDER_TAG_CAP_KEY);
     public static final Set<String> CHANNELS = Set.of("1", "2", "3");
     public static final Map<String, Integer> DEFAULTS;
     private static final ObjectMapper JSON = new ObjectMapper()
@@ -87,6 +92,16 @@ public final class AdTagDecayPolicy {
 
     /** 列版本与 JSON 结构必须一致，不能把损坏的 v2 当作旧版本补默认值。 */
     public static ObjectNode parseStored(String text, int schemaVersion) {
+        if (schemaVersion == SCHEMA_VERSION_V3) {
+            try {
+                if (text == null || text.length() > 16384) throw invalid();
+                return validateV3(JSON.readTree(text));
+            } catch (BusinessException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                throw invalid();
+            }
+        }
         ObjectNode root = parse(text);
         if ((schemaVersion != SCHEMA_VERSION && schemaVersion != SCHEMA_VERSION_V2)
                 || root.has("scoringValues") != (schemaVersion == SCHEMA_VERSION_V2)) throw invalid();
@@ -188,5 +203,98 @@ public final class AdTagDecayPolicy {
 
     public static BusinessException invalid() {
         return new BusinessException(422, "標籤衰變策略格式或取值無效");
+    }
+
+    /** v3 默认文档：三个业务各一套完整参数，不再存在全局层。 */
+    public static ObjectNode v3Defaults() {
+        ObjectNode root = JSON.createObjectNode();
+        ObjectNode values = JSON.createObjectNode();
+        ObjectNode scoring = JSON.createObjectNode();
+        for (String channel : CHANNELS) {
+            values.set(channel, JSON.valueToTree(DEFAULTS));
+            scoring.set(channel, scoringV3Defaults());
+        }
+        root.set("channelValues", values);
+        root.set("channelScoring", scoring);
+        return root;
+    }
+
+    /** 上限默认关闭（显式 null），保证迁移后行为与改造前一致。 */
+    public static ObjectNode scoringV3Defaults() {
+        ObjectNode scoring = JSON.valueToTree(SCORING_DEFAULTS);
+        scoring.putNull(ORDER_TAG_CAP_KEY);
+        return scoring;
+    }
+
+    /** v3 只接受业务频道 1/2/3；全局作用域已随去全局层废弃。 */
+    public static int channelCode(String scope) {
+        if (!CHANNELS.contains(scope == null ? "" : scope)) throw invalid();
+        return Integer.parseInt(scope);
+    }
+
+    /** v3 要求三个业务齐备且各自完整，缺任何一频道都会拒绝，不提供隐式兜底。 */
+    public static ObjectNode validateV3(JsonNode root) {
+        exactKeys(root, Set.of("channelValues", "channelScoring"), true);
+        JsonNode values = root.get("channelValues");
+        exactKeys(values, CHANNELS, true);
+        values.fields().forEachRemaining(entry -> validateValues(entry.getValue(), true));
+        JsonNode scoring = root.get("channelScoring");
+        exactKeys(scoring, CHANNELS, true);
+        scoring.fields().forEachRemaining(entry -> validateScoringV3(entry.getValue()));
+        return ((ObjectNode) root).deepCopy();
+    }
+
+    /** 四项必须齐全：三项加分 1–100；上限为 1–100 整数或显式 null（关闭）。 */
+    public static void validateScoringV3(JsonNode values) {
+        exactKeys(values, SCORING_V3_KEYS, true);
+        values.fields().forEachRemaining(entry -> {
+            JsonNode value = entry.getValue();
+            if (value.isNull()) {
+                if (!ORDER_TAG_CAP_KEY.equals(entry.getKey())) throw invalid();
+                return;
+            }
+            if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 1 || value.intValue() > 100) throw invalid();
+        });
+    }
+
+    /** 把 v1/v2 的「全局 + 频道差量」展平成 v3 的每频道完整值；历史原快照不被改写。 */
+    public static ObjectNode upgradeToV3(JsonNode legacy) {
+        ObjectNode checked = validate(legacy);
+        ObjectNode values = JSON.createObjectNode();
+        ObjectNode scoring = JSON.createObjectNode();
+        for (String channel : CHANNELS) {
+            int code = Integer.parseInt(channel);
+            values.set(channel, effective(checked, code));
+            ObjectNode merged = effectiveScoring(checked, code);
+            merged.putNull(ORDER_TAG_CAP_KEY);
+            scoring.set(channel, merged);
+        }
+        ObjectNode next = JSON.createObjectNode();
+        next.set("channelValues", values);
+        next.set("channelScoring", scoring);
+        return next;
+    }
+
+    /** 单业务原子保存：一次提交本业务完整八项衰变与四项加分。 */
+    public static ObjectNode updateV3(ObjectNode current, String scope, JsonNode values, JsonNode scoring) {
+        channelCode(scope);
+        validateValues(values, true);
+        validateScoringV3(scoring);
+        ObjectNode next = validateV3(current);
+        ((ObjectNode) next.get("channelValues")).set(scope, values.deepCopy());
+        ((ObjectNode) next.get("channelScoring")).set(scope, scoring.deepCopy());
+        return next;
+    }
+
+    public static JsonNode channelValues(ObjectNode root, int channel) {
+        String key = Integer.toString(channel);
+        if (!CHANNELS.contains(key)) throw invalid();
+        return validateV3(root).get("channelValues").get(key).deepCopy();
+    }
+
+    public static JsonNode channelScoring(ObjectNode root, int channel) {
+        String key = Integer.toString(channel);
+        if (!CHANNELS.contains(key)) throw invalid();
+        return validateV3(root).get("channelScoring").get(key).deepCopy();
     }
 }

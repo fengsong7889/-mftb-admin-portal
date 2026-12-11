@@ -33,8 +33,11 @@ public class AdTagDecaySchema implements CommandLineRunner, SchemaContractProvid
     public static final String SCRIPT = "366_ad_tag_decay_policy.sql";
     public static final String V2_VERSION = "adpromo:tag-policy-v2.0";
     public static final String V2_SCRIPT = "367_ad_tag_policy_v2.sql";
+    public static final String V3_VERSION = "adpromo:tag-policy-v3.0";
+    public static final String V3_SCRIPT = "370_ad_tag_policy_v3.sql";
     private static final String V1_CHECK = "schema_version=1andrevision>=1";
     private static final String V2_CHECK = "schema_versionin1,2andrevision>=1";
+    private static final String V3_CHECK = "schema_versionin1,2,3andrevision>=1";
     private static final Pattern TABLE = Pattern.compile("CREATE TABLE IF NOT EXISTS ([a-z_]+)");
     private static final Pattern COLUMN = Pattern.compile("(?m)^    ([a-z_]+)\\s+(?:TINYINT|INT|JSON|DATETIME|VARCHAR)");
     private static final Pattern CONSTRAINT = Pattern.compile("CONSTRAINT ([a-z_]+)");
@@ -44,6 +47,8 @@ public class AdTagDecaySchema implements CommandLineRunner, SchemaContractProvid
     private final AdTagDecayPolicyService policyService;
     @Value("${ad.tag-decay.v2-enabled:${AD_TAG_DECAY_V2_ENABLED:false}}")
     private boolean v2Enabled;
+    @Value("${ad.tag-decay.v3-enabled:${AD_TAG_DECAY_V3_ENABLED:false}}")
+    private boolean v3Enabled;
 
     @Override
     public List<ContractSpec> contracts() {
@@ -70,7 +75,11 @@ public class AdTagDecaySchema implements CommandLineRunner, SchemaContractProvid
             tracker.applyOnce(VERSION, this::migrate, this::verify);
             // 历史留痕和约束也属于就绪条件，不能只在首次迁移时检查。
             verify();
-            if (v2Enabled) {
+            // v3 从 v1 或 v2 都能直接展平，启用时不再叠加跑 v2 校验，避免升级后恒 503。
+            if (v3Enabled) {
+                tracker.applyOnce(V3_VERSION, this::migrateV3, this::verifyV3);
+                verifyV3();
+            } else if (v2Enabled) {
                 tracker.applyOnce(V2_VERSION, this::migrateV2, this::verifyV2);
                 verifyV2();
             }
@@ -94,18 +103,28 @@ public class AdTagDecaySchema implements CommandLineRunner, SchemaContractProvid
         log.info("开始升级标签策略 v2");
         List<String> ddl = MeetingMinutesSchema.statements(V2_SCRIPT);
         if (ddl.size() != 2) throw new IllegalStateException("标签策略 v2 DDL 不完整");
-        replaceVersionCheck("biz_ad_tag_decay_policy", "ck_ad_decay_version", ddl.get(0));
-        replaceVersionCheck("biz_ad_tag_decay_revision", "ck_ad_decay_revision", ddl.get(1));
+        replaceVersionCheck("biz_ad_tag_decay_policy", "ck_ad_decay_version", ddl.get(0), Set.of(V1_CHECK), V2_CHECK);
+        replaceVersionCheck("biz_ad_tag_decay_revision", "ck_ad_decay_revision", ddl.get(1), Set.of(V1_CHECK), V2_CHECK);
         policyService.upgradeStorageToV2();
     }
 
-    private void replaceVersionCheck(String table, String constraint, String ddl) {
+    /** v3 不要求先跑 v2：只接受 v1/v2 两种约前态，其余漂移一律拒绝。 */
+    void migrateV3() {
+        log.info("开始升级标签策略 v3");
+        List<String> ddl = MeetingMinutesSchema.statements(V3_SCRIPT);
+        if (ddl.size() != 2) throw new IllegalStateException("标签策略 v3 DDL 不完整");
+        replaceVersionCheck("biz_ad_tag_decay_policy", "ck_ad_decay_version", ddl.get(0), Set.of(V1_CHECK, V2_CHECK), V3_CHECK);
+        replaceVersionCheck("biz_ad_tag_decay_revision", "ck_ad_decay_revision", ddl.get(1), Set.of(V1_CHECK, V2_CHECK), V3_CHECK);
+        policyService.upgradeStorageToV3();
+    }
+
+    /** DDL 只能来自已登记的 classpath 脚本；一个 ALTER 同时移除旧 CHECK 并加回新 CHECK。 */
+    private void replaceVersionCheck(String table, String constraint, String ddl, Set<String> acceptedBefore, String target) {
         String current = versionCheck(table, constraint);
-        if (V2_CHECK.equals(current)) return;
-        if (!V1_CHECK.equals(current)) throw new IllegalStateException("标签策略版本约束存在非预期漂移");
-        // DDL 只能来自已登记的 classpath 脚本；一个 ALTER 同时移除旧 CHECK 并加回新 CHECK。
+        if (target.equals(current)) return;
+        if (!acceptedBefore.contains(current)) throw new IllegalStateException("标签策略版本约束存在非预期漂移");
         jdbc.execute(ddl);
-        if (!V2_CHECK.equals(versionCheck(table, constraint))) throw new IllegalStateException("标签策略版本约束升级失败");
+        if (!target.equals(versionCheck(table, constraint))) throw new IllegalStateException("标签策略版本约束升级失败");
     }
 
     private String versionCheck(String table, String constraint) {
@@ -123,6 +142,15 @@ public class AdTagDecaySchema implements CommandLineRunner, SchemaContractProvid
             throw new IllegalStateException("标签策略 v2 版本约束未就绪");
         Integer version = jdbc.queryForObject("SELECT schema_version FROM biz_ad_tag_decay_policy WHERE id = 1", Integer.class);
         if (version == null || version != AdTagDecayPolicy.SCHEMA_VERSION_V2) throw new IllegalStateException("标签策略 v2 数据未就绪");
+        verify();
+    }
+
+    void verifyV3() {
+        if (!V3_CHECK.equals(versionCheck("biz_ad_tag_decay_policy", "ck_ad_decay_version"))
+                || !V3_CHECK.equals(versionCheck("biz_ad_tag_decay_revision", "ck_ad_decay_revision")))
+            throw new IllegalStateException("标签策略 v3 版本约束未就绪");
+        Integer version = jdbc.queryForObject("SELECT schema_version FROM biz_ad_tag_decay_policy WHERE id = 1", Integer.class);
+        if (version == null || version != AdTagDecayPolicy.SCHEMA_VERSION_V3) throw new IllegalStateException("标签策略 v3 数据未就绪");
         verify();
     }
 

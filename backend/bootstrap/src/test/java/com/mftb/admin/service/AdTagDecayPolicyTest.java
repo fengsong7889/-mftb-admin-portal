@@ -123,4 +123,65 @@ class AdTagDecayPolicyTest {
         ((ObjectNode) root.get("channelOverrides")).set("4", json.createObjectNode());
         assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validate(root));
     }
+
+    @Test
+    void v3GivesEveryBusinessACompleteIndependentSetAndRejectsGlobalScope() {
+        var root = AdTagDecayPolicy.v3Defaults();
+        assertEquals(3, root.get("channelValues").size());
+        assertEquals(8, root.get("channelValues").get("1").size());
+        assertEquals(4, root.get("channelScoring").get("1").size());
+        assertTrue(root.at("/channelScoring/2/" + AdTagDecayPolicy.ORDER_TAG_CAP_KEY).isNull());
+        assertEquals(7, AdTagDecayPolicy.channelValues(root, 3).get("merchantDecayDays").asInt());
+        for (int channel : new int[]{0, 4}) assertThrows(BusinessException.class, () -> AdTagDecayPolicy.channelValues(root, channel));
+        for (String scope : new String[]{"global", "", "01", "4", "home"}) assertThrows(BusinessException.class, () -> AdTagDecayPolicy.channelCode(scope));
+    }
+
+    @Test
+    void v3UpdateOnlyTouchesTheSavedBusinessAndRequiresCompleteGroups() {
+        var base = AdTagDecayPolicy.v3Defaults();
+        var values = ((ObjectNode) base.get("channelValues").get("3")).deepCopy().put("userDecayDays", 45).putNull("userTagIdleClearDays");
+        var scoring = ((ObjectNode) base.get("channelScoring").get("3")).deepCopy().put("userOrderTagCapLimit", 5);
+        var next = AdTagDecayPolicy.updateV3(base, "3", values, scoring);
+        assertEquals(45, AdTagDecayPolicy.channelValues(next, 3).get("userDecayDays").asInt());
+        assertTrue(AdTagDecayPolicy.channelValues(next, 3).get("userTagIdleClearDays").isNull());
+        assertEquals(5, AdTagDecayPolicy.channelScoring(next, 3).get(AdTagDecayPolicy.ORDER_TAG_CAP_KEY).asInt());
+        assertEquals(14, AdTagDecayPolicy.channelValues(next, 1).get("userDecayDays").asInt());
+        assertTrue(AdTagDecayPolicy.channelScoring(next, 2).get(AdTagDecayPolicy.ORDER_TAG_CAP_KEY).isNull());
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.updateV3(base, "global", values, scoring));
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.updateV3(base, "3", json.createObjectNode().put("userDecayDays", 45), scoring));
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.updateV3(base, "3", values, json.createObjectNode().put("userOrderProductPoints", 1)));
+    }
+
+    @Test
+    void v3CapIsNullableButNeverZeroFraudulentOrMissing() {
+        AdTagDecayPolicy.validateScoringV3(AdTagDecayPolicy.scoringV3Defaults());
+        for (var value : new com.fasterxml.jackson.databind.JsonNode[]{json.valueToTree(0), json.valueToTree(101),
+                json.valueToTree(1.5), json.valueToTree("3"), json.valueToTree(true)}) {
+            var scoring = AdTagDecayPolicy.scoringV3Defaults().set(AdTagDecayPolicy.ORDER_TAG_CAP_KEY, value);
+            assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validateScoringV3(scoring));
+        }
+        var missing = AdTagDecayPolicy.scoringV3Defaults();
+        missing.remove(AdTagDecayPolicy.ORDER_TAG_CAP_KEY);
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validateScoringV3(missing));
+        var pointsNull = AdTagDecayPolicy.scoringV3Defaults();
+        pointsNull.putNull("userOrderProductPoints");
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validateScoringV3(pointsNull));
+    }
+
+    @Test
+    void v3FlattensLegacyInheritanceWithoutLeakingAcrossBusinesses() {
+        var legacy = AdTagDecayPolicy.updateV2(AdTagDecayPolicy.upgrade(AdTagDecayPolicy.defaults()), "3",
+                json.createObjectNode().put("userDecayDays", 45).putNull("userTagIdleClearDays"),
+                json.createObjectNode().put("userFavoriteMerchantTagPoints", 7));
+        var flat = AdTagDecayPolicy.upgradeToV3(legacy);
+        assertEquals(45, AdTagDecayPolicy.channelValues(flat, 3).get("userDecayDays").asInt());
+        assertTrue(AdTagDecayPolicy.channelValues(flat, 3).get("userTagIdleClearDays").isNull());
+        assertEquals(14, AdTagDecayPolicy.channelValues(flat, 1).get("userDecayDays").asInt());
+        assertEquals(7, AdTagDecayPolicy.channelScoring(flat, 3).get("userFavoriteMerchantTagPoints").asInt());
+        assertTrue(AdTagDecayPolicy.channelScoring(flat, 1).get(AdTagDecayPolicy.ORDER_TAG_CAP_KEY).isNull());
+        assertEquals(flat, AdTagDecayPolicy.parseStored(flat.toString(), AdTagDecayPolicy.SCHEMA_VERSION_V3));
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.parseStored(flat.toString(), AdTagDecayPolicy.SCHEMA_VERSION_V2));
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.parseStored(AdTagDecayPolicy.defaults().toString(), AdTagDecayPolicy.SCHEMA_VERSION_V3));
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validateV3(AdTagDecayPolicy.defaults()));
+    }
 }

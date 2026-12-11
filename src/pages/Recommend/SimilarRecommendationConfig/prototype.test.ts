@@ -7,10 +7,10 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { PROTOTYPE_DEFAULTS, readSimilarParams, serializeSimilarParams, simulatePreview, validatePrototype, type PreviewBinding, type PrototypeValues } from './prototype'
-import { TAG_DECAY_POLICY, getTagDecayPolicy, loadTagDecayPolicy, saveTagDecayPolicy } from '../TagDecaySettings/store'
-import { fetchTagPolicyV2, updateTagPolicyV2 } from '@/api/tagDecay'
+import { TAG_DECAY_POLICY, getTagDecayPolicy, loadTagDecayPolicy, saveTagDecayScope } from '../TagDecaySettings/store'
+import { fetchTagPolicyV3, updateTagPolicyV3 } from '@/api/tagDecay'
 import { policyFixture } from '../TagDecaySettings/testFixtures'
-vi.mock('@/api/tagDecay', async original => ({ ...await original<typeof import('@/api/tagDecay')>(), fetchTagPolicyV2: vi.fn(), updateTagPolicyV2: vi.fn() }))
+vi.mock('@/api/tagDecay', async original => ({ ...await original<typeof import('@/api/tagDecay')>(), fetchTagPolicyV3: vi.fn(), updateTagPolicyV3: vi.fn() }))
 
 // store.ts 的校验/报错文案走 i18n 实例，而测试环境默认 lng=en，会把繁中真源翻成英文；
 // 这里按「真源=繁中」固定回落 defaultValue，使断言与 zh-TW 静态包一致。
@@ -121,19 +121,21 @@ describe('服务端参数契约', () => {
   })
 })
 
-describe('全局衰变单源', () => {
+describe('業務計分單源', () => {
   it('单源修改并拒绝旧版本覆盖，算法参数不携带衰变副本', async () => {
     const account = 'global-policy-test'
-    vi.mocked(fetchTagPolicyV2).mockResolvedValue(policyFixture())
+    vi.mocked(fetchTagPolicyV3).mockResolvedValue(policyFixture())
     await loadTagDecayPolicy(account)
     const policy = getTagDecayPolicy(account)
-    vi.mocked(updateTagPolicyV2).mockResolvedValue({ ...policyFixture(), revision: 2, values: { ...policy.values, merchantDecayDays: 12, userTagIdleClearDays: null } })
-    await saveTagDecayPolicy(account, { ...policy.values, merchantDecayDays: 12, userTagIdleClearDays: null }, policy.revision)
-    expect(getTagDecayPolicy(account).values.merchantDecayDays).toBe(12)
-    expect(getTagDecayPolicy(account).values.userTagIdleClearDays).toBeNull()
+    const nextValues = { ...policy.channelValues[1], merchantDecayDays: 12, userTagIdleClearDays: null }
+    vi.mocked(updateTagPolicyV3).mockResolvedValue({ ...policyFixture(), revision: 2,
+      channelValues: { ...policyFixture().channelValues, 1: nextValues } })
+    await saveTagDecayScope(account, 1, nextValues, policy.revision, policy.channelScoring[1])
+    expect(getTagDecayPolicy(account).channelValues[1].merchantDecayDays).toBe(12)
+    expect(getTagDecayPolicy(account).channelValues[1].userTagIdleClearDays).toBeNull()
     expect(serializeSimilarParams(values, 'delivery')).not.toHaveProperty('merchantDecayDays')
     expect(values.tagDecayPolicy).toBe(TAG_DECAY_POLICY)
-    await expect(saveTagDecayPolicy(account, { ...policy.values }, policy.revision)).rejects.toThrow('規則已更新')
-    await expect(saveTagDecayPolicy(account, { ...policy.values, userDecayDays: 0 }, policy.revision + 1)).rejects.toThrow()
+    await expect(saveTagDecayScope(account, 1, nextValues, policy.revision, policy.channelScoring[1])).rejects.toThrow('規則已更新')
+    await expect(saveTagDecayScope(account, 1, { ...nextValues, userDecayDays: 0 }, policy.revision + 1, policy.channelScoring[1])).rejects.toThrow()
   })
 })
