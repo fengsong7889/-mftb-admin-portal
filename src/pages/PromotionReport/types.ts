@@ -74,14 +74,14 @@ export enum ReportTimeSlot {
   BREAKFAST = 1,    // 早餐 07:00-10:00
   LUNCH = 2,        // 午餐 11:00-14:00
   DINNER = 3,       // 晚餐 17:00-20:00
-  NIGHT_SNACK = 4,  // 夜宵 20:00-23:00
+  NIGHT_SNACK = 4,  // 宵夜 20:00-23:00
 }
 
 export const REPORT_TIME_SLOT_LABEL: Record<ReportTimeSlot, string> = {
   [ReportTimeSlot.BREAKFAST]: '早餐 07:00-10:00',
   [ReportTimeSlot.LUNCH]: '午餐 11:00-14:00',
   [ReportTimeSlot.DINNER]: '晚餐 17:00-20:00',
-  [ReportTimeSlot.NIGHT_SNACK]: '夜宵 20:00-23:00',
+  [ReportTimeSlot.NIGHT_SNACK]: '宵夜 20:00-23:00',
 }
 
 /** 订单效果报表项 */

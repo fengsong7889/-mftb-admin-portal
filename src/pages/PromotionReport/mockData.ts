@@ -185,7 +185,7 @@ export const mockOrderReports: OrderReportItem[] = [
   {
     id: '8',
     orderNo: 'ORD20250628008',
-    promotionName: '流量廣告·夜宵專場',
+    promotionName: '流量廣告·宵夜專場',
     recommendType: ReportRecommendType.TRAFFIC_AD,
     app: ReportApp.MFOOD,
     channel: ReportChannel.FOOD_DELIVERY,
@@ -533,7 +533,7 @@ export const mockTimeSlotReports: TimeSlotReport[] = [
   },
   {
     timeSlot: ReportTimeSlot.NIGHT_SNACK,
-    timeSlotLabel: '夜宵 20:00-23:00',
+    timeSlotLabel: '宵夜 20:00-23:00',
     impressions: 67000,
     clicks: 6700,
     ctr: 10.0,
