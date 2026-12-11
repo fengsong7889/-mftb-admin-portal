@@ -67,6 +67,7 @@ export const RULE_CATALOG: { code: string; name: string; dimension: Dimension; s
   { code: 'STB_08', name: '訂單取消率', dimension: 'store', source: '外賣訂單統計', metric: '取消率1%；120筆外賣樣本（不含自取）', window: '2026-09-30 ～ 2026-10-30' },
   { code: 'STB_09', name: '活動加分', dimension: 'store', source: '真實活動/報名（待接）', metric: '進行中活動；按活動獨立累加', window: '活動有效期' },
   { code: 'PLT_01', name: '距離衰減', dimension: 'platform', source: '用戶點與門店點', metric: 'WGS84示例球面距離（公里）', window: '評估時刻' },
+  { code: 'PLT_PRICE', name: '全澳格價', dimension: 'platform', source: '算法庫分檔位配置與業務系統當前價格檔位', metric: '當前價格檔位與該檔配置分值', window: '評估時刻' },
   { code: 'PLT_03', name: '流量均衡', dimension: 'platform', source: '訂單統計與大區梯度', metric: '外賣＋自取；取消及退款不納入；未被排除', window: '2026-10-23 ～ 2026-10-30' },
 ]
 
@@ -198,6 +199,13 @@ function baseStore(index: number, brand: AppType): StoreResult {
     metric: '當前時段 12:00 → 午餐；該時段已配置加分', rawScore: 60, effectiveMax: 100,
     expression: '當前時段命中午餐檔 +60；命中一檔即停不累加，未配置的時段不加分',
   })
+  // 全澳格價：与主營時段同构——按算法库默认档位（至低 30 / 持平 10）演示，当前价格档位由业务系统比价后传入、命中一檔即停不累加。
+  const priceLevel = rules.find(r => r.ruleCode === 'PLT_PRICE')!
+  Object.assign(priceLevel, {
+    parts: [{ label: '至低（當前檔位）', score: 30, reference: '算法庫已配置：至低 30 分／持平 10 分；當前比價檔位為至低' }],
+    metric: '當前價格檔位 → 至低（全澳最低）；該檔已配置加分', rawScore: 30, effectiveMax: 100,
+    expression: '當前檔位命中至低檔 +30；命中一檔即停不累加，未配置的檔位不加分',
+  })
   // 店铺综合分：算法库按分数配档（DEFAULT_STAR_TIER_BANDS：5星+50/4.5+40/4+30/3.5+15/3+5，从高到低命中一档即停，低3星不加分）
   // 展示商家当前综合分、命中档位与对应得分；分数由业务系统实时传入，取最新传入值
   const shopRating = index === 11 ? 4.5 : 4.6
@@ -302,7 +310,7 @@ function baseStore(index: number, brand: AppType): StoreResult {
   let fixed = 0
   let coefficient = 0
   // 显式定分的活动/券类规则不再参与比例填充池，保证子项合计恒等于本项得分
-  const explicitFixed = new Set([coupon, fullReduction, freeShipping, newCustomer, favoriteCoupon, godCoupon, memberBonus, signboard, timeSlot, storeLabel, shopScore, ontime, autoAccept, mealTime, cancelRateRule, activityScore, balance])
+  const explicitFixed = new Set([coupon, fullReduction, freeShipping, newCustomer, favoriteCoupon, godCoupon, memberBonus, signboard, timeSlot, storeLabel, shopScore, ontime, autoAccept, mealTime, cancelRateRule, activityScore, balance, priceLevel])
   for (const r of rules.filter(rule => rule.ruleStatus === 'enabled')) {
     if (r === distance || explicitFixed.has(r) || r.matchStatus !== 'scored') fixed += r.rawScore ?? 0
     else coefficient += r.effectiveMax ?? 0

@@ -51,6 +51,7 @@ export function attachSampleEvidence(store: StoreResult, userPoint: Coordinate):
       // 时段推荐保留夹具显式子项（带订单号与投放起止），不再拆解覆盖
     }
     if (rule.ruleCode === 'STB_01') rule.inputs = [input('評估時刻', '2026-10-30 12:00:00（澳門）'), input('業務系統傳入的當前時段', '午餐'), input('該時段配置分值', usable ? 60 : 0, '分'), input('其餘時段', '早餐/下午茶/晚餐/宵夜未配置 → 不加分'), input('計分方式', '命中當前時段一檔即停不累加；時段歸屬由業務系統判定，本倉庫只配時段與分值')]
+    if (rule.ruleCode === 'PLT_PRICE') rule.inputs = [input('評估時刻', '2026-10-30 12:00:00（澳門）'), input('業務系統傳入的當前價格檔位', '至低'), input('該檔配置分值', usable ? 30 : 0, '分'), input('其餘檔位', '持平已配置 10 分；未配置檔位不加分'), input('計分方式', '命中當前價格檔位一檔即停不累加；檔位由業務系統比價後判定，本倉庫只配檔位與分值')]
     if (rule.ruleCode === 'STB_04') rule.inputs = [input('有效期內購買訂單', usable ? 1 : 0, '筆'), input('當前標籤', '金牌（演示）'), input('計分方式', '與金字招牌同口径：買標籤生成訂單，只抓取支付成功且已生效的有效期内訂單加分')]
     if (rule.ruleCode === 'STB_02') rule.inputs = [input('營業狀態', store.eligibility === 'ranked' || store.eligibility === 'pending' ? '營業中' : store.eligibilityReason), input('排序分組', store.rankingBucket)]
     if (rule.ruleCode === 'STB_03') {
