@@ -211,16 +211,24 @@ describe('投流参数契约', () => {
     expect(isTrafficFieldActive('similarRankScope', TRAFFIC_DEFAULTS)).toBe(false)
   })
 
-  it('时段优先默认开启，补齐仅两档投流商家且随开关联动，存量 none 归一', () => {
+  it('时段优先默认开启；补齐层可勾选排序、全时段固定，旧单值仅派生兼容', () => {
     expect(TRAFFIC_DEFAULTS.mealPeriodPriorityEnabled).toBe(true)
-    expect(TRAFFIC_DEFAULTS.mealPeriodFallback).toBe('adjacent')
-    expect(TRAFFIC_FIELDS.mealPeriodFallback.options?.map(o => o.value)).toEqual(['adjacent', 'any'])
-    expect(isTrafficFieldActive('mealPeriodFallback', TRAFFIC_DEFAULTS)).toBe(true)
-    expect(isTrafficFieldActive('mealPeriodFallback', { ...TRAFFIC_DEFAULTS, mealPeriodPriorityEnabled: false })).toBe(false)
-    expect(getTrafficFieldError('mealPeriodFallback', 'any', TRAFFIC_DEFAULTS)).toBeUndefined()
-    // 「不补齐」已下线：存量 none 读/写归一为相邻时段，且不再合法
-    expect(readTrafficParams({ mealPeriodFallback: 'none' }).mealPeriodFallback).toBe('adjacent')
-    expect(getTrafficFieldError('mealPeriodFallback', 'none', TRAFFIC_DEFAULTS)).toContain('请选择有效')
+    // 可配层默认辅营 → 相邻；全时段为固定层，不入数组
+    expect(TRAFFIC_DEFAULTS.mealPeriodFallbackLayers).toEqual(['secondary', 'adjacent'])
+    expect(TRAFFIC_FIELDS.mealPeriodFallbackLayers.options?.map(o => o.value)).toEqual(['secondary', 'adjacent'])
+    // 旧单值字段降为隐藏挂载的派生兼容值，永不激活
+    expect(isTrafficFieldActive('mealPeriodFallback', TRAFFIC_DEFAULTS)).toBe(false)
+    expect(isTrafficFieldActive('mealPeriodFallbackLayers', TRAFFIC_DEFAULTS)).toBe(true)
+    expect(isTrafficFieldActive('mealPeriodFallbackLayers', { ...TRAFFIC_DEFAULTS, mealPeriodPriorityEnabled: false })).toBe(false)
+    // 补齐层允许为空（空＝仅当前时段层＋全时段固定层），未知值不报错
+    expect(getTrafficFieldError('mealPeriodFallbackLayers', [], TRAFFIC_DEFAULTS)).toBeUndefined()
+    // 存量单值单向派生：adjacent → ['adjacent']；any／waterfall／none → 空（全时段固定存在）
+    expect(readTrafficParams({ mealPeriodFallback: 'adjacent' }).mealPeriodFallbackLayers).toEqual(['adjacent'])
+    expect(readTrafficParams({ mealPeriodFallback: 'any' }).mealPeriodFallbackLayers).toEqual([])
+    expect(readTrafficParams({ mealPeriodFallback: 'none' }).mealPeriodFallback).toBe('waterfall')
+    // 保存时旧单值只写派生兼容值，不反向覆盖真源
+    expect(serializeTrafficParams({ ...TRAFFIC_DEFAULTS, mealPeriodFallbackLayers: ['adjacent'] }).mealPeriodFallback).toBe('adjacent')
+    expect(serializeTrafficParams({ ...TRAFFIC_DEFAULTS, mealPeriodFallbackLayers: [] }).mealPeriodFallback).toBe('any')
   })
 
   it('区域召回仅两档，存量同行政区/同城保存归一为配送范围内', () => {

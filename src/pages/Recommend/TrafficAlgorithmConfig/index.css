@@ -818,3 +818,18 @@
 @media (max-width: 720px) {
   .decay-trial-grid { grid-template-columns: 1fr; }
 }
+
+/* 时段与候补：补齐层的勾选与排序行（当前时段固定首位、瀑布流兜底固定末尾）。 */
+.traffic-period-layers { display: flex; flex-direction: column; gap: 6px; }
+
+.traffic-period-layers__row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+.traffic-period-layers__index {
+  flex: none;
+  width: 20px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.traffic-period-layers__fixed { color: var(--text-2); }

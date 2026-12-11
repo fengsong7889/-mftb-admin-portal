@@ -1,13 +1,13 @@
 import { useEffect, useId, useMemo, type ReactNode } from 'react'
-import { Checkbox, Form, Input, InputNumber, Select, Switch, message, type FormInstance } from 'antd'
+import { Button, Checkbox, Form, Input, InputNumber, Select, Switch, message, type FormInstance } from 'antd'
 import { CheckCircleOutlined, EnvironmentOutlined, FireOutlined, LockOutlined, StarOutlined, WalletOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import MerchantStatusFields from '../AlgorithmForm/MerchantStatusFields'
 import HelpPopover, { type HelpSection } from '@/components/HelpPopover'
 import FormulaExamples, { FormulaTopicContent, SimilarityFormulaContent } from '../AlgorithmForm/FormulaExamples'
-import { CoverageTrial, SimilarityTrial, RankTrial, ClickRecTrial, QuasiEmptyTrial, ExplorationQuotaTrial } from './trialCalc'
+import { CoverageTrial, SimilarityTrial, RankTrial, ClickRecTrial, QuasiEmptyTrial, ExplorationQuotaTrial, ThresholdTrial, RecallPoolTrial, TruncationTrial } from './trialCalc'
 import { TagDecayReference } from '../TagDecaySettings'
-import { getTrafficFieldError, isTrafficFieldActive, RANK_CUSTOM_DEFAULT_FACTORS, RANK_TIE_BREAK_OPTIONS, RANK_TIE_TO_FACTOR, deadTieBreaks, rankField, TRAFFIC_FIELDS, trafficFieldKey, trafficOptionKey, trafficUnitKey, V1_DIMENSIONS, type RankPrefix, type TrafficAlgorithmValues, type TrafficFieldName } from './config'
+import { getTrafficFieldError, isTrafficFieldActive, MEAL_PERIOD_LAYER_OPTIONS, RANK_CUSTOM_DEFAULT_FACTORS, RANK_TIE_BREAK_OPTIONS, RANK_TIE_TO_FACTOR, deadTieBreaks, rankField, TRAFFIC_FIELDS, trafficFieldKey, trafficOptionKey, trafficUnitKey, V1_DIMENSIONS, type RankPrefix, type TrafficAlgorithmValues, type TrafficFieldName } from './config'
 import { DocFormulaBlock } from './TrafficMath'
 
 export interface TrafficSectionProps {
@@ -175,6 +175,10 @@ function TagTruncationExemption({ readOnly, values }: TrafficSectionProps) {
           />
         </Form.Item>
       </div>
+      {/* 公式与试算双入口：试算直接对比关闭/开启的向量，列出「开启多纳入」与「关闭舍弃」的标签。 */}
+      <FormulaExamples title="标签截断豁免" trial={<TruncationTrial values={values} />}>
+        <DocFormulaBlock specId="truncationExemption" />
+      </FormulaExamples>
     </ConfigPanel>
   )
 }
@@ -197,6 +201,9 @@ export function MatchingSection(props: TrafficSectionProps) {
         <ConfigPanel span={6} caption={t('recommend.trafficCfg.cap.c1', { defaultValue: '偏好门槛' })}>
           <Fields compact {...props} names={['userPreferenceMinScore', 'merchantPreferenceMinScore']} />
           <p className="traffic-config__hint">商家聚合全体买家订单，用户仅本人订单，门槛需分别配置。</p>
+          <FormulaExamples title="偏好门槛与达标集合" trial={<ThresholdTrial values={props.values} />}>
+            <DocFormulaBlock specId="thresholdFilter" />
+          </FormulaExamples>
         </ConfigPanel>
         <ConfigPanel span={6} caption={t('recommend.trafficCfg.cap.c19', { defaultValue: '最低覆盖比例（可选）' })}>
           {/* 门槛值保持挂载透传：开关关闭仅隐藏不卸载，历史值不丢、字段注册不缺。 */}
@@ -458,12 +465,82 @@ function SharedRankSummary({ values, prefix, title, ariaLabel }: {
   )
 }
 
+/** 补齐层：当前时段层固定首位；辅营／相邻可勾选并互换顺序；全时段为固定层（包含辅营与相邻），瀑布流兜底为固定终态。 */
+function MealPeriodLayerPicker({ values, readOnly, form }: TrafficSectionProps) {
+  const { t } = useTranslation()
+  const layers = values.mealPeriodFallbackLayers ?? []
+  // 选项文案走语言包；键一律写字面量（动态拼接的 key 不在 check:i18n 的引用解析射程内）。
+  const labelOf = (layer: string) => layer === 'secondary'
+    ? t('recommend.trafficCfg.opt.mealPeriodFallback.secondary', { defaultValue: '辅营时段投流商家' })
+    : layer === 'adjacent'
+      ? t('recommend.trafficCfg.opt.mealPeriodFallback.adjacent', { defaultValue: '相邻时段投流商家' })
+      : layer === 'any'
+        ? t('recommend.trafficCfg.opt.mealPeriodFallback.any', { defaultValue: '全时段投流商家' })
+        : layer
+  // 顺序必须以表单值为准（业务可调整）；早前按固定选项顺序过滤会把排好的顺序丢掉，导致上移/下移看起来没反应。
+  const ordered = layers.filter(layer => MEAL_PERIOD_LAYER_OPTIONS.some(option => option.value === layer))
+  // 已勾选的层按实际顺序在前，未勾选的按固定顺序排在后面。
+  const displayOrder = [...ordered, ...MEAL_PERIOD_LAYER_OPTIONS.map(option => option.value).filter(layer => !ordered.includes(layer))]
+  const setLayers = (next: string[]) => form?.setFieldsValue({ mealPeriodFallbackLayers: next })
+  const toggle = (layer: string, checked: boolean) => {
+    if (readOnly) return
+    // 勾选时追加到末尾，保持业务已排好的相对顺序。
+    setLayers(checked ? [...ordered, layer] : ordered.filter(item => item !== layer))
+  }
+  const move = (layer: string, delta: number) => {
+    if (readOnly) return
+    const index = ordered.indexOf(layer)
+    const target = index + delta
+    if (index < 0 || target < 0 || target >= ordered.length) return
+    const next = [...ordered]
+    const [item] = next.splice(index, 1)
+    next.splice(target, 0, item)
+    setLayers(next)
+  }
+  return (
+    <div className="traffic-period-layers">
+      <div className="traffic-period-layers__row">
+        <span className="traffic-period-layers__index">1</span>
+        <span className="traffic-period-layers__fixed">{t('recommend.trafficCfg.field.period.currentFixed', { defaultValue: '当前时段（固定首位）' })}</span>
+      </div>
+      {displayOrder.map(layer => {
+        const checked = ordered.includes(layer)
+        const index = ordered.indexOf(layer)
+        return (
+          <div className="traffic-period-layers__row" key={layer}>
+            <span className="traffic-period-layers__index">{checked ? index + 2 : '—'}</span>
+            <Checkbox checked={checked} disabled={readOnly} onChange={event => toggle(layer, event.target.checked)}>{labelOf(layer)}</Checkbox>
+            <Button size="small" type="text" disabled={readOnly || !checked || index <= 0} aria-label={`${labelOf(layer)}${t('recommend.trafficCfg.field.period.moveUp', { defaultValue: '上移' })}`} onClick={() => move(layer, -1)}>{t('recommend.trafficCfg.field.period.moveUp', { defaultValue: '上移' })}</Button>
+            <Button size="small" type="text" disabled={readOnly || !checked || index >= ordered.length - 1} aria-label={`${labelOf(layer)}${t('recommend.trafficCfg.field.period.moveDown', { defaultValue: '下移' })}`} onClick={() => move(layer, 1)}>{t('recommend.trafficCfg.field.period.moveDown', { defaultValue: '下移' })}</Button>
+          </div>
+        )
+      })}
+      <div className="traffic-period-layers__row">
+        <span className="traffic-period-layers__index">{ordered.length + 2}</span>
+        <span className="traffic-period-layers__fixed">{t('recommend.trafficCfg.field.period.fixedAny', { defaultValue: '全时段投流商家（固定层：包含辅营与相邻，不可取消、不可移动）' })}</span>
+      </div>
+      <div className="traffic-period-layers__row">
+        <span className="traffic-period-layers__index">{ordered.length + 3}</span>
+        <span className="traffic-period-layers__fixed">{t('recommend.trafficCfg.field.period.finalFallback', { defaultValue: '交由瀑布流自然流量兜底算法补位（终态，不可取消、不可前移）' })}</span>
+      </div>
+      {ordered.length === 0 && <p className="traffic-config__hint">{t('recommend.trafficCfg.field.period.emptyHint', { defaultValue: '未勾选辅营／相邻：仅当前时段层与全时段层生效。' })}</p>}
+    </div>
+  )
+}
+
 /** 召回范围模块：决定投流商家抓取范围，对匹配/冷启动两路候选池同时生效；
  * 付费资格、营业状态与商品可购买等准入见「基础与可用性」。 */
 export function RecallSection(props: TrafficSectionProps) {
   const { t } = useTranslation()
   return (
     <div className="traffic-config__grid">
+      {/* 候选池约束链：商家资格／商品检查／区域／时段三道过滤先于标签计算，故整宽置顶。 */}
+      <ConfigPanel span={12} caption="候选池约束链">
+        <p className="traffic-config__hint">已购 → 余量 → 商家资格 → 区域 → 时段分层；被丢弃的商家其标签完全不参与覆盖率与相似度。</p>
+        <FormulaExamples title="召回候选池约束链" trial={<RecallPoolTrial values={props.values} />}>
+          <DocFormulaBlock specId="recallPool" />
+        </FormulaExamples>
+      </ConfigPanel>
       <ConfigPanel
         span={4}
         caption={t('recommend.trafficCfg.cap.c18', { defaultValue: '商家召回范围' })}
@@ -502,13 +579,19 @@ export function RecallSection(props: TrafficSectionProps) {
           width={560}
           maxHeight={420}
           content={[
-            { label: '补齐顺序', body: '先当前主营时段，再按相邻或其余时段补足。', tone: 'info' },
-            { label: '排序与兜底', body: '层内排序、跨层去重；仍不足由自然流补位。', tone: 'neutral' },
+            { label: t('recommend.trafficCfg.field.period.helpDefaultTitle', { defaultValue: '默认规则' }), body: t('recommend.trafficCfg.field.period.helpDefaultBody', { defaultValue: '当前时段优先默认开启：先取当前主营时段的投流商家，不足才按补齐层顺序逐层补。' }), tone: 'info' },
+            { label: t('recommend.trafficCfg.field.period.helpLayersTitle', { defaultValue: '补齐层' }), body: t('recommend.trafficCfg.field.period.helpLayersBody', { defaultValue: '辅营时段（商家辅营时段含当前时段）／相邻时段可勾选并调整顺序；全时段包含辅营与相邻，固定在可配层之后，不可取消、不可移动。' }), tone: 'neutral' },
+            { label: t('recommend.trafficCfg.field.period.helpOrderTitle', { defaultValue: '排序与兜底' }), body: t('recommend.trafficCfg.field.period.helpOrderBody', { defaultValue: '各候补层整体排在当前时段层之后，层内才比排序分与同分决胜；各层取完仍不足由瀑布流自然流量兜底算法补位（终态，不可取消、不可前移）。' }), tone: 'warn' },
+            { label: t('recommend.trafficCfg.field.period.helpOffTitle', { defaultValue: '关闭时' }), body: t('recommend.trafficCfg.field.period.helpOffBody', { defaultValue: '不做时段分层，全部时段投流商家同层排序；召回范围不变（仍为已购投流商家＋区域等），不足由瀑布流兜底。补齐层设置保留，重新开启后恢复。' }), tone: 'neutral' },
+            { label: t('recommend.trafficCfg.field.period.helpScopeTitle', { defaultValue: '适用范围' }), body: t('recommend.trafficCfg.field.period.helpScopeBody', { defaultValue: '仅对已配置主营时段的商家生效；超市百货／团购到店商家未配置主营时段，本配置在这些频道不生效。' }), tone: 'warn' },
           ]}
         />}
       >
-        <Fields compact {...props} names={['mealPeriodPriorityEnabled', 'mealPeriodFallback']} />
-        {props.values.mealPeriodPriorityEnabled && <p className="traffic-config__hint">{props.values.mealPeriodFallback === 'adjacent' ? '当前时段 → 相邻时段 → 其余时段' : '当前时段 → 其余时段'}；层内排序、跨层去重。</p>}
+        <Fields compact {...props} names={['mealPeriodPriorityEnabled']} />
+        {/* 旧单值字段与补齐层字段隐藏挂载：保留存量值与字段注册，界面只由下面的勾选排序面板读写。 */}
+        <div hidden><Fields compact {...props} names={['mealPeriodFallback', 'mealPeriodFallbackLayers']} /></div>
+        <MealPeriodLayerPicker {...props} readOnly={props.readOnly || props.values.mealPeriodPriorityEnabled !== true} />
+        {props.values.mealPeriodPriorityEnabled !== true && <p className="traffic-config__hint">{t('recommend.trafficCfg.field.period.offHint', { defaultValue: '已关闭：不做时段分层，全部时段投流商家同层排序；召回范围不变，不足由瀑布流自然流量兜底算法补位。补齐层设置已保留，重新开启后恢复。' })}</p>}
       </ConfigPanel>
     </div>
   )
@@ -634,7 +717,6 @@ function MerchantColdStartPanel(props: TrafficSectionProps) {
               <p className="traffic-config__warning" role="status">仅勾质量分：无综合分信号，建议加勾距离或剩余流量包。</p>
             )}
         </div>
-        <div className="traffic-config__note" role="status">配置可保存 · 执行端未接入</div>
         <p className="traffic-config__hint">{props.values.merchantColdStartEnabled
           ? (props.values.merchantColdStartReserveMode === 'fixed'
             ? `固定坑位：请求 ${props.values.merchantColdStartSlots ?? 1} 个（运行时 min(X,L)）；受共享上限与优先级裁剪，不足回补后续/匹配。`

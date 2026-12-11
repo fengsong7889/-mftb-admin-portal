@@ -163,7 +163,10 @@ export interface TrafficAlgorithmValues {
   rankTieBreak: string
   rankPoolSize: number | null
   mealPeriodPriorityEnabled: boolean
+  /** 候选不足补齐（历史单值，仅派生兼容；真源为 mealPeriodFallbackLayers） */
   mealPeriodFallback: string
+  /** 候选不足补齐的有序层：secondary＝辅营时段；adjacent＝相邻时段；any＝全时段。瀑布流兜底为固定终态，不入数组。 */
+  mealPeriodFallbackLayers: string[]
   coldStartRegionScope: string
   recallMerchantScope: string
   similarRankMode: string
@@ -183,6 +186,25 @@ export interface TrafficAlgorithmValues {
 
 export type TrafficFieldName = keyof TrafficAlgorithmValues
 export interface TrafficFormIssue { name: string; message: string }
+
+/** 可配补齐层：辅营时段／相邻时段（可勾选、可互换顺序）。全时段与瀑布流兜底都是固定层，不入数组。 */
+export const MEAL_PERIOD_LAYER_OPTIONS: { label: string; value: string }[] = [
+  { label: '辅营时段投流商家', value: 'secondary' },
+  { label: '相邻时段投流商家', value: 'adjacent' },
+]
+/** 全时段固定层：包含辅营与相邻，恒在可配层之后生效，不可取消、不可移动。 */
+export const MEAL_PERIOD_FIXED_LAYER = { label: '全时段投流商家', value: 'any' }
+/** 默认顺序＝辅营 → 相邻（全时段固定在后）。 */
+export const MEAL_PERIOD_LAYER_DEFAULT_ORDER: string[] = ['secondary', 'adjacent']
+/** 归一：只保留可配层，剔除未知值、重复项与固定层，保持业务指定顺序。 */
+export const normalizeMealPeriodLayers = (layers: readonly string[]): string[] =>
+  [...new Set(layers.filter(layer => MEAL_PERIOD_LAYER_OPTIONS.some(option => option.value === layer)))]
+/** 存量单值 → 可配层：adjacent → ['adjacent']；any／waterfall／none → 空（全时段固定存在，无需入数组）。 */
+export const mealPeriodLayersFromLegacy = (fallback: string): string[] =>
+  fallback === 'adjacent' ? ['adjacent'] : []
+/** 可配层 → 旧单值派生兼容值：含相邻 → adjacent；否则 any（全时段固定存在）。旧字段只写派生值，不反向覆盖真源。 */
+export const legacyFallbackFromLayers = (layers: readonly string[]): string =>
+  layers.includes('adjacent') ? 'adjacent' : 'any'
 
 /** 集中维护默认值，缺失字段才补默认；false、0 和显式空值不被覆盖。 */
 export const TRAFFIC_DEFAULTS: TrafficAlgorithmValues = {
@@ -217,7 +239,7 @@ export const TRAFFIC_DEFAULTS: TrafficAlgorithmValues = {
   rankPreset: 'matchFirst', rankFactors: [],
   rankWeightMatch: 60, rankWeightTraffic: 20, rankWeightQuality: 10, rankWeightDistance: 10,
   rankTieBreak: 'trafficDirection', rankPoolSize: 100,
-  mealPeriodPriorityEnabled: true, mealPeriodFallback: 'adjacent',
+  mealPeriodPriorityEnabled: true, mealPeriodFallback: 'adjacent', mealPeriodFallbackLayers: [...MEAL_PERIOD_LAYER_DEFAULT_ORDER],
   coldStartRegionScope: 'delivery',
   recallMerchantScope: 'trafficOnly',
   similarRankMode: 'inherit', similarRankPreset: 'matchFirst', similarRankFactors: [],
@@ -425,12 +447,12 @@ export const TRAFFIC_FIELDS: Record<TrafficFieldName, FieldDefinition> = {
   // 候选池上限已退役：坑位数由瀑布流策略决定，本算法对全量已购商家打分排序；
   // 截断会使长尾广告主永不轮转、违背按购买量消耗。保持挂载透传存量。
   rankPoolSize: numberField('候选池上限', 'ranking', 10, 2000, '家'),
-  // 当前时段优先＝召回后推荐按当前主营时段（餐段）优先展示：排序前先按当前餐段过滤候选；不足时只在已购投流的商家内分层补，
-  // 仍不足由瀑布流按其配置的兜底自然流算法补位（不在本模块配）。
+  // 当前时段优先＝召回后推荐按当前主营时段（餐段）优先展示：排序前先按当前餐段过滤候选；不足时按「候选不足补齐」分层补，
+  // 或交由瀑布流配置的自然流量兜底算法补位（不在本模块配）。
   mealPeriodPriorityEnabled: { label: '当前时段优先', group: 'recall', kind: 'boolean' },
-  mealPeriodFallback: { label: '候选不足补齐', group: 'recall', kind: 'select', dependencies: ['mealPeriodPriorityEnabled'], options: [
-    { label: '相邻时段投流商家', value: 'adjacent' }, { label: '全时段投流商家', value: 'any' },
-  ] },
+  // 旧单值字段仅作派生兼容：隐藏挂载、不再编辑，真源是 mealPeriodFallbackLayers；瀑布流兜底已固定为终态。
+  mealPeriodFallback: { label: '候选不足补齐', group: 'recall', kind: 'hidden' },
+  mealPeriodFallbackLayers: { label: '候选不足补齐', group: 'recall', kind: 'multiple', dependencies: ['mealPeriodPriorityEnabled'], options: [...MEAL_PERIOD_LAYER_OPTIONS] },
   // ── 相似推荐·独立优先级（可沿用总排序或独立配置）──
   similarRankMode: { label: '优先级来源', group: 'similarRec', kind: 'select', dependencies: ['generativeRecommendEnabled'], options: [
     { label: '沿用匹配路径排序', value: 'inherit' }, { label: '独立配置', value: 'independent' },
@@ -542,8 +564,13 @@ export function readTrafficParams(raw: unknown): TrafficAlgorithmValues {
   if (result.similarityMetric === 'overlap') result.similarityMetric = 'weightedJaccard'
   if (['district', 'city'].includes(result.coldStartRegionScope)) result.coldStartRegionScope = 'delivery'
   RANK_PREFIXES.forEach(prefix => normalizeRankPreset(result, prefix))
-  // 「不补齐」选项已下线（自然流兜底由瀑布流自身承担）：存量 none 归一为相邻时段。
-  if (result.mealPeriodFallback === 'none') result.mealPeriodFallback = 'adjacent'
+  // 存量 none＝「不补齐」，语义即交由瀑布流自然流量兜底算法补位，统一归一为 waterfall。
+  if (result.mealPeriodFallback === 'none') result.mealPeriodFallback = 'waterfall'
+  // 补齐层真源是 layers；仅当存量记录显式带旧单值字段时才由它单向派生（空对象/新记录用默认顺序），不反向覆盖。
+  if (source.mealPeriodFallbackLayers === undefined && source.mealPeriodFallback !== undefined) {
+    result.mealPeriodFallbackLayers = mealPeriodLayersFromLegacy(result.mealPeriodFallback)
+  }
+  result.mealPeriodFallbackLayers = normalizeMealPeriodLayers(result.mealPeriodFallbackLayers)
   return result
 }
 
@@ -584,7 +611,9 @@ export function serializeTrafficParams(values: unknown, currentVersion?: number)
   result.similarRankScope = result.similarRankMode === 'independent' ? 'similarityOnly' : 'shared'
   // 预设/自定义归一（读/写同口径）：预设清空因子、纯余量排序修正决胜。
   RANK_PREFIXES.forEach(prefix => normalizeRankPreset(result, prefix))
-  if (result.mealPeriodFallback === 'none') result.mealPeriodFallback = 'adjacent'
+  // 补齐层为真源；旧单值只写派生兼容值，避免双真值互相覆盖。
+  result.mealPeriodFallbackLayers = normalizeMealPeriodLayers(result.mealPeriodFallbackLayers)
+  result.mealPeriodFallback = legacyFallbackFromLayers(result.mealPeriodFallbackLayers)
   return Object.fromEntries(Object.entries(result).filter(([key]) => !TRAFFIC_RETIRED_FIELDS.includes(key as TrafficFieldName)))
 }
 
@@ -610,7 +639,8 @@ export function isTrafficFieldActive(name: TrafficFieldName, values: Partial<Tra
   if (TRAFFIC_RETIRED_FIELDS.includes(name)) return false
   if (name === 'productCheckInterval') return values.soldOutFilterEnabled === true
   if (name === 'rankFactors') return values.rankPreset === 'custom'
-  if (name === 'mealPeriodFallback') return values.mealPeriodPriorityEnabled === true
+  if (name === 'mealPeriodFallback') return false
+  if (name === 'mealPeriodFallbackLayers') return values.mealPeriodPriorityEnabled === true
   if (name === 'qualityScoreThreshold') return (values.newUserDimensions ?? []).includes('qualityScore')
   if (name === 'remainingTrafficDirection') return (values.newUserDimensions ?? []).includes('remainingTraffic')
   if (name === 'matchThreshold') return values.coverageFilterEnabled === true
@@ -654,6 +684,8 @@ export function getTrafficFieldError(name: TrafficFieldName, value: unknown, val
   const label = trafficFieldLabel(name)
   // 保留标签数/无变动清零天数可留空：留空＝不保留/不清零，不视为缺填。
   if (value === null && ['merchantRetainedTagCount', 'userRetainedTagCount', 'merchantTagIdleClearDays', 'userTagIdleClearDays'].includes(name)) return
+  // 补齐层允许为空：空＝仅当前时段层，不足交瀑布流兜底；未知值由归一剔除，不在此报错。
+  if (name === 'mealPeriodFallbackLayers') return Array.isArray(value) ? undefined : `${label}必须为列表`
   if (value === undefined || value === null || value === '') return `请填写${label}`
   // 预留档位只展示不可用：执行服务尚未接入「全量商家」混排与计费契约，任何写入路径（直改参数/旧数据）都按无效拒绝。
   if (name === 'recallMerchantScope' && value !== 'trafficOnly') return `${label}当前仅支持「仅投流商家」，全量商家档位尚未开放`

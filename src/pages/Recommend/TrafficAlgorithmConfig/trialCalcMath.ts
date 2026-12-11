@@ -34,15 +34,112 @@ export function buildAllPositiveRows(user: TagScore[], merchant: TagScore[]): Si
   return alignTagScores(selectedTags(user, 0), selectedTags(merchant, 0))
 }
 
-/** 两侧独立过门槛，覆盖率用交集；相似度使用并集维度，单侧不存在或不达标时补零。 */
-export function matchOf(user: TagScore[], merchant: TagScore[], uMin: number, mMin: number) {
+/** 两侧独立过门槛，覆盖率用交集；相似度使用并集维度，单侧不存在或不达标时补零。
+ * availability（售罄或下架商品标签截断）：传入时，商家标签对应商品全部售罄或下架则不计入商家达标集合，
+ * 覆盖率分子与相似度维度一并剔除；不传时行为与历史完全一致。 */
+export function matchOf(user: TagScore[], merchant: TagScore[], uMin: number, mMin: number, availability?: Record<string, boolean>) {
   const userSelected = selectedTags(user, uMin)
   const merchantSelected = selectedTags(merchant, mMin)
+  const unavailableLabels: string[] = []
+  if (availability) {
+    for (const id of [...merchantSelected.keys()]) {
+      if (availability[id] === false) { merchantSelected.delete(id); unavailableLabels.push(id) }
+    }
+  }
   const coveredLabels = [...userSelected.keys()].filter(id => merchantSelected.has(id))
   const rows = alignTagScores(userSelected, merchantSelected)
   return { userSelCount: userSelected.size, merchantSelCount: merchantSelected.size,
     coveredCount: coveredLabels.length, coveredLabels, coldStart: userSelected.size === 0,
-    coverage: computeCoverage(coveredLabels.length, userSelected.size), rows }
+    coverage: computeCoverage(coveredLabels.length, userSelected.size), rows, unavailableLabels }
+}
+
+/** 商家标签三段拆解（售罄或下架商品标签截断）：达标／因商品售罄或下架被截断／未达商家门槛。供召回与门槛试算逐段展示。 */
+export function merchantTagBreakdown(tags: TagScore[], mMin: number, availability?: Record<string, boolean>) {
+  const scores = new Map<string, number>()
+  for (const tag of tags) {
+    const id = tag.label.normalize('NFKC').trim()
+    if (!id || !Number.isFinite(tag.score) || tag.score <= 0) continue
+    scores.set(id, Math.max(scores.get(id) ?? 0, tag.score))
+  }
+  const qualified: string[] = []
+  const unavailable: string[] = []
+  const belowThreshold: string[] = []
+  for (const [id, score] of scores) {
+    if (score < mMin) belowThreshold.push(id)
+    else if (availability && availability[id] === false) unavailable.push(id)
+    else qualified.push(id)
+  }
+  return { qualified, unavailable, belowThreshold }
+}
+
+/** 召回候选池约束链的一行候选；字段与「基础与可用性」两个面板的配置项一一对应。 */
+export interface RecallCandidate {
+  name: string
+  /** 已购本广告 */
+  purchased: boolean
+  /** 流量包剩余次数 */
+  remaining: number
+  /** 商家资格是否允许展示（打烊不接收预定／已下架／待签约／已终止／未入驻为 false） */
+  displayable: boolean
+  /** 是否在用户所在商圈 */
+  inTradeArea: boolean
+  /** 配送范围是否覆盖用户位置 */
+  deliveryCovers: boolean
+  /** 主营时段 */
+  period: string
+  /** 辅营时段（最多 2 个，不可与主营重复）；商家未配置时为空 */
+  secondaryPeriods?: string[]
+  tags: TagScore[]
+  /** 售罄或下架商品标签截断：标签名 → 该标签是否存在可购买商品（false 表示全部售罄或下架） */
+  availability?: Record<string, boolean>
+}
+
+export type RecallPeriodLayer = 'current' | 'secondary' | 'adjacent' | 'rest'
+
+export interface RecallPoolSettings {
+  /** 区域召回范围：delivery＝配送范围内；tradeArea＝用户所在商圈 */
+  regionScope: string
+  mealPeriodPriorityEnabled: boolean
+  /** 候选不足补齐的有序层：secondary＝辅营时段；adjacent＝相邻时段；any＝全时段；空＝仅当前时段层 */
+  mealPeriodFallbackLayers: string[]
+  currentPeriod: string
+  adjacentPeriods: string[]
+  merchantMinScore: number
+}
+
+export interface RecallPoolRow {
+  name: string
+  pass: boolean
+  /** 进池为「进入候选池」；丢弃时为具体原因 */
+  reason: string
+  periodLayer: RecallPeriodLayer | null
+  qualified: string[]
+  unavailable: string[]
+  belowThreshold: string[]
+}
+
+/** 召回候选池判定：按固定顺序逐道过滤，先命中先丢弃；通过者再算时段分层与标签三段拆解。
+ * 顺序＝已购本广告 → 余量 → 商家资格 → 区域 →（时段分层）→ 标签级商品可用性。 */
+export function evaluateRecallPool(candidates: RecallCandidate[], settings: RecallPoolSettings): RecallPoolRow[] {
+  return candidates.map(candidate => {
+    const tags = merchantTagBreakdown(candidate.tags, settings.merchantMinScore, candidate.availability)
+    const base = { name: candidate.name, ...tags }
+    if (!candidate.purchased) return { ...base, pass: false, reason: '未购本广告', periodLayer: null }
+    if (!(candidate.remaining > 0)) return { ...base, pass: false, reason: '流量包余量不足', periodLayer: null }
+    if (!candidate.displayable) return { ...base, pass: false, reason: '商家资格不允许展示（打烊不接收预定／已下架等）', periodLayer: null }
+    if (settings.regionScope === 'tradeArea' && !candidate.inTradeArea) return { ...base, pass: false, reason: '不在用户所在商圈', periodLayer: null }
+    if (settings.regionScope !== 'tradeArea' && !candidate.deliveryCovers) return { ...base, pass: false, reason: '超出配送范围', periodLayer: null }
+    // 时段分层：当前时段层固定首位；其余按业务配置的补齐层顺序取首个命中层；
+    // 全时段为固定层（包含辅营与相邻），未命中可配层的一律落入全时段层，不会因此被丢弃。
+    if (!settings.mealPeriodPriorityEnabled) return { ...base, pass: true, reason: '进入候选池', periodLayer: null }
+    const layers = settings.mealPeriodFallbackLayers ?? []
+    const matched = candidate.period === settings.currentPeriod
+      ? 'current'
+      : layers.find(layer => layer === 'secondary'
+        ? (candidate.secondaryPeriods ?? []).includes(settings.currentPeriod)
+        : layer === 'adjacent' && settings.adjacentPeriods.includes(candidate.period)) ?? 'rest'
+    return { ...base, pass: true, reason: '进入候选池', periodLayer: matched as RecallPeriodLayer }
+  })
 }
 
 /** 覆盖率＝覆盖数÷用户达标偏好标签总数（百分数）；分母 0 记 0，封顶 100。 */

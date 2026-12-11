@@ -9,9 +9,9 @@ import { ExplorationSection } from './sections'
 import FormulaExamples, { SimilarityFormulaContent } from '../AlgorithmForm/FormulaExamples'
 import useTrafficAlgorithmForm from './useTrafficAlgorithmForm'
 import { readTrafficParams, TRAFFIC_FIELD_NAMES, TRAFFIC_FIELDS, type TrafficFieldName } from './config'
-import { getTagDecayPolicy, saveTagDecayPolicy, TAG_DECAY_FIELDS } from '../TagDecaySettings/store'
+import { getTagDecayPolicy, saveTagDecayScope, TAG_DECAY_FIELDS } from '../TagDecaySettings/store'
 import type { AdAlgorithm } from '@/api/adPromotion'
-import { fetchTagPolicyV2, updateTagPolicyV2 } from '@/api/tagDecay'
+import { fetchTagPolicyV3, updateTagPolicyV3 } from '@/api/tagDecay'
 import { clearSessionCaches } from '@/utils/sessionCaches'
 import { policyFixture } from '../TagDecaySettings/testFixtures'
 
@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: mocks.t }), initReactI18next: { type: '3rdParty', init: () => {} } }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { username: 'traffic-test' } }) }))
-vi.mock('@/api/tagDecay', async original => ({ ...await original<typeof import('@/api/tagDecay')>(), fetchTagPolicyV2: vi.fn(), updateTagPolicyV2: vi.fn() }))
+vi.mock('@/api/tagDecay', async original => ({ ...await original<typeof import('@/api/tagDecay')>(), fetchTagPolicyV3: vi.fn(), updateTagPolicyV3: vi.fn() }))
 vi.mock('antd', async importOriginal => ({
   ...await importOriginal<typeof import('antd')>(),
   message: { success: vi.fn(), error: vi.fn(), warning: mocks.warn },
@@ -84,8 +84,9 @@ const fixture = (params: Record<string, unknown> = {}): AdAlgorithm => ({
 beforeAll(async () => { await i18n.changeLanguage('zh-CN') })
 beforeEach(() => {
   clearSessionCaches()
-  vi.mocked(fetchTagPolicyV2).mockReset().mockResolvedValue(policyFixture())
-  vi.mocked(updateTagPolicyV2).mockReset().mockResolvedValue({ ...policyFixture(), revision: 2, values: { ...policyFixture().values, merchantDecayDays: 12 } })
+  vi.mocked(fetchTagPolicyV3).mockReset().mockResolvedValue(policyFixture())
+  vi.mocked(updateTagPolicyV3).mockReset().mockResolvedValue({ ...policyFixture(), revision: 2,
+    channelValues: { ...policyFixture().channelValues, 1: { ...policyFixture().channelValues[1], merchantDecayDays: 12 } } })
   mocks.fetch.mockReset().mockResolvedValue(fixture())
   mocks.create.mockReset().mockResolvedValue(fixture())
   mocks.update.mockReset().mockResolvedValue(fixture())
@@ -238,16 +239,12 @@ describe('投流配置交互与保存', () => {
     fireEvent.click(heading)
     fireEvent.change(screen.getByRole('spinbutton', { name: '同商家最多展示' }), { target: { value: '7' } })
     await waitFor(() => expect(screen.getByLabelText('投流配置概览')).toHaveTextContent('同店 2 小时 / 7 次'))
-    // 衰变只引用全局来源，原有后端数据保留但没有可编辑控件。
+    // 计分策略引用改为只读说明 + 跳转入口：不再拉取远端策略、不提供频道下拉，也不写回算法配置。
     expect(screen.queryByRole('spinbutton', { name: '商家标签衰减周期' })).not.toBeInTheDocument()
-    expect(await screen.findByLabelText('全局標籤衰變規則引用')).toBeInTheDocument()
-    const policy = getTagDecayPolicy('traffic-test')
-    await act(async () => { await saveTagDecayPolicy('traffic-test', { ...policy.values, merchantDecayDays: 12 }, policy.revision) })
-    // 标题按业务口径不再展示版本号；改为校验引用面确实跟随远端新版本：问号说明里读到新的衰变周期。
-    const reference = screen.getByLabelText('全局標籤衰變規則引用')
+    const reference = await screen.findByLabelText('recommend.tagDecay.referenceAria')
     expect(reference).toHaveTextContent('標籤計分策略引用')
-    fireEvent.click(within(reference).getByLabelText('recommend.tagDecay.referenceHelpAria'))
-    expect(await screen.findByText(/每 12 天減 1 分/)).toBeInTheDocument()
+    expect(within(reference).queryByRole('combobox', { name: 'recommend.tagDecay.referenceSelectAria' })).not.toBeInTheDocument()
+    expect(within(reference).getByRole('link', { name: '查看标签计分策略' })).toBeInTheDocument()
     fireEvent.click(heading)
     expect(view.form.getFieldValue('merchantDecayDays')).toBe(7)
     expect(screen.queryByRole('spinbutton', { name: '同商家最多展示' })).not.toBeInTheDocument()
@@ -478,9 +475,12 @@ describe('投流配置交互与保存', () => {
     expect(r2).toBeInTheDocument()
     expect(r3).toBeInTheDocument()
     // 计分策略引用属于数据口径区①，位于门槛②之前：先明确标签分来源，再配门槛与相似度。
-    const reference = await screen.findByLabelText('全局標籤衰變規則引用')
+    const reference = await screen.findByLabelText('recommend.tagDecay.referenceAria')
     expect(r1.compareDocumentPosition(reference) & 4).toBeTruthy()
     expect(r2.compareDocumentPosition(reference) & 2).toBeTruthy()
+    // 引用面改为只读说明 + 跳转入口：不再提供频道下拉（口径由引用它的瀑布流业务频道决定）
+    expect(within(reference).queryByRole('combobox', { name: 'recommend.tagDecay.referenceSelectAria' })).not.toBeInTheDocument()
+    expect(within(reference).getByRole('link', { name: '查看标签计分策略' })).toBeInTheDocument()
     // 相似度算法属于直接匹配区③（消除「相似度只服务协同」误解）
     const sim = screen.getByRole('combobox', { name: '相似度算法' })
     expect(r3.compareDocumentPosition(sim) & 4).toBeTruthy()
@@ -567,15 +567,20 @@ describe('投流配置交互与保存', () => {
     expect(factorsInline).toBeVisible()
   }, 120000)
 
-  it('当前时段优先开关控制补齐策略可见性', async () => {
+  it('当前时段优先开关控制补齐层可编辑性；全时段与瀑布流兜底为固定层', async () => {
     mountConfig()
     const sw = screen.getByRole('switch', { name: '当前时段优先' })
     expect(sw).toBeChecked()
-    expect(screen.getByRole('combobox', { name: '候选不足补齐' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: '辅营时段投流商家' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '相邻时段投流商家' })).toBeChecked()
+    // 全时段与瀑布流兜底是固定层：只有说明文案，不提供勾选框
+    expect(screen.queryByRole('checkbox', { name: '全时段投流商家' })).not.toBeInTheDocument()
+    expect(screen.getByText(/全时段投流商家（固定层/)).toBeInTheDocument()
+    // 关闭时段优先：整组只读并保留原值，重新开启后恢复可编辑
     fireEvent.click(sw)
-    await waitFor(() => expect(screen.queryByRole('combobox', { name: '候选不足补齐' })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: '辅营时段投流商家' })).toBeDisabled())
     fireEvent.click(sw)
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '候选不足补齐' })).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: '辅营时段投流商家' })).toBeEnabled())
   }, 120000)
 
   it('历史相似来源仅保留数据不挂载，普通投流仍支持相似度指标与保存', async () => {

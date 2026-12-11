@@ -14,8 +14,8 @@ import { useTranslation } from 'react-i18next'
 import { CalculatorOutlined, DeleteOutlined, PlusOutlined, QuestionCircleOutlined, LineChartOutlined, ShopOutlined, UserOutlined, ClockCircleOutlined, ReloadOutlined, DownOutlined, SafetyOutlined, CheckCircleOutlined } from '@ant-design/icons'
 import HelpPopover from '@/components/HelpPopover'
 import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
-import { RANK_TIE_BREAK_OPTIONS, RANK_TIE_TO_FACTOR, TRAFFIC_FIELDS, rankField, trafficOptionKey, trafficUnitKey, type RankPrefix, type TrafficAlgorithmValues } from './config'
-import { computeCoverage, decayState, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, normalizeRank, randomTieScore, rankScore, tieBreakOrder, tagSetJaccard, computeExplorationQuotas, type RankNorms, type SimRow, type TagScore, type TrialMerchant, type RankInput, type Neighbor, type TieRaw, type ExplorationQuotaSourceId } from './trialCalcMath'
+import { MEAL_PERIOD_FIXED_LAYER, MEAL_PERIOD_LAYER_OPTIONS, RANK_TIE_BREAK_OPTIONS, RANK_TIE_TO_FACTOR, TRAFFIC_FIELDS, rankField, trafficOptionKey, trafficUnitKey, type RankPrefix, type TrafficAlgorithmValues } from './config'
+import { computeCoverage, decayState, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, matchOf, evaluateRecallPool, buildAllPositiveRows, computeSimilarity, normalizeRank, randomTieScore, rankScore, tieBreakOrder, tagSetJaccard, computeExplorationQuotas, type RankNorms, type SimRow, type TagScore, type TrialMerchant, type RankInput, type Neighbor, type TieRaw, type ExplorationQuotaSourceId, type RecallCandidate } from './trialCalcMath'
 import { DocFormulaBlock, TrafficMath } from './TrafficMath'
 
 /** 试算触发按钮：只读态父 Form disabled 会连带禁用按钮，试算必须保留可用（对齐自然流量面板）。 */
@@ -79,18 +79,36 @@ export function CoverageTrial({ values }: { values: Partial<TrafficAlgorithmValu
   return (
     <>
       <TrialTrigger aria="覆盖率试算" onClick={() => setOpen(true)} />
-      <TrialModal open={open} onClose={() => setOpen(false)} title="覆盖率试算">
-        <div className="traffic-trial__fields">
-          <Num label={t('recommend.trafficCfg.trial.t23', { defaultValue: '用户达标偏好标签总数' })} value={total} onChange={setTotal} min={0} max={50} unit={t(trafficUnitKey('个'), { defaultValue: '个' })} />
-          <Num label={t('recommend.trafficCfg.trial.t24', { defaultValue: '商家覆盖的偏好标签数' })} value={covered} onChange={setCovered} min={0} max={50} unit={t(trafficUnitKey('个'), { defaultValue: '个' })} />
+      <TrialModal open={open} onClose={() => setOpen(false)} title="覆盖率试算" width="min(1160px, calc(100vw - 48px))">
+        <div className="traffic-trial__grid">
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">① 覆盖率公式</div>
+              <DocFormulaBlock specId="coverage" />
+            </div>
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">② 准入判定</div>
+              <p className="traffic-trial__note">开启最低覆盖比例时须达到阈值；关闭时仍须至少命中一个共同达标标签。实际推荐还受质量、配送、时段及频控约束。</p>
+            </div>
+          </div>
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">配置输入</div>
+              <div className="traffic-trial__fields">
+                <Num label={t('recommend.trafficCfg.trial.t23', { defaultValue: '用户达标偏好标签总数' })} value={total} onChange={setTotal} min={0} max={50} unit={t(trafficUnitKey('个'), { defaultValue: '个' })} />
+                <Num label={t('recommend.trafficCfg.trial.t24', { defaultValue: '商家覆盖的偏好标签数' })} value={covered} onChange={setCovered} min={0} max={50} unit={t(trafficUnitKey('个'), { defaultValue: '个' })} />
+              </div>
+            </div>
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">代入计算与结果</div>
+              <div className="traffic-trial__formula">{!valid ? '请修正输入' : total === 0 ? '|B| = 0：按约定 coverage = 0，转冷启动' : `coverage = min(100, ${covered} ÷ ${total} × 100) = ${cov.toFixed(2)}%`}</div>
+              <div className="traffic-trial__result">
+                <span>{enabled ? `最低覆盖比例 ${threshold}%` : '覆盖过滤关闭（仍须共同标签）'}</span>
+                <Tag color={pass ? 'success' : 'error'}>{!valid ? '覆盖数量不能大于总数' : total === 0 ? '无偏好，走冷启动' : pass ? '满足标签准入' : '不满足标签准入'}</Tag>
+              </div>
+            </div>
+          </div>
         </div>
-        <div className="traffic-trial__formula">{!valid ? '请修正输入' : total === 0 ? '|B| = 0：按约定 coverage = 0，转冷启动' : `coverage = min(100, ${covered} ÷ ${total} × 100) = ${cov.toFixed(2)}%`}</div>
-        <div className="traffic-trial__result">
-          <span>{enabled ? `最低覆盖比例 ${threshold}%` : '覆盖过滤关闭（仍须共同标签）'}</span>
-          <Tag color={pass ? 'success' : 'error'}>{!valid ? '覆盖数量不能大于总数' : total === 0 ? '无偏好，走冷启动' : pass ? '满足标签准入' : '不满足标签准入'}</Tag>
-        </div>
-        <p className="traffic-trial__note">只验证标签准入；关闭覆盖率过滤后仍须存在共同达标标签。实际推荐还受质量、配送、时段及频控约束。</p>
-        <DocFormulaBlock specId="coverage" />
       </TrialModal>
     </>
   )
@@ -107,7 +125,8 @@ export function DecayTrial({ values, scopeLabel, showQualification = true, prese
   const [initial, setInitial] = useState(12)
   const [elapsed, setElapsed] = useState(30)
   const [idleDays, setIdleDays] = useState(0)
-  const policyName = scopeLabel ?? t('recommend.tagDecay.scopeGlobal')
+  // 去全局后不再有「全局預設」兜底名：未传业务标签时退回策略中心自身的名称。
+  const policyName = scopeLabel ?? t('recommend.tagDecay.title')
   const cases = [
     { name: t('recommend.tagDecay.trial.newMerchant'), side: 'merchant' as const, initial: 12, elapsed: 7, idle: 0 },
     { name: t('recommend.tagDecay.trial.repeatUser'), side: 'user' as const, initial: 40, elapsed: 30, idle: 2 },
@@ -478,7 +497,7 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算' }: { v
   return (
     <>
       <TrialModal open={open} onClose={handleClose} title="兴趣匹配试算 · 标签与商家" width="min(1160px, calc(100vw - 48px))" maxHeight="calc(100vh - 140px)">
-        <Alert type="info" showIcon message="局部试算：当前用户 → 候选商家" description="直接匹配优先；协同按所选补充方式参与（不足时补充／按比例预留）；无用户标签走冷启动。全部输出只选已购本广告商家。本例视为同一区域/餐段，未模拟真实频控、跨时段补齐、自然流或扣量；输入不写库。" />
+        <Alert type="info" showIcon message="局部试算：当前用户 → 候选商家" description="直接匹配优先；协同按所选补充方式参与（不足时补充／按比例预留）；无用户标签走冷启动。全部输出只选已购本广告商家。" />
         <div className="traffic-trial__fields" role="group" aria-label={t('recommend.trafficCfg.trial.localGroup', { defaultValue: '試算參數調整' })}>
           <label className="traffic-trial__field"><span>{t('recommend.trafficCfg.trial.localMetric', { defaultValue: '試算相似度算法' })}</span>
             <Select size="small" aria-label={t('recommend.trafficCfg.trial.localMetric', { defaultValue: '試算相似度算法' })} value={metric} style={{ width: 180 }}
@@ -518,7 +537,8 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算' }: { v
           : '未开启'}；展示数量按本轮可用坑位，不受点击后两家上限限制。</p>
         {coldStart && <Alert type="warning" showIcon message={`无有效偏好：本例按冷启动规则（${coldRule}）展示，不调用用户协同；未勾选维度不参与。`} />}
         <div className="traffic-trial__grid">
-          <div className="traffic-trial__module">
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module">
             <div className="traffic-trial__module-title">① 标签准入（用户 ≥ {uMin} 入选；商家 ≥ {mMin} 达标；重合者计覆盖）</div>
             <div className="traffic-trial__rows">
               {user.map((tag, i) => (
@@ -561,10 +581,10 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算' }: { v
                 </div>
               </div>
             ))}
-          </div>
-          <div className="traffic-trial__col">
+            </div>
+            {/* 公式与口径集中在左栏，右栏只留逐商家代入计算与后续环节。 */}
             <div className="traffic-trial__module">
-              <div className="traffic-trial__module-title">② 完整向量相似度（当前：{metricLabel}）</div>
+              <div className="traffic-trial__module-title">② 相似度公式与口径（当前：{metricLabel}）</div>
               <p className="traffic-trial__note" aria-label={t('recommend.trafficCfg.truncation.modeAria', { defaultValue: '标签截断豁免状态' })}>
                 {coldStart ? t('recommend.trafficCfg.truncation.coldMode', { defaultValue: '用户无达标标签：仍走冷启动，不使用低分标签相似度。' })
                   : includeSubthresholdTags ? t('recommend.trafficCfg.truncation.summaryOn', { defaultValue: '直接匹配：全部有效正分标签参与相似度' })
@@ -576,6 +596,11 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算' }: { v
                 <TrafficMath display={false} latex={'H = \\sum_{i \\in A \\cap B} a_i'} />
                 <span> 仅累计双方均达标交集标签的商家有效分。</span>
               </div>
+            </div>
+          </div>
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">③ 商家向量代入与相似度</div>
               {results.map(r => (
                 <div className="traffic-trial__rows" key={r.m.name}>
                   <div className="traffic-trial__row">
@@ -597,13 +622,13 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算' }: { v
               ))}
             </div>
             <div className="traffic-trial__module">
-              <div className="traffic-trial__module-title">③ 来源内同分决胜（当前：{tieLabel}）</div>
+              <div className="traffic-trial__module-title">④ 来源内同分决胜（当前：{tieLabel}）</div>
               <p className="traffic-trial__note">直接匹配优先；协同按所选补充方式补缺口或占预留配额；不同来源的分数不混排。</p>
               <p className="traffic-trial__note">{tieDesc}</p>
               <div className="traffic-trial__result"><Tag color="processing">{coldStart ? `冷启动按 ${coldRule}，不用普通匹配得分。` : tieText}</Tag></div>
             </div>
             <div className="traffic-trial__module">
-              <div className="traffic-trial__module-title">④ 最终结果排序（当前策略：{presetLabel}；直接匹配＝{metricLabel}，协同＝CF）</div>
+              <div className="traffic-trial__module-title">⑤ 最终结果排序（当前策略：{presetLabel}；直接匹配＝{metricLabel}，协同＝CF）</div>
               {results.map((r, mi) => (
                 <div className="traffic-trial__row" key={r.m.name}>
                   <strong>{r.m.name}</strong>
@@ -899,6 +924,23 @@ export function RankTrial({ values, prefix }: { values: Partial<TrafficAlgorithm
   const [b, setB] = useState<RankRaw>(DEMO_B)
   const [maxDistance, setMaxDistance] = useState(5)
   const [randomSeed, setRandomSeed] = useState(newRandomSeed)
+  // 商家频控模拟：窗口内已曝光次数（仅坑位排序适用；独立优先级走点击后推荐自己的频控）。
+  const [shownA, setShownA] = useState(0)
+  const [shownB, setShownB] = useState(0)
+  // 时段与候补模拟：仅坑位排序适用；全时段为固定层，未命中可配层的商家一律落入全时段层（不会不进池）。
+  const periodOn = prefix === 'rank' && values.mealPeriodPriorityEnabled !== false
+  const fallbackLayers = values.mealPeriodFallbackLayers ?? []
+  const layerLabelOf = (layer: string) => layer === MEAL_PERIOD_FIXED_LAYER.value
+    ? MEAL_PERIOD_FIXED_LAYER.label
+    : MEAL_PERIOD_LAYER_OPTIONS.find(option => option.value === layer)?.label ?? layer
+  const fallbackLabel = [...fallbackLayers.map(layerLabelOf), MEAL_PERIOD_FIXED_LAYER.label].join(' → ')
+  const [layerA, setLayerA] = useState<string>('current')
+  const [layerB, setLayerB] = useState<string>('current')
+  const layerOptions = [
+    { label: '当前时段（优先层）', value: 'current' },
+    ...fallbackLayers.map(layer => ({ label: `${layerLabelOf(layer)}（候补层）`, value: layer })),
+    { label: `${MEAL_PERIOD_FIXED_LAYER.label}（固定层）`, value: MEAL_PERIOD_FIXED_LAYER.value },
+  ]
   const preset = values[rankField(prefix, 'Preset')] ?? 'matchFirst'
   const factors = values[rankField(prefix, 'Factors')] ?? []
   const tieRule = values[rankField(prefix, 'TieBreak')] ?? 'quality'
@@ -946,10 +988,31 @@ export function RankTrial({ values, prefix }: { values: Partial<TrafficAlgorithm
       : tieRule === 'trafficDirection' ? `剩余曝光次数：A ${a.remaining}；B ${b.remaining}`
         : tieRule === 'tagHeat' ? `匹配标签热度：A ${a.tagHeat ?? 0}；B ${b.tagHeat ?? 0}`
           : tieRule === 'match' ? `匹配分：A ${a.match}；B ${b.match}` : ''
+  // 时段与候补：先比时段层（当前时段层整体先于各候补层，候补层之间按配置顺序），层内才比主排序分与同分决胜。
+  const layerRank = (value: string) => ['current', ...fallbackLayers, MEAL_PERIOD_FIXED_LAYER.value].indexOf(value)
+  const layerDecides = periodOn && layerRank(layerA) !== layerRank(layerB)
+  const layerName = (value: string) => (value === 'current' ? '当前时段' : layerLabelOf(value))
+  const baseFirst: 'A' | 'B' | null = invalidSample || sa === null || sb === null ? null
+    : sa === sb ? (finalTieOrder < 0 ? 'A' : 'B') : (sa > sb ? 'A' : 'B')
+  const first: 'A' | 'B' | null = layerDecides ? (layerRank(layerA) < layerRank(layerB) ? 'A' : 'B') : baseFirst
+  const second: 'A' | 'B' | null = first ? (first === 'A' ? 'B' : 'A') : null
   const resultText = invalidSample ? invalidSampleText
     : sa === null || sb === null ? '请先选择有效排序因子'
-      : sa === sb ? `主排序同分（S_A = ${sa.toFixed(4)}；S_B = ${sb.toFixed(4)}）→ ${tieResult}`
-        : `S_A = ${sa.toFixed(4)}；S_B = ${sb.toFixed(4)} → ${sa > sb ? 'A' : 'B'} 先展示`
+      : layerDecides ? `时段层优先：A 属${layerName(layerA)}、B 属${layerName(layerB)} → ${first} 先展示（同分决胜只在同一时段层内生效）`
+            : sa === sb ? `主排序同分（S_A = ${sa.toFixed(4)}；S_B = ${sb.toFixed(4)}）→ ${tieResult}`
+              : `S_A = ${sa.toFixed(4)}；S_B = ${sb.toFixed(4)} → ${sa > sb ? 'A' : 'B'} 先展示`
+  // 频控发生在排序之后：排第一的商家若窗口内已达上限则剔除，由下一名合格商家顶上；仍无合格商家由瀑布流自然流量兜底算法补位。
+  const showFreq = prefix === 'rank'
+  const freqHours = values.merchantFreqHours ?? 2
+  const freqTimes = values.merchantFreqTimes ?? 1
+  const shownCount: Record<'A' | 'B', number> = { A: shownA, B: shownB }
+  const capped: Record<'A' | 'B', boolean> = { A: shownA >= freqTimes, B: shownB >= freqTimes }
+  const finalShown = !first ? null : !capped[first] ? first : (second && !capped[second] ? second : null)
+  const freqText = !first ? '排序结果无效，先修正输入'
+    : !capped[first] ? `${first} 未达上限（${shownCount[first]} / ${freqTimes}）→ 正常展示`
+      : second && !capped[second] ? `${first} 已达频控上限（${shownCount[first]} / ${freqTimes}）被剔除 → ${second} 顶上`
+        : second ? `${first} 与 ${second} 均已达频控上限 → 本轮无合格商家，由瀑布流自然流量兜底算法补位`
+          : `${first} 已达频控上限且本算法候选池无下一名 → 由瀑布流自然流量兜底算法补位`
   const row = (label: string, raw: RankRaw, set: (v: RankRaw) => void) => (
     <div className="traffic-trial__row">
       <strong>{label}</strong>
@@ -996,6 +1059,21 @@ export function RankTrial({ values, prefix }: { values: Partial<TrafficAlgorithm
               <p className="traffic-trial__note">{RANK_TIE_DESC[tieRule] ?? '按当前同分决胜选项排序。'}</p>
               {RANK_TIE_LATEX[tieRule] && <div className="traffic-trial__formula"><TrafficMath display={false} latex={RANK_TIE_LATEX[tieRule]} /></div>}
             </div>
+            {periodOn && (
+              <div className="traffic-trial__module">
+                <div className="traffic-trial__module-title">③ 时段与候补分层（补齐层：{fallbackLabel}）</div>
+                <p className="traffic-trial__note">先比时段层：当前时段层整体排在各候补层之前，候补层之间按配置顺序；层内才比主排序分与同分决胜，候补商家不会因同分决胜而排到当前时段商家前面。</p>
+                <p className="traffic-trial__note">当前时段候选不足时，才按补齐层顺序逐层补入候选池；各层取完仍不足，由瀑布流自然流量兜底算法补位（终态，本算法不再补）。</p>
+                {fallbackLayers.length === 0 && <p className="traffic-trial__note">未勾选辅营／相邻：仅当前时段层与全时段层生效。</p>}
+              </div>
+            )}
+            {showFreq && (
+              <div className="traffic-trial__module">
+                <div className="traffic-trial__module-title">{periodOn ? '④' : '③'} 频控与递补</div>
+                <p className="traffic-trial__note">排序完成后按商家频控过滤：窗口内已达上限的商家不展示，由下一名合格商家顶上；仍无合格商家由瀑布流自然流量兜底算法补位。</p>
+                <p className="traffic-trial__note">频控不改变排序分，也不改变时段层与同分决胜；它只决定排序结果里谁最终被展示。</p>
+              </div>
+            )}
             {showTagHeat && (
               <div className="traffic-trial__module">
                 <div className="traffic-trial__module-title">匹配标签热度来源</div>
@@ -1024,11 +1102,21 @@ export function RankTrial({ values, prefix }: { values: Partial<TrafficAlgorithm
                   />}
                   value={maxDistance} onChange={setMaxDistance} min={1} max={50} unit={t(trafficUnitKey('km'), { defaultValue: 'km' })} />}
               </div>
-              <p className="traffic-trial__note">当前策略：{presetLabel}；同分决胜：{tieLabel}。仅展示当前策略与实际决胜所需的参数。</p>
+              <p className="traffic-trial__note">当前策略：{presetLabel}；同分决胜：{tieLabel}{periodOn ? `；时段与候补：${fallbackLabel}` : ''}。仅展示当前策略与实际决胜所需的参数。</p>
               <div className="traffic-trial__rows">
                 {row('商家 A', a, setA)}
                 {row('商家 B', b, setB)}
               </div>
+              {periodOn && (
+                <div className="traffic-trial__fields">
+                  <label className="traffic-trial__field"><span>商家 A 时段层</span>
+                    <Select size="small" aria-label="商家 A 时段层" value={layerA} style={{ width: 200 }} options={layerOptions} onChange={setLayerA} />
+                  </label>
+                  <label className="traffic-trial__field"><span>商家 B 时段层</span>
+                    <Select size="small" aria-label="商家 B 时段层" value={layerB} style={{ width: 200 }} options={layerOptions} onChange={setLayerB} />
+                  </label>
+                </div>
+              )}
             </div>
             {preset === 'custom' && !invalidSample && primaryFactors.length > 0 && (
               <div className="traffic-trial__rows">
@@ -1050,13 +1138,26 @@ export function RankTrial({ values, prefix }: { values: Partial<TrafficAlgorithm
             {showTagHeat && <p className="traffic-trial__note">当前原始热度：A H = {a.tagHeat ?? 0}；B H = {b.tagHeat ?? 0}；H_max = {maxTagHeat}。</p>}
             <div className="traffic-trial__result">
               <Tag color="processing">{resultText}</Tag>
-              {!invalidSample && sa !== null && sb !== null && sa === sb && tieOrder === 0 && (
+              {!invalidSample && sa !== null && sb !== null && sa === sb && tieOrder === 0 && !layerDecides && (
                 <Button size="small" icon={<ReloadOutlined />} onClick={() => setRandomSeed(newRandomSeed())}>重新随机</Button>
               )}
             </div>
-            <p className="traffic-trial__note">{preset === 'matchFirst' ? '仅比较已合格候选；此处不模拟标签准入与频控。'
-              : preset === 'consumeFirst' ? '仅比较已合格候选：按剩余曝光次数降序，不受冷启动方向影响；此处不模拟标签准入与频控。'
-                : '仅比较已合格候选：所选因子先归一到 0–1 再等权平均；此处不模拟标签准入与频控。'}</p>
+            {showFreq && (
+              <div className="traffic-trial__module" aria-label="商家频控与递补">
+                <div className="traffic-trial__module-title">④ 商家频控与递补（窗口 {freqHours} 小时 / 上限 {freqTimes} 次）</div>
+                <div className="traffic-trial__fields">
+                  <Num label="商家 A 窗口内已曝光" value={shownA} onChange={setShownA} min={0} max={1000} />
+                  <Num label="商家 B 窗口内已曝光" value={shownB} onChange={setShownB} min={0} max={1000} />
+                </div>
+                <div className="traffic-trial__result">
+                  <Tag color={finalShown ? 'success' : 'warning'}>{freqText}</Tag>
+                </div>
+                <p className="traffic-trial__note">次数是上限不是配额：达上限后轮转其他合格商家；全部达上限由自然流补位。窗口与上限取自「商家频控」配置。</p>
+              </div>
+            )}
+            <p className="traffic-trial__note">{preset === 'matchFirst' ? '仅比较已合格候选；此处不模拟标签准入。'
+              : preset === 'consumeFirst' ? '仅比较已合格候选：按剩余曝光次数降序，不受冷启动方向影响；此处不模拟标签准入。'
+                : '仅比较已合格候选：所选因子先归一到 0–1 再等权平均；此处不模拟标签准入。'}</p>
           </div>
         </div>
       </TrialModal>
@@ -1084,6 +1185,325 @@ export function ExposureTrial() {
         </div>
         <div className="traffic-trial__formula">Σ剩余 = {sum}；P(A)={p(ra)}%；P(B)={p(rb)}%；P(C)={p(rc)}%</div>
         <p className="traffic-trial__note">历史策略「剩余流量包比例分配」的公式演示；当前目标口径为兴趣匹配优先，本试算不改变保存策略。</p>
+      </TrialModal>
+    </>
+  )
+}
+
+function parseNames(text: string): string[] {
+  return [...new Set(text.split(/[,，]/).map(x => x.trim()).filter(Boolean))]
+}
+
+/** 偏好门槛试算：两侧独立门槛 → 达标集合、交集、覆盖率与准入判定；可模拟售罄或下架商品标签截断。 */
+export function ThresholdTrial({ values }: { values: Partial<TrafficAlgorithmValues> }) {
+  const [open, setOpen] = useState(false)
+  const [userTags, setUserTags] = useState<TagScore[]>([{ label: '汉堡', score: 100 }, { label: '沙拉', score: 12 }, { label: '薯条', score: 8 }])
+  const [merchantTags, setMerchantTags] = useState<TagScore[]>([{ label: '汉堡', score: 120 }, { label: '沙拉', score: 30 }, { label: '甜品', score: 20 }])
+  const [unavailable, setUnavailable] = useState<string[]>([])
+  const [uMin, setUMin] = useState(values.userPreferenceMinScore ?? 10)
+  const [mMin, setMMin] = useState(values.merchantPreferenceMinScore ?? 50)
+  const coverageThreshold = values.coverageFilterEnabled === true ? (values.matchThreshold ?? 30) : 0
+  const availability = unavailable.length > 0 ? Object.fromEntries(unavailable.map(name => [name, false])) : undefined
+  const result = matchOf(userTags, merchantTags, uMin, mMin, availability)
+  const admitted = result.coveredCount > 0 && (coverageThreshold === 0 || result.coverage >= coverageThreshold)
+  const patchUser = (index: number, patch: Partial<TagScore>) => setUserTags(prev => prev.map((tag, i) => (i === index ? { ...tag, ...patch } : tag)))
+  const patchMerchant = (index: number, patch: Partial<TagScore>) => setMerchantTags(prev => prev.map((tag, i) => (i === index ? { ...tag, ...patch } : tag)))
+  // 改名时同步迁移售罄下架截断名单，避免开关与标签名失配。
+  const renameMerchant = (index: number, next: string) => {
+    const previous = merchantTags[index]?.label
+    patchMerchant(index, { label: next })
+    if (previous) setUnavailable(prev => prev.map(name => (name === previous ? next : name)))
+  }
+  const toggleAvailable = (id: string, available: boolean) =>
+    setUnavailable(prev => (available ? prev.filter(name => name !== id) : [...new Set([...prev, id])]))
+  return (
+    <>
+      <TrialTrigger aria="偏好门槛试算" onClick={() => setOpen(true)} />
+      <TrialModal open={open} onClose={() => setOpen(false)} title="偏好门槛与达标集合试算" width="min(1160px, calc(100vw - 48px))">
+        <div className="traffic-trial__grid">
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">① 门槛与达标集合公式</div>
+              <DocFormulaBlock specId="thresholdFilter" />
+            </div>
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">② 售罄或下架商品标签截断</div>
+              <p className="traffic-trial__note">商家标签对应的商品全部售罄或下架时，该标签不计入 A_m，覆盖率分子与相似度维度一并剔除。执行端尚未接入，试算中为模拟输入。</p>
+            </div>
+          </div>
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">用户标签（≥ {uMin} 入选）</div>
+              <div className="traffic-trial__rows">
+                {userTags.map((tag, i) => (
+                  <div className="traffic-trial__row" key={i}>
+                    <Input size="small" value={tag.label} style={{ width: 70 }} aria-label={`用户标签${i + 1}`} onChange={e => patchUser(i, { label: e.target.value })} />
+                    <Num label="用户分" value={tag.score} onChange={v => patchUser(i, { score: v })} min={0} max={1000} />
+                    <Tag color={tag.score >= uMin ? 'success' : 'default'}>{tag.score >= uMin ? '入选' : '未入选'}</Tag>
+                    <Button size="small" type="text" danger aria-label={`删除用户标签${i + 1}`} icon={<DeleteOutlined />} onClick={() => setUserTags(prev => prev.filter((_, j) => j !== i))} />
+                  </div>
+                ))}
+                {userTags.length < 8 && (
+                  <Button size="small" type="link" style={{ color: 'var(--brand)' }} icon={<PlusOutlined aria-hidden />} onClick={() => setUserTags(prev => [...prev, { label: `标签${prev.length + 1}`, score: 0 }])}>加一行</Button>
+                )}
+              </div>
+            </div>
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">商家标签（≥ {mMin} 达标；关闭「商品可购买」即模拟售罄或下架截断）</div>
+              <div className="traffic-trial__rows">
+                {merchantTags.map((tag, i) => {
+                  const id = tag.label.normalize('NFKC').trim()
+                  const covered = result.coveredLabels.includes(id)
+                  const soldOut = unavailable.includes(id)
+                  return (
+                    <div className="traffic-trial__row" key={i}>
+                      <Input size="small" value={tag.label} style={{ width: 70 }} aria-label={`商家标签${i + 1}`} onChange={e => renameMerchant(i, e.target.value)} />
+                      <Num label="商家分" value={tag.score} onChange={v => patchMerchant(i, { score: v })} min={0} max={1000} />
+                      <Tag color={tag.score >= mMin ? 'success' : 'default'}>{tag.score >= mMin ? '达标' : '未达标'}</Tag>
+                      {covered && <Tag color="processing">计入</Tag>}
+                      {soldOut && <Tag color="error">售罄下架截断</Tag>}
+                      <Switch size="small" aria-label={`商家标签${i + 1} 商品可购买`} checked={!soldOut} onChange={v => toggleAvailable(id, v)} />
+                      <Button size="small" type="text" danger aria-label={`删除商家标签${i + 1}`} icon={<DeleteOutlined />} onClick={() => setMerchantTags(prev => prev.filter((_, j) => j !== i))} />
+                    </div>
+                  )
+                })}
+                {merchantTags.length < 8 && (
+                  <Button size="small" type="link" style={{ color: 'var(--brand)' }} icon={<PlusOutlined aria-hidden />} onClick={() => setMerchantTags(prev => [...prev, { label: `标签${prev.length + 1}`, score: 0 }])}>加一行</Button>
+                )}
+              </div>
+            </div>
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">门槛与结果</div>
+              <div className="traffic-trial__fields">
+                <Num label="用户门槛 θ_u" value={uMin} onChange={setUMin} min={0} max={1000} />
+                <Num label="商家门槛 θ_m" value={mMin} onChange={setMMin} min={0} max={1000} />
+              </div>
+              <div className="traffic-trial__row"><strong>用户达标 A_u</strong><span>{result.userSelCount > 0 ? `共 ${result.userSelCount} 个` : '空集 → 用户冷启动'}</span></div>
+              <div className="traffic-trial__row"><strong>商家达标 A_m</strong><span>{result.merchantSelCount > 0 ? `共 ${result.merchantSelCount} 个` : '空集 → 商家冷启动／准空分支'}</span></div>
+              {result.unavailableLabels.length > 0 && (
+                <div className="traffic-trial__row"><strong>售罄下架截断</strong><span>{result.unavailableLabels.join('、')}（对应商品全部售罄或下架，不计入 A_m）</span></div>
+              )}
+              <div className="traffic-trial__row"><strong>交集</strong><span>{result.coveredLabels.length > 0 ? result.coveredLabels.join('、') : '无共同达标标签'}</span></div>
+              <div className="traffic-trial__result">
+                <span>覆盖率 = {result.coveredCount} ÷ {result.userSelCount} = {result.coverage.toFixed(1)}%</span>
+                <span>{admitted ? '通过准入' : coverageThreshold > 0 ? `未达最低覆盖 ${coverageThreshold}%` : '无共同达标标签，不通过准入'}</span>
+              </div>
+              <p className="traffic-trial__note">门槛只做准入过滤、不参与排序；覆盖率分母是用户全部达标标签数，不按数量截断。</p>
+            </div>
+          </div>
+        </div>
+      </TrialModal>
+    </>
+  )
+}
+
+const RECALL_PERIODS = ['早餐', '午餐', '下午茶', '晚餐', '宵夜']
+const adjacentPeriodsOf = (period: string) => {
+  const index = RECALL_PERIODS.indexOf(period)
+  if (index < 0) return []
+  return [RECALL_PERIODS[index - 1], RECALL_PERIODS[index + 1]].filter((item): item is string => Boolean(item))
+}
+
+/** 预设候选对应公式算例：甲（全部满足）、乙（打烊不接收预定）、丙（汉堡商品下架）。 */
+const RECALL_PRESETS: RecallCandidate[] = [
+  { name: '甲', purchased: true, remaining: 900, displayable: true, inTradeArea: true, deliveryCovers: true, period: '午餐', tags: [{ label: '汉堡', score: 120 }, { label: '沙拉', score: 30 }], availability: {} },
+  { name: '乙', purchased: true, remaining: 800, displayable: false, inTradeArea: true, deliveryCovers: true, period: '午餐', tags: [{ label: '汉堡', score: 200 }], availability: {} },
+  { name: '丙', purchased: true, remaining: 700, displayable: true, inTradeArea: true, deliveryCovers: true, period: '晚餐', tags: [{ label: '汉堡', score: 90 }], availability: { 汉堡: false } },
+]
+
+/** 召回候选池试算：逐道过约束链并给出丢弃原因；含商家资格与售罄或下架商品标签截断两个场景。 */
+export function RecallPoolTrial({ values }: { values: Partial<TrafficAlgorithmValues> }) {
+  const [open, setOpen] = useState(false)
+  const [currentPeriod, setCurrentPeriod] = useState('午餐')
+  const [regionScope, setRegionScope] = useState(values.coldStartRegionScope ?? 'delivery')
+  const [candidates, setCandidates] = useState<RecallCandidate[]>(RECALL_PRESETS)
+  const update = (index: number, patch: Partial<RecallCandidate>) =>
+    setCandidates(prev => prev.map((candidate, i) => (i === index ? { ...candidate, ...patch } : candidate)))
+  const rows = evaluateRecallPool(candidates, {
+    regionScope,
+    mealPeriodPriorityEnabled: values.mealPeriodPriorityEnabled !== false,
+    mealPeriodFallbackLayers: values.mealPeriodFallbackLayers ?? [],
+    currentPeriod,
+    adjacentPeriods: adjacentPeriodsOf(currentPeriod),
+    merchantMinScore: values.merchantPreferenceMinScore ?? 50,
+  })
+  const layerLabel = (layer: string | null) => (layer === 'current' ? '当前时段' : layer === 'secondary' ? '辅营时段' : layer === 'adjacent' ? '相邻时段' : layer === 'rest' ? '全时段' : '不分层')
+  return (
+    <>
+      <TrialTrigger aria="召回候选池试算" onClick={() => setOpen(true)} />
+      <TrialModal open={open} onClose={() => setOpen(false)} title="召回候选池约束链试算" width="min(1160px, calc(100vw - 48px))">
+        <div className="traffic-trial__grid">
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">① 候选池约束链公式</div>
+              <DocFormulaBlock specId="recallPool" />
+            </div>
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">② 过滤顺序与售罄下架截断</div>
+              <p className="traffic-trial__note">已购本广告 → 余量 → 商家资格 → 区域 → 时段分层；先命中先丢弃，被丢弃的商家其标签完全不参与覆盖率与相似度。</p>
+              <p className="traffic-trial__note">进池商家的标签若对应商品全部售罄或下架，该标签不计入商家达标集合（售罄或下架商品标签截断）。执行端尚未接入，本面板仅演示目标规则。</p>
+            </div>
+          </div>
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">用户与召回配置</div>
+              <div className="traffic-trial__fields">
+                <label className="traffic-trial__field"><span>用户当前时段</span>
+                  <Select size="small" aria-label="用户当前时段" value={currentPeriod} style={{ width: 120 }} options={RECALL_PERIODS.map(p => ({ label: p, value: p }))} onChange={setCurrentPeriod} />
+                </label>
+                <label className="traffic-trial__field"><span>区域召回范围</span>
+                  <Select size="small" aria-label="区域召回范围" value={regionScope} style={{ width: 150 }} onChange={setRegionScope} options={[
+                    { label: '配送范围内', value: 'delivery' }, { label: '用户所在商圈', value: 'tradeArea' },
+                  ]} />
+                </label>
+              </div>
+            </div>
+            {candidates.map((candidate, index) => (
+              <div className="traffic-trial__module" key={candidate.name}>
+                <div className="traffic-trial__module-title">候选 {candidate.name}（标签：{candidate.tags.map(tag => `${tag.label} ${tag.score}`).join('、')}）</div>
+                <div className="traffic-trial__fields">
+                  <label className="traffic-trial__field"><span>已购本广告</span>
+                    <Switch size="small" aria-label={`${candidate.name} 已购本广告`} checked={candidate.purchased} onChange={v => update(index, { purchased: v })} />
+                  </label>
+                  <Num label={`${candidate.name} 余量`} value={candidate.remaining} onChange={v => update(index, { remaining: v })} min={0} max={100000} />
+                  <label className="traffic-trial__field"><span>资格可展示</span>
+                    <Switch size="small" aria-label={`${candidate.name} 资格可展示`} checked={candidate.displayable} onChange={v => update(index, { displayable: v })} />
+                  </label>
+                  <label className="traffic-trial__field"><span>配送覆盖用户</span>
+                    <Switch size="small" aria-label={`${candidate.name} 配送覆盖用户`} checked={candidate.deliveryCovers} onChange={v => update(index, { deliveryCovers: v })} />
+                  </label>
+                  <label className="traffic-trial__field"><span>在用户商圈</span>
+                    <Switch size="small" aria-label={`${candidate.name} 在用户商圈`} checked={candidate.inTradeArea} onChange={v => update(index, { inTradeArea: v })} />
+                  </label>
+                  <label className="traffic-trial__field"><span>主营时段</span>
+                    <Select size="small" aria-label={`${candidate.name} 主营时段`} value={candidate.period} style={{ width: 110 }} options={RECALL_PERIODS.map(p => ({ label: p, value: p }))} onChange={v => update(index, { period: v })} />
+                  </label>
+                  <label className="traffic-trial__field"><span>辅营时段</span>
+                    <Select size="small" mode="multiple" aria-label={`${candidate.name} 辅营时段`} value={candidate.secondaryPeriods ?? []} style={{ width: 180 }} options={RECALL_PERIODS.map(p => ({ label: p, value: p }))} onChange={v => update(index, { secondaryPeriods: v })} />
+                  </label>
+                  <label className="traffic-trial__field"><span>售罄或下架商品标签截断</span>
+                    <Input size="small" aria-label={`${candidate.name} 售罄或下架标签`} style={{ width: 140 }} placeholder="如：汉堡"
+                      value={Object.keys(candidate.availability ?? {}).filter(name => candidate.availability?.[name] === false).join(', ')}
+                      onChange={e => update(index, { availability: Object.fromEntries(parseNames(e.target.value).map(name => [name, false])) })} />
+                  </label>
+                </div>
+              </div>
+            ))}
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">判定结果</div>
+              <div className="traffic-quota-table-wrap">
+                <table className="traffic-quota-table">
+                  <thead><tr><th>候选</th><th>结果</th><th>原因</th><th>时段层</th><th>达标标签</th><th>售罄下架截断</th><th>未达门槛</th></tr></thead>
+                  <tbody>{rows.map(row => (
+                    <tr key={row.name}>
+                      <th>{row.name}</th>
+                      <td>{row.pass ? '进池' : '丢弃'}</td>
+                      <td>{row.reason}</td>
+                      <td>{layerLabel(row.periodLayer)}</td>
+                      <td>{row.pass ? row.qualified.join('、') || '—' : '不参与计算'}</td>
+                      <td>{row.pass ? row.unavailable.join('、') || '—' : '—'}</td>
+                      <td>{row.pass ? row.belowThreshold.join('、') || '—' : '—'}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </TrialModal>
+    </>
+  )
+}
+
+/** 标签截断豁免试算：对比关闭/开启时的相似度输入向量，直观列出「开启多纳入」与「关闭舍弃」的标签。 */
+export function TruncationTrial({ values }: { values: Partial<TrafficAlgorithmValues> }) {
+  const [open, setOpen] = useState(false)
+  const [userTags, setUserTags] = useState<TagScore[]>([{ label: '汉堡', score: 100 }, { label: '沙拉', score: 12 }, { label: '薯条', score: 8 }])
+  const [merchantTags, setMerchantTags] = useState<TagScore[]>([{ label: '汉堡', score: 120 }, { label: '沙拉', score: 30 }, { label: '甜品', score: 20 }])
+  const [uMin, setUMin] = useState(values.userPreferenceMinScore ?? 10)
+  const [mMin, setMMin] = useState(values.merchantPreferenceMinScore ?? 50)
+  const metric = values.similarityMetric ?? 'cosine'
+  const metricLabel = TRAFFIC_FIELDS.similarityMetric.options?.find(o => o.value === metric)?.label ?? metric
+  // 关闭＝达标并集（matchOf 已按两侧门槛过滤）；开启＝全部有效正分（门槛传 0）。
+  const base = matchOf(userTags, merchantTags, uMin, mMin)
+  const offRows = base.rows
+  const onRows = buildAllPositiveRows(userTags, merchantTags)
+  const offMap = new Map(offRows.map(row => [row.label, row]))
+  const added = onRows.filter(row => !offMap.has(row.label))
+  const changed = onRows.filter(row => { const prev = offMap.get(row.label); return prev !== undefined && (prev.a !== row.a || prev.b !== row.b) })
+  const offSim = computeSimilarity(offRows, metric).value
+  const onSim = computeSimilarity(onRows, metric).value
+  const vectorText = (rows: SimRow[]) => rows.map(row => `${row.label}(${row.a}, ${row.b})`).join('、') || '无维度'
+  const patchUser = (index: number, patch: Partial<TagScore>) => setUserTags(prev => prev.map((tag, i) => (i === index ? { ...tag, ...patch } : tag)))
+  const patchMerchant = (index: number, patch: Partial<TagScore>) => setMerchantTags(prev => prev.map((tag, i) => (i === index ? { ...tag, ...patch } : tag)))
+  return (
+    <>
+      <TrialTrigger aria="标签截断豁免试算" onClick={() => setOpen(true)} />
+      <TrialModal open={open} onClose={() => setOpen(false)} title="标签截断豁免试算" width="min(1160px, calc(100vw - 48px))">
+        <div className="traffic-trial__grid">
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">① 豁免公式（相似度输入范围）</div>
+              <DocFormulaBlock specId="truncationExemption" />
+            </div>
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">② 作用边界</div>
+              <p className="traffic-trial__note">豁免只改变相似度的输入维度：开启时未达门槛但仍有正分的标签也进入向量。覆盖率、共同达标标签准入、冷启动判定与匹配标签热度均不变。</p>
+              <p className="traffic-trial__note">不恢复历史累计分：已被衰减清零或闲置清理的标签不会因开启豁免而回来。</p>
+            </div>
+          </div>
+          <div className="traffic-trial__col">
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">用户标签（≥ {uMin} 入选）</div>
+              <div className="traffic-trial__rows">
+                {userTags.map((tag, i) => (
+                  <div className="traffic-trial__row" key={i}>
+                    <Input size="small" value={tag.label} style={{ width: 70 }} aria-label={`豁免用户标签${i + 1}`} onChange={e => patchUser(i, { label: e.target.value })} />
+                    <Num label="用户分" value={tag.score} onChange={v => patchUser(i, { score: v })} min={0} max={1000} />
+                    <Tag color={tag.score >= uMin ? 'success' : 'default'}>{tag.score >= uMin ? '入选' : '未入选'}</Tag>
+                    <Button size="small" type="text" danger aria-label={`删除豁免用户标签${i + 1}`} icon={<DeleteOutlined />} onClick={() => setUserTags(prev => prev.filter((_, j) => j !== i))} />
+                  </div>
+                ))}
+                {userTags.length < 8 && (
+                  <Button size="small" type="link" style={{ color: 'var(--brand)' }} icon={<PlusOutlined aria-hidden />} onClick={() => setUserTags(prev => [...prev, { label: `标签${prev.length + 1}`, score: 0 }])}>加一行</Button>
+                )}
+              </div>
+            </div>
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">商家标签（≥ {mMin} 达标）</div>
+              <div className="traffic-trial__rows">
+                {merchantTags.map((tag, i) => (
+                  <div className="traffic-trial__row" key={i}>
+                    <Input size="small" value={tag.label} style={{ width: 70 }} aria-label={`豁免商家标签${i + 1}`} onChange={e => patchMerchant(i, { label: e.target.value })} />
+                    <Num label="商家分" value={tag.score} onChange={v => patchMerchant(i, { score: v })} min={0} max={1000} />
+                    <Tag color={tag.score >= mMin ? 'success' : 'default'}>{tag.score >= mMin ? '达标' : '未达标'}</Tag>
+                    {base.coveredLabels.includes(tag.label.normalize('NFKC').trim()) && <Tag color="processing">计入</Tag>}
+                    <Button size="small" type="text" danger aria-label={`删除豁免商家标签${i + 1}`} icon={<DeleteOutlined />} onClick={() => setMerchantTags(prev => prev.filter((_, j) => j !== i))} />
+                  </div>
+                ))}
+                {merchantTags.length < 8 && (
+                  <Button size="small" type="link" style={{ color: 'var(--brand)' }} icon={<PlusOutlined aria-hidden />} onClick={() => setMerchantTags(prev => [...prev, { label: `标签${prev.length + 1}`, score: 0 }])}>加一行</Button>
+                )}
+              </div>
+            </div>
+            <div className="traffic-trial__module">
+              <div className="traffic-trial__module-title">门槛与两种模式的向量对比</div>
+              <div className="traffic-trial__fields">
+                <Num label="用户门槛 θ_u" value={uMin} onChange={setUMin} min={0} max={1000} />
+                <Num label="商家门槛 θ_m" value={mMin} onChange={setMMin} min={0} max={1000} />
+              </div>
+              <div className="traffic-trial__row"><strong>关闭时向量</strong><span>{vectorText(offRows)}</span></div>
+              <div className="traffic-trial__row"><strong>开启时向量</strong><span>{vectorText(onRows)}</span></div>
+              <div className="traffic-trial__row"><strong>开启多纳入的维度</strong><span>{added.length > 0 ? added.map(row => `${row.label}(${row.a}, ${row.b})`).join('、') : '无'}</span></div>
+              <div className="traffic-trial__row"><strong>关闭时被舍弃的分值</strong><span>{changed.length > 0 ? changed.map(row => { const prev = offMap.get(row.label)!; return `${row.label}：(${prev.a}, ${prev.b}) → (${row.a}, ${row.b})` }).join('、') : '无'}</span></div>
+              <div className="traffic-trial__result">
+                <span>覆盖率（两模式相同）= {base.coveredCount} ÷ {base.userSelCount} = {base.coverage.toFixed(1)}%</span>
+                <span>{metricLabel}：关闭 {(offSim * 100).toFixed(2)}% → 开启 {(onSim * 100).toFixed(2)}%</span>
+              </div>
+              <p className="traffic-trial__note">括号内为（商家分, 用户分）；缺失侧补 0。覆盖率不变说明豁免不改准入，只改相似度输入。</p>
+            </div>
+          </div>
+        </div>
       </TrialModal>
     </>
   )
