@@ -100,7 +100,11 @@
     "crossCompare": "Cross-version comparison (manual)",
     "crossCompareHint": "Manually choose a business version with a shared basis. This is not revision history.",
     "archivedNewDraft": "This archived document is read-only. A new business version {{next}} will be created from {{version}}, inheriting all chapters. The new draft creates no revisions before publication.",
-    "status": { "draft": "Draft", "published": "Published", "archived": "Archived" }
+    "status": {
+      "draft": "Draft",
+      "published": "Published",
+      "archived": "Archived"
+    }
   },
   "appConsumer": {
     "channel": {
@@ -6259,8 +6263,7 @@
     "fullGiftHint": "Fully covered by gift days, no promo balance payment needed",
     "orderNo": "Order No.",
     "colSlot": "Placement",
-    "colProduct": "Group-buy product",
-    "colTargetType": "Promotion Target"
+    "colProduct": "Group-buy product"
   },
   "translationManage": {
     "catCommon": "Common Fields",
@@ -11462,7 +11465,7 @@
       "referenceSelectAria": "Select the business for the tag scoring policy",
       "referenceLimitLabel": "Selectable scope",
       "referenceLimitBody": "This business line may only reference its own business tag scoring policy.",
-      "referenceLabel": "Tag decay policy preview · V{{revision}}", 
+      "referenceLabel": "Tag decay policy preview · V{{revision}}",
       "decayHelpTitle": "Decay basis",
       "decayHelpAria": "Decay basis details",
       "linearTitle": "Linear decay",
@@ -11843,7 +11846,9 @@
           "27": "No candidates match enabled sources; original list kept",
           "28": "Sample: only one merchant qualifies for display; merchants are not duplicated to fill",
           "91": ", up to one decimal",
-          "92": ", and must be an integer"
+          "92": ", and must be an integer",
+          "125": "{{name}}: no valid traffic remaining from selected sources",
+          "126": "{{name}}: merchant tag similarity below the gate"
         },
         "field": {
           "threshold": "Merchant similarity gate",
@@ -11884,7 +11889,9 @@
         },
         "region": {
           "deliveryRange": "Within delivery range",
-          "tradeAreaBoth": "User trade area ∩ delivery range"
+          "tradeAreaBoth": "User trade area ∩ delivery range",
+          "delivery": "Within delivery range",
+          "tradeArea": "User's trade area"
         },
         "fill": {
           "adjacent": "Adjacent time slots",
@@ -11907,6 +11914,63 @@
           "sessionDedup": "Session dedupe",
           "topTagCount": "Top tag count",
           "userSimilarityThreshold": "User similarity gate"
+        },
+        "overview": "Global similarity configuration overview",
+        "overviewAria": "Global similarity configuration overview",
+        "overviewNote": "Admin-side configuration only; recommendation execution is pending",
+        "overviewSceneNote": "This scene ({{name}}) uses its own strategy and ranking; the tag foundation still references the global decay rule.",
+        "navAria": "Global similarity configuration section navigation",
+        "issuesMessage": "{{count}} settings need fixing; click to locate them",
+        "tagThreshold": "Tag thresholds",
+        "rankAndStyle": "Ranking & presentation",
+        "timeSlotOff": "Time-slot priority off",
+        "availabilityTitle": "Basics & availability",
+        "availabilityHint": "Delivery, order acceptance and product purchasability are validated by the recommendation execution service.",
+        "sourcesTitle": "Recommendation sources and admission",
+        "rankingTitle": "Ranking rules",
+        "frequencyTitle": "Frequency control",
+        "insertStyleTitle": "Insert style",
+        "sceneStrategyCaption": "Scene-specific strategy and ranking",
+        "basicHelpTitle": "Basic information scope",
+        "basicHelpAria": "Basic information notes",
+        "basicItemScope": "Business & scene",
+        "basicBodyScope": "Business scope and the owning scene are decided by the algorithm library tab and are not repeated in this form.",
+        "basicItemRole": "Algorithm role",
+        "basicBodyRole": "This algorithm is neither a sellable ad nor a base-slot algorithm; each scene configures its own strategy, ranking, trigger and display while the tag foundation is shared.",
+        "recallIntroShort": "Recall first, then score: tag admission, similarity and ranking only apply inside the candidate pool.",
+        "recallChainCaption": "Candidate pool constraint chain",
+        "recallChainHint": "Merchant eligibility → region → time-slot layering; discarded merchants contribute no tags to similarity. Traffic-only candidates additionally require an active purchase with remaining volume (decided by the waterfall binding scope).",
+        "recallPoolTitle": "Recall candidate pool constraint chain",
+        "merchantScopeFixedShort": "Fixed scope: only merchants with active traffic-ad purchases are recalled.",
+        "regionScopeHintShort": "Both recall paths draw candidates within this scope; shortages never relax delivery limits.",
+        "statsSubtitle": "① Tag data scope",
+        "fixedStatsNoteShort": "Only completed orders across all history are accumulated; no custom window is offered, and freshness is decayed by the global decay rule.",
+        "entrySubtitleV2": "② Admission thresholds",
+        "preferenceHintShort": "Merchant tags aggregate all buyers’ orders while user tags come from one user, so thresholds are configured separately.",
+        "preferenceFormulaTitle": "Preference thresholds and qualified tag sets",
+        "qualificationCaption": "Delivery eligibility and product checks",
+        "qualificationHint": "This algorithm decides candidate eligibility and status on its own; no check interval is configured, the executor validates in real time.",
+        "soldOutOffWarning": "Sold-out and delisted filtering is off: merchants that cannot be purchased right now may still be recommended.",
+        "similaritySubtitleV2": "③ Similarity computation",
+        "merchantGateHintShort": "Comparison is fixed to clicked merchant × candidate merchant, both sides using the merchant tag threshold.",
+        "userGateHintShort": "This threshold only applies to post-return collaborative filtering; the path is empty without real neighbour orders.",
+        "categoryHintShort": "Deeper levels yield fewer candidates but stronger relevance; scores are never merged with the tag paths.",
+        "dailyGroupV2": "① User frequency · daily trigger limit per user",
+        "dailyHintShort": "Limits how often recommendations are triggered; counted separately from merchant exposures.",
+        "merchantCapGroupV2": "② Merchant frequency · per-merchant display cap",
+        "merchantCapHintShort": "The count is a ceiling, not a quota; frequency control is shared across sessions and never reset by slot or algorithm version.",
+        "rankingIntroShort": "Only decides which candidate takes the slot for this click; it changes neither slot count nor frequency control.",
+        "rankDescMatch": "Sort by merchant similarity (sim) descending; ties fall to the tie-breaker.",
+        "rankDescConsume": "Among merchants passing the match gate, sort by remaining traffic volume descending; ties fall to the tie-breaker.",
+        "rankDescCustom": "Selected factors are normalised then averaged equally; the higher composite score wins. Remaining ratio is not remaining count.",
+        "tieHintShort": "Custom: tie-breakers come only from checked factors or random exploration; presets: same-axis options are removed. Remaining ties fall back deterministically to the merchant ID.",
+        "styleDescFade": "Fade in: opacity plus a slight scale-in.",
+        "styleDescSlide": "Slide in from right: enters with a blur fade and sharpens once placed.",
+        "styleDescNone": "Direct insert: no animation, occupies the slot immediately.",
+        "insertStyleOpt": {
+          "fade": "Fade in",
+          "slide": "Slide in from right",
+          "none": "Direct insert"
         }
       },
       "scene": {
@@ -11915,6 +11979,14 @@
           "4": "Find similar",
           "5": "Favorites guidance",
           "6": "Search guidance"
+        },
+        "nameOpt": {
+          "1": "Interactive recommendation",
+          "2": "Store detail footer",
+          "3": "Order detail related",
+          "4": "Find similar",
+          "5": "Favorites page recommendation",
+          "6": "Search guidance recommendation"
         }
       },
       "trial": {

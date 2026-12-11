@@ -100,7 +100,11 @@
     "crossCompare": "跨版本對比（手動選擇）",
     "crossCompareHint": "請手動選擇具有共同基準的業務版本；此處不是修訂歷史。",
     "archivedNewDraft": "已歸檔文檔為只讀。此操作將基於 {{version}} 創建新的業務版本 {{next}}，並繼承全部章節；新草稿發布前不產生修訂。",
-    "status": { "draft": "草稿", "published": "已發布", "archived": "已歸檔" }
+    "status": {
+      "draft": "草稿",
+      "published": "已發布",
+      "archived": "已歸檔"
+    }
   },
   "appConsumer": {
     "common": {
@@ -6139,8 +6143,7 @@
     "fullGiftHint": "贈送天數全額抵扣，無需支付推廣金",
     "orderNo": "訂單編號",
     "colSlot": "廣告位",
-    "colProduct": "團購商品",
-    "colTargetType": "推廣對象"
+    "colProduct": "團購商品"
   },
   "translationManage": {
     "catCommon": "公共字段",
@@ -11205,7 +11208,7 @@
         "configuredFields": "全部配置",
         "independentBadge": "本業務獨立維護",
         "trialSourceTitle": "試算來源",
-        "trialSourceBody": "試算讀取目前 Tab 的草稿。全局預設使用全局參數；業務頻道使用該頻道的覆寫與繼承參數，不保存配置。", 
+        "trialSourceBody": "試算讀取目前 Tab 的草稿。全局預設使用全局參數；業務頻道使用該頻道的覆寫與繼承參數，不保存配置。",
         "changedConfigCount": "{{count}} 項配置待保存",
         "impactHelpTitle": "本次變更影響範圍",
         "impactHelpAria": "本次變更影響範圍說明",
@@ -11356,7 +11359,7 @@
         "u4Body": "僅<c>已完成</c>訂單計分；用戶與商家分別使用本頻道對應的衰變參數。"
       },
       "rulesSection": "標籤加分規則",
-      "rulesFootnote": "原始累計與推薦有效分分離，匹配門檻仍由各算法設定。正式接入時，訂單增量、畫像及讀取均須按業務頻道隔離；共用標準標籤 ID 不代表跨頻道共用分數。當前配置已持久化，但不改變加分口徑或真實畫像。", 
+      "rulesFootnote": "原始累計與推薦有效分分離，匹配門檻仍由各算法設定。正式接入時，訂單增量、畫像及讀取均須按業務頻道隔離；共用標準標籤 ID 不代表跨頻道共用分數。當前配置已持久化，但不改變加分口徑或真實畫像。",
       "referenceAria": "標籤計分策略引用",
       "referenceLabel": "標籤衰變策略預覽 · V{{revision}}",
       "referenceSelectAria": "選擇標籤計分策略業務",
@@ -11369,7 +11372,7 @@
       "sideMerchant": "商家",
       "sideUser": "用戶",
       "refBoundaryTitle": "接入邊界",
-      "refBoundary": "配置已保存到服務端，頻道解析 API 已提供；真實消費者訂單事件、標籤畫像重算與推薦執行端尚未接入，原始訂單計數不變。", 
+      "refBoundary": "配置已保存到服務端，頻道解析 API 已提供；真實消費者訂單事件、標籤畫像重算與推薦執行端尚未接入，原始訂單計數不變。",
       "discardTitle": "放棄尚未保存的變更？",
       "discardLeaveBody": "全局規則尚未更新，離開將放棄本次調整。",
       "discardOk": "放棄變更",
@@ -11382,7 +11385,7 @@
       "saveConfirmOk": "確認保存",
       "saveConfirmCancel": "返回編輯",
       "edit": "編輯",
-      "notice": "全局預設 + 業務頻道覆寫，配置由服務端持久化並保留版本。真實標籤畫像及推薦執行端尚未接入，保存不等於線上算法已生效。", 
+      "notice": "全局預設 + 業務頻道覆寫，配置由服務端持久化並保留版本。真實標籤畫像及推薦執行端尚未接入，保存不等於線上算法已生效。",
       "decaySection": "標籤有效分衰變",
       "decayHelpTitle": "衰變口徑",
       "decayHelpAria": "衰變口徑說明",
@@ -11398,7 +11401,7 @@
       "userGroup": "用戶標籤",
       "placeholderNoClear": "留空不啟用",
       "saturationGroup": "飽和壓縮上限",
-      "saturationHint": "飽和壓縮上限已作為配置保存，尚未接入試算或畫像引擎。正式計算應先處理時間衰變，再做飽和壓縮；原始訂單累計不清除。", 
+      "saturationHint": "飽和壓縮上限已作為配置保存，尚未接入試算或畫像引擎。正式計算應先處理時間衰變，再做飽和壓縮；原始訂單累計不清除。",
       "cancel": "取消",
       "save": "保存",
       "error": {
@@ -11499,7 +11502,7 @@
         "dailyLimited": "限制次數",
         "dailyUnlimited": "不限制業務次數",
         "decayAria": "標籤有效分口徑說明",
-        "decayBodyEngine": "週期/減分/閒置清理來自算法庫頂部「標籤衰變策略」，按頻道覆寫或繼承全局預設，不建立廣告私有副本。本處衰變試算使用全局預設；頻道試算在策略中心查看。真實畫像執行端尚未接入。", 
+        "decayBodyEngine": "週期/減分/閒置清理來自算法庫頂部「標籤衰變策略」，按頻道覆寫或繼承全局預設，不建立廣告私有副本。本處衰變試算使用全局預設；頻道試算在策略中心查看。真實畫像執行端尚未接入。",
         "decayBodyScale": "商家標籤由眾多買家訂單聚合（賣 10 單=+10），用戶標籤僅本人訂單累加（買 10 次=+10），因此商家預設門檻（50）顯著高於用戶（10），不可互相沿用。",
         "decayBodySource": "商家按完成訂單商品走量，每件其標準標籤 +1；用戶按不同商品類型計分（同訂單同類型多件不重複、不同類型同標籤各 +1）。僅已完成訂單，取消與全額退款不產生增量。",
         "decayBodyThreshold": "商家有效分 ≥ 商家門檻、用戶有效分 ≥ 用戶門檻才計入有效標籤；未達標標籤在向量中記 0，不參與匹配、覆蓋與相似度。兩側門檻獨立設定。",
@@ -11741,7 +11744,9 @@
           "28": "示例：僅一家具備展示資格，不複製商家補滿",
           "9": "{{label}}須在 {{min}}–{{max}}{{unit}} 之間{{tail}}",
           "91": "，最多一位小數",
-          "92": "，且為整數"
+          "92": "，且為整數",
+          "125": "{{name}}：沒有所選來源的有效投流餘量",
+          "126": "{{name}}：商家標籤相似度未達門檻"
         },
         "source": {
           "merchantSimilar": "商家相似推薦",
@@ -11789,6 +11794,67 @@
           "rankFactors": "排序因子",
           "rankTieBreak": "同分決勝",
           "userSimilarityThreshold": "用戶歷史門檻"
+        },
+        "overview": "全域相似配置概覽",
+        "overviewAria": "全域相似配置概覽",
+        "overviewNote": "當前為管理端配置，推薦執行待接入",
+        "overviewSceneNote": "本場景（{{name}}）使用獨立策略與排序；標籤底座仍引用全局衰變規則。",
+        "navAria": "全域相似配置分組導航",
+        "issuesMessage": "有 {{count}} 項配置需要修正，點擊可定位",
+        "tagThreshold": "標籤門檻",
+        "rankAndStyle": "排序與呈現",
+        "timeSlotOff": "時段優先關閉",
+        "availabilityTitle": "基礎與可用性",
+        "availabilityHint": "配送、接單與商品可購買由推薦執行服務校驗。",
+        "sourcesTitle": "推薦來源與準入",
+        "rankingTitle": "排序規則",
+        "frequencyTitle": "頻控",
+        "insertStyleTitle": "插入樣式",
+        "sceneStrategyCaption": "場景專屬策略與排序",
+        "basicHelpTitle": "基礎信息口徑",
+        "basicHelpAria": "基礎信息說明",
+        "basicItemScope": "業務與場景",
+        "basicBodyScope": "業務範圍與歸屬場景均由算法庫頁簽決定，不在表單內重複展示。",
+        "basicItemRole": "算法定位",
+        "basicBodyRole": "本算法不作為可售廣告或基礎坑位算法；各場景的策略／排序／觸發／展示獨立配置，標籤底座共享。",
+        "recallIntroShort": "先召回、再計分：標籤準入、相似度與排序只在候選池內生效。",
+        "recallChainCaption": "候選池約束鏈",
+        "recallChainHint": "商家資格 → 區域 → 時段分層；被丟棄的商家其標籤完全不參與相似度計算。僅投流候選時另需已購且有余量（由瀑布流綁定的候選範圍決定）。",
+        "recallPoolTitle": "召回候選池約束鏈",
+        "merchantScopeFixedShort": "固定口徑：僅召回已購投流的商家。",
+        "regionScopeHintShort": "兩路召回都在該範圍內取候補；不足時不放寬配送限制湊數。",
+        "region": {
+          "delivery": "配送範圍內",
+          "tradeArea": "用戶所在商圈"
+        },
+        "statsSubtitle": "① 標籤數據口徑",
+        "fixedStatsNoteShort": "僅累計全部歷史已完成訂單，不提供自定義窗口；時效性由全局衰變規則統一遞減。",
+        "entrySubtitleV2": "② 準入門檻",
+        "preferenceHintShort": "商家聚合全體買家訂單，用戶僅本人訂單，門檻需分別配置。",
+        "preferenceFormulaTitle": "偏好門檻與達標集合",
+        "qualificationCaption": "投放資格與商品檢查",
+        "qualificationHint": "本算法獨立裁決候選商家的資格與狀態；不設檢查週期，由執行側即時校驗。",
+        "soldOutOffWarning": "售罄與下架過濾已關閉：可能推薦當前買不到的商家。",
+        "similaritySubtitleV2": "③ 相似度計算",
+        "merchantGateHintShort": "比較對象固定為：被點擊商家 × 候補商家；兩側都使用商家標籤門檻。",
+        "userGateHintShort": "此門檻僅用於返回後用戶協同；無真實鄰居成交資料時該路為空。",
+        "categoryHintShort": "層級越深候補越少但相關性越強；與標籤兩路不相加分數。",
+        "dailyGroupV2": "① 用戶頻控 · 單用戶每日觸發限制",
+        "dailyHintShort": "限制「發起推薦」的頻率；與商家曝光次數分開計數。",
+        "merchantCapGroupV2": "② 商家頻控 · 同商家展示頻控",
+        "merchantCapHintShort": "次數是上限不是配額；跨會話共用頻控，不按坑位或算法版本清零。",
+        "rankingIntroShort": "只決定本次點擊插入候選內誰先占坑，不改變坑位數量與頻控。",
+        "rankDescMatch": "按商家相似度得分（sim）從高到低排序；同分走同分決勝。",
+        "rankDescConsume": "在匹配達標的商家中按流量包剩餘量從多到少排序；同分走同分決勝。",
+        "rankDescCustom": "所選因子歸一後等權相加，綜合分高者優先；剩餘比例不等於剩餘次數。",
+        "tieHintShort": "自定義：決勝僅從已勾選因子或隨機探索中選擇；預設：同軸選項已剔除。仍同分則按商家 ID 確定性兜底。",
+        "styleDescFade": "漸變插入：透明度＋輕縮放淡入。",
+        "styleDescSlide": "右側切入：自右側帶模糊漸隱移入，落位後恢復清晰。",
+        "styleDescNone": "直接插入：無動效，立即占位。",
+        "insertStyleOpt": {
+          "fade": "漸變插入",
+          "slide": "右側切入",
+          "none": "直接插入"
         }
       },
       "library": {
@@ -11897,6 +11963,14 @@
       "scene": {
         "name": {
           "1": "交互式推薦"
+        },
+        "nameOpt": {
+          "1": "交互式推薦",
+          "2": "商家詳情底部",
+          "3": "訂單詳情關聯",
+          "4": "找相似",
+          "5": "收藏頁推薦",
+          "6": "搜索引導推薦"
         }
       }
     },

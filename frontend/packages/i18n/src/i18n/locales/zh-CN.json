@@ -11744,7 +11744,9 @@
           "27": "没有符合已启用来源的候选，保留原列表",
           "28": "示例：仅一家具备展示资格，不复制商家补满",
           "91": "，最多一位小数",
-          "92": "，且为整数"
+          "92": "，且为整数",
+          "125": "{{name}}：没有所选来源的有效投流余量",
+          "126": "{{name}}：商家标签相似度未达门槛"
         },
         "source": {
           "merchantSimilar": "商家相似推荐",
@@ -11792,6 +11794,67 @@
           "rankFactors": "排序因子",
           "rankTieBreak": "同分决胜",
           "userSimilarityThreshold": "用户历史门槛"
+        },
+        "overview": "全域相似配置概览",
+        "overviewAria": "全域相似配置概览",
+        "overviewNote": "当前为管理端配置，推荐执行待接入",
+        "overviewSceneNote": "本场景（{{name}}）使用独立策略与排序；标签底座仍引用全局衰变规则。",
+        "navAria": "全域相似配置分组导航",
+        "issuesMessage": "有 {{count}} 项配置需要修正，点击可定位",
+        "tagThreshold": "标签门槛",
+        "rankAndStyle": "排序与呈现",
+        "timeSlotOff": "时段优先关闭",
+        "availabilityTitle": "基础与可用性",
+        "availabilityHint": "配送、接单与商品可购买由推荐执行服务校验。",
+        "sourcesTitle": "推荐来源与准入",
+        "rankingTitle": "排序规则",
+        "frequencyTitle": "频控",
+        "insertStyleTitle": "插入样式",
+        "sceneStrategyCaption": "场景专属策略与排序",
+        "basicHelpTitle": "基础信息口径",
+        "basicHelpAria": "基础信息说明",
+        "basicItemScope": "业务与场景",
+        "basicBodyScope": "业务范围与归属场景均由算法库页签决定，不在表单内重复展示。",
+        "basicItemRole": "算法定位",
+        "basicBodyRole": "本算法不作为可售广告或基础坑位算法；各场景的策略／排序／触发／展示独立配置，标签底座共享。",
+        "recallIntroShort": "先召回、再计分：标签准入、相似度与排序只在候选池内生效。",
+        "recallChainCaption": "候选池约束链",
+        "recallChainHint": "商家资格 → 区域 → 时段分层；被丢弃的商家其标签完全不参与相似度计算。仅投流候选时另需已购且有余量（由瀑布流绑定的候选范围决定）。",
+        "recallPoolTitle": "召回候选池约束链",
+        "merchantScopeFixedShort": "固定口径：仅召回已购投流的商家。",
+        "regionScopeHintShort": "两路召回都在该范围内取候补；不足时不放宽配送限制凑数。",
+        "region": {
+          "delivery": "配送范围内",
+          "tradeArea": "用户所在商圈"
+        },
+        "statsSubtitle": "① 标签数据口径",
+        "fixedStatsNoteShort": "仅累计全部历史已完成订单，不提供自定义窗口；时效性由全局衰变规则统一递减。",
+        "entrySubtitleV2": "② 准入门槛",
+        "preferenceHintShort": "商家聚合全体买家订单，用户仅本人订单，门槛需分别配置。",
+        "preferenceFormulaTitle": "偏好门槛与达标集合",
+        "qualificationCaption": "投放资格与商品检查",
+        "qualificationHint": "本算法独立裁决候选商家的资格与状态；不设检查周期，由执行侧即时校验。",
+        "soldOutOffWarning": "售罄与下架过滤已关闭：可能推荐当前买不到的商家。",
+        "similaritySubtitleV2": "③ 相似度计算",
+        "merchantGateHintShort": "比较对象固定为：被点击商家 × 候补商家；两侧都使用商家标签门槛。",
+        "userGateHintShort": "此门槛仅用于返回后用户协同；无真实邻居成交资料时该路为空。",
+        "categoryHintShort": "层级越深候补越少但相关性越强；与标签两路不相加分数。",
+        "dailyGroupV2": "① 用户频控 · 单用户每日触发限制",
+        "dailyHintShort": "限制「发起推荐」的频率；与商家曝光次数分开计数。",
+        "merchantCapGroupV2": "② 商家频控 · 同商家展示频控",
+        "merchantCapHintShort": "次数是上限不是配额；跨会话共用频控，不按坑位或算法版本清零。",
+        "rankingIntroShort": "只决定本次点击插入候选内谁先占坑，不改变坑位数量与频控。",
+        "rankDescMatch": "按商家相似度得分（sim）从高到低排序；同分走同分决胜。",
+        "rankDescConsume": "在匹配达标的商家中按流量包剩余量从多到少排序；同分走同分决胜。",
+        "rankDescCustom": "所选因子归一后等权相加，综合分高者优先；剩余比例不等于剩余次数。",
+        "tieHintShort": "自定义：决胜仅从已勾选因子或随机探索中选择；预设：同轴选项已剔除。仍同分则按商家 ID 确定性兜底。",
+        "styleDescFade": "渐变插入：透明度＋轻缩放淡入。",
+        "styleDescSlide": "右侧切入：自右侧带模糊渐隐移入，落位后恢复清晰。",
+        "styleDescNone": "直接插入：无动效，立即占位。",
+        "insertStyleOpt": {
+          "fade": "渐变插入",
+          "slide": "右侧切入",
+          "none": "直接插入"
         }
       },
       "library": {
@@ -11900,6 +11963,14 @@
       "scene": {
         "name": {
           "1": "交互式推荐"
+        },
+        "nameOpt": {
+          "1": "交互式推荐",
+          "2": "商家详情底部",
+          "3": "订单详情关联",
+          "4": "找相似",
+          "5": "收藏页推荐",
+          "6": "搜索引导推荐"
         }
       }
     },
