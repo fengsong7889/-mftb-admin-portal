@@ -440,6 +440,8 @@ const MENU_TREE: RdmMenuTreeNode[] = [
     children: [
       { key: 'merchant-group-list', title: '集團管理' },
       { key: 'store-list', title: '門店管理' },
+            { key: 'store-delivery', title: '外賣到家' },
+            { key: 'store-groupbuy', title: '團購到店' },
       { key: 'store-data-config', title: '門店數據配置' },
     ],
   },

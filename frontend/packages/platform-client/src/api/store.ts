@@ -37,6 +37,10 @@ export interface StoreItem {
   categoryName?: string | null
   /** 门店地址（用户手动输入） */
   address?: string
+  /** 主营时段码值：1=早餐 2=午餐 3=下午茶 4=晚餐 5=宵夜（仅美食外卖门店有值） */
+  mainPeriod?: number | null
+  /** 辅营时段码值（1~2 个，不可与主营重复；仅美食外卖门店有值） */
+  secondaryPeriods?: number[]
   /** 已绑定的BD列表（一家门店可绑定多个） */
   bdList?: StoreBdItem[]
   updatedBy?: string
@@ -64,6 +68,10 @@ export interface StorePayload {
   category?: string | null
   /** 门店地址 */
   address?: string
+  /** 主营时段码值：1=早餐 2=午餐 3=下午茶 4=晚餐 5=宵夜（仅美食外卖门店可填） */
+  mainPeriod?: number | null
+  /** 辅营时段码值（1~2 个，不可与主营重复；仅美食外卖门店可填） */
+  secondaryPeriods?: number[]
 }
 
 /** 门店列表查询参数 */
@@ -78,8 +86,10 @@ export interface StoreQueryParams {
   keyword?: string
   /** 资产品牌 */
   brand?: string
-  /** 业务频道 */
+  /** 业务频道（历史模糊匹配参数，保留兼容） */
   bizChannel?: string
+  /** 主营业务类型（精确）：delivery＝含到家业务；groupBuy＝含到店业务 */
+  bizType?: 'delivery' | 'groupBuy'
   /** 最后更新人 */
   updatedBy?: string
   /** 最后更新时间-开始日期 YYYY-MM-DD */

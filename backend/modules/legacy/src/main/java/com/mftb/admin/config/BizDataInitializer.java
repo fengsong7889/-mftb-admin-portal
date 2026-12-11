@@ -41,6 +41,10 @@ public class BizDataInitializer implements CommandLineRunner {
     private static final String V_FIX_AI = "biz:fix-ai-access-v6";
     /** 门店品类列（金字招牌「{品類}」文案数据源） */
     private static final String V_STORE_CATEGORY = "biz:store-category-v1.0";
+    /** 门店主营／辅营时段列（投流「辅营层」的数据前置） */
+    private static final String V_STORE_PERIOD = "biz:store-period-v1.0";
+    /** 存量违规业务频道（同时含 1 与 2）收敛为美食外卖 */
+    private static final String V_STORE_CHANNEL_NORMALIZE = "biz:store-biz-channel-normalize-v1.0";
 
     @Override
     public void run(String... args) {
@@ -63,6 +67,11 @@ public class BizDataInitializer implements CommandLineRunner {
         String schema = jdbcTemplate.queryForObject("SELECT DATABASE()", String.class);
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce(V_STORE_CATEGORY, this::addStoreCategoryColumn, this::verifyStoreCategoryColumn));
+        // 门店主／辅营时段列：同为结构类迁移，持迁移锁 + 后置校验。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_STORE_PERIOD, this::addStorePeriodColumns, this::verifyStorePeriodColumns));
+        // 存量违规业务频道收敛（同时含 1 与 2 → 保留 1），数据类一次性迁移 + 后置校验。
+        versionTracker.applyOnce(V_STORE_CHANNEL_NORMALIZE, this::normalizeStoreBizChannels, this::verifyStoreBizChannels);
         versionTracker.applyOnce(V_LEGACY, () -> {
             migrateLegacyGroupCodes();
             migrateLegacyStoreCodes();
@@ -261,6 +270,8 @@ public class BizDataInitializer implements CommandLineRunner {
                         + "region INT NULL COMMENT '所在区域/商圈', "
                         + "category VARCHAR(32) NULL COMMENT '门店品类编码（字典见 StoreCategory，如 hotpot=火鍋）', "
                         + "address VARCHAR(256) NULL COMMENT '门店地址', "
+                        + "main_period INT NULL COMMENT '主营时段码值：1=早餐 2=午餐 3=下午茶 4=晚餐 5=宵夜；仅美食外卖门店有值', "
+                        + "secondary_periods VARCHAR(16) NULL COMMENT '辅营时段码值，逗号分隔（1~2 个，不可与主营重复）；仅美食外卖门店有值', "
                         + "updated_by VARCHAR(64) NULL COMMENT '最后更新人', "
                         + "deleted TINYINT DEFAULT 0 COMMENT '逻辑删除', "
                         + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间', "
@@ -864,6 +875,56 @@ public class BizDataInitializer implements CommandLineRunner {
     private void verifyStoreCategoryColumn() {
         if (!columnExists("biz_store", "category")) {
             throw new IllegalStateException("biz_store.category 列未就绪");
+        }
+    }
+
+    /** 存量库兼容：biz_store 补主营／辅营时段列（新库已包含在 CREATE TABLE 中）；失败直接抛出，不吞异常 */
+    private void addStorePeriodColumns() {
+        if (!columnExists("biz_store", "main_period")) {
+            jdbcTemplate.execute("ALTER TABLE biz_store ADD COLUMN main_period INT NULL"
+                    + " COMMENT '主营时段码值：1=早餐 2=午餐 3=下午茶 4=晚餐 5=宵夜；仅美食外卖门店有值' AFTER address");
+            log.info("已为 biz_store 添加 main_period 列");
+        }
+        if (!columnExists("biz_store", "secondary_periods")) {
+            jdbcTemplate.execute("ALTER TABLE biz_store ADD COLUMN secondary_periods VARCHAR(16) NULL"
+                    + " COMMENT '辅营时段码值，逗号分隔（1~2 个，不可与主营重复）；仅美食外卖门店有值' AFTER main_period");
+            log.info("已为 biz_store 添加 secondary_periods 列");
+        }
+    }
+
+    /** 后置校验：两列都就绪才允许记录迁移版本 */
+    private void verifyStorePeriodColumns() {
+        if (!columnExists("biz_store", "main_period") || !columnExists("biz_store", "secondary_periods")) {
+            throw new IllegalStateException("biz_store 主/辅营时段列未就绪");
+        }
+    }
+
+    /**
+     * 存量违规业务频道收敛：同时含 1（美食外卖）与 2（超市百货）时按口径保留 1，并保留 3（团购到店）。
+     * 只改数据不改结构；空频道只告警不代填，避免凭空给门店造业务归属。
+     */
+    private void normalizeStoreBizChannels() {
+        int updated = jdbcTemplate.update(
+                "UPDATE biz_store SET biz_channel = CONCAT_WS(',', '1', IF(FIND_IN_SET('3', biz_channel) > 0, '3', NULL)) "
+                        + "WHERE deleted = 0 AND FIND_IN_SET('1', biz_channel) > 0 AND FIND_IN_SET('2', biz_channel) > 0");
+        if (updated > 0) {
+            log.info("已收敛 {} 条同时包含美食外卖与超市百货的违规门店业务频道", updated);
+        }
+        Integer empty = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_store WHERE deleted = 0 AND (biz_channel IS NULL OR TRIM(biz_channel) = '')",
+                Integer.class);
+        if (empty != null && empty > 0) {
+            log.warn("仍有 {} 家门店业务频道为空，需人工补齐后才能编辑保存", empty);
+        }
+    }
+
+    private void verifyStoreBizChannels() {
+        Integer remaining = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_store WHERE deleted = 0 "
+                        + "AND FIND_IN_SET('1', biz_channel) > 0 AND FIND_IN_SET('2', biz_channel) > 0",
+                Integer.class);
+        if (remaining != null && remaining > 0) {
+            throw new IllegalStateException("仍存在美食外卖+超市百货违规组合 " + remaining + " 条");
         }
     }
 

@@ -73,6 +73,21 @@ export const MENU_ACTIONS_MAP: Record<string, Array<{ key: string; label: string
     { key: 'delete', label: '刪除' },
     { key: 'export', label: '導出' },
   ],
+  // 門店管理拆分（v47）：store-list 保留为目录，動作權限掛在兩個子菜單
+  'store-delivery': [
+    { key: 'view', label: '查看' },
+    { key: 'create', label: '新增' },
+    { key: 'edit', label: '編輯' },
+    { key: 'delete', label: '刪除' },
+    { key: 'export', label: '導出' },
+  ],
+  'store-groupbuy': [
+    { key: 'view', label: '查看' },
+    { key: 'create', label: '新增' },
+    { key: 'edit', label: '編輯' },
+    { key: 'delete', label: '刪除' },
+    { key: 'export', label: '導出' },
+  ],
   // 商家推廣工具 - 數據看板
   'promotion-dashboard': [
     { key: 'view', label: '查看' },
@@ -1802,9 +1817,10 @@ export const merchantOptions = [
  * 其餘原型菜單暫不受控，所有登錄用戶可見
  */
 export const CONTROLLED_MENU_KEYS: string[] = [
-  // 商戶集團管理
+  // 商戶集團管理（store-list 拆分後為目錄節點，不再受控；動作權限掛在兩個子菜單）
   'merchant-group-list',
-  'store-list',
+  'store-delivery',
+  'store-groupbuy',
   // 商家推廣工具
   'promotion-dashboard',
   'promotion-algorithm',
@@ -2098,7 +2114,9 @@ export const ROUTE_MENU_KEY_MAP: Record<string, string> = {
   '/': 'home',
   // 商戶集團管理
   '/merchant-group-list': 'merchant-group-list',
-  '/store-list': 'store-list',
+  // /store-list 拆分後只是重定向到子菜單，目錄節點不再作為路由權限錨點（權限由 store-delivery／store-groupbuy 守衛）
+  '/store-delivery': 'store-delivery',
+  '/store-groupbuy': 'store-groupbuy',
   // 商家推廣工具
   '/promotion-dashboard': 'promotion-dashboard',
   '/promotion-algorithm': 'promotion-algorithm',

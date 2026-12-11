@@ -133,7 +133,9 @@ public class DataInitializer implements CommandLineRunner {
     // v44: 規則配置拆分——新增「規則中心」目录(rule-center) + 廣告銷售/贈送管理/系統安全/算法配置/編號生成 5 個子菜單，
     //      舊 rule-config 保留並改名「規則總覽」；将存量 rule-config 角色/部门 授权笛卡尔复制到新子菜單与 asset-basic。
     // v45: 退役「拆分系统前的一级包装目录」——12 个壳菜单不再种子化，其子菜单直接挂顶级（见 RETIRED_SYSTEM_WRAPPERS）。
-    private static final String V_MENU_SEED = "core:menu-seed-v46";
+    // v47: 門店管理拆分——store-list 保留为目录，新增「外賣到家」(store-delivery)／「團購到店」(store-groupbuy) 两个二级菜单；
+    //      存量 store-list 角色/部门授权笛卡尔复制到两个子菜单，store-list 由 type=2 修正为目录（种子只对新建菜单写 type）。
+    private static final String V_MENU_SEED = "core:menu-seed-v47";
 
     /** 「商家推廣工具 > 推薦算法詞庫」定版菜单名（345 初改、349 调整词序）：种子、存量迁移、后置校验必须同源 */
     private static final String MENU_ALGO_WORD_LIBRARY_NAME = "推薦算法詞庫";
@@ -3009,6 +3011,9 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         // ── 商户集团管理（原 merchant_group 壳已退役，直接一级）──
         menus.put("merchant-group-list", new String[]{"集團管理",         null,     "1"});
         menus.put("store-list",          new String[]{"門店管理",         null,     "2"});
+        // v47: 門店管理拆两个二级菜单；store-list 保留为目录 key，存量授权由 splitStoreMenus() 复制。
+        menus.put("store-delivery",      new String[]{"外賣到家",         "store-list", "1"});
+        menus.put("store-groupbuy",      new String[]{"團購到店",         "store-list", "2"});
         // ── 商家推广工具 ──
         menus.put("promotion-dashboard", new String[]{"數據看板",         "merchant_promotion", "1"});
         menus.put("promotion-algorithm", new String[]{"算法庫",           "merchant_promotion", "2"});
@@ -3274,6 +3279,50 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
 
         // v44: 规则配置拆分的存量授权复制/系统归属/重命名（幂等, 仅在 V_MENU_SEED 版本递增时随种子重跑）
         splitRuleConfigMenus();
+        splitStoreMenus();
+    }
+
+    /**
+     * v47: 门店管理拆分为「外賣到家／團購到店」两个二级菜单的一次性收敛（幂等）。
+     * <ul>
+     *   <li>把存量持有 store-list 的角色/部门授权笛卡尔复制到两个子菜单，避免拆分瞬间非管理员全部失权；</li>
+     *   <li>存量 store-list 由可直达页面（type=2）改为目录（type=1）——种子只对新建菜单写 type，存量行必须显式修正，
+     *       否则目录仍可直达且 pickFirstEntryPath 取不到子菜单入口；</li>
+     *   <li>子菜单 system_code 继承父级，保证门户按系统裁剪时不被剪掉。</li>
+     * </ul>
+     */
+    private void splitStoreMenus() {
+        Long storeListId = queryMenuIdByKey("store-list");
+        if (storeListId == null) {
+            log.warn("拆分门店菜单: store-list 不存在, 跳过授权复制");
+            return;
+        }
+        for (String childKey : List.of("store-delivery", "store-groupbuy")) {
+            Long childId = queryMenuIdByKey(childKey);
+            if (childId == null) {
+                log.warn("拆分门店菜单: 子菜单 [{}] 不存在, 跳过授权复制", childKey);
+                continue;
+            }
+            jdbcTemplate.update(
+                    "INSERT IGNORE INTO sys_role_menu (role_id, menu_id, actions) "
+                            + "SELECT rm.role_id, ?, rm.actions FROM sys_role_menu rm WHERE rm.menu_id = ?",
+                    childId, storeListId);
+            jdbcTemplate.update(
+                    "INSERT IGNORE INTO sys_department_menu (dept_id, menu_id, actions) "
+                            + "SELECT dm.dept_id, ?, dm.actions FROM sys_department_menu dm WHERE dm.menu_id = ?",
+                    childId, storeListId);
+        }
+        jdbcTemplate.update("UPDATE sys_menu SET type = 1 WHERE menu_key = 'store-list' AND deleted = 0 AND type <> 1");
+        // 子菜单 system_code 继承父级：先读父级值再单表更新，避免「UPDATE ... JOIN 同表」在 H2 测试库不可用。
+        String parentSystem = jdbcTemplate.queryForObject(
+                "SELECT system_code FROM sys_menu WHERE id = ?", String.class, storeListId);
+        if (parentSystem != null) {
+            jdbcTemplate.update(
+                    "UPDATE sys_menu SET system_code = ? WHERE menu_key IN ('store-delivery','store-groupbuy') "
+                            + "AND deleted = 0 AND (system_code IS NULL OR system_code <> ?)",
+                    parentSystem, parentSystem);
+        }
+        log.info("门店菜单拆分收敛完成：已复制存量 store-list 授权至两个子菜单，store-list 转为目录，子菜单继承 system_code");
     }
 
     /**

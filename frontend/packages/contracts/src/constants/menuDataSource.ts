@@ -22,6 +22,8 @@ export const keyToPath: Record<string, string> = {
   // 商戶集團管理
   'merchant-group-list': '/merchant-group-list',
   'store-list': '/store-list',
+    'store-delivery': '/store-delivery',
+    'store-groupbuy': '/store-groupbuy',
   // 财务管理 - 推广金管理
   'account-balance': '/account-balance',
   'consume-risk': '/consume-risk',
@@ -653,6 +655,7 @@ export const BACKEND_CONNECTED_KEYS: Set<string> = new Set([
   'home',
   // 商戶集團管理
   'merchant-group-list', 'store-list',
+    'store-delivery', 'store-groupbuy',
   // 财务管理
   'account-balance', 'consume-risk', 'batch-query', 'detail-query',
   'writeoff-reconcile', 'debt-reconcile', 'approval-center',

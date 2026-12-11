@@ -44,10 +44,41 @@ interface StoreSearchValues {
 /** 列表查询条件（不含分页） */
 type StoreFilters = Omit<StoreQueryParams, 'page' | 'size'>
 
-export default function StoreList() {
+export default function StoreList({ bizType }: { bizType?: 'delivery' | 'groupBuy' } = {}) {
   const { t } = useTranslation('store')
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
+
+  // /store-list 深链兼容：带 storeCode 时按该门店归属落到对应子菜单，否则默认外卖到家。
+  const [resolved, setResolved] = useState<'delivery' | 'groupBuy' | null>(bizType ?? null)
+  useEffect(() => {
+    if (bizType) {
+      setResolved(bizType)
+      return
+    }
+    const storeCode = searchParams.get('storeCode')
+    if (!storeCode) {
+      setResolved('delivery')
+      return
+    }
+    let active = true
+    fetchStores({ keyword: storeCode, page: 1, size: 1 })
+      .then(res => {
+        if (!active) return
+        const record = (res.records ?? []).find(item => item.storeCode === storeCode)
+        const channels = (record?.bizChannel ?? '').split(',').map(item => item.trim())
+        const hasHome = channels.includes('1') || channels.includes('2')
+        setResolved(channels.includes('3') && !hasHome ? 'groupBuy' : 'delivery')
+      })
+      .catch(() => { if (active) setResolved('delivery') })
+    return () => { active = false }
+  }, [bizType, searchParams])
+
+  useEffect(() => {
+    if (bizType || !resolved) return
+    const storeCode = searchParams.get('storeCode')
+    navigate(`/store-${resolved}${storeCode ? `?storeCode=${encodeURIComponent(storeCode)}` : ''}`, { replace: true })
+  }, [bizType, resolved, searchParams, navigate])
 
   // 从集团管理跳转过来时带集团信息（groupId 用于新增时预选集团）
   const presetGroupId = searchParams.get('groupId') ? Number(searchParams.get('groupId')) : undefined
@@ -87,9 +118,11 @@ export default function StoreList() {
   const [bindBdRecord, setBindBdRecord] = useState<StoreItem | null>(null)
 
   const loadData = useCallback(async () => {
+    if (!resolved) return
     setLoading(true)
     try {
-      const res = await fetchStores({ page, size, ...filters })
+      // 主营业务类型是页面级固定条件：外卖到家页只看到家门店，团购到店页只看到店门店。
+      const res = await fetchStores({ page, size, ...filters, bizType: resolved })
       setDataSource(res.records || [])
       setTotal(res.total || 0)
     } catch {
@@ -97,7 +130,7 @@ export default function StoreList() {
     } finally {
       setLoading(false)
     }
-  }, [page, size, filters])
+  }, [page, size, filters, resolved, t])
 
   useEffect(() => {
     loadData()
@@ -374,9 +407,11 @@ export default function StoreList() {
           <Form.Item label={t('common:brand')} name="brand">
             <Select placeholder={t('common:all')} allowClear options={BRAND_OPTIONS} />
           </Form.Item>
-          <Form.Item label={t('colBizChannel')} name="bizChannel">
-            <Select placeholder={t('common:all')} allowClear options={BIZ_CHANNEL_OPTIONS} />
-          </Form.Item>
+          {resolved === 'delivery' && (
+            <Form.Item label={t('colBizChannel')} name="bizChannel">
+              <Select placeholder={t('common:all')} allowClear options={BIZ_CHANNEL_OPTIONS.filter(option => option.value !== '3')} />
+            </Form.Item>
+          )}
           <Form.Item label={t('searchUpdatedBy')} name="updatedBy">
             <RemoteSearchSelect
               placeholder={t('searchUpdatedByPlaceholder')}

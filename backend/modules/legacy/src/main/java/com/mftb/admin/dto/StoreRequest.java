@@ -4,6 +4,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
+import java.util.List;
+
 /**
  * 门店新增/编辑请求
  * <p>
@@ -35,4 +37,10 @@ public class StoreRequest {
 
     /** 门店地址 */
     private String address;
+
+    /** 主营时段码值：1=早餐 2=午餐 3=下午茶 4=晚餐 5=宵夜；仅美食外卖门店可填 */
+    private Integer mainPeriod;
+
+    /** 辅营时段码值（1~2 个，不可与主营重复）；仅美食外卖门店可填 */
+    private List<Integer> secondaryPeriods;
 }

@@ -29,6 +29,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +51,12 @@ public class StoreServiceImpl implements StoreService {
 
     /** 搜索下拉框返回的最大选项数 */
     private static final int OPTION_LIMIT = 50;
+
+    /** 业务频道码值白名单：1=美食外卖 2=超市百货 3=团购到店 */
+    private static final Set<String> BIZ_CHANNEL_CODES = Set.of("1", "2", "3");
+
+    /** 时段码值：1=早餐 2=午餐 3=下午茶 4=晚餐 5=宵夜 */
+    private static final Set<Integer> PERIOD_CODES = Set.of(1, 2, 3, 4, 5);
 
     private final BizStoreMapper storeMapper;
     private final BizMerchantGroupMapper groupMapper;
@@ -84,6 +92,18 @@ public class StoreServiceImpl implements StoreService {
         }
         if (StringUtils.hasText(query.getBizChannel())) {
             wrapper.like(BizStore::getBizChannel, query.getBizChannel());
+        }
+        // 主营业务类型按码值精确判定（FIND_IN_SET），不用 LIKE：避免 "1" 误配 "11" 之类脏值。
+        if (StringUtils.hasText(query.getBizType())) {
+            String bizType = query.getBizType().trim();
+            if ("delivery".equals(bizType)) {
+                wrapper.and(w -> w.apply("FIND_IN_SET({0}, biz_channel) > 0", "1")
+                        .or().apply("FIND_IN_SET({0}, biz_channel) > 0", "2"));
+            } else if ("groupBuy".equals(bizType)) {
+                wrapper.apply("FIND_IN_SET({0}, biz_channel) > 0", "3");
+            } else {
+                throw new BusinessException(422, "非法的業務類型: " + bizType);
+            }
         }
         if (StringUtils.hasText(query.getUpdatedBy())) {
             wrapper.like(BizStore::getUpdatedBy, query.getUpdatedBy().trim());
@@ -175,6 +195,8 @@ public class StoreServiceImpl implements StoreService {
     public StoreVO create(StoreRequest request) {
         requireGroupExists(request.getGroupId());
         BizMerchantGroup group = groupMapper.selectById(request.getGroupId());
+        Set<String> channels = validateBizChannels(request.getBizChannel());
+        validatePeriods(channels, request.getMainPeriod(), request.getSecondaryPeriods());
 
         // 唯一键冲突时最多重试 3 次（序号表与实际表不一致时自动修复）
         int maxRetries = 3;
@@ -185,6 +207,8 @@ public class StoreServiceImpl implements StoreService {
             store.setStoreName(request.getStoreName().trim());
             store.setBrand(request.getBrand());
             store.setBizChannel(request.getBizChannel());
+            store.setMainPeriod(request.getMainPeriod());
+            store.setSecondaryPeriods(joinPeriods(request.getSecondaryPeriods()));
             store.setLoginAccount(request.getLoginAccount());
             store.setRegion(request.getRegion());
             store.setCategory(normalizeCategory(request.getCategory()));
@@ -210,11 +234,16 @@ public class StoreServiceImpl implements StoreService {
     public StoreVO update(Long id, StoreRequest request) {
         BizStore store = requireStore(id);
         requireGroupExists(request.getGroupId());
+        Set<String> channels = validateBizChannels(request.getBizChannel());
+        requireHomeChannelUnchanged(store.getBizChannel(), channels);
+        validatePeriods(channels, request.getMainPeriod(), request.getSecondaryPeriods());
         // 门店ID 为系统自增编号, 编辑时不允许变更
         store.setGroupId(request.getGroupId());
         store.setStoreName(request.getStoreName().trim());
         store.setBrand(request.getBrand());
         store.setBizChannel(request.getBizChannel());
+        store.setMainPeriod(request.getMainPeriod());
+        store.setSecondaryPeriods(joinPeriods(request.getSecondaryPeriods()));
         store.setLoginAccount(request.getLoginAccount());
         store.setRegion(request.getRegion());
         store.setCategory(normalizeCategory(request.getCategory()));
@@ -223,6 +252,77 @@ public class StoreServiceImpl implements StoreService {
         storeMapper.updateById(store);
         BizMerchantGroup group = groupMapper.selectById(request.getGroupId());
         return StoreVO.from(store, group.getGroupCode(), group.getGroupName());
+    }
+
+    /** 业务频道解析：逗号分隔去重；空值返回空集合。 */
+    private Set<String> parseBizChannels(String bizChannel) {
+        if (!StringUtils.hasText(bizChannel)) {
+            return Set.of();
+        }
+        return Arrays.stream(bizChannel.split(","))
+                .map(String::trim)
+                .filter(StringUtils::hasText)
+                .collect(Collectors.toSet());
+    }
+
+    /** 业务频道校验：码值白名单 + 至少一个 + 美食外卖／超市百货互斥。返回去重后的码值集合。 */
+    private Set<String> validateBizChannels(String bizChannel) {
+        if (!StringUtils.hasText(bizChannel)) {
+            throw new BusinessException(422, "業務頻道不能為空");
+        }
+        Set<String> codes = parseBizChannels(bizChannel);
+        if (codes.isEmpty() || !BIZ_CHANNEL_CODES.containsAll(codes)) {
+            throw new BusinessException(422, "非法的業務頻道: " + bizChannel);
+        }
+        if (codes.contains("1") && codes.contains("2")) {
+            throw new BusinessException(422, "美食外賣與超市百貨互斥，不能同時配置");
+        }
+        return codes;
+    }
+
+    private String homeChannelOf(Set<String> codes) {
+        return codes.contains("1") ? "1" : codes.contains("2") ? "2" : null;
+    }
+
+    /** 到家业务频道一经保存不可修改：界面锁定只是体验，这里才是边界。 */
+    private void requireHomeChannelUnchanged(String before, Set<String> after) {
+        String beforeHome = homeChannelOf(parseBizChannels(before));
+        if (beforeHome == null) {
+            return;
+        }
+        if (!beforeHome.equals(homeChannelOf(after))) {
+            throw new BusinessException(422, "到家業務頻道一經保存不可修改");
+        }
+    }
+
+    /** 主／辅营时段校验：仅美食外卖门店可配置；主营必填；辅营 1~2 个且不可与主营重复。 */
+    private void validatePeriods(Set<String> channels, Integer mainPeriod, List<Integer> secondaryPeriods) {
+        List<Integer> secondary = secondaryPeriods == null ? List.of() : secondaryPeriods;
+        if (!channels.contains("1")) {
+            if (mainPeriod != null || !secondary.isEmpty()) {
+                throw new BusinessException(422, "僅美食外賣門店可配置主／輔營時段");
+            }
+            return;
+        }
+        if (mainPeriod == null || !PERIOD_CODES.contains(mainPeriod)) {
+            throw new BusinessException(422, "請選擇合法的主營時段");
+        }
+        if (secondary.isEmpty() || secondary.size() > 2) {
+            throw new BusinessException(422, "輔營時段須選擇 1~2 個");
+        }
+        if (new HashSet<>(secondary).size() != secondary.size() || !PERIOD_CODES.containsAll(secondary)) {
+            throw new BusinessException(422, "輔營時段取值非法或重複");
+        }
+        if (secondary.contains(mainPeriod)) {
+            throw new BusinessException(422, "主營時段不可與輔營時段重複");
+        }
+    }
+
+    private String joinPeriods(List<Integer> periods) {
+        if (periods == null || periods.isEmpty()) {
+            return null;
+        }
+        return periods.stream().map(String::valueOf).collect(Collectors.joining(","));
     }
 
     /** 門店品類編碼規範化：空值允許（標籤文案不帶品類），非字典編碼直接拒絕，避免臟值落庫 */

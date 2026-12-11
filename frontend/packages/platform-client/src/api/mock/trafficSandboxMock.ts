@@ -993,8 +993,8 @@ export function generateMerchantDiagnose(
     { labelKey: 'merchantDiagnose.checkAlgoInWaterfall', passDetailKey: 'merchantDiagnose.checkAlgoInWaterfallPass', failDetailKey: 'merchantDiagnose.checkAlgoInWaterfallFail', fixKey: 'merchantDiagnose.fixAlgoInWaterfall', fixPath: '/promotion-slot-config' },
     { labelKey: 'merchantDiagnose.checkStrategyEnabled', passDetailKey: 'merchantDiagnose.checkStrategyEnabledPass', failDetailKey: 'merchantDiagnose.checkStrategyEnabledFail', fixKey: 'merchantDiagnose.fixStrategyEnabled', fixPath: '/promotion-slot-config' },
     { labelKey: 'merchantDiagnose.checkRegionMatch', passDetailKey: 'merchantDiagnose.checkRegionMatchPass', failDetailKey: 'merchantDiagnose.checkRegionMatchFail', fixKey: 'merchantDiagnose.fixRegionMatch' },
-    { labelKey: 'merchantDiagnose.checkStoreStatus', passDetailKey: 'merchantDiagnose.checkStoreStatusPass', failDetailKey: 'merchantDiagnose.checkStoreStatusFail', fixKey: 'merchantDiagnose.fixStoreStatus', fixPath: '/store-list' },
-    { labelKey: 'merchantDiagnose.checkBrandChannel', passDetailKey: 'merchantDiagnose.checkBrandChannelPass', failDetailKey: 'merchantDiagnose.checkBrandChannelFail', fixKey: 'merchantDiagnose.fixBrandChannel', fixPath: '/store-list' },
+    { labelKey: 'merchantDiagnose.checkStoreStatus', passDetailKey: 'merchantDiagnose.checkStoreStatusPass', failDetailKey: 'merchantDiagnose.checkStoreStatusFail', fixKey: 'merchantDiagnose.fixStoreStatus', fixPath: '/store-delivery' },
+    { labelKey: 'merchantDiagnose.checkBrandChannel', passDetailKey: 'merchantDiagnose.checkBrandChannelPass', failDetailKey: 'merchantDiagnose.checkBrandChannelFail', fixKey: 'merchantDiagnose.fixBrandChannel', fixPath: '/store-delivery' },
   ]
 
   const checks: DiagnoseCheckItem[] = checkDefs.map((def, idx) => {

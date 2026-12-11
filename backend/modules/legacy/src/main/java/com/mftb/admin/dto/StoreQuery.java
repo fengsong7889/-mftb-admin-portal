@@ -22,6 +22,9 @@ public class StoreQuery extends AuditPageQuery {
     /** 所属品牌 */
     private String brand;
 
-    /** 业务频道 */
+    /** 业务频道（历史模糊匹配参数，保留以兼容广告销售等既有调用方） */
     private String bizChannel;
+
+    /** 主营业务类型（精确）：delivery＝含到家业务（1 或 2）；groupBuy＝含到店业务（3） */
+    private String bizType;
 }

@@ -272,6 +272,38 @@
       "comment": "门店新增品类列 biz_store.category（编码字典 StoreCategory）：金字招牌「{品類}」文案取门店自身品类，如「全澳火鍋熱門店鋪」；品类为空时文案降级为不带品类。持迁移命名锁 + 后置校验，列未就绪不记版本、下次启动重试。参考 SQL: sql/301_store_category.sql"
     },
     {
+      "versionKey": "biz:store-period-v1.0",
+      "module": "biz",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "bizDataInitializer",
+      "dependencies": [
+        "biz:tables-v1"
+      ],
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "371_store_period_columns.sql"
+      ],
+      "author": "fengsong7889",
+      "comment": "门店主营／辅营时段列 biz_store.main_period / secondary_periods（码值 1=早餐 2=午餐 3=下午茶 4=晚餐 5=宵夜）：投流「辅营层」的数据前置，仅美食外卖门店可配置。持迁移命名锁 + 后置校验，两列都就绪才记版本、下次启动重试。参考 SQL: sql/371_store_period_columns.sql"
+    },
+    {
+      "versionKey": "biz:store-biz-channel-normalize-v1.0",
+      "module": "biz",
+      "phase": "DATA_MIGRATION",
+      "executionType": "JAVA",
+      "executor": "bizDataInitializer",
+      "dependencies": [
+        "biz:store-period-v1.0"
+      ],
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "372_store_biz_channel_normalize.sql"
+      ],
+      "author": "fengsong7889",
+      "comment": "存量门店业务频道同时含 1（美食外卖）与 2（超市百货）属违规组合，按口径收敛为保留 1 并保留 3（团购到店）。只改数据不改结构，后置校验违规组合清零才记版本；空频道只告警不代填，避免凭空造业务归属。参考 SQL: sql/372_store_biz_channel_normalize.sql"
+    },
+    {
       "versionKey": "search:config-tables-v1.0",
       "module": "search",
       "phase": "MODULE_STRUCTURE",

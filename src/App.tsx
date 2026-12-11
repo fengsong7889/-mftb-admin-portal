@@ -501,6 +501,8 @@ function AuthenticatedLayout() {
               {/* 商戶集團管理 */}
               <Route path="/merchant-group-list" element={<GroupList />} />
               <Route path="/store-list" element={<StoreList />} />
+                            <Route path="/store-delivery" element={<StoreList bizType="delivery" />} />
+                            <Route path="/store-groupbuy" element={<StoreList bizType="groupBuy" />} />
               <Route path="/store-data-config" element={<StoreDataConfig />} />
               {/* 商家推广工具 */}
               <Route path="/promotion-dashboard" element={<PromotionDashboard />} />

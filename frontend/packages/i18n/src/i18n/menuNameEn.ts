@@ -13,6 +13,8 @@ export const MENU_NAME_EN: Record<string, string> = {
   'merchant_group': 'Merchant Group',
   'merchant-group-list': 'Group Management',
   'store-list': 'Store Management',
+    'store-delivery': 'Delivery Stores',
+    'store-groupbuy': 'In-Store (Group Buy) Stores',
   // 商家推广工具
   'merchant_promotion': 'Merchant Promotion Tools',
   'promotion-dashboard': 'Dashboard',
