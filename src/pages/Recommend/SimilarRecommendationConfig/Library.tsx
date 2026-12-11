@@ -140,7 +140,7 @@ export default function SimilarAlgorithmLibrary() {
       onBack={() => navigate(`/promotion-algorithm?tab=${tab}`)} />
     <Tabs activeKey={String(scene)} onChange={key => { const next = new URLSearchParams(params); next.set('scene', key); setParams(next); setPagination(p => ({ ...p, current: 1 })) }}
       items={CREATABLE_SCENES.map(item => ({ key: String(item.code), disabled: item.code !== 1,
-        label: (() => { const name = t(`recommend.similar.scene.name.${item.code}`, { defaultValue: item.name }); return item.code === 1 ? name : `${name}${t('recommend.similar.library.pendingSuffix', { defaultValue: '（待開發）' })}` })() }))} />
+        label: (() => { const name = t(`recommend.similar.scene.nameOpt.${item.code}`, { defaultValue: item.name }); return item.code === 1 ? name : `${name}${t('recommend.similar.library.pendingSuffix', { defaultValue: '（待開發）' })}` })() }))} />
     <div className="search-section"><Form form={form} layout="inline" onFinish={next => { setFilter(next); setPagination(p => ({ ...p, current: 1 })) }}>
       <Form.Item name="code" label={t('algorithm.colAlgorithmId')}><Input placeholder={t('waterfall.placeholderSearch')} allowClear /></Form.Item>
       <Form.Item name="name" label={t('algorithm.colAlgorithmName')}><Input placeholder={t('waterfall.placeholderSearch')} allowClear /></Form.Item>

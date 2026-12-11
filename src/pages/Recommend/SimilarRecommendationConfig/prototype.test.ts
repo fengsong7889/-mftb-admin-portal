@@ -104,20 +104,30 @@ describe('服务端参数契约', () => {
     expect(readSimilarParams({}, 'delivery').merchantMinimum).toBe(PROTOTYPE_DEFAULTS.merchantMinimum)
     expect(() => readSimilarParams('broken', 'delivery')).toThrow()
   })
-  it('召回/插入扩展键随参数下发并可回填；存量 v1 参数无键时回默认', () => {
+  it('召回/插入扩展键随参数下发并可回填；补齐层为真源、存量单值派生，v1 无键时回默认', () => {
     const next: PrototypeValues = { ...values, modes: ['merchantSimilar', 'sameCategory'], slot2: 'sameCategory',
-      categoryLevel: 'tertiary', regionScope: 'tradeArea', timeSlotEnabled: false, timeSlotFill: 'any', insertStyle: 'slide', insertAnimMs: 720 }
+      categoryLevel: 'tertiary', regionScope: 'tradeArea', timeSlotEnabled: false, mealPeriodFallbackLayers: [], insertStyle: 'slide', insertAnimMs: 720 }
     const rules = serializeSimilarParams(next, 'delivery').similarRules as Record<string, unknown>
-    expect(rules).toMatchObject({ categoryMatchLevel: 'tertiary', regionScope: 'tradeArea', timeSlotPriority: false, timeSlotFill: 'any', insertStyle: 'slide', insertAnimMs: 720 })
+    // timeSlotFill 已退化为派生键：真源是补齐层，本例无相邻层 → 派生 any，与存量口径一致。
+    expect(rules).toMatchObject({ categoryMatchLevel: 'tertiary', regionScope: 'tradeArea', timeSlotPriority: false,
+      timeSlotFill: 'any', mealPeriodFallbackLayers: [], insertStyle: 'slide', insertAnimMs: 720 })
     const back = readSimilarParams(serializeSimilarParams(next, 'delivery'), 'delivery')
-    expect(back).toMatchObject({ categoryLevel: 'tertiary', regionScope: 'tradeArea', timeSlotEnabled: false, timeSlotFill: 'any', insertStyle: 'slide', insertAnimMs: 720 })
+    expect(back).toMatchObject({ categoryLevel: 'tertiary', regionScope: 'tradeArea', timeSlotEnabled: false,
+      timeSlotFill: 'any', mealPeriodFallbackLayers: [], insertStyle: 'slide', insertAnimMs: 720 })
+    // 含相邻层时派生回 adjacent，保证旧单值读取方不丢语义
+    const adjacentRules = serializeSimilarParams({ ...next, mealPeriodFallbackLayers: ['secondary', 'adjacent'] }, 'delivery').similarRules as Record<string, unknown>
+    expect(adjacentRules).toMatchObject({ mealPeriodFallbackLayers: ['secondary', 'adjacent'], timeSlotFill: 'adjacent' })
     // 存量 v1：剔除扩展键后读取 → 回默认，不抛错不静默清空
     const legacy = serializeSimilarParams(values, 'delivery')
     const legacyRules = { ...(legacy.similarRules as Record<string, unknown>) }
-    for (const key of ['categoryMatchLevel', 'regionScope', 'timeSlotPriority', 'timeSlotFill', 'insertStyle', 'insertAnimMs']) delete legacyRules[key]
+    for (const key of ['categoryMatchLevel', 'regionScope', 'timeSlotPriority', 'timeSlotFill', 'mealPeriodFallbackLayers',
+      'insertStyle', 'insertAnimMs', 'soldOutFilterEnabled', 'statusOpen', 'statusRest', 'statusOverwhelmed', 'statusClosedReservation']) delete legacyRules[key]
     const legacyBack = readSimilarParams({ ...legacy, similarRules: legacyRules }, 'delivery')
+    // 剔除扩展键后只剩旧单值口径：timeSlotFill=adjacent 派生出 ['adjacent']（存量 v1 无辅营层概念），
+    // 与新增表单的默认 ['secondary','adjacent'] 不同属预期，同投流存量派生口径。
     expect(legacyBack).toMatchObject({ regionScope: PROTOTYPE_DEFAULTS.regionScope, timeSlotEnabled: PROTOTYPE_DEFAULTS.timeSlotEnabled,
-      timeSlotFill: PROTOTYPE_DEFAULTS.timeSlotFill, insertStyle: PROTOTYPE_DEFAULTS.insertStyle, insertAnimMs: PROTOTYPE_DEFAULTS.insertAnimMs })
+      timeSlotFill: PROTOTYPE_DEFAULTS.timeSlotFill, mealPeriodFallbackLayers: ['adjacent'],
+      soldOutFilterEnabled: true, statusOpen: true, insertStyle: PROTOTYPE_DEFAULTS.insertStyle, insertAnimMs: PROTOTYPE_DEFAULTS.insertAnimMs })
   })
 })
 

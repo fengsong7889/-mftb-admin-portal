@@ -119,11 +119,13 @@ function TrialSession({ values }: { values: PrototypeValues }) {
     ? t('recommend.similar.trial.noteEmpty', { defaultValue: '本輪沒有匹配到相似商家：返回後保留原列表，不產生插入動畫，也不放寬門檻湊數。' })
     : scenario === 'partial'
       ? (count === 2 ? t('recommend.similar.trial.notePartial2', { defaultValue: '配置 2 家但只有 1 家合格：返回後插入 1 家，剩餘名額交回原瀑布流，不湊數。' }) : t('recommend.similar.trial.notePartial1', { defaultValue: '推薦數量為 1 時，「只有一家合格」與正常匹配等價（插 1 家）。' }))
-      : t('recommend.similar.trial.noteNormal', { defaultValue: `返回後按配置推薦數量插入 ${count} 家相似商家。` })
+      : t('recommend.similar.trial.noteNormal', { count, defaultValue: `返回後按配置推薦數量插入 ${count} 家相似商家。` })
 
   const detail = FEED_STORES.find(s => s.key === clickedKey) ?? FEED_STORES[0]
+  // 语言包里的 statusPlan 带 {{inserted}}/{{position}}/{{above}}/{{below}}/{{blind}} 插值，必须逐项传参，
+  // 否则界面会直接裸露占位符（defaultValue 只在键缺失时生效，键存在时仍走语言包模板）。
   const statusText = plan
-    ? t('recommend.similar.trial.statusPlan', { defaultValue: `本次插入 ${inserted} 家 · ${positionLabel} · 上 ${plan.above} · 下 ${plan.below} · ${blindLabel}` })
+    ? t('recommend.similar.trial.statusPlan', { inserted, position: positionLabel, above: plan.above, below: plan.below, blind: blindLabel, defaultValue: `本次插入 ${inserted} 家 · ${positionLabel} · 上 ${plan.above} · 下 ${plan.below} · ${blindLabel}` })
     : clickedKey ? t('recommend.similar.trial.anchorWaiting', { defaultValue: '已選「{{name}}」· 待返回觸發', name: detail.name }) : t('recommend.similar.trial.anchNotClicked', { defaultValue: '尚未觸發' })
 
   const feed: ReactNode[] = FEED_STORES.map(store => {
@@ -142,7 +144,7 @@ function TrialSession({ values }: { values: PrototypeValues }) {
       <div className="insert-trial__grid">
         <div className="insert-trial__field">
           <label htmlFor={`${id}-style`}>{t('recommend.similar.trial.labelStyle', { defaultValue: '插入效果' })}</label>
-          <Select<InsertStyle> id={`${id}-style`} value={style} onChange={setStyle} options={INSERT_STYLE_OPTIONS.map(option => ({ ...option, label: t(`recommend.similar.form.insertStyle.${option.value}`, { defaultValue: option.label }) }))} />
+          <Select<InsertStyle> id={`${id}-style`} value={style} onChange={setStyle} options={INSERT_STYLE_OPTIONS.map(option => ({ ...option, label: t(`recommend.similar.form.insertStyleOpt.${option.value}`, { defaultValue: option.label }) }))} />
         </div>
         <div className="insert-trial__field">
           <label htmlFor={`${id}-ms`}>{t('recommend.similar.trial.labelMs', { defaultValue: '動效時長' })}</label>

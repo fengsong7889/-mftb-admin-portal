@@ -28,7 +28,9 @@ function TrialTrigger({ aria, onClick, label }: { aria: string; onClick: () => v
   )
 }
 
-function TrialModal({ open, onClose, title, width = 600, maxHeight = 480, centered = false, footer = null, children }: { open: boolean; onClose: () => void; title: string; width?: number | string; maxHeight?: number | string; centered?: boolean; footer?: ReactNode; children: ReactNode }) {
+/** 试算弹窗：默认高度与「公式与算例」弹层一致（min(72vh, 760px)），两个入口的弹窗等高；
+ *  内容装不下时在弹窗内滚动，不再出现「弹窗很矮要反复上下滑」。数据量大的试算（相似度/点击后推荐）传更高值。 */
+function TrialModal({ open, onClose, title, width = 600, maxHeight = 'min(72vh, 760px)', centered = false, footer = null, children }: { open: boolean; onClose: () => void; title: string; width?: number | string; maxHeight?: number | string; centered?: boolean; footer?: ReactNode; children: ReactNode }) {
   return (
     <Modal open={open} onCancel={onClose} footer={footer} width={width} centered={centered} title={title}
       styles={{ body: { maxHeight, overflowY: 'auto' } }}>

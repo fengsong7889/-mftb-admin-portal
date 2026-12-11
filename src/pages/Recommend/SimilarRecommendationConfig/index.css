@@ -112,6 +112,22 @@
 .scene-override-field .ant-input-number-affix-wrapper > .ant-input-number { flex: 1; min-width: 0; }
 .scene-override-note { margin: 8px 0 0; font-size: 12px; line-height: 1.7; color: var(--text-3); }
 
+/* —— 与投流配置页同构：12 列栅格内的条件面板占位 —— */
+/* 条件隐藏必须套裸 div（面板自身 display:flex 会压过 [hidden]），占位仍按列跨度参与栅格。 */
+.traffic-config__cell { min-width: 0; }
+.traffic-config__cell--6 { grid-column: span 6; }
+.traffic-config__cell--12 { grid-column: span 12; }
+.traffic-config__cell[hidden] { display: none; }
+@media (max-width: 1180px) {
+  .traffic-config__cell--6,
+  .traffic-config__cell--12 { grid-column: 1 / -1; }
+}
+/* 面板内行内字段末项不留 12px 外边距：`.similar-prototype .algorithm-section .ant-form-item:last-child` 特异性更高，
+   不清零会把同排其余字段压低 6px（视觉即“第二个配置项没对齐”）；靠多一层类名抬特异性，不依赖声明顺序。 */
+.similar-prototype .traffic-config__panel .traffic-fields-inline .ant-form-item.ant-form-item:last-child { margin-bottom: 0; }
+.similar-prototype .traffic-config__panel .similar-inline-row .ant-form-item,
+.similar-prototype .traffic-config__panel .similar-inline-row .ant-form-item:last-child { margin-bottom: 0; }
+
 /* —— ④ 插入樣式：回插動效（僅呈現層，不影響召回/排序/計費）。duration/delay 由內聯 style 注入。 —— */
 .similar-insert--fade { animation-name: similar-insert-fade; animation-timing-function: cubic-bezier(.22, .9, .3, 1); animation-fill-mode: both; }
 .similar-insert--slide { animation-name: similar-insert-slide; animation-timing-function: cubic-bezier(.22, .9, .3, 1); animation-fill-mode: both; }

@@ -7,6 +7,7 @@
  */
 import i18n from '@/i18n'
 import { collaborativeScores, computeSimilarity, matchOf } from '../TrafficAlgorithmConfig/trialCalcMath'
+import { mealPeriodLayersFromLegacy, normalizeMealPeriodLayers } from '../TrafficAlgorithmConfig/config'
 import { TAG_DECAY_POLICY } from '../TagDecaySettings/store'
 import { CREATABLE_SCENES, sceneFromParams } from './scenes'
 
@@ -97,6 +98,16 @@ export interface PrototypeValues {
   regionScope: RegionScope
   timeSlotEnabled: boolean
   timeSlotFill: TimeSlotFill
+  /** 售罄與下架過濾：與投流「投放資格與商品檢查」同一語義的開關（不配檢查週期——候選來自召回內商家，由執行側即時校驗）。 */
+  soldOutFilterEnabled: boolean
+  /** 商家資格與展示狀態：與投流「基礎與可用性」同一組鍵（營業中鎖定開啟，其餘可配）。
+   *  本算法是配置在瀑布流上的獨立廣告實例，候選池不限于投流商家（綁定層可選自然模式），故資格必須自行裁決。 */
+  statusOpen: boolean
+  statusRest: boolean
+  statusOverwhelmed: boolean
+  statusClosedReservation: boolean
+  /** 候選不足補齊的有序層（與投流同一詞表）：secondary＝輔營時段；adjacent＝相鄰時段。全時段與瀑布流兜底為固定層，不入數組。 */
+  mealPeriodFallbackLayers: string[]
 }
 export const PROTOTYPE_DEFAULTS: PrototypeValues = {
   name: '', brand: 'flashBee', business: 'delivery', scene: 1, tagDecayPolicy: TAG_DECAY_POLICY,
@@ -108,6 +119,10 @@ export const PROTOTYPE_DEFAULTS: PrototypeValues = {
   rankPreset: 'matchFirst', factors: ['match', 'quality', 'distance'], tieBreak: 'quality',
   insertStyle: 'fade', insertAnimMs: 1000,
   regionScope: 'delivery', timeSlotEnabled: true, timeSlotFill: 'adjacent',
+  soldOutFilterEnabled: true,
+  statusOpen: true, statusRest: false, statusOverwhelmed: false, statusClosedReservation: false,
+  // 預設補齊層與投流同口徑：輔營 → 相鄰（全時段為固定層，不入數組）。
+  mealPeriodFallbackLayers: ['secondary', 'adjacent'],
 }
 
 /** 集中的原型表单 schema：仅做 UX 校验，第二阶段后端必须重验。
@@ -188,7 +203,14 @@ export function serializeSimilarParams(values: PrototypeValues, business: Busine
   if (values.modes.includes('sameCategory')) rules.categoryMatchLevel = values.categoryLevel
   rules.regionScope = values.regionScope
   rules.timeSlotPriority = values.timeSlotEnabled
-  rules.timeSlotFill = values.timeSlotFill
+  // timeSlotFill 為存量單值鍵：改由補齊層派生（相鄰層在則 adjacent，否則 any），不再由表單直接編輯。
+  rules.timeSlotFill = values.mealPeriodFallbackLayers.includes('adjacent') ? 'adjacent' : 'any'
+  rules.mealPeriodFallbackLayers = normalizeMealPeriodLayers(values.mealPeriodFallbackLayers)
+  rules.soldOutFilterEnabled = values.soldOutFilterEnabled
+  rules.statusOpen = values.statusOpen
+  rules.statusRest = values.statusRest
+  rules.statusOverwhelmed = values.statusOverwhelmed
+  rules.statusClosedReservation = values.statusClosedReservation
   rules.insertStyle = values.insertStyle
   rules.insertAnimMs = values.insertAnimMs
   return {
@@ -224,6 +246,16 @@ export function readSimilarParams(raw: unknown, business: Business): PrototypeVa
     timeSlotFill: rules.timeSlotFill === 'any' ? 'any' : 'adjacent',
     insertStyle: rules.insertStyle === 'slide' || rules.insertStyle === 'none' ? rules.insertStyle as PrototypeValues['insertStyle'] : 'fade',
     insertAnimMs: num(rules.insertAnimMs, PROTOTYPE_DEFAULTS.insertAnimMs),
+    // 售罄與下架過濾：存量參數無鍵時保持預設開啟（與投流同口徑），不出現即不強制寫入。
+    soldOutFilterEnabled: typeof rules.soldOutFilterEnabled === 'boolean' ? rules.soldOutFilterEnabled : PROTOTYPE_DEFAULTS.soldOutFilterEnabled,
+    statusOpen: typeof rules.statusOpen === 'boolean' ? rules.statusOpen : PROTOTYPE_DEFAULTS.statusOpen,
+    statusRest: typeof rules.statusRest === 'boolean' ? rules.statusRest : PROTOTYPE_DEFAULTS.statusRest,
+    statusOverwhelmed: typeof rules.statusOverwhelmed === 'boolean' ? rules.statusOverwhelmed : PROTOTYPE_DEFAULTS.statusOverwhelmed,
+    statusClosedReservation: typeof rules.statusClosedReservation === 'boolean' ? rules.statusClosedReservation : PROTOTYPE_DEFAULTS.statusClosedReservation,
+    // 補齊層：優先讀新鍵；存量只有單值 timeSlotFill 時按投流口徑派生（adjacent → ['adjacent']，其餘 → 空）。
+    mealPeriodFallbackLayers: Array.isArray(rules.mealPeriodFallbackLayers)
+      ? normalizeMealPeriodLayers(rules.mealPeriodFallbackLayers as string[])
+      : mealPeriodLayersFromLegacy(typeof rules.timeSlotFill === 'string' ? rules.timeSlotFill : 'adjacent'),
     count: num(rules.resultCount, 1) === 2 ? 2 : 1,
     slot1: (rules.slot1Source as Source) ?? PROTOTYPE_DEFAULTS.slot1,
     slot2: (rules.slot2Source as Source) ?? PROTOTYPE_DEFAULTS.slot2,
@@ -274,8 +306,9 @@ export function simulatePreview(values: PrototypeValues, binding: PreviewBinding
   if (scenario === 'empty') return { items: [], reasons: [msg(24, '示例：沒有業務合格候選，保留原列表')] }
   const reasons: string[] = []
   const eligible = merchants.filter(m => {
+    // 编号 125/126：旧编号 25/26 在繁中包缺失但英文包有值，繁中界面会回退成英文理由；改新号回落繁中，第二阶段补语言包。
     if (binding.trafficOnly && (!m.traffic || !binding.trafficSources.includes(m.traffic) || m.remaining <= 0)) {
-      reasons.push(msg(25, '{{name}}：沒有所選來源的有效投流餘量', { name: m.name }))
+      reasons.push(msg(125, '{{name}}：沒有所選來源的有效投流餘量', { name: m.name }))
       return false
     }
     return true
@@ -291,7 +324,7 @@ export function simulatePreview(values: PrototypeValues, binding: PreviewBinding
       if (source === 'merchantSimilar') {
         const rows = matchOf(ANCHOR_TAGS, m.tags, values.merchantMinimum, values.merchantMinimum).rows
         match = computeSimilarity(rows, values.metric).value
-        if (match <= 0 || match * 100 + 1e-10 < values.threshold) { reasons.push(msg(26, '{{name}}：商家標籤相似度未達門檻', { name: m.name })); continue }
+        if (match <= 0 || match * 100 + 1e-10 < values.threshold) { reasons.push(msg(126, '{{name}}：商家標籤相似度未達門檻', { name: m.name })); continue }
         // 匹配标签热度（同投流 tagHeat 口径）：商家在双方命中交集标签上有效分之和；其他来源无供给强度依据记 0。
         rawHeat = rows.reduce((s, r) => s + (r.a > 0 && r.b > 0 ? r.a : 0), 0)
       } else if (source === 'userSimilar') {

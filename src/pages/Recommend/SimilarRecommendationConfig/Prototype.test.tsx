@@ -258,11 +258,19 @@ describe('插入优先级与频控分区（表单契约）', () => {
     return [...drop.querySelectorAll('.ant-select-item-option-content')].map(e => e.textContent ?? '')
   }
 
-  it('编号子标题①准入／②相似度／①用户频控／②商家频控／③插入优先级／④插入样式齐备，决胜词表与投流同源且剔除同轴死选项', async () => {
+  it('标签与相似计算内三级编号子标题齐备；频控/排序/插入样式已提升为独立模块，决胜词表与投流同源且剔除同轴死选项', () => {
     mount('/promotion-algorithm-add?type=17&tab=delivery')
+    // 与投流同构后，编号子标题只留在「標籤與相似計算」内部；其余分组上升为可折叠模块。
     expect([...document.querySelectorAll('.traffic-config__subtitle')].map(e => e.textContent))
-      .toEqual(['① 準入門檻', '② 相似度計算', '① 用戶頻控', '② 商家頻控', '③ 插入優先級', '④ 插入樣式'])
-    // 预设态：因子行整体隐藏，且 hidden 落在外层裸 div（同元素带 display:flex 类会盖掉 [hidden]）。
+      .toEqual(['① 標籤數據口徑', '② 準入門檻', '③ 相似度計算'])
+    const sectionTitles = [...document.querySelectorAll('.algorithm-section__title')].map(e => e.textContent)
+    expect(sectionTitles).toEqual(expect.arrayContaining(
+      ['基礎信息', '基礎與可用性', '召回範圍', '標籤與相似計算', '推薦來源與準入', '排序規則', '頻控', '插入樣式']))
+  })
+
+  it('预设态因子行整体隐藏且 hidden 落在外层裸 div，决胜词表与投流同源', async () => {
+    mount('/promotion-algorithm-add?type=17&tab=delivery')
+    // hidden 必须落在外层裸 div（同元素带 display:flex 类会盖掉 [hidden]）。
     const factorsInline = screen.getByText('參與排序因子').closest('.traffic-fields-inline') as HTMLElement
     expect(factorsInline.parentElement?.hasAttribute('hidden')).toBe(true)
     expect(factorsInline.parentElement?.className).not.toContain('traffic-fields-inline')

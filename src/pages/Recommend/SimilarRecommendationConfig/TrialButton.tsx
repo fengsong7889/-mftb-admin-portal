@@ -20,7 +20,9 @@ export default function SimilarTrialButton({ values, binding, columns, disabled 
   const { t } = useTranslation()
   return <>
     <Button type="link" size="small" disabled={disabled || loadState !== 'ready'} aria-label={t('recommend.similar.trial.aria', { defaultValue: '相似推薦試算' })} icon={<CalculatorOutlined aria-hidden />} onClick={() => setOpen(true)}>{t('recommend.similar.trial.button', { defaultValue: '試算' })}</Button>
-    <Modal open={open} title={t('recommend.similar.trial.aria', { defaultValue: '相似推薦試算' })} onCancel={() => setOpen(false)} footer={null} width={960} destroyOnClose>
+    {/* 高度与「公式與算例」弹层一致（min(72vh, 760px)）：兩個入口等高，內容裝不下時在彈窗內滾動。 */}
+    <Modal open={open} title={t('recommend.similar.trial.aria', { defaultValue: '相似推薦試算' })} onCancel={() => setOpen(false)} footer={null} width={960} destroyOnClose
+      styles={{ body: { maxHeight: 'min(72vh, 760px)', overflowY: 'auto' } }}>
       <ConfigProvider componentDisabled={false}>
         {open && loadState !== 'ready' && <p>{t('recommend.tagDecay.loadRequired')}</p>}
         {open && loadState === 'ready' && <div className="traffic-trial similar-prototype__trial-modal">

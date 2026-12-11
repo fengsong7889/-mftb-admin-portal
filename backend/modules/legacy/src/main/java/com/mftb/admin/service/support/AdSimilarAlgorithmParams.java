@@ -44,13 +44,23 @@ public final class AdSimilarAlgorithmParams {
             "rankPreset", "rankFactors", "rankTieBreak",
             // 2026-11-25 协议扩展：召回区域/时段优先、类目层级、插入动效进入白名单；
             // 均为可选键（存量 v1 参数无这些键仍合法），出现则必须取值合法。
-            "categoryMatchLevel", "regionScope", "timeSlotPriority", "timeSlotFill", "insertStyle", "insertAnimMs");
+            "categoryMatchLevel", "regionScope", "timeSlotPriority", "timeSlotFill", "insertStyle", "insertAnimMs",
+            // 售罄与下架过滤开关：与投流 soldOutFilterEnabled 同一语义（候选来自召回内商家，执行侧即时校验，
+            // 故不配商品检查周期）；可选键，存量 v1 参数无键仍合法。
+            "soldOutFilterEnabled",
+            // 商家资格与展示状态：与投流同一组键（营业中恒 true 由前端锁定）。本算法候选池不限于投流商家
+            // （瀑布流绑定可选自然模式），资格必须自行裁决，不能依赖投流算法配置。
+            "statusOpen", "statusRest", "statusOverwhelmed", "statusClosedReservation",
+            // 时段补齐层：可配层有序数组（secondary 辅营 / adjacent 相邻）；全时段与瀑布流兜底为固定层不入数组。
+            "mealPeriodFallbackLayers");
     private static final Set<String> METRICS = Set.of("cosine", "weightedJaccard");
     private static final Set<String> MODES = Set.of("merchantSimilar", "userSimilar", "sameCategory");
     private static final Set<String> CATEGORY_LEVELS = Set.of("primary", "secondary", "tertiary");
     private static final Set<String> REGION_SCOPES = Set.of("delivery", "tradeArea");
     private static final Set<String> TIME_SLOT_FILLS = Set.of("adjacent", "any");
     private static final Set<String> INSERT_STYLES = Set.of("fade", "slide", "none");
+    /** 可配补齐层词表（与前端 MEAL_PERIOD_LAYER_OPTIONS 镜像）：全时段 any 与瀑布流兜底为固定层，不入数组。 */
+    private static final Set<String> MEAL_PERIOD_LAYERS = Set.of("secondary", "adjacent");
     private static final Set<String> RANK_PRESETS = Set.of("matchFirst", "consumeFirst", "custom");
     /** 因子词表与前端投流 RANK_FACTOR_OPTIONS 同一词表（含匹配标签热度），相似引擎插入排序直接复用。 */
     private static final Set<String> RANK_FACTORS = Set.of("match", "quality", "distance", "traffic", "tagHeat");
@@ -142,6 +152,21 @@ public final class AdSimilarAlgorithmParams {
         optionalText(rules.get("timeSlotFill"), TIME_SLOT_FILLS);
         optionalText(rules.get("insertStyle"), INSERT_STYLES);
         if (rules.has("insertAnimMs")) integer(rules.get("insertAnimMs"), 120, 1200);
+        optionalBoolean(rules.get("soldOutFilterEnabled"));
+        optionalBoolean(rules.get("statusOpen"));
+        optionalBoolean(rules.get("statusRest"));
+        optionalBoolean(rules.get("statusOverwhelmed"));
+        optionalBoolean(rules.get("statusClosedReservation"));
+        // 补齐层：可选数组，元素必须取自可配层词表且不得重复（顺序即补齐顺序，由前端维护）。
+        if (rules.has("mealPeriodFallbackLayers")) {
+            JsonNode layers = rules.get("mealPeriodFallbackLayers");
+            if (layers == null || !layers.isArray()) throw invalid();
+            Set<String> seen = new java.util.HashSet<>();
+            layers.forEach(layer -> {
+                String value = layer == null || !layer.isTextual() ? null : layer.asText();
+                if (value == null || !MEAL_PERIOD_LAYERS.contains(value) || !seen.add(value)) throw invalid();
+            });
+        }
         if (metric == null) throw invalid();
         return copy;
     }

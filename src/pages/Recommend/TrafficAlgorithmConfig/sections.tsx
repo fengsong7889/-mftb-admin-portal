@@ -73,8 +73,9 @@ function Fields({ names, values, readOnly, compact = false, disabledWhen, onChan
   )
 }
 
-/** 统一配置面板：所有模块内分组共用同一描边、圆角、内距与 12 列跨度，避免临时分栏造成视觉碎片。 */
-function ConfigPanel({ caption, help, children, span = 12 }: {
+/** 统一配置面板：所有模块内分组共用同一描边、圆角、内距与 12 列跨度，避免临时分栏造成视觉碎片。
+ * 导出供全域相似策略（SimilarRecommendationConfig）复用，保证两页面板外观同源不漂移。 */
+export function ConfigPanel({ caption, help, children, span = 12 }: {
   caption: ReactNode
   help?: ReactNode
   children: ReactNode
@@ -465,8 +466,9 @@ function SharedRankSummary({ values, prefix, title, ariaLabel }: {
   )
 }
 
-/** 补齐层：当前时段层固定首位；辅营／相邻可勾选并互换顺序；全时段为固定层（包含辅营与相邻），瀑布流兜底为固定终态。 */
-function MealPeriodLayerPicker({ values, readOnly, form }: TrafficSectionProps) {
+/** 补齐层：当前时段层固定首位；辅营／相邻可勾选并互换顺序；全时段为固定层（包含辅营与相邻），瀑布流兜底为固定终态。
+ * 导出供全域相似策略复用：两页的时段与候补语义必须同源，不允许各写一套层级口径。 */
+export function MealPeriodLayerPicker({ values, readOnly, form }: TrafficSectionProps) {
   const { t } = useTranslation()
   const layers = values.mealPeriodFallbackLayers ?? []
   // 选项文案走语言包；键一律写字面量（动态拼接的 key 不在 check:i18n 的引用解析射程内）。

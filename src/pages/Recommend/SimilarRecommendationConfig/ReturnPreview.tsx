@@ -86,7 +86,7 @@ function PreviewSession({ values, binding, columns = 1 }: Props) {
         </Space>
         <p className="similar-prototype__hint">{t('recommend.similar.trial.prev.calcHint', { defaultValue: '相似度使用示例有效標籤：商家「漢堡 100、炸雞 50」；用戶「漢堡 20、炸雞 10」。衰減參數只展示配置，不對已生效分重複衰減。營業、配送及曝光計數尚未接入。' })}</p>
         {result && <div role="status"><Alert showIcon type={result.items.length ? 'success' : 'info'}
-          message={t('recommend.similar.trial.prev.insertedCount', { defaultValue: `本次插入 ${result.items.length} 家 · 未產生真實曝光消耗` })} />
+          message={t('recommend.similar.trial.prev.insertedCount', { count: result.items.length, defaultValue: `本次插入 ${result.items.length} 家 · 未產生真實曝光消耗` })} />
           <ul className="similar-prototype__reasons">{result.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul></div>}
       </div>
       <div className="similar-prototype__phone">
