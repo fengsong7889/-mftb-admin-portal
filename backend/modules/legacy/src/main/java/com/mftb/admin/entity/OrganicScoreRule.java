@@ -119,6 +119,13 @@ public class OrganicScoreRule {
      */
     private String decayPeriodConfig;
 
+    /**
+     * 全澳格價分價格檔位計分配置 JSON（[{levelValue, levelName, score}]，僅 PLT_PRICE 使用）。
+     * 商家外賣價格與全澳同類商家比價後的檔位（至低／持平），由業務系統傳入當前檔位，命中一檔即停不累加；
+     * 本項得分只由本列決定，固定分 score 置 0，避免外部計分引擎重複累加。
+     */
+    private String priceLevelConfig;
+
     /** 服务状态: 1=启用 2=停用 */
     private Integer status;
 

@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useCallback } from 'react'
 import DOMPurify from 'dompurify'
 import { Button, Tag, Space, Modal, Form, Input, Select, InputNumber, message, Switch, Tabs, Spin, Radio, Checkbox, Table, Alert, Tooltip, Segmented, Rate } from 'antd'
-import { SettingOutlined, PlusOutlined, SaveOutlined, SearchOutlined, QuestionCircleOutlined, DeleteOutlined, DownOutlined, UpOutlined, EditOutlined, ShopOutlined } from '@ant-design/icons'
+import { SettingOutlined, PlusOutlined, SaveOutlined, SearchOutlined, QuestionCircleOutlined, DeleteOutlined, DownOutlined, UpOutlined, EditOutlined, ShopOutlined, LockOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import AlgorithmSection from './AlgorithmForm/AlgorithmSection'
 import ScoreRow from './AlgorithmForm/ScoreRow'
@@ -11,6 +11,7 @@ import MemberBonusScorePanel from './MemberBonusScorePanel'
 import SignboardScorePanel from './SignboardScorePanel'
 import StoreLabelScorePanel from './StoreLabelScorePanel'
 import TimePeriodScorePanel from './TimePeriodScorePanel'
+import PriceLevelScorePanel from './PriceLevelScorePanel'
 import DistanceDecayScorePanel, { DecayPeriodRowsEditor } from './DistanceDecayScorePanel'
 import TrafficBalancePanel from './TrafficBalancePanel'
 import { ServiceStatus, AppType } from '@mftb/contracts/recommendConstants'
@@ -31,10 +32,11 @@ import {
   isSignboardScoreRule, DEFAULT_SIGNBOARD_SCORE_CONFIG,
   isStoreLabelScoreRule, normalizeStoreLabelScoreConfig, normalizeOrganicRuleId,
   isTimePeriodScoreRule, normalizeTimePeriodScoreConfig, DEFAULT_TIME_PERIOD_SCORE_CONFIG,
+  isPriceLevelScoreRule, DEFAULT_PRICE_LEVEL_SCORE_CONFIG, normalizePriceLevelScoreConfig,
   isDistanceDecayRule, DEFAULT_DECAY_PERIOD_CONFIG, validateDecayPeriodConfig, DECAY_DEFAULT_COEFFICIENT,
   isFreeShippingScoreRule, FREE_SHIPPING_ENROLLMENT_PREREQUISITE, normalizeFreeShippingScoreConfig,
   isMemberBonusScoreRule, normalizeMemberBonusScoreConfig,
-  isOrganicRuleVisible, RETIRED_ORGANIC_RULE_IDS, DEFAULT_COUPON_SCORE_CONFIG, BUSINESS_STATE_ITEMS, isFilteredBusinessState,
+  isOrganicRuleVisible, isProtectedOrganicRule, RETIRED_ORGANIC_RULE_IDS, DEFAULT_COUPON_SCORE_CONFIG, BUSINESS_STATE_ITEMS, isFilteredBusinessState,
   DEFAULT_ONTIME_RATE_BANDS, ONTIME_RATE_CONDITION, readOntimeRateBands, toOntimeRateConditionItems,
   STAR_TIER_MAX, STAR_TIER_STEP, STAR_TIER_CONDITION, DEFAULT_STAR_TIER_BANDS, readStarTierBands, toStarTierConditionItems,
   CANCEL_RATE_CONDITION, CANCEL_SAMPLE_CONDITION, DEFAULT_CANCEL_MIN_ORDERS, DEFAULT_CANCEL_RATE_BANDS, readCancelRateBands, readCancelMinOrders, toCancelRateConditionItems,
@@ -44,6 +46,7 @@ import {
   type StoreLabelScoreConfig,
   type TimePeriodScoreConfig,
   type TimePeriodScore,
+  type PriceLevelScoreConfig,
 } from './organicTrafficConfig'
 import {
   fetchOrganicScoreConfig, updateDimensionWeights as apiUpdateWeights,
@@ -157,6 +160,8 @@ function voToRule(vo: OrganicRuleVO): OrganicScoreRule {
   const timePeriodConfig = vo.timePeriodConfig ? normalizeTimePeriodScoreConfig(vo.timePeriodConfig) : undefined
   // 距離衰減分時段满分配置（PLT_01）：与主營時段同形状（score 语义为满分），复用 normalize 过滤非法行
   const decayPeriodConfig = vo.decayPeriodConfig ? normalizeTimePeriodScoreConfig(vo.decayPeriodConfig) : undefined
+  // 全澳格價分價格檔位配置（PLT_PRICE）：与主營時段同机制，后端只透传 JSON，读取时 normalize 过滤非法行
+  const priceLevelConfig = vo.priceLevelConfig ? normalizePriceLevelScoreConfig(vo.priceLevelConfig) : undefined
   return {
     // 舊語義編碼收编到數字編碼（STB_LABEL→STB_04、STB_ACT→STB_09）：後端遷移未生效的窗口内仍能按現行口径渲染
     id: normalizeOrganicRuleId(vo.ruleCode) ?? vo.ruleCode,
@@ -190,6 +195,7 @@ function voToRule(vo: OrganicRuleVO): OrganicScoreRule {
     storeLabelConfig,
     timePeriodConfig,
     decayPeriodConfig,
+    priceLevelConfig,
     trafficBalanceConfig: vo.trafficBalanceConfig ? normalizeTrafficBalanceConfig(vo.trafficBalanceConfig) : undefined,
     status: vo.status as ServiceStatus,
     builtin: vo.builtin === 1,
@@ -256,6 +262,7 @@ const RULE_TYPE_TAG_CONFIG: Record<string, { color: string; label: string }> = {
   COM_10: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '固定加分' },
   COM_SLOT: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '固定加分' },
   STB_01: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '分時段加分' },
+  PLT_PRICE: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '分檔位加分' },
   STB_02: { color: 'purple', label: '四檔狀態計分' },
   STB_03: { color: 'purple', label: '分數梯度加分' },
   STB_05: { color: 'purple', label: '準時率梯度' },
@@ -415,6 +422,7 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
           { id: 'STB_09' },
           { id: 'STB_04', anchor: 'STB_01' },
           { id: 'COM_SLOT', anchor: 'COM_10' },
+          { id: 'PLT_PRICE', anchor: 'PLT_01' },
         ]
         MISSING_RULE_FALLBACKS.forEach(({ id, anchor }) => {
           if (loaded.some(r => r.id === id)) return
@@ -522,6 +530,8 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
   const [storeLabelDrafts, setStoreLabelDrafts] = useState<Record<string, StoreLabelScoreConfig>>({})
   /** 主營時段分時段配置草稿（STB_01）：与門店標籤同一机制，本阶段仅页面草稿，落库随 time_period_config 列一并接 */
   const [timePeriodDrafts, setTimePeriodDrafts] = useState<Record<string, TimePeriodScoreConfig>>({})
+  /** 全澳格價分檔位配置草稿（PLT_PRICE）：与主營時段同一机制，第一阶段仅页面草稿，落库随 price_level_config 列一并接（第二阶段） */
+  const [priceLevelDrafts, setPriceLevelDrafts] = useState<Record<string, PriceLevelScoreConfig>>({})
   /** 新增彈窗內距離衰減分時段滿分行（PLT_01） */
   const [decayPeriodRows, setDecayPeriodRows] = useState<TimePeriodScore[]>([])
   /** 減免運費計分（COM_02）頁面草稿 */
@@ -676,6 +686,9 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
       : undefined,
     decayPeriodConfig: (values as any).decayPeriodConfig
       ? JSON.stringify((values as any).decayPeriodConfig as TimePeriodScoreConfig)
+      : undefined,
+    priceLevelConfig: (values as any).priceLevelConfig
+      ? JSON.stringify((values as any).priceLevelConfig as PriceLevelScoreConfig)
       : undefined,
     trafficBalanceConfig: (values as any).trafficBalanceConfig
       ? JSON.stringify((values as any).trafficBalanceConfig as TrafficBalanceConfig)
@@ -993,6 +1006,30 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
       message.success('主營時段分時段配置已保存')
     } catch {
       setTimePeriodDrafts(prev => { const n = { ...prev }; delete n[rule.id]; return n })
+    }
+  }
+
+  /**
+   * 全澳格價面板保存（PLT_PRICE）：与主營時段同机制，配置与评分说明一并写库（price_level_config 列），
+   * 沿用 handleSaveTimePeriodPanel 的错误回滚口径：失败只回滚页面草稿，避免未落库的配置被读成已保存。
+   * score 不参与本项计算（迁移已置 0），不随面板改动。
+   */
+  const handleSavePriceLevelPanel = async (rule: OrganicScoreRule, next: PriceLevelScoreConfig, description: string) => {
+    if (readOnly) return
+    setPriceLevelDrafts(prev => ({ ...prev, [rule.id]: next }))
+    try {
+      const vo = await updateOrganicRule(ruleIdentifier(rule),
+        buildRulePayload({ ...rule, description, priceLevelConfig: next }))
+      setRules(prev => prev.map(r => (r.id === rule.id ? {
+        ...r,
+        description,
+        priceLevelConfig: next,
+        updatedBy: vo?.updatedBy ?? r.updatedBy,
+        updatedAt: vo?.updateTime ?? r.updatedAt,
+      } : r)))
+      message.success('全澳格價分檔位配置已保存')
+    } catch {
+      setPriceLevelDrafts(prev => { const n = { ...prev }; delete n[rule.id]; return n })
     }
   }
 
@@ -1343,6 +1380,8 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
 
   /** 啟用/停用評分項 */
   const handleToggleStatus = (record: OrganicScoreRule) => {
+    // 系統不變量計分項（距離衰減等）不可停用：UI 已锁开关，此处为防御式兜底
+    if (isProtectedOrganicRule(record.id)) return
     const newStatus = record.status === ServiceStatus.ENABLED ? ServiceStatus.DISABLED : ServiceStatus.ENABLED
     const actionText = newStatus === ServiceStatus.ENABLED ? t('common.enable') : t('common.disable')
     Modal.confirm({
@@ -1364,6 +1403,8 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
 
   /** 刪除自定義評分項 */
   const handleDelete = (record: OrganicScoreRule) => {
+    // 系統不變量計分項（距離衰減等）不可刪除：UI 已隐藏删除入口，此处为防御式兜底
+    if (isProtectedOrganicRule(record.id)) return
     Modal.confirm({
       className: 'custom-confirm-modal',
       icon: <div className="confirm-icon-wrapper"><span className="confirm-icon-text">!</span></div>,
@@ -1481,15 +1522,27 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
                   </Tooltip>
                   {/* 右側：狀態 + 操作 */}
                   <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-                    <Switch
-                      checked={rule.status === ServiceStatus.ENABLED}
-                      checkedChildren={t('common.enable')}
-                      unCheckedChildren={t('common.disable')}
-                      disabled={readOnly}
-                      onChange={() => handleToggleStatus(rule)}
-                    />
-                    {!readOnly && (
-                      <Button type="link" size="small" danger onClick={e => { e.stopPropagation(); handleDelete(rule) }}>{t('common.delete')}</Button>
+                    {isProtectedOrganicRule(rule.id) ? (
+                      /* 系統不變量計分項（如距離衰減）：開關鎖定為啟用、無刪除入口——停用/刪除會讓瀑布流對應排序維度靜默失效 */
+                      <Tooltip title={t('organicTrafficScore.protectedHint')}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <LockOutlined style={{ fontSize: 12, color: 'var(--text-3)' }} aria-hidden="true" />
+                          <Switch checked disabled checkedChildren={t('common.enable')} unCheckedChildren={t('common.disable')} />
+                        </span>
+                      </Tooltip>
+                    ) : (
+                      <>
+                        <Switch
+                          checked={rule.status === ServiceStatus.ENABLED}
+                          checkedChildren={t('common.enable')}
+                          unCheckedChildren={t('common.disable')}
+                          disabled={readOnly}
+                          onChange={() => handleToggleStatus(rule)}
+                        />
+                        {!readOnly && (
+                          <Button type="link" size="small" danger onClick={e => { e.stopPropagation(); handleDelete(rule) }}>{t('common.delete')}</Button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -1630,6 +1683,26 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
                       </div>
                     )
                   }
+                  // 全澳格價（PLT_PRICE）：至低/持平 两个价格档位各自独立配分，
+                  // 当前档位由业务系统比价传入，命中一檔即停不累加；交互形式对齐主營時段
+                  if (isPriceLevelScoreRule(rule.id)) {
+                    const draft = priceLevelDrafts[rule.id]
+                    const saved = rule.priceLevelConfig ?? DEFAULT_PRICE_LEVEL_SCORE_CONFIG
+                    return (
+                      <div className="algorithm-form__rule-body">
+                        <PriceLevelScorePanel
+                          ruleName={rule.name}
+                          config={draft ?? saved}
+                          hasSavedConfig={!!rule.priceLevelConfig?.items?.length}
+                          description={rule.description}
+                          updatedBy={rule.updatedBy}
+                          updatedAt={rule.updatedAt}
+                          readOnly={readOnly}
+                          onSave={(next, desc) => { void handleSavePriceLevelPanel(rule, next, desc) }}
+                        />
+                      </div>
+                    )
+                  }
                   // 距離衰減（PLT_01）：滿分按五餐段獨立配置，衰減係數全局單一；
                   // 交互形式对齐主營時段面板，試算額外帶距離維度
                   if (isDistanceDecayRule(rule.id)) {
@@ -1702,7 +1775,7 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
                     {!isEditingInline ? (
                       /* 顯示模式 */
                       <AlgorithmSection title="計分明細" icon={<SettingOutlined />} tone={tone}>
-                        {!['COM_01', 'COM_SLOT', 'STB_02', 'STB_03', 'STB_05', 'STB_06', 'STB_07', 'STB_08', 'STB_09', 'PLT_01', 'PLT_03', 'PLT_04'].includes(rule.id)
+                        {!['COM_01', 'COM_SLOT', 'STB_02', 'STB_03', 'STB_05', 'STB_06', 'STB_07', 'STB_08', 'STB_09', 'PLT_01', 'PLT_03', 'PLT_04', 'PLT_PRICE'].includes(rule.id)
                           && [ScoreMode.RULE_BONUS, ScoreMode.RULE_DEDUCTION, ScoreMode.DECAY, ScoreMode.AMOUNT_MULTIPLIER].includes(rule.mode) && (
                           <div className="organic-score-panel">
                             <ScoreRow label={rule.name} score={rule.score}
@@ -2746,8 +2819,8 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
                         })()}
                         {/* STB_01 已改走 TimePeriodScorePanel（分時段配分），不再需要固定加分编辑器；
                             原同位置的 STB_04「店鋪標籤-金牌」已下架，该编码现由門店標籤使用 */}
-                        {/* 非 STB_02/STB_03/PLT_03/PLT_04/STB_05/STB_06/STB_07/STB_08/PLT_01/STB_01/STB_09/COM_01 顯示標準計分方式 */}
-                        {(rule.id !== 'STB_02' && rule.id !== 'STB_03' && rule.id !== 'PLT_03' && rule.id !== 'PLT_04' && rule.id !== 'STB_05' && rule.id !== 'STB_06' && rule.id !== 'STB_07' && rule.id !== 'STB_08' && rule.id !== 'PLT_01' && rule.id !== 'STB_01' && rule.id !== 'STB_09' && rule.id !== 'COM_01' && rule.id !== 'COM_SLOT') && (
+                        {/* 非 STB_02/STB_03/PLT_03/PLT_04/STB_05/STB_06/STB_07/STB_08/PLT_01/STB_01/STB_09/COM_01/PLT_PRICE 顯示標準計分方式 */}
+                        {(rule.id !== 'STB_02' && rule.id !== 'STB_03' && rule.id !== 'PLT_03' && rule.id !== 'PLT_04' && rule.id !== 'STB_05' && rule.id !== 'STB_06' && rule.id !== 'STB_07' && rule.id !== 'STB_08' && rule.id !== 'PLT_01' && rule.id !== 'STB_01' && rule.id !== 'STB_09' && rule.id !== 'COM_01' && rule.id !== 'COM_SLOT' && rule.id !== 'PLT_PRICE') && (
                           <div className="organic-score-fields">
                             <div>
                               <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 4 }}>計分方式</div>

@@ -545,6 +545,7 @@ public class LegacyCoreContracts implements SchemaContractProvider {
                         + "store_label_config TEXT DEFAULT NULL COMMENT '門店標籤計分配置 JSON（僅 STB_04）', "
                         + "time_period_config TEXT DEFAULT NULL COMMENT '主營時段分時段計分配置 JSON（僅 STB_01）', "
                         + "decay_period_config TEXT DEFAULT NULL COMMENT '距離衰減分時段滿分配置 JSON（僅 PLT_01）', "
+                        + "price_level_config TEXT DEFAULT NULL COMMENT '全澳格價分價格檔位計分配置 JSON（僅 PLT_PRICE）', "
                         + "status INT NOT NULL DEFAULT 1 COMMENT '服務狀態: 1=啟用 2=停用', "
                         + "builtin TINYINT(1) NOT NULL DEFAULT 1 COMMENT '是否系統內置', "
                         + "sort_order INT NOT NULL DEFAULT 0 COMMENT '排序號', "
@@ -581,7 +582,11 @@ public class LegacyCoreContracts implements SchemaContractProvider {
                         // 距離衰減（PLT_01）满分改为五餐段独立配置，沿用 time_period_config 先例单独建列：
                         // score 语义为该时段「满分」（不是加分），衰减系数仍全局单一住 decay_coefficient
                         new ContractSpec.ColumnSpec("decay_period_config",
-                                "ALTER TABLE biz_organic_score_rule ADD COLUMN decay_period_config TEXT DEFAULT NULL COMMENT '距離衰減分時段滿分配置 JSON（[{periodValue,periodName,score}]，僅 PLT_01）'")
+                                "ALTER TABLE biz_organic_score_rule ADD COLUMN decay_period_config TEXT DEFAULT NULL COMMENT '距離衰減分時段滿分配置 JSON（[{periodValue,periodName,score}]，僅 PLT_01）'"),
+                        // 全澳格價（PLT_PRICE，平台維度）的「價格檔位 → 分值」清单沿用 time_period_config / decay_period_config
+                        // 先例单独建列：不复用 condition_items，避免消费方把「当前價格檔位命中一檔」误读成条件计分
+                        new ContractSpec.ColumnSpec("price_level_config",
+                                "ALTER TABLE biz_organic_score_rule ADD COLUMN price_level_config TEXT DEFAULT NULL COMMENT '全澳格價分價格檔位計分配置 JSON（[{levelValue,levelName,score}]，僅 PLT_PRICE）'")
                 ));
     }
 

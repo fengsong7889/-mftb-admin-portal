@@ -861,4 +861,31 @@ describe('PLT_01 距離衰減：分時段满分落库', () => {
     expect(cfg.items).toHaveLength(5)
     expect(cfg.items[0]).toMatchObject({ periodValue: 'breakfast', score: 80 })
   }, 120000)
+
+  it('列表行：距離衰減开关锁定为启用、无删除入口（系统不变量）', async () => {
+    await mount()
+    fireEvent.click(screen.getByRole('tab', { name: /dimPlatform/ }))
+    // Tag 文本所在行的头部容器
+    const header = screen.getByText('PLT_01').parentElement as HTMLElement
+    // 受保护项不渲染删除按钮（普通项才有 common.delete）
+    expect(within(header).queryByRole('button', { name: 'common.delete' })).toBeNull()
+    const sw = within(header).getByRole('switch')
+    expect(sw).toBeDisabled()
+    expect(sw).toHaveAttribute('aria-checked', 'true')
+  }, 120000)
+
+  it('时段档编辑态锁定：五档行无删除入口、改分值仍可用（allowDelete=false）', async () => {
+    await mount()
+    fireEvent.click(screen.getByRole('tab', { name: /dimPlatform/ }))
+    fireEvent.click(screen.getByText('PLT_01'))
+    const panelSection = screen.getByLabelText('距離衰減分時段滿分配置')
+    const panel = within(panelSection)
+    fireEvent.click(panel.getByRole('button', { name: TP('edit') }))
+    // allowDelete=false：编辑态里没有任何「删除第 N 行」按钮
+    expect(panel.queryByRole('button', { name: TP('rowDeleteAria') })).toBeNull()
+    // 五档行各渲染一个锁图标（allowDelete=false 的视觉证据）
+    expect(panelSection.querySelectorAll('.anticon-lock')).toHaveLength(5)
+    // 分值输入框仍可改
+    expect(panel.getByRole('spinbutton', { name: '第 1 行滿分' })).toBeInTheDocument()
+  }, 120000)
 })

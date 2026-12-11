@@ -35,6 +35,16 @@ public class OrganicScoreServiceImpl implements OrganicScoreService {
     private static final Set<Integer> VALID_MODES = Set.of(1, 2, 3, 4, 5, 6, 7);
     private static final Set<Integer> VALID_STATUS = Set.of(1, 2);
 
+    /** 服务状态存储编码：2=停用（与前端 ServiceStatus.DISABLED 一致），用于受保护计分项的停用守卫 */
+    private static final int STATUS_DISABLED = 2;
+
+    /**
+     * 系统级不变量计分项编码：不可停用、时段档不可整体清空（与前端 PROTECTED_ORGANIC_RULE_IDS 对齐）。
+     * PLT_01 距離衰減是瀑布流排序的基础因子，一旦被停用或时段档清空，距离分静默归零、排序照常跑却最难排查，
+     * 故服务端硬拦（前端闸门只是 UX，绕过界面直接调 API 仍会破坏，必须在此裁决）。
+     */
+    private static final Set<String> PROTECTED_RULE_CODES = Set.of("PLT_01");
+
     /** 计分方式存储编码：1=规则加分（与前端 ScoreMode.RULE_BONUS 一致），用于加分规则的分值符号校验 */
     private static final int MODE_RULE_BONUS = 1;
 
@@ -153,6 +163,7 @@ public class OrganicScoreServiceImpl implements OrganicScoreService {
         entity.setStoreLabelConfig(request.getStoreLabelConfig());
         entity.setTimePeriodConfig(request.getTimePeriodConfig());
         entity.setDecayPeriodConfig(request.getDecayPeriodConfig());
+        entity.setPriceLevelConfig(request.getPriceLevelConfig());
         entity.setPrerequisites(request.getPrerequisites());
         entity.setStatus(request.getStatus());
         entity.setBuiltin(0);
@@ -170,6 +181,8 @@ public class OrganicScoreServiceImpl implements OrganicScoreService {
         if (entity == null) {
             throw new BusinessException("評分規則不存在");
         }
+        // 系统不变量守卫：距離衰減不可停用、时段档不可整体清空（前端已锁，此处为真正的安全边界）
+        assertProtectedRuleEditable(entity, request);
 
         entity.setDimension(request.getDimension());
         entity.setName(request.getName());
@@ -199,6 +212,7 @@ public class OrganicScoreServiceImpl implements OrganicScoreService {
         entity.setStoreLabelConfig(request.getStoreLabelConfig());
         entity.setTimePeriodConfig(request.getTimePeriodConfig());
         entity.setDecayPeriodConfig(request.getDecayPeriodConfig());
+        entity.setPriceLevelConfig(request.getPriceLevelConfig());
         entity.setPrerequisites(request.getPrerequisites());
         entity.setStatus(request.getStatus());
         entity.setUpdatedBy(operatorResolver.currentOperatorName());
@@ -212,6 +226,10 @@ public class OrganicScoreServiceImpl implements OrganicScoreService {
         OrganicScoreRule entity = ruleMapper.selectById(id);
         if (entity == null) {
             throw new BusinessException("評分規則不存在");
+        }
+        // 系统不变量：距離衰減等受保护项禁止通过状态开关停用（前端已隐藏开关入口，此处为服务端边界）
+        if (PROTECTED_RULE_CODES.contains(entity.getRuleCode())) {
+            throw new BusinessException("距離衰減為瀑布流排序基礎計分项，不可停用");
         }
         entity.setStatus(entity.getStatus() == 1 ? 2 : 1);
         entity.setUpdatedBy(operatorResolver.currentOperatorName());
@@ -329,6 +347,33 @@ public class OrganicScoreServiceImpl implements OrganicScoreService {
     }
 
     /**
+     * 受保护计分项（PLT_01 距離衰減）的编辑守卫：
+     * 1) 禁止置为停用（status=2）——停用会让瀑布流距离维度静默失效；
+     * 2) 禁止把 decay_period_config 整体清空（null/空白/空 items 数组）——清空后所有时段无满分，距离分归零。
+     * 非受保护项直接放行。前端已锁死这些入口，此处是绕过前端直调 API 的真正边界。
+     */
+    private void assertProtectedRuleEditable(OrganicScoreRule entity, OrganicScoreRuleRequest request) {
+        if (!PROTECTED_RULE_CODES.contains(entity.getRuleCode())) {
+            return;
+        }
+        if (Integer.valueOf(STATUS_DISABLED).equals(request.getStatus())) {
+            throw new BusinessException("距離衰減為瀑布流排序基礎計分项，不可停用");
+        }
+        if (isBlankOrEmptyDecayConfig(request.getDecayPeriodConfig())) {
+            throw new BusinessException("距離衰減時段檔不可清空，否則距離排序會靜默失效");
+        }
+    }
+
+    /** 判断距离衰减时段档配置是否被清空：null/空白/空 items 数组都算清空（轻量字符串判定，不引入 JSON 解析依赖） */
+    private boolean isBlankOrEmptyDecayConfig(String json) {
+        if (json == null || json.isBlank()) {
+            return true;
+        }
+        String compact = json.replaceAll("\\s", "");
+        return compact.equals("{\"items\":[]}");
+    }
+
+    /**
      * 根据维度生成下一个规范编码
      * <p>
      * 编码规则：
@@ -409,6 +454,7 @@ public class OrganicScoreServiceImpl implements OrganicScoreService {
         vo.setStoreLabelConfig(entity.getStoreLabelConfig());
         vo.setTimePeriodConfig(entity.getTimePeriodConfig());
         vo.setDecayPeriodConfig(entity.getDecayPeriodConfig());
+        vo.setPriceLevelConfig(entity.getPriceLevelConfig());
         vo.setStatus(entity.getStatus());
         vo.setBuiltin(entity.getBuiltin());
         vo.setSortOrder(entity.getSortOrder());

@@ -269,6 +269,19 @@ public class OrganicScoreDataInitializer implements CommandLineRunner {
     /** 维度存储编码（1=商業 2=店鋪 4=平台，与前端 ScoreDimension 一致） */
     static final int DIMENSION_COMMERCIAL = 1;
     static final int DIMENSION_STORE = 2;
+    static final int DIMENSION_PLATFORM = 4;
+
+    /**
+     * 平台維度新增内置项 PLT_PRICE「全澳格價」：商家外賣價格與全澳同類商家比價後的檔位（至低／持平），
+     * 当前档位由业务系统传入，命中一檔即停不累加。编码用语义后缀而非 PLT_05：后端自动编号只取现有行
+     * 最大序号 +1，平台維度数字号位可能撞上运营自建项（同 COM_SLOT 先例）。
+     */
+    static final String PLT_PRICE_RULE_CODE = "PLT_PRICE";
+    static final String PLT_PRICE_NAME = "全澳格價";
+    static final String PLT_PRICE_DESCRIPTION =
+            "商家外賣價格與全澳同類商家比價，當前檔位命中已配置的至低／持平即得該檔加分，命中一檔即停不累加；未配置的檔位不加分";
+    /** 排序号：接在流量均衡（PLT_03=5）之后；列表按 dimension + sort_order 排序，与前端模板顺序对齐 */
+    static final int PLT_PRICE_SORT_ORDER = 6;
 
     /** condition_items JSON 读写用；不注入容器 bean，避免迁移依赖全局 Jackson 配置 */
     private static final ObjectMapper CONDITION_JSON = new ObjectMapper();
@@ -534,6 +547,17 @@ public class OrganicScoreDataInitializer implements CommandLineRunner {
                     this::migratePlt01DecayPeriod, this::verifyPlt01DecayPeriod);
         } catch (Exception e) {
             log.error("PLT_01 距離衰減分時段满分收敛失败：{}", e.getMessage(), e);
+        }
+
+        // Step 26: 平台維度新增内置项 PLT_PRICE「全澳格價」 (一次性, 版本化, 带后置校验)
+        // 商家外賣價格與全澳同類商家比價後的檔位（至低／持平），当前档位由业务系统传入，命中一檔即停不累加。
+        // 新增专用列 price_level_config（沿用 time_period_config / decay_period_config 先例，已在 LegacyCoreContracts 登记可自愈补列）；
+        // 本 Runner 跑在 SchemaContractValidator 之前，故迁移内先 ensure 列再写，不依赖契约时序。
+        // 参考 SQL: sql/373_organic_plt_price.sql
+        try {
+            versionTracker.applyOnce("organic:plt-price-v1", this::seedPriceLevelRule, this::verifyPriceLevelSeeded);
+        } catch (Exception e) {
+            log.error("PLT_PRICE 全澳格價补种失败：{}", e.getMessage(), e);
         }
     }
 
@@ -1285,6 +1309,68 @@ public class OrganicScoreDataInitializer implements CommandLineRunner {
                 Integer.class, DISTANCE_DECAY_RULE_CODE, PLT01_OLD_DESCRIPTION);
         if (oldDesc != null && oldDesc > 0) {
             throw new IllegalStateException("PLT_01 距離衰減仍有 " + oldDesc + " 行残留舊內置說明，迁移未生效");
+        }
+    }
+
+    /* ────────── Step 26: PLT_PRICE 全澳格價补种 ────────── */
+
+    /**
+     * 补种平台維度内置项 PLT_PRICE「全澳格價」并预填价格档位清单（至低／持平）。
+     * 先确保 price_level_config 列存在（本 Runner 跑在 SchemaContractValidator 之前，新库首启契约还未自愈补列）；
+     * 按 rule_code 幂等插入，已存在时不覆写（不顶掉运营改过的名称/分值/档位/启停）。
+     */
+    private void seedPriceLevelRule() {
+        ensurePriceLevelConfigColumn();
+        int inserted = jdbcTemplate.update(
+                "INSERT INTO biz_organic_score_rule (rule_code, dimension, name, description, mode, score, "
+                        + "price_level_config, status, builtin, sort_order, updated_by) "
+                        + "SELECT ?, ?, ?, ?, ?, 0, ?, 1, 1, ?, 'system' FROM DUAL "
+                        + "WHERE NOT EXISTS (SELECT 1 FROM biz_organic_score_rule WHERE rule_code = ?)",
+                PLT_PRICE_RULE_CODE, DIMENSION_PLATFORM, PLT_PRICE_NAME, PLT_PRICE_DESCRIPTION,
+                MODE_RULE_BONUS, buildPriceLevelConfigJson(), PLT_PRICE_SORT_ORDER, PLT_PRICE_RULE_CODE);
+        log.info("已補種平台維度內置計分项 PLT_PRICE 全澳格價：{} 行（已存在则不覆写运营改动）", inserted);
+    }
+
+    /** 默认价格档位清单 JSON（至低 30 / 持平 10，与前端 DEFAULT_PRICE_LEVEL_SCORE_CONFIG 同口径） */
+    private String buildPriceLevelConfigJson() {
+        return "{\"items\":["
+                + "{\"levelValue\":\"lowest\",\"levelName\":\"至低\",\"score\":30},"
+                + "{\"levelValue\":\"parity\",\"levelName\":\"持平\",\"score\":10}"
+                + "]}";
+    }
+
+    /**
+     * 补列 price_level_config（不吞异常）：不存在才 ADD COLUMN。
+     * DDL 与 LegacyCoreContracts.organicScoreRuleContract 的 ColumnSpec 逐字一致；ALTER 失败必须抛出。
+     */
+    private void ensurePriceLevelConfigColumn() {
+        if (priceLevelConfigColumnReady()) return;
+        jdbcTemplate.execute("ALTER TABLE `biz_organic_score_rule` ADD COLUMN `price_level_config` TEXT DEFAULT NULL "
+                + "COMMENT '全澳格價分價格檔位計分配置 JSON（[{levelValue,levelName,score}]，僅 PLT_PRICE）'");
+        log.info("已補列 biz_organic_score_rule.price_level_config");
+    }
+
+    /** 列就绪探测：空结果集 query + 空回调（MySQL/H2 都成立，见 time_period_config 先例注释） */
+    private boolean priceLevelConfigColumnReady() {
+        try {
+            jdbcTemplate.query("SELECT price_level_config FROM biz_organic_score_rule WHERE 1 = 0", rs -> { });
+            return true;
+        } catch (DataAccessException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 后置校验：PLT_PRICE 必须有未删除的内置行且已预填 price_level_config。
+     * 补种类迁移与多数迁移相反：插不进去就是没生效，必须让启动暴露并不记版本。
+     */
+    private void verifyPriceLevelSeeded() {
+        Integer seeded = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_organic_score_rule"
+                        + " WHERE rule_code = ? AND deleted = 0 AND price_level_config IS NOT NULL",
+                Integer.class, PLT_PRICE_RULE_CODE);
+        if (seeded == null || seeded == 0) {
+            throw new IllegalStateException("PLT_PRICE 全澳格價未补种成功或 price_level_config 未预填，界面开关与保存会报规则不存在");
         }
     }
 

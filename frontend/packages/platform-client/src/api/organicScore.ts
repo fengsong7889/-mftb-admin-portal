@@ -44,6 +44,8 @@ export interface OrganicRuleVO {
   timePeriodConfig?: string
   /** 距離衰減分時段满分配置 JSON（[{periodValue,periodName,score}]，score 为该时段满分，仅 PLT_01） */
   decayPeriodConfig?: string
+  /** 全澳格價分價格檔位计分配置 JSON（[{levelValue,levelName,score}]，仅 PLT_PRICE） */
+  priceLevelConfig?: string
   status: number
   builtin: number
   sortOrder: number
@@ -91,6 +93,8 @@ export interface OrganicRulePayload {
   timePeriodConfig?: string
   /** 距離衰減分時段满分配置 JSON（[{periodValue,periodName,score}]，score 为该时段满分，仅 PLT_01） */
   decayPeriodConfig?: string
+  /** 全澳格價分價格檔位计分配置 JSON（[{levelValue,levelName,score}]，仅 PLT_PRICE） */
+  priceLevelConfig?: string
   status: number
 }
 

@@ -2,6 +2,7 @@ package com.mftb.admin.service;
 
 import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.dto.OrganicScoreRuleRequest;
+import com.mftb.admin.entity.OrganicScoreRule;
 import com.mftb.admin.service.impl.OrganicScoreServiceImpl;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -99,5 +100,46 @@ class OrganicScoreRuleValidationTest {
         // 可選字段 null 不拦（沿用 createRule 補默認語義）；滿分 0 合法（該時段不給分）
         assertDoesNotThrow(() -> validate(request(2, null)));
         assertDoesNotThrow(() -> validate(request(2, 0)));
+    }
+
+    private OrganicScoreRule rule(String ruleCode) {
+        OrganicScoreRule r = new OrganicScoreRule();
+        r.setRuleCode(ruleCode);
+        return r;
+    }
+
+    /** assertProtectedRuleEditable 不访问 mapper，传 null 依赖即可隔离单测 */
+    private void assertEditable(OrganicScoreRule entity, OrganicScoreRuleRequest req) {
+        ReflectionTestUtils.invokeMethod(service, "assertProtectedRuleEditable", entity, req);
+    }
+
+    @Test
+    void rejectsDisableAndEmptyDecayConfigForProtectedDistanceDecay() {
+        // PLT_01 距離衰減是瀑布流排序基础因子：置停用、清空时段档都必须被服务端拒绝（前端闸门不是安全边界）
+        OrganicScoreRuleRequest disable = request(2, 100);
+        disable.setStatus(2);
+        BusinessException ex = assertThrows(BusinessException.class, () -> assertEditable(rule("PLT_01"), disable));
+        assertTrue(ex.getMessage().contains("不可停用"), ex.getMessage());
+
+        OrganicScoreRuleRequest emptyItems = request(2, 100);
+        emptyItems.setDecayPeriodConfig("{\"items\":[]}");
+        assertThrows(BusinessException.class, () -> assertEditable(rule("PLT_01"), emptyItems));
+
+        OrganicScoreRuleRequest blank = request(2, 100);
+        blank.setDecayPeriodConfig("   ");
+        assertThrows(BusinessException.class, () -> assertEditable(rule("PLT_01"), blank));
+    }
+
+    @Test
+    void allowsNormalEditOfProtectedAndAnyEditOfOthers() {
+        // 距離衰減正常改满分/系数（时段档非空、状态启用）必须放行
+        OrganicScoreRuleRequest ok = request(2, 100);
+        ok.setDecayPeriodConfig("{\"items\":[{\"periodValue\":\"lunch\",\"periodName\":\"午餐\",\"score\":100}]}");
+        assertDoesNotThrow(() -> assertEditable(rule("PLT_01"), ok));
+
+        // 非受保护项（如店鋪 STB_01）停用不受本守卫限制（删除另有 deleteRule 的 builtin 守卫）
+        OrganicScoreRuleRequest disableOther = request(1, 60);
+        disableOther.setStatus(2);
+        assertDoesNotThrow(() -> assertEditable(rule("STB_01"), disableOther));
     }
 }

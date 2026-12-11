@@ -505,6 +505,18 @@ export function isOrganicRuleVisible(ruleId: string, brand?: AppType): boolean {
   return !(BRAND_HIDDEN_ORGANIC_RULE_IDS[brand] ?? []).includes(ruleId)
 }
 
+/**
+ * 系統級不變量計分項：不可刪除、不可停用。
+ * PLT_01 距離衰減是瀑布流排序的基礎計分因子——一旦被停用或刪除，排序仍照常執行但距離分靜默歸零，
+ * 表現為「距離遠近不再影響排名」卻無任何報錯，最難排查，故在界面鎖死（第二階段後端必須同步強校驗，前端閘門不是安全邊界）。
+ * 其內部時段檔同理：只可改分值、不可刪檔（見 DistanceDecayScorePanel 的 allowDelete=false）。
+ */
+export const PROTECTED_ORGANIC_RULE_IDS: string[] = ['PLT_01']
+
+/** 該計分項是否為受保護的系統不變量（不可刪除/停用） */
+export const isProtectedOrganicRule = (id?: string): boolean =>
+  !!id && PROTECTED_ORGANIC_RULE_IDS.includes(id)
+
 /** 券類計分 v1：門檻倍率檔（門檻 ÷ 門店客單價 ≤ upper 倍 → score，匹配不到即 0 分，不設兜底行） */
 export interface ThresholdBand {
   /** 門檻倍率上界（含） */
@@ -1261,6 +1273,120 @@ export function normalizeTimePeriodScoreConfig(
   return { items }
 }
 
+/* ────────── 全澳格價（PLT_PRICE）：分價格檔位獨立配分 ────────── */
+
+/**
+ * 價格檔位枚舉（平台維度 PLT_PRICE 的計分依據）。
+ * 「全澳格價」＝商家外賣價格與全澳同類商家比價後的檔位，由業務系統判定並傳入當前檔位；
+ * 一家商家同時只落在一個檔位，因此本項是「命中一檔即停、不累加」，與門店標籤／主營時段同構。
+ * 存儲值與第二階段後端字典保持一致，界面只認本清單。
+ */
+export const PRICE_LEVELS = [
+  { value: 'lowest', label: '至低' },
+  { value: 'parity', label: '持平' },
+] as const
+
+export type PriceLevelValue = typeof PRICE_LEVELS[number]['value']
+
+/** 按存儲值取檔位元數據（找不到返回 undefined，由調用方決定兜底展示） */
+export const priceLevelMeta = (value?: string) => PRICE_LEVELS.find(item => item.value === value)
+/** 檔位展示文案；未知編碼退回原始值，避免界面出現空白 */
+export const priceLevelText = (value?: string): string => priceLevelMeta(value)?.label ?? value ?? ''
+
+/** 使用全澳格價計分面板的规则编码 */
+export const PRICE_LEVEL_SCORE_RULE_IDS = ['PLT_PRICE'] as const
+export type PriceLevelScoreRuleId = typeof PRICE_LEVEL_SCORE_RULE_IDS[number]
+
+/** 判断该计分项是否走全澳格價分檔位计分面板 */
+export const isPriceLevelScoreRule = (id?: string): boolean =>
+  !!id && (PRICE_LEVEL_SCORE_RULE_IDS as readonly string[]).includes(id)
+
+/** 单个價格檔位的计分配置（与主營時段同构，命中依据是业务系统传入的價格檔位） */
+export interface PriceLevelScore {
+  /** 檔位存储值（枚举见 PRICE_LEVELS） */
+  levelValue: string
+  /** 檔位名称快照：保存时从枚举带出，枚举调整后历史数据仍可读 */
+  levelName: string
+  /** 该檔位加分：当前檔位命中即得分 */
+  score: number
+}
+
+/** 全澳格價计分配置（与时段/标签面板同构：檔位 → 分值清单，当前檔位命中一檔即停） */
+export interface PriceLevelScoreConfig {
+  items: PriceLevelScore[]
+}
+
+/** 默认分值：至低（全澳最低）力度大于持平，运营可改 */
+export const PRICE_LEVEL_DEFAULT_SCORES: Record<PriceLevelValue, number> = { lowest: 30, parity: 10 }
+
+/** 默认配置：预填至低、持平两档（沿用同構面板「未列出的檔位不計分」口径，运营可删档或调分） */
+export const DEFAULT_PRICE_LEVEL_SCORE_CONFIG: PriceLevelScoreConfig = {
+  items: PRICE_LEVELS.map(level => ({
+    levelValue: level.value,
+    levelName: level.label,
+    score: PRICE_LEVEL_DEFAULT_SCORES[level.value],
+  })),
+}
+
+/** 全澳格價计分结果 */
+export interface PriceLevelScoreResult {
+  /** 命中的檔位档（未配置即为空） */
+  matched?: PriceLevelScore
+  /** 业务系统传了当前檔位但后台未配分值：不计分，供界面提示补配 */
+  unconfigured: boolean
+  total: number
+}
+
+/**
+ * 算分：以业务系统传入的當前價格檔位为准，命中一檔即停、不累加。
+ * 未配置该檔位、或未拿到当前檔位，都按 0 分处理（不设兜底分）。
+ */
+export function computePriceLevelScore(cfg: PriceLevelScoreConfig, levelValue?: string): PriceLevelScoreResult {
+  const matched = levelValue ? cfg.items.find(item => item.levelValue === levelValue) : undefined
+  return { matched, unconfigured: !!levelValue && !matched, total: matched?.score ?? 0 }
+}
+
+/** 配置校驗：返回錯誤文案，null 表示通过（同一檔位不得重复，分值必须是 0～1000 整数） */
+export function validatePriceLevelScoreConfig(cfg: PriceLevelScoreConfig): string | null {
+  const seen = new Set<string>()
+  for (let i = 0; i < cfg.items.length; i++) {
+    const item = cfg.items[i]
+    const name = item.levelName || item.levelValue || `第 ${i + 1} 行`
+    if (!item.levelValue) return `${name}請選擇價格檔位`
+    if (seen.has(item.levelValue)) return `價格檔位「${name}」重複配置，同一檔位只能有一檔分值`
+    seen.add(item.levelValue)
+    if (!Number.isInteger(item.score) || item.score < 0 || item.score > 1000) return `價格檔位「${name}」的分值必須是 0～1000 的整數`
+  }
+  return null
+}
+
+/** 归一化后端 JSON 字符串或本地草稿：丢弃未选檔位与分值非数的行（与 normalizeTimePeriodScoreConfig 同口径） */
+export function normalizePriceLevelScoreConfig(
+  raw: Partial<PriceLevelScoreConfig> | string | undefined | null,
+): PriceLevelScoreConfig {
+  // 后端列与本地草稿都是不可信 JSON：先按 unknown 收，再逐字段验型，
+  // 否则 Number(null) / Number('') 都是 0，会把未填分值的行当成 0 分有效行留下
+  let parsed: { items?: Array<Record<string, unknown>> } | null = null
+  if (typeof raw === 'string') {
+    try { parsed = JSON.parse(raw) as { items?: Array<Record<string, unknown>> } } catch { parsed = null }
+  } else if (raw && typeof raw === 'object') {
+    parsed = raw as { items?: Array<Record<string, unknown>> }
+  }
+  const items = Array.isArray(parsed?.items)
+    ? parsed.items
+        .filter(item => typeof item?.levelValue === 'string' && item.levelValue
+          && item.score !== null && item.score !== undefined && item.score !== ''
+          && Number.isFinite(Number(item.score)))
+        .map(item => ({
+          levelValue: item.levelValue as string,
+          // 名称快照缺失时回查枚举，不让界面出现空标签
+          levelName: typeof item.levelName === 'string' && item.levelName ? item.levelName : priceLevelText(item.levelValue as string),
+          score: Math.trunc(Number(item.score)),
+        }))
+    : []
+  return { items }
+}
+
 /* ────────── 距離衰減（PLT_01）：滿分分時段獨立配置 + 衰減係數全局單一 ────────── */
 
 /** 使用距離衰減分時段滿分面板的规则编码 */
@@ -1416,6 +1542,8 @@ export interface OrganicScoreRule {
   timePeriodConfig?: TimePeriodScoreConfig
   /** 距離衰減分時段滿分配置（僅 PLT_01 使用：時段 → 滿分清單；衰減係數全局單一，住 decayCoefficient） */
   decayPeriodConfig?: TimePeriodScoreConfig
+  /** 全澳格價分價格檔位計分配置（僅 PLT_PRICE 使用：價格檔位 → 分值清單，當前檔位命中一檔即停） */
+  priceLevelConfig?: PriceLevelScoreConfig
   /** 流量均衡合併配置（僅 PLT_03 使用：統一商家扶持與訂單過熱調控，統計口徑 + 區域梯度） */
   trafficBalanceConfig?: TrafficBalanceConfig
   status: ServiceStatus
@@ -1514,6 +1642,10 @@ export const DEFAULT_ORGANIC_SCORE_RULES: OrganicScoreRule[] = [
   // 口径改造：满分由单一值改为五餐段独立配置，衰减系数仍全局单一；
   // score 保留旧满分作 legacy 计分引擎兜底（引擎读新列前行为不变），第二阶段随 decay_period_config 列收敛。
   { id: 'PLT_01', dimension: ScoreDimension.PLATFORM, name: '距離衰減', description: '滿分按時段獨立配置，得分 = 滿分（當前時段） - 衰減係數 × 距離，距離越遠得分越低', mode: ScoreMode.DECAY, score: DECAY_DEFAULT_MAX_SCORE, decayCoefficient: DECAY_DEFAULT_COEFFICIENT, decayPeriodConfig: structuredClone(DEFAULT_DECAY_PERIOD_CONFIG), status: ENABLED, builtin: true },
+  // 全澳格價（PLT_PRICE）：商家外賣價格與全澳同類商家比價後的檔位（至低／持平），由業務系統傳入當前檔位，
+  // 命中一檔即停不累加；與主營時段（STB_01）同構，score 置 0，本項得分只由 priceLevelConfig 決定。
+  // 第一阶段仅前端 UI：数据走页面草稿，落库随 price_level_config 列一并接（第二阶段）。
+  { id: 'PLT_PRICE', dimension: ScoreDimension.PLATFORM, name: '全澳格價', description: '商家外賣價格與全澳同類商家比價，當前檔位命中已配置的至低／持平即得該檔加分，命中一檔即停不累加；未配置的檔位不加分', mode: ScoreMode.RULE_BONUS, score: 0, status: ENABLED, builtin: true, priceLevelConfig: structuredClone(DEFAULT_PRICE_LEVEL_SCORE_CONFIG) },
   // PLT_02A「配送範圍」已下架：從默認計分項目錄移除並登記進 RETIRED_ORGANIC_RULE_IDS（讀取側過濾歷史庫），
   // 庫內殘留行由後端遷移 organic:retire-plt02a-v1 邏輯刪除；timeRangeScores 列與 DTO 字段保留（不改表結構、不影響其它規則）。
 ]

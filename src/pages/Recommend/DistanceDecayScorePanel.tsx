@@ -6,10 +6,10 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 import { useMemo, useRef, useState } from 'react'
-import { Alert, Button, ConfigProvider, Input, InputNumber, Modal, Radio, Select, Space, Tag, message } from 'antd'
+import { Alert, Button, ConfigProvider, Input, InputNumber, Modal, Radio, Select, Space, Tag, Tooltip, message } from 'antd'
 import {
   EditOutlined, SaveOutlined, PlusOutlined, DeleteOutlined,
-  QuestionCircleOutlined, FieldTimeOutlined, CalculatorOutlined,
+  QuestionCircleOutlined, FieldTimeOutlined, CalculatorOutlined, LockOutlined,
 } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import AlgorithmSection from './AlgorithmForm/AlgorithmSection'
@@ -63,9 +63,11 @@ interface Props {
  * 时段满分行编辑器（编辑态与新增弹窗共用）：
  * 行内下拉选时段 + 满分输入 + 删除；已被其他行选中的时段置灰，配满五档关闭新增。
  */
-export function DecayPeriodRowsEditor({ items, onChange }: {
+export function DecayPeriodRowsEditor({ items, onChange, allowDelete = true }: {
   items: TimePeriodScore[]
   onChange: (items: TimePeriodScore[]) => void
+  /** 時段檔是否可刪：PLT_01 距離衰減是瀑布流排序的基礎因子，面板内置 false（只可改分值、不可刪檔，否则距离排序静默失效） */
+  allowDelete?: boolean
 }) {
   const { t } = useTranslation()
   const patchRow = (index: number, patch: Partial<TimePeriodScore>) =>
@@ -103,7 +105,13 @@ export function DecayPeriodRowsEditor({ items, onChange }: {
         <span style={{ fontSize: 13, color: 'var(--text-2)' }}>→ {t(D('maxScoreWord'))}</span>
         <InputNumber aria-label={`第 ${i + 1} 行滿分`} value={item.score} min={0} max={DECAY_MAX_SCORE_LIMIT}
           onChange={value => patchRow(i, { score: value ?? 0 })} style={{ width: 120 }} addonAfter={t(K('scoreUnit'))} />
-        <Button aria-label={t(K('rowDeleteAria'), { index: i + 1 })} size="small" type="text" danger icon={<DeleteOutlined aria-hidden="true" />} onClick={() => removeRow(i)} />
+        {allowDelete ? (
+          <Button aria-label={t(K('rowDeleteAria'), { index: i + 1 })} size="small" type="text" danger icon={<DeleteOutlined aria-hidden="true" />} onClick={() => removeRow(i)} />
+        ) : (
+          <Tooltip title={t(D('rowLockedHint'))}>
+            <LockOutlined style={{ fontSize: 13, color: 'var(--text-4)' }} aria-hidden="true" />
+          </Tooltip>
+        )}
       </div>
     ))}
     {items.length === 0 && <div style={{ fontSize: 12, color: 'var(--text-3)' }}>{t(K('addEmpty'))}</div>}
@@ -205,7 +213,7 @@ export default function DistanceDecayScorePanel({ ruleName, config, coefficient,
         <AlgorithmSection title={t(K('sectionDetail'))} icon={<FieldTimeOutlined />} tone="strategy"
           extra={<FormulaHint formula={t(D('formula'))} example={demoExample} />}>
           <div className="organic-score-panel" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <DecayPeriodRowsEditor items={draft.items} onChange={items => setDraft({ items })} />
+            <DecayPeriodRowsEditor items={draft.items} onChange={items => setDraft({ items })} allowDelete={false} />
             {/* 衰减系数单一配置：与时段行编辑器分区展示，避免被误读为每时段各一个 */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', borderTop: '1px dashed var(--border-3)', paddingTop: 12 }}>
               <span style={{ fontSize: 12, color: 'var(--text-2)', whiteSpace: 'nowrap' }}>{t(D('coeffLabel'))}</span>
