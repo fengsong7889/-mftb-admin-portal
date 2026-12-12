@@ -6,7 +6,7 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 import i18n from '@/i18n'
-import { collaborativeScores, computeSimilarity, matchOf } from '../TrafficAlgorithmConfig/trialCalcMath'
+import { SLOT_FALLBACK_ORDER, allocateSlots, collaborativeScores, computeSimilarity, matchOf, type SlotPick } from '../TrafficAlgorithmConfig/trialCalcMath'
 import { mealPeriodLayersFromLegacy, normalizeMealPeriodLayers } from '../TrafficAlgorithmConfig/config'
 import { TAG_DECAY_POLICY } from '../TagDecaySettings/store'
 import { CREATABLE_SCENES, sceneFromParams } from './scenes'
@@ -63,6 +63,12 @@ export const sourceLabel = (source: Source): string => {
   const option = SOURCE_OPTIONS.find(o => o.value === source)
   return i18n.t(`recommend.similar.form.source.${source}`, { defaultValue: option?.label ?? source })
 }
+/** 候补链规范化：去重并只保留已启用来源，顺序以传入为准（业务可自由排序，可留空）。 */
+export const normalizeSlotFallbackOrder = (order: readonly string[], modes: readonly string[]): string[] =>
+  [...new Set(order)].filter(source => modes.includes(source))
+/** 存量派生：无该键时按固定顺序（商家相似 → 用户协同 → 同类目）∩ 已启用来源，与历史行为完全一致。 */
+export const deriveSlotFallbackOrder = (modes: readonly string[]): string[] =>
+  SLOT_FALLBACK_ORDER.filter(source => modes.includes(source))
 export const BRAND_OPTIONS = [{ value: 'flashBee', label: '閃蜂' }, { value: 'mFood', label: 'mFood' }]
 export interface PrototypeValues {
   name: string
@@ -82,6 +88,8 @@ export interface PrototypeValues {
   count: 1 | 2
   slot1: Source
   slot2: Source
+  /** 候补链：某位优先来源取不到时的回补顺序；元素必须来自已启用来源，可留空（留空＝不回补、缺口保留）。 */
+  slotFallbackOrder: string[]
   triggerMode: 'instant' | 'dwell'
   dwellSeconds: number
   dailyMode: 'unlimited' | 'limited'
@@ -114,6 +122,8 @@ export const PROTOTYPE_DEFAULTS: PrototypeValues = {
   merchantMinimum: 50, userMinimum: 10,
   metric: 'cosine', threshold: 60, userThreshold: 60,
   modes: ['merchantSimilar'], categoryLevel: 'secondary', count: 1, slot1: 'merchantSimilar', slot2: 'merchantSimilar',
+  // 候补链默认按已启用来源派生（与历史固定顺序一致）；用户可自行删减或留空＝不回补。
+  slotFallbackOrder: ['merchantSimilar'],
   triggerMode: 'instant', dwellSeconds: 10, dailyMode: 'unlimited', dailyLimit: 3,
   merchantFreqHours: 2, merchantFreqTimes: 1,
   rankPreset: 'matchFirst', factors: ['match', 'quality', 'distance'], tieBreak: 'quality',
@@ -157,6 +167,10 @@ export function validatePrototype(values: PrototypeValues): PrototypeIssue[] {
   if (!values.modes?.length || values.modes.some(m => !SOURCE_OPTIONS.some(s => s.value === m))) add('modes', msg(6, '至少選擇一種推薦來源'))
   if (!values.modes.includes(values.slot1)) add('slot1', msg(7, '請選擇已啟用的來源'))
   if (values.count === 2 && !values.modes.includes(values.slot2)) add('slot2', msg(8, '請選擇已啟用的來源'))
+  // 候补链只做 UX 校验（元素来自已启用来源、不得重复）；服务端白名单与词表重验在第二阶段。
+  const fallbackOrder = values.slotFallbackOrder ?? []
+  if (fallbackOrder.some(source => !(values.modes as string[]).includes(source))) add('slotFallbackOrder', msg(127, '候補順序只能包含已啟用的推薦來源'))
+  if (new Set(fallbackOrder).size !== fallbackOrder.length) add('slotFallbackOrder', msg(128, '候補順序不可重複同一來源'))
   for (const name of Object.keys(NUMBER_FIELDS) as NumericField[]) {
     if (name === 'dailyLimit' && values.dailyMode !== 'limited') continue
     if (name === 'dwellSeconds' && values.triggerMode !== 'dwell') continue
@@ -189,14 +203,19 @@ export const needsTraffic = (values: PrototypeValues) => values.rankPreset === '
  * 2026-11-25 协议扩展：类目层级/区域召回/时段优先/插入动效已进入后端白名单（可选键，出现则校值），随算法保存下发；执行服务接入前它们仅作配置真源。 */
 export function serializeSimilarParams(values: PrototypeValues, business: Business): Record<string, unknown> {
   const rules: Record<string, unknown> = {
-    metric: values.metric, merchantSimilarityThreshold: values.threshold,
+    metric: values.metric,
     modes: values.modes, resultCount: values.count, slot1Source: values.slot1, slot2Source: values.slot2,
+    // 候补链始终下发（可为空数组＝不回补）；空数组与缺省的语义不同，不得省略。
+    slotFallbackOrder: normalizeSlotFallbackOrder(values.slotFallbackOrder ?? [], values.modes),
     triggerMode: values.triggerMode, dailyLimitMode: values.dailyMode,
     merchantFreqHours: values.merchantFreqHours, merchantFreqTimes: values.merchantFreqTimes,
     rankPreset: values.rankPreset, rankTieBreak: values.tieBreak,
   }
   if (values.triggerMode === 'dwell') rules.dwellSeconds = values.dwellSeconds
   if (values.dailyMode === 'limited') rules.dailyLimit = values.dailyLimit
+  // 两路相似门槛同构：仅在对应来源启用时下发。后端对「未启用来源却出现该键」一律 422，
+  // 存量校验把商家门槛写成无条件必填，与该规则自相矛盾——后端修正前，不含商家相似的配置仍会被拒。
+  if (values.modes.includes('merchantSimilar')) rules.merchantSimilarityThreshold = values.threshold
   if (values.modes.includes('userSimilar')) rules.userSimilarityThreshold = values.userThreshold
   if (values.rankPreset === 'custom') rules.rankFactors = values.factors
   // 同類目來源勾選時類目層級必存（后端同口径互校）；其余扩展键始终下发，保存即持久化。
@@ -229,6 +248,7 @@ export function readSimilarParams(raw: unknown, business: Business): PrototypeVa
   const rules = (source.similarRules ?? {}) as Record<string, unknown>
   const num = (value: unknown, fallback: number) => typeof value === 'number' && Number.isFinite(value) ? value : fallback
   const modes = Array.isArray(rules.modes) ? (rules.modes.filter(m => typeof m === 'string') as Source[]) : []
+  const modeList = modes.length ? modes : [...PROTOTYPE_DEFAULTS.modes]
   const values: PrototypeValues = {
     ...PROTOTYPE_DEFAULTS, business,
     scene: sceneFromParams(source),
@@ -237,7 +257,11 @@ export function readSimilarParams(raw: unknown, business: Business): PrototypeVa
     metric: rules.metric === 'weightedJaccard' ? 'weightedJaccard' : 'cosine',
     threshold: num(rules.merchantSimilarityThreshold, PROTOTYPE_DEFAULTS.threshold),
     userThreshold: num(rules.userSimilarityThreshold, PROTOTYPE_DEFAULTS.userThreshold),
-    modes: modes.length ? modes : [...PROTOTYPE_DEFAULTS.modes],
+    modes: modeList,
+    // 候补链：优先读新键；存量无键时按固定顺序派生（与历史行为一致）。空数组是合法值＝不回补。
+    slotFallbackOrder: Array.isArray(rules.slotFallbackOrder)
+      ? normalizeSlotFallbackOrder(rules.slotFallbackOrder.filter((s): s is string => typeof s === 'string'), modeList)
+      : deriveSlotFallbackOrder(modeList),
     // 類目層級：v1 存量参数无键时保持預設；协议扩展后由 rules.categoryMatchLevel 回填。
     categoryLevel: CATEGORY_LEVEL_OPTIONS.some(o => o.value === rules.categoryMatchLevel)
       ? rules.categoryMatchLevel as PrototypeValues['categoryLevel'] : PROTOTYPE_DEFAULTS.categoryLevel,
@@ -278,34 +302,35 @@ export const TRAFFIC_SAMPLES = [{ value: 'sample-traffic-a', label: '投流來�
 
 /** 样例有效标签已经过衰减，不重复计算；ID 是标准标签示例，不是展示名。 */
 export const ANCHOR_TAGS = [{ label: 'tag-burger', score: 100 }, { label: 'tag-chicken', score: 50 }]
-const USER_TAGS = [{ label: 'tag-burger', score: 20 }, { label: 'tag-chicken', score: 10 }]
-const neighbors = [
+export const USER_TAGS = [{ label: 'tag-burger', score: 20 }, { label: 'tag-chicken', score: 10 }]
+export const SAMPLE_NEIGHBORS = [
   { id: 'sample-user-a', tags: USER_TAGS, purchased: ['sample-store-b', 'sample-store-c'] },
   { id: 'sample-user-b', tags: [{ label: 'tag-burger', score: 30 }], purchased: ['sample-store-b'] },
 ]
-const merchants = [
+export const SAMPLE_MERCHANTS = [
   { id: 'sample-store-a', name: '相似漢堡店 A', tags: ANCHOR_TAGS, category: 'snack', traffic: null, remaining: 0, total: 0, quality: 4.6, distance: 0.8 },
   { id: 'sample-store-b', name: '相似漢堡店 B', tags: [...ANCHOR_TAGS, { label: 'tag-drink', score: 100 }], category: 'snack', traffic: 'sample-traffic-a', remaining: 80, total: 100, quality: 4.3, distance: 1.2 },
   { id: 'sample-store-c', name: '相似炸雞店 C', tags: [{ label: 'tag-burger', score: 80 }, { label: 'tag-chicken', score: 100 }], category: 'snack', traffic: 'sample-traffic-b', remaining: 30, total: 100, quality: 4.5, distance: 1.8 },
   { id: 'sample-store-d', name: '純茶飲店 D', tags: [{ label: 'tag-drink', score: 100 }], category: 'drink', traffic: 'sample-traffic-a', remaining: 0, total: 100, quality: 4.2, distance: 0.5 },
 ]
 export type PreviewScenario = 'normal' | 'one' | 'empty' | 'frequency'
+/** 候选范围固定为仅投流商家（表单「商家召回範圍」锁定口径）：样例里已购所选投流来源且有余量的商家。
+ *  自然商家与余量耗尽商家不进入本算法候选池，试算不得展示为可被推荐的候选。 */
+export const PAID_TRAFFIC_SOURCES = ['sample-traffic-a', 'sample-traffic-b']
+export const SAMPLE_PAID_MERCHANTS = SAMPLE_MERCHANTS.filter(m => m.traffic !== null && PAID_TRAFFIC_SOURCES.includes(m.traffic) && m.remaining > 0)
+export const PAID_TRIAL_BINDING: PreviewBinding = { enabled: true, trafficOnly: true, trafficSources: PAID_TRAFFIC_SOURCES }
 export interface PreviewCandidate { id: string; name: string; source: Source; similarity: number | null; score: number; heat?: number; billing: 'natural' | 'paid' }
-export interface PreviewResult { items: PreviewCandidate[]; reasons: string[] }
+/** picks 记录每位实际取自哪个来源、是否经候补链取得；试算弹层用它解释取数过程，预览只读 items。 */
+export interface PreviewResult { items: PreviewCandidate[]; reasons: string[]; picks: SlotPick<PreviewCandidate>[]; shortfall: number }
 
-/** 仅为匿名交互样例：不请求真实消费者数据、写标签、申请权益或模拟已经计费。 */
-export function simulatePreview(values: PrototypeValues, binding: PreviewBinding, scenario: PreviewScenario = 'normal'): PreviewResult {
-  // 试算理由文案走真实 i18n（key 族 validate.20+，与校验消息同一登记面）。
-  const msg = (n: number, zh: string, vars?: Record<string, string | number>) => i18n.t(`recommend.similar.form.validate.${n}`, { ...vars, defaultValue: zh })
-  if (!binding.enabled) return { items: [], reasons: [msg(20, '未選擇有效的相似推薦算法')] }
-  const issues = validatePrototype(values)
-  if (issues.length) return { items: [], reasons: [issues[0].message] }
-  if (!binding.trafficOnly && needsTraffic(values)) return { items: [], reasons: [msg(21, '自然模式不能使用流量包排序，請改用匹配優先或移除流量因子')] }
-  if (binding.trafficOnly && !binding.trafficSources.length) return { items: [], reasons: [msg(22, '請選擇至少一個允許的投流來源')] }
-  if (scenario === 'frequency') return { items: [], reasons: [msg(23, '示例：同商家曝光已達窗口上限，不放寬頻控')] }
-  if (scenario === 'empty') return { items: [], reasons: [msg(24, '示例：沒有業務合格候選，保留原列表')] }
+/** 试算理由文案走真实 i18n（key 族 validate.20+，与校验消息同一登记面）。 */
+const previewMsg = (n: number, zh: string, vars?: Record<string, string | number>) => i18n.t(`recommend.similar.form.validate.${n}`, { ...vars, defaultValue: zh })
+
+/** 各来源候选池（来源内排序，来源间不混排）：预览与「推薦數量」试算共用同一份构建逻辑，避免两处口径漂移。 */
+export function buildSourcePools(values: PrototypeValues, binding: PreviewBinding): { pools: Map<Source, PreviewCandidate[]>; reasons: string[] } {
+  const msg = previewMsg
   const reasons: string[] = []
-  const eligible = merchants.filter(m => {
+  const eligible = SAMPLE_MERCHANTS.filter(m => {
     // 编号 125/126：旧编号 25/26 在繁中包缺失但英文包有值，繁中界面会回退成英文理由；改新号回落繁中，第二阶段补语言包。
     if (binding.trafficOnly && (!m.traffic || !binding.trafficSources.includes(m.traffic) || m.remaining <= 0)) {
       reasons.push(msg(125, '{{name}}：沒有所選來源的有效投流餘量', { name: m.name }))
@@ -313,7 +338,7 @@ export function simulatePreview(values: PrototypeValues, binding: PreviewBinding
     }
     return true
   })
-  const cf = collaborativeScores(USER_TAGS, neighbors, { currentUserId: 'sample-self', userMinimum: values.userMinimum, metric: values.metric, threshold: values.userThreshold })
+  const cf = collaborativeScores(USER_TAGS, SAMPLE_NEIGHBORS, { currentUserId: 'sample-self', userMinimum: values.userMinimum, metric: values.metric, threshold: values.userThreshold })
   const pools = new Map<Source, PreviewCandidate[]>()
   for (const source of values.modes) {
     const pool: PreviewCandidate[] = []
@@ -341,7 +366,7 @@ export function simulatePreview(values: PrototypeValues, binding: PreviewBinding
       pool.push({ id: m.id, name: m.name, source, similarity: match, score, heat: factors.tagHeat, billing: binding.trafficOnly ? 'paid' : 'natural' })
     }
     pool.sort((a, b) => {
-      const ma = merchants.find(m => m.id === a.id)!, mb = merchants.find(m => m.id === b.id)!
+      const ma = SAMPLE_MERCHANTS.find(m => m.id === a.id)!, mb = SAMPLE_MERCHANTS.find(m => m.id === b.id)!
       // 决胜词表与投流同源；random 及决胜仍同分时在预览中回退确定性 ID 序（预览不模拟随机）。
       const tie = values.tieBreak === 'quality' ? mb.quality - ma.quality
         : values.tieBreak === 'distance' ? ma.distance - mb.distance
@@ -353,14 +378,30 @@ export function simulatePreview(values: PrototypeValues, binding: PreviewBinding
     })
     pools.set(source, pool)
   }
-  const items: PreviewCandidate[] = []
-  for (const preferred of [values.slot1, values.slot2].slice(0, scenario === 'one' ? 1 : values.count)) {
-    for (const source of [preferred, ...SOURCE_OPTIONS.map(s => s.value).filter(s => s !== preferred && values.modes.includes(s))]) {
-      const candidate = pools.get(source)?.find(item => !items.some(chosen => chosen.id === item.id))
-      if (candidate) { items.push(candidate); break }
-    }
-  }
+  return { pools, reasons }
+}
+
+/** 仅为匿名交互样例：不请求真实消费者数据、写标签、申请权益或模拟已经计费。 */
+export function simulatePreview(values: PrototypeValues, binding: PreviewBinding, scenario: PreviewScenario = 'normal'): PreviewResult {
+  const msg = previewMsg
+  const empty = (reasons: string[]): PreviewResult => ({ items: [], reasons, picks: [], shortfall: 0 })
+  if (!binding.enabled) return empty([msg(20, '未選擇有效的相似推薦算法')])
+  const issues = validatePrototype(values)
+  if (issues.length) return empty([issues[0].message])
+  if (!binding.trafficOnly && needsTraffic(values)) return empty([msg(21, '自然模式不能使用流量包排序，請改用匹配優先或移除流量因子')])
+  if (binding.trafficOnly && !binding.trafficSources.length) return empty([msg(22, '請選擇至少一個允許的投流來源')])
+  if (scenario === 'frequency') return empty([msg(23, '示例：同商家曝光已達窗口上限，不放寬頻控')])
+  if (scenario === 'empty') return empty([msg(24, '示例：沒有業務合格候選，保留原列表')])
+  const { pools, reasons } = buildSourcePools(values, binding)
+  // 位次与候补语义统一走 allocateSlots（与投流点击后推荐同一真源）；本页为硬插入，不受瀑布流坑位约束。
+  const { picks, shortfall } = allocateSlots<PreviewCandidate>({
+    pools: [...pools.entries()].map(([source, items]) => ({ source, items })),
+    limit: scenario === 'one' ? 1 : values.count,
+    modes: values.modes, slot1Source: values.slot1, slot2Source: values.slot2,
+    fallbackOrder: values.slotFallbackOrder ?? [], idOf: item => item.id,
+  })
+  const items = picks.map(pick => pick.item)
   if (!items.length) reasons.push(msg(27, '沒有符合已啟用來源的候選，保留原列表'))
   if (scenario === 'one') reasons.push(msg(28, '示例：僅一家具備展示資格，不複製商家補滿'))
-  return { items, reasons: [...new Set(reasons)] }
+  return { items, reasons: [...new Set(reasons)], picks, shortfall }
 }

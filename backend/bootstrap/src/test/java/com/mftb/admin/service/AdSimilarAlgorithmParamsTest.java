@@ -236,6 +236,59 @@ class AdSimilarAlgorithmParamsTest {
         assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(params));
     }
 
+    /** 相似门槛只在对应来源启用时必填：不含商家相似的配置必须能保存（修正前该键既必填又禁现，永远 422）。 */
+    @Test
+    void similarityThresholdOnlyRequiredForEnabledSource() {
+        Map<String, Object> params = valid();
+        Map<String, Object> rules = castRules(params);
+        rules.remove("merchantSimilarityThreshold");
+        rules.put("modes", List.of("sameCategory"));
+        rules.put("slot1Source", "sameCategory");
+        rules.put("slot2Source", "sameCategory");
+        rules.put("categoryMatchLevel", "secondary");
+        assertDoesNotThrow(() -> AdSimilarAlgorithmParams.validate(params));
+        // 未启用该来源却出现门槛键仍拒绝：服务端不信任前端的条件下发。
+        rules.put("merchantSimilarityThreshold", 60);
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(params));
+        // 启用该来源却缺键仍拒绝。
+        rules.put("modes", List.of("merchantSimilar"));
+        rules.put("slot1Source", "merchantSimilar");
+        rules.put("slot2Source", "merchantSimilar");
+        rules.remove("merchantSimilarityThreshold");
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(params));
+    }
+
+    /** 候补链：元素须为已启用来源且不得重复；空数组＝不回补；缺键＝存量合法。 */
+    @Test
+    void slotFallbackOrderMustBeEnabledUniqueSources() {
+        Map<String, Object> params = valid();
+        Map<String, Object> rules = castRules(params);
+        // 存量 v1 参数无该键仍合法。
+        assertDoesNotThrow(() -> AdSimilarAlgorithmParams.validate(params));
+        rules.put("slotFallbackOrder", List.of());
+        assertDoesNotThrow(() -> AdSimilarAlgorithmParams.validate(params));
+        rules.put("modes", List.of("merchantSimilar", "userSimilar", "sameCategory"));
+        rules.put("slot2Source", "userSimilar");
+        rules.put("categoryMatchLevel", "secondary");
+        // 启用用户协同后其门槛同为必填（与商家门槛同构），补上以免被门槛校验先拦下。
+        rules.put("userSimilarityThreshold", 60);
+        rules.put("slotFallbackOrder", List.of("userSimilar", "sameCategory"));
+        assertDoesNotThrow(() -> AdSimilarAlgorithmParams.validate(params));
+        rules.put("slotFallbackOrder", List.of("userSimilar", "userSimilar"));
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(params));
+        rules.put("slotFallbackOrder", List.of("popularity"));
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(params));
+        rules.put("slotFallbackOrder", "userSimilar");
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(params));
+        // 元素不在已启用来源内同样拒绝（同时移除已停用来源的门槛键，保持与前端的条件下发一致）。
+        rules.put("modes", List.of("merchantSimilar"));
+        rules.put("slot2Source", "merchantSimilar");
+        rules.remove("categoryMatchLevel");
+        rules.remove("userSimilarityThreshold");
+        rules.put("slotFallbackOrder", List.of("userSimilar"));
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(params));
+    }
+
     @Test
     void contentHashIsStableAcrossKeyOrder() {
         Map<String, Object> a = valid();

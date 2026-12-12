@@ -138,7 +138,7 @@ describe('减免运费计分面板', () => {
     expect(panel.getByText('80 元')).toBeInTheDocument()
     expect(panel.getByText('一併停發')).toBeInTheDocument()
 
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     const dialog = within(screen.getByRole('dialog'))
     // 默认示例门槛 30 元：报名 20 + 门槛 15
     expect(dialog.getByLabelText('單項總得分')).toHaveTextContent('35 分')
@@ -200,7 +200,7 @@ describe('减免运费计分面板', () => {
     expect(saved).toMatchObject({ guardThreshold: 120, enrollWhenGuarded: true })
 
     // 超限试算：500 元门槛仍发报名分 20，门槛分 0
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     const dialog = within(screen.getByRole('dialog'))
     fireEvent.click(dialog.getByRole('button', { name: '滿 500 免運（超限）' }))
     expect(dialog.getByLabelText('單項總得分')).toHaveTextContent('20 分')
@@ -227,7 +227,7 @@ describe('减免运费计分面板', () => {
     fireEvent.click(panel.getByRole('switch', { name: '啟用門檻計分' }))
     fireEvent.click(screen.getByRole('button', { hidden: true, name: /保\s*存/ }))
     expect(panel.getByText('停用不計分')).toBeInTheDocument()
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     const dialog = within(screen.getByRole('dialog'))
     expect(dialog.getByText('門檻計分模組已停用，該項不計入總分。')).toBeInTheDocument()
     expect(dialog.getByLabelText('單項總得分')).toHaveTextContent('20 分')
@@ -237,7 +237,7 @@ describe('减免运费计分面板', () => {
     await mount(true)
     const panel = openPanel()
     expect(panel.queryByRole('button', { hidden: true, name: /[编編]\s*[辑輯]/ })).not.toBeInTheDocument()
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     const dialog = within(screen.getByRole('dialog'))
     expect(dialog.getByLabelText('單項總得分')).toHaveTextContent('35 分')
     expect(dialog.getByRole('button', { hidden: true, name: '重置試算' })).toBeEnabled()

@@ -436,7 +436,7 @@ const MENU_TREE: RdmMenuTreeNode[] = [
   },
   {
     key: 'merchant',
-    title: '商戶運營系統',
+    title: '商家中台系統',
     children: [
       { key: 'merchant-group-list', title: '集團管理' },
       { key: 'store-list', title: '門店管理' },

@@ -1,10 +1,11 @@
-import { useEffect, useId, useMemo, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { Button, Checkbox, Form, Input, InputNumber, Select, Switch, message, type FormInstance } from 'antd'
 import { CheckCircleOutlined, EnvironmentOutlined, FireOutlined, LockOutlined, StarOutlined, WalletOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import MerchantStatusFields from '../AlgorithmForm/MerchantStatusFields'
 import HelpPopover, { type HelpSection } from '@/components/HelpPopover'
-import FormulaExamples, { FormulaTopicContent, SimilarityFormulaContent } from '../AlgorithmForm/FormulaExamples'
+import { FormulaTopicContent, SimilarityFormulaContent } from '../AlgorithmForm/FormulaExamples'
+import { PanelSlotContext } from '../AlgorithmForm/panelSlot'
 import { CoverageTrial, SimilarityTrial, RankTrial, ClickRecTrial, QuasiEmptyTrial, ExplorationQuotaTrial, ThresholdTrial, RecallPoolTrial, TruncationTrial } from './trialCalc'
 import { TagDecayReference } from '../TagDecaySettings'
 import { getTrafficFieldError, isTrafficFieldActive, MEAL_PERIOD_LAYER_OPTIONS, RANK_CUSTOM_DEFAULT_FACTORS, RANK_TIE_BREAK_OPTIONS, RANK_TIE_TO_FACTOR, deadTieBreaks, rankField, TRAFFIC_FIELDS, trafficFieldKey, trafficOptionKey, trafficUnitKey, V1_DIMENSIONS, type RankPrefix, type TrafficAlgorithmValues, type TrafficFieldName } from './config'
@@ -81,10 +82,11 @@ export function ConfigPanel({ caption, help, children, span = 12 }: {
   children: ReactNode
   span?: 4 | 6 | 8 | 12
 }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
   return (
     <div className={`traffic-config__panel traffic-config__panel--${span}`}>
-      <span className="traffic-field-group__caption">{caption}{help}</span>
-      {children}
+      <span className="traffic-field-group__caption">{caption}{help}<span className="traffic-config__panel-slot" ref={setSlot} /></span>
+      <PanelSlotContext.Provider value={slot}>{children}</PanelSlotContext.Provider>
     </div>
   )
 }
@@ -177,9 +179,7 @@ function TagTruncationExemption({ readOnly, values }: TrafficSectionProps) {
         </Form.Item>
       </div>
       {/* 公式与试算双入口：试算直接对比关闭/开启的向量，列出「开启多纳入」与「关闭舍弃」的标签。 */}
-      <FormulaExamples title="标签截断豁免" trial={<TruncationTrial values={values} />}>
-        <DocFormulaBlock specId="truncationExemption" />
-      </FormulaExamples>
+      <TruncationTrial values={values} />
     </ConfigPanel>
   )
 }
@@ -202,9 +202,7 @@ export function MatchingSection(props: TrafficSectionProps) {
         <ConfigPanel span={6} caption={t('recommend.trafficCfg.cap.c1', { defaultValue: '偏好门槛' })}>
           <Fields compact {...props} names={['userPreferenceMinScore', 'merchantPreferenceMinScore']} />
           <p className="traffic-config__hint">商家聚合全体买家订单，用户仅本人订单，门槛需分别配置。</p>
-          <FormulaExamples title="偏好门槛与达标集合" trial={<ThresholdTrial values={props.values} />}>
-            <DocFormulaBlock specId="thresholdFilter" />
-          </FormulaExamples>
+          <ThresholdTrial values={props.values} />
         </ConfigPanel>
         <ConfigPanel span={6} caption={t('recommend.trafficCfg.cap.c19', { defaultValue: '最低覆盖比例（可选）' })}>
           {/* 门槛值保持挂载透传：开关关闭仅隐藏不卸载，历史值不丢、字段注册不缺。 */}
@@ -212,9 +210,7 @@ export function MatchingSection(props: TrafficSectionProps) {
           <p className="traffic-config__hint">{props.values.coverageFilterEnabled
             ? '开启后，直接匹配须达到该覆盖比例；不约束协同与冷启动。'
             : '关闭后仍须至少命中一个双方达标标签。'}</p>
-          <FormulaExamples
-            title="標籤覆蓋率" trial={<CoverageTrial values={props.values} />}
-            sections={[
+          <CoverageTrial values={props.values} sections={[
               { label: '计入条件', body: '用户侧标签得分达用户门槛、商家侧达商家门槛，才计入覆盖（两侧门槛独立配置）。', tone: 'info' },
               { label: '口径含义', body: '分母＝用户全部达标偏好标签数 |B|（不截断）；该比例是数量覆盖，不代表兴趣强弱。\n例：用户鸡翅 100 分、沙拉 12 分（均达门槛），两家各只覆盖一种，覆盖率同为 50%。', tone: 'neutral' },
               { label: '准入与排序', body: '「启用最低覆盖比例」开关控制是否过滤；关闭时仍须至少一个共同达标标签。即使只覆盖较少标签，专营商家仍可能高度相关，不能把 30% 当作统一最优值。匹配分使用完整标签向量计算的相似度。', tone: 'info' },
@@ -223,8 +219,7 @@ export function MatchingSection(props: TrafficSectionProps) {
               { label: '遍历口径', body: '覆盖率与相似度在同一次全量遍历中算出，不提前终止：门槛只做准入过滤，计分遍历全部参与标签，保证不同商家的排序分可比。', tone: 'info' },
               { label: '召回通道', body: '直接标签匹配为主路；启用用户协同后，按所选补充方式补充邻居成交过的合格投流商家。两路独立准入、不相加分数；覆盖率只约束直接匹配。', tone: 'neutral' },
               { label: '文档公式与标准算例', body: <DocFormulaBlock specId="coverage" />, tone: 'neutral' }
-            ]}
-          />
+          ]} />
         </ConfigPanel>
       </div>
 
@@ -232,14 +227,12 @@ export function MatchingSection(props: TrafficSectionProps) {
       <div className="traffic-config__grid">
         <ConfigPanel span={6} caption={t('recommend.trafficCfg.cap.c3', { defaultValue: '相似度算法（算法级）' })}>
           <Fields compact {...props} names={['similarityMetric']} />
-          <FormulaExamples title="相似度算法" trial={<SimilarityTrial values={props.values} />} sections={[
+          <SimilarityTrial values={props.values} sections={[
             { label: '度量與開關範圍', body: '相似度算法選擇為算法級：直接匹配比較用戶 × 商家，協同以同一度量尋找用戶 × 用戶鄰居；協同的商家得分仍是 CF 投票。標籤截斷豁免則僅作用於直接匹配，不擴展協同的標籤範圍。', tone: 'info' },
             { label: '獨立對照', body: '每條投流算法配置可獨立選擇度量，由不同瀑布流引用；比較時保持其餘篩選、時段與排序條件一致，不把不同場景或不同度量的門檻直接互換。', tone: 'neutral' },
             { label: '准入與排序', body: t('recommend.trafficCfg.truncation.boundaryBody'), tone: 'info' },
             { label: '標籤一致性', body: '正式資料按標準標籤 ID 對齊；空名稱、非有限分值或非正分不參與。同側重複標籤取最高有效分，不重複累計覆蓋數，也不截取前 N 個標籤。', tone: 'neutral' },
-          ]}>
-            <SimilarityFormulaContent metric={props.values.similarityMetric} includeSubthresholdTags={props.values.matchingIncludeSubthresholdTags} />
-          </FormulaExamples>
+          ]} doc={<SimilarityFormulaContent metric={props.values.similarityMetric} includeSubthresholdTags={props.values.matchingIncludeSubthresholdTags} />} />
         </ConfigPanel>
         <TagTruncationExemption {...props} />
       </div>
@@ -433,13 +426,11 @@ function RankingRule(props: TrafficSectionProps & { prefix: RankPrefix; caption:
       </div>
       <Fields compact {...props} names={[tieField]} optionsFor={n => (n === tieField ? tieOptions : undefined)} />
       <p className="traffic-config__hint">{isCustom ? '自定义：决胜仅从已勾选因子或随机探索中选择；预设：同轴选项已剔除。仍同分则随机探索。' : '预设：同分决胜使用主排序未用的维度；同轴选项已剔除。仍同分则随机探索。'}</p>
-      <FormulaExamples title={`${caption}公式`} trial={<RankTrial values={props.values} prefix={prefix} />} sections={[
+      <RankTrial values={props.values} prefix={prefix} sections={[
         { label: '因子', body: RANK_FACTORS.map(f => `${f.label}：${f.norm}`).join('\n'), tone: 'info' },
         { label: '匹配标签热度计算流程', body: <DocFormulaBlock specId="rankTagHeat" />, tone: 'info' },
         { label: '冷启动路径', body: '用户 0 标签走用户冷启动；商家 0 标签走商家冷启动；准空走独立弱相关分支。匹配策略只排序有匹配依据的候选。', tone: 'warn' },
-      ]}>
-        <FormulaTopicContent topic="ranking" rankPreset={preset} />
-      </FormulaExamples>
+      ]} doc={<FormulaTopicContent topic="ranking" rankPreset={preset} />} />
     </ConfigPanel>
   )
 }
@@ -539,9 +530,7 @@ export function RecallSection(props: TrafficSectionProps) {
       {/* 候选池约束链：商家资格／商品检查／区域／时段三道过滤先于标签计算，故整宽置顶。 */}
       <ConfigPanel span={12} caption="候选池约束链">
         <p className="traffic-config__hint">已购 → 余量 → 商家资格 → 区域 → 时段分层；被丢弃的商家其标签完全不参与覆盖率与相似度。</p>
-        <FormulaExamples title="召回候选池约束链" trial={<RecallPoolTrial values={props.values} />}>
-          <DocFormulaBlock specId="recallPool" />
-        </FormulaExamples>
+        <RecallPoolTrial values={props.values} />
       </ConfigPanel>
       <ConfigPanel
         span={4}
@@ -725,11 +714,7 @@ function MerchantColdStartPanel(props: TrafficSectionProps) {
             : `按比例：请求「坑位 × ${props.values.merchantColdStartRatio ?? 10}%」（向下取整）；受共享上限与优先级约束，不足回补后续/匹配。`)
           : '默认关闭：0 标签走匹配准入。'}</p>
         {/* 排序口径与用户冷启动同源，复用同一组公式规格；试算复用共享配额试算（本面板可变项就是预留配额与优先级）。 */}
-        <FormulaExamples title="商家冷启动排序" trial={<ExplorationQuotaTrial values={props.values} triggerAria="商家冷启动试算" />}>
-          <DocFormulaBlock specId="coldScore" />
-          <DocFormulaBlock specId="coldDistance" showExample={false} />
-          <DocFormulaBlock specId="coldTraffic" showExample={false} />
-        </FormulaExamples>
+        <ExplorationQuotaTrial values={props.values} triggerAria="商家冷启动试算" doc={<><DocFormulaBlock specId="coldScore" /><DocFormulaBlock specId="coldDistance" showExample={false} /><DocFormulaBlock specId="coldTraffic" showExample={false} /></>} />
     </ConfigPanel>
   )
 }
@@ -759,9 +744,7 @@ function QuasiEmptyPanel(props: TrafficSectionProps) {
             : `按比例：请求「坑位 × ${props.values.quasiEmptyRatio ?? 10}%」（向下取整）；受共享上限与优先级约束，不足回补后续/匹配。`)
           : '默认关闭：准空商家走匹配准入。'}</p>
         {/* 与其他模块同形态：公式与算例＋试算并列在行内容器里，避免裸按钮被面板 flex 拉伸后文字居中。 */}
-        <FormulaExamples title="准空标签重合度" trial={<QuasiEmptyTrial values={props.values} />}>
-          <DocFormulaBlock specId="quasiJaccard" />
-        </FormulaExamples>
+        <QuasiEmptyTrial values={props.values} />
     </ConfigPanel>
   )
 }
@@ -780,9 +763,7 @@ export function ExplorationSection(props: TrafficSectionProps) {
         />}>
           <Fields compact {...props} names={['explorationCapPercent']} />
           {/* 同上：配额公式与试算双入口并列左对齐；公式仍仅在弹层展示，配置页不内联摆公式。 */}
-          <FormulaExamples title="探索预留共享配额" trial={<ExplorationQuotaTrial values={props.values} />}>
-            <DocFormulaBlock specId="quota" />
-          </FormulaExamples>
+          <ExplorationQuotaTrial values={props.values} doc={<DocFormulaBlock specId="quota" />} />
         </ConfigPanel>
         <ConfigPanel span={6} caption={t('recommend.trafficCfg.cap.c20', { defaultValue: '用户协同补充（普通投流）' })} help={<HelpPopover
           title="普通投流协同补充" ariaLabel="普通投流协同补充说明"
@@ -801,10 +782,7 @@ export function ExplorationSection(props: TrafficSectionProps) {
                 ? `固定坑位：请求 ${props.values.matchingUserSimilarSlots ?? 1} 个（运行时 min(X,L)）；受共享上限与优先级裁剪，不足回补后续/匹配。`
                 : '不足时补充：仅补直接匹配缺口。')
             : '关闭；开启仅影响本广告坑位。'}</p>
-          <FormulaExamples title="用户协同补充" trial={<SimilarityTrial values={props.values} triggerAria="协同补充试算" />}>
-            <DocFormulaBlock specId="cf" />
-            <DocFormulaBlock specId="quota" />
-          </FormulaExamples>
+          <SimilarityTrial values={props.values} triggerAria="协同补充试算" doc={<><DocFormulaBlock specId="cf" /><DocFormulaBlock specId="quota" /></>} />
         </ConfigPanel>
         <MerchantColdStartPanel {...props} />
         <QuasiEmptyPanel {...props} />
@@ -849,7 +827,7 @@ export function SimilarRecSection(props: TrafficSectionProps) {
           />}
         >
           <Fields compact {...props} names={['similarRecModes']} />
-          <FormulaExamples title="相似推薦來源與數量" trial={<ClickRecTrial values={props.values} />}><FormulaTopicContent topic="sources" /></FormulaExamples>
+          <ClickRecTrial values={props.values} doc={<FormulaTopicContent topic="sources" />} />
         </FieldGroup>
         {/* 模式配置紧邻勾选行：商家/用户相似共用相似度计算（含锚点），同类目单独配类目层级，不与其他组穿插。 */}
         <div hidden={!showSimilar}>

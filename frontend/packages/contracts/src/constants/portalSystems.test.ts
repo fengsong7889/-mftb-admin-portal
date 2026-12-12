@@ -13,7 +13,7 @@ import { getSystemDisplayName } from './portalSystems'
  */
 const AUTHORITATIVE_NAMES: Record<string, string> = {
   ads: '廣告推薦系統',
-  merchant: '商戶運營系統',
+  merchant: '商家中台系統',
   seller: '店鋪經營系統',
   search: '搜索運營系統',
   finance: '財務結算系統',

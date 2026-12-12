@@ -228,6 +228,13 @@ public class DataInitializer implements CommandLineRunner {
             seedSystemMenus();
             adjustAiCenterMenus();
         });
+        // 商家中台 · 商戶集團管理域：存量库 V_MENU_SEED 已记账、种子不会重跑，按 325/326 同款机制用独立版本键
+        // 一次性收敛「父级目录 + 8 个子菜单」结构（补 4 个新菜单，既有 4 个改父级/改名/改序/改图标）；
+        // 新库由 seedSystemMenus 的 menus.put 直接写入，两条路径收敛到同一状态。
+        versionTracker.applyOnce("merchant:group-menus-v2", this::restructureMerchantGroupMenus);
+        // 集團權限(運營主管) 从商家中台迁到权限管理系统（iam）：门店账号后续主要操作店铺经营系统菜单，
+        // 集团侧角色授权属平台治理面。存量库由一次性迁移改父级/归属/图标/排序。
+        versionTracker.applyOnce("iam:merchant-role-menu-v1", this::moveMerchantRoleMenuToIam);
         // 321: 「商家評分透視」→「商家權重分排名」。占比（權重）配置模塊已停用，
         // 頁面只展示三維度得分合計；種子不會覆蓋存量名稱，故用一次性遷移改名。
         versionTracker.applyOnce("ads:merchant-score-menu-rename-v1", this::renameMerchantScoreInsightMenu);
@@ -3008,9 +3015,16 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         menus.put("org-center",          new String[]{"組織管理",          null,  "10"});
         // v45: 員工自助独立一级域（员工本人视角，与人事管理员视角的 hr 域分开授权）
         menus.put("ess-center",          new String[]{"員工自助",          null,  "11"});
-        // ── 商户集团管理（原 merchant_group 壳已退役，直接一级）──
-        menus.put("merchant-group-list", new String[]{"集團管理",         null,     "1"});
-        menus.put("store-list",          new String[]{"門店管理",         null,     "2"});
+        // ── 商戶集團管理（商家中台）：父级目录 + 8 个子菜单，结构与顺序照搬源系统 ──
+        menus.put("merchant-group-root",     new String[]{"商戶集團管理",       null,                  "1"});
+        menus.put("merchant-settle-list",    new String[]{"商家入駐",           "merchant-group-root", "1"});
+        menus.put("merchant-unsettled-list", new String[]{"未入駐商家",         "merchant-group-root", "2"});
+        menus.put("merchant-feedback-list",  new String[]{"商家意見",           "merchant-group-root", "3"});
+        menus.put("merchant-group-list",     new String[]{"集團列表",           "merchant-group-root", "4"});
+        menus.put("store-info-list",         new String[]{"門店基礎信息管理",   "merchant-group-root", "6"});
+        menus.put("contract-list",           new String[]{"合同管理",           "merchant-group-root", "7"});
+        menus.put("brand-list",              new String[]{"集團門店品牌庫管理", "merchant-group-root", "8"});
+        menus.put("store-list",              new String[]{"門店管理",           null,                  "2"});
         // v47: 門店管理拆两个二级菜单；store-list 保留为目录 key，存量授权由 splitStoreMenus() 复制。
         menus.put("store-delivery",      new String[]{"外賣到家",         "store-list", "1"});
         menus.put("store-groupbuy",      new String[]{"團購到店",         "store-list", "2"});
@@ -3165,6 +3179,8 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         menus.put("role-management",     new String[]{"角色管理",         null,         "1"});
         menus.put("function-permission", new String[]{"功能授權",         null,         "2"});
         menus.put("data-permission",     new String[]{"數據授權",         null,         "3"});
+        // 集團權限(運營主管)：集团侧角色授权面，归权限管理系统（门店登录主要操作店铺经营系统菜单）
+        menus.put("merchant-role-list",  new String[]{"集團權限(運營主管)", null,       "5"});
         // ── 平台配置 / 權限中心（原 system-config 壳已退役；菜單配置属 iam 治理面）──
         menus.put("menu-config",         new String[]{"菜單配置",         null,      "6"});
         menus.put("translation-manage",  new String[]{"翻譯工作台",         null,        "1"});
@@ -3280,6 +3296,89 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         // v44: 规则配置拆分的存量授权复制/系统归属/重命名（幂等, 仅在 V_MENU_SEED 版本递增时随种子重跑）
         splitRuleConfigMenus();
         splitStoreMenus();
+    }
+
+    /**
+     * 商家中台 · 商戶集團管理域：按源系统结构收敛为「父级目录 + 8 个子菜单」（幂等）。
+     * <p>存量库的 {@code V_MENU_SEED} 已记账、seedSystemMenus 不会重跑，故挂独立版本键一次性收敛；
+     * 新库由 seedSystemMenus 的 menus.put 直接写入，两条路径收敛到同一状态。
+     * <p>本迁移显式写入名称、层级、排序与图标（含「集團管理」→「集團列表」、「品牌庫」→「集團門店品牌庫管理」，
+     * 以及集團列表图标改 ClusterOutlined 以消除与門店管理的同系统重名），
+     * 因此会覆盖「菜單配置」页对这 9 个菜单做过的自定义。
+     */
+    private void restructureMerchantGroupMenus() {
+        Long rootId = queryMenuIdByKey("merchant-group-root");
+        if (rootId == null) {
+            jdbcTemplate.update("DELETE FROM sys_menu WHERE menu_key = 'merchant-group-root' AND deleted = 1");
+            jdbcTemplate.update(
+                    "INSERT INTO sys_menu (parent_id, menu_key, name, icon, type, sort_order, status, deleted, system_code) "
+                            + "VALUES (NULL, 'merchant-group-root', '商戶集團管理', 'ApartmentOutlined', 1, 1, 1, 0, 'merchant')");
+            rootId = queryMenuIdByKey("merchant-group-root");
+        } else {
+            jdbcTemplate.update(
+                    "UPDATE sys_menu SET name = '商戶集團管理', parent_id = NULL, icon = 'ApartmentOutlined', "
+                            + "type = 1, sort_order = 1, system_code = 'merchant' WHERE id = ?",
+                    rootId);
+        }
+        if (rootId == null) {
+            log.warn("商戶集團管理目录创建失败，跳过子菜单收敛");
+            return;
+        }
+
+        // {menuKey, 名称, 排序, 图标}，顺序与源系统菜单一致
+        String[][] children = {
+                {"merchant-settle-list", "商家入駐", "1", "SolutionOutlined"},
+                {"merchant-unsettled-list", "未入駐商家", "2", "ClockCircleOutlined"},
+                {"merchant-feedback-list", "商家意見", "3", "CommentOutlined"},
+                {"merchant-group-list", "集團列表", "4", "ClusterOutlined"},
+                {"merchant-role-list", "集團權限(運營主管)", "5", "SafetyCertificateOutlined"},
+                {"store-info-list", "門店基礎信息管理", "6", "DatabaseOutlined"},
+                {"contract-list", "合同管理", "7", "FileTextOutlined"},
+                {"brand-list", "集團門店品牌庫管理", "8", "TrademarkOutlined"},
+        };
+        Map<String, String[]> grantKeys = new LinkedHashMap<>();
+        grantKeys.put("merchant-group-root", new String[]{"商戶集團管理", null, "1"});
+        for (String[] child : children) {
+            String menuKey = child[0];
+            int sort = Integer.parseInt(child[2]);
+            Long menuId = queryMenuIdByKey(menuKey);
+            if (menuId == null) {
+                // 清理同 menu_key 的软删除残留，避免唯一键 uk_menu_key 冲突
+                jdbcTemplate.update("DELETE FROM sys_menu WHERE menu_key = ? AND deleted = 1", menuKey);
+                jdbcTemplate.update(
+                        "INSERT INTO sys_menu (parent_id, menu_key, name, icon, type, sort_order, status, deleted, system_code) "
+                                + "VALUES (?, ?, ?, ?, 2, ?, 1, 0, 'merchant')",
+                        rootId, menuKey, child[1], child[3], sort);
+            } else {
+                jdbcTemplate.update(
+                        "UPDATE sys_menu SET name = ?, parent_id = ?, icon = ?, type = 2, sort_order = ?, "
+                                + "system_code = 'merchant' WHERE id = ?",
+                        child[1], rootId, child[3], sort, menuId);
+            }
+            grantKeys.put(menuKey, new String[]{child[1], "merchant-group-root", child[2]});
+        }
+        ensureAdminMenuGrants(grantKeys);
+        log.info("商家中台：商戶集團管理目录与 {} 个子菜单已按源系统结构收敛", children.length);
+    }
+
+    /**
+     * 集團權限(運營主管) 从商家中台迁到权限管理系统（iam）（幂等）。
+     * <p>门店账号后续主要操作店铺经营系统菜单，集团侧角色授权属平台治理面，故从「商戶集團管理」目录摘出，
+     * 提升为 iam 顶级菜单；图标改 TeamOutlined（与 iam 现有 SafetyCertificateOutlined 区分）。
+     */
+    private void moveMerchantRoleMenuToIam() {
+        Long menuId = queryMenuIdByKey("merchant-role-list");
+        if (menuId == null) {
+            return;
+        }
+        jdbcTemplate.update(
+                "UPDATE sys_menu SET parent_id = NULL, name = '集團權限(運營主管)', icon = 'TeamOutlined', "
+                        + "type = 2, sort_order = 5, system_code = 'iam' WHERE id = ?",
+                menuId);
+        Map<String, String[]> grantKeys = new LinkedHashMap<>();
+        grantKeys.put("merchant-role-list", new String[]{"集團權限(運營主管)", null, "5"});
+        ensureAdminMenuGrants(grantKeys);
+        log.info("集團權限(運營主管) 已从商家中台迁至权限管理系统（iam）");
     }
 
     /**
@@ -3998,7 +4097,15 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
             Map.entry("i18n-mt-engine", "ToolOutlined"),
             Map.entry("login-log", "ScheduleOutlined"),
             Map.entry("menu-config", "MenuOutlined"),
-            Map.entry("merchant-group-list", "ShopOutlined"),
+            Map.entry("merchant-group-root", "ApartmentOutlined"),
+            Map.entry("merchant-settle-list", "SolutionOutlined"),
+            Map.entry("merchant-unsettled-list", "ClockCircleOutlined"),
+            Map.entry("merchant-feedback-list", "CommentOutlined"),
+            Map.entry("merchant-group-list", "ClusterOutlined"),
+            Map.entry("merchant-role-list", "TeamOutlined"),
+            Map.entry("store-info-list", "DatabaseOutlined"),
+            Map.entry("brand-list", "TrademarkOutlined"),
+            Map.entry("contract-list", "FileTextOutlined"),
             Map.entry("merchant-promotion-diagnose", "MedicineBoxOutlined"),
             Map.entry("merchant-reconcile", "AuditOutlined"),
             Map.entry("merchant-score-insight", "TrophyOutlined"),

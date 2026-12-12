@@ -184,3 +184,20 @@ export function createPagination(t: (key: string, opts?: Record<string, unknown>
     showTotal: (total: number) => t('common:total', { count: total }),
   }
 }
+
+/* ──────────── 横向滾動寬度 ──────────── */
+
+/**
+ * 表格橫向滾動寬度：按「實際渲染列」的 width 求和。
+ * <p>寫死 scroll.x 會在列數增多後被擠壓截斷（源系統菜單字段多、需左右滑動才能看全），
+ * 因此統一按列寬求和；width 缺省的列按 120 計。勾選列等額外寬度由 extra 傳入。
+ */
+export function sumColumnWidths(
+  columns: Array<{ width?: number | string }>,
+  extra = 0,
+): number {
+  return columns.reduce(
+    (sum, col) => sum + (typeof col.width === 'number' ? col.width : 120),
+    0,
+  ) + extra
+}

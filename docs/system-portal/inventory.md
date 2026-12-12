@@ -17,7 +17,7 @@
 | SystemCode | 中文显示 | 英文名 | 图标 key | 排序 | 说明 |
 |---|---|---|---|---|---|
 | `ads` | 廣告推薦系統 | Advertising & Recommendations | `AimOutlined` | 10 | 广告销售 / 商家推广 / 团购秒杀（店铺随心推已迁出） |
-| `merchant` | 商戶運營系統 | Merchant Operations | `ShopOutlined` | 20 | 商户集团、门店、门店数据、地图规划（内部 BD/运营侧） |
+| `merchant` | 商家中台系統 | Merchant Middle Platform | `ShopOutlined` | 20 | 商户集团、门店、门店数据、地图规划（内部 BD/运营侧） |
 | `seller` | 店鋪經營系統 | Store Operations | `ShopOutlined` | 25 | 店铺随心推购买入口与推广报表（商家自助侧，v199 从 ads 拆出） |
 | `search` | 搜索運營系統 | Search Operations | `SearchOutlined` | 30 | 搜索词库、引导、策略、校验、报表、配置发布（v46 新增 config-release 叶子） |
 | `finance` | 財務結算系統 | Finance & Settlement | `AccountBookOutlined` | 40 | 账户余额、批次、明细、对账、审批中心 |
@@ -68,7 +68,10 @@
 | 现有顶级菜单 key | 中文 | 归属 SystemCode | 备注 |
 |---|---|---|---|
 | `home` | 首頁 | `portal`（公共） | 迁移为个人工作台 |
-| ~~`merchant_group`~~ | 商戶集團管理 | `merchant` | **v45 已物理删除** — v45 已退役；子菜单 `merchant-group-list`（集團管理）、`store-list`（門店管理）提升为顶级 |
+| ~~`merchant_group`~~ | 商戶集團管理 | `merchant` | **v45 已物理删除** — v45 已退役；子菜单提升为顶级 |
+| `merchant-group-root` | 商戶集團管理 | `merchant` | 商家中台批次1 新增的**父级目录**（结构照搬源系统），下挂 7 个子菜单：`merchant-settle-list`（商家入駐）、`merchant-unsettled-list`（未入駐商家）、`merchant-feedback-list`（商家意見）、`merchant-group-list`（集團列表）、`store-info-list`（門店基礎信息管理）、`contract-list`（合同管理）、`brand-list`（集團門店品牌庫管理）；子菜单 system_code 继承父级 |
+| `merchant-role-list` | 集團權限(運營主管) | `iam` | 集团侧角色授权面，归**权限管理系统**（门店账号后续主要操作店铺经营系统菜单）；由商家中台迁出，顶级菜单 |
+| `store-list` | 門店管理 | `merchant` | 目录节点，子菜单 `store-delivery` / `store-groupbuy` |
 | `merchant_promotion` | 商家推廣工具 | `ads` |  |
 | `promotion_tool` | 推廣通 | `ads` | v199 拆分后成为空壳目录，启用子项迁完后由启动自愈置 `status=0`；店铺随心推实际归属见下行 |
 | `seller-center` | 商家工作台 | `seller` | v199 新增一级目录，承接 `promotion-sales-config`（購買入口）与 `promotion-report-group`（報表分析） |

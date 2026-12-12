@@ -41,6 +41,22 @@ export interface StoreItem {
   mainPeriod?: number | null
   /** 辅营时段码值（1~2 个，不可与主营重复；仅美食外卖门店有值） */
   secondaryPeriods?: number[]
+  /** 门店分组（平台运营分组 A~F） */
+  storeGroup?: string | null
+  /** 门店币种：MOP=澳門幣 / HKD=港幣 / CNY=人民幣 */
+  currency?: string | null
+  /** 老闆聯繫電話 */
+  bossPhone?: string
+  /** 經度（-180 ~ 180） */
+  longitude?: number | null
+  /** 緯度（-90 ~ 90） */
+  latitude?: number | null
+  /** 衞生署編號 */
+  hygieneNo?: string
+  /** 登記證編號 */
+  regCertNo?: string
+  /** 納税人編號 */
+  taxpayerNo?: string
   /** 已绑定的BD列表（一家门店可绑定多个） */
   bdList?: StoreBdItem[]
   updatedBy?: string
@@ -72,6 +88,22 @@ export interface StorePayload {
   mainPeriod?: number | null
   /** 辅营时段码值（1~2 个，不可与主营重复；仅美食外卖门店可填） */
   secondaryPeriods?: number[]
+  /** 门店分组（A~F；可空） */
+  storeGroup?: string | null
+  /** 门店币种：MOP/HKD/CNY；可空 */
+  currency?: string | null
+  /** 老闆聯繫電話 */
+  bossPhone?: string
+  /** 經度（-180 ~ 180；可空） */
+  longitude?: number | null
+  /** 緯度（-90 ~ 90；可空） */
+  latitude?: number | null
+  /** 衞生署編號 */
+  hygieneNo?: string
+  /** 登記證編號 */
+  regCertNo?: string
+  /** 納税人編號 */
+  taxpayerNo?: string
 }
 
 /** 门店列表查询参数 */

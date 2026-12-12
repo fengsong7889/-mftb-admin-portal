@@ -52,7 +52,9 @@ public final class AdSimilarAlgorithmParams {
             // （瀑布流绑定可选自然模式），资格必须自行裁决，不能依赖投流算法配置。
             "statusOpen", "statusRest", "statusOverwhelmed", "statusClosedReservation",
             // 时段补齐层：可配层有序数组（secondary 辅营 / adjacent 相邻）；全时段与瀑布流兜底为固定层不入数组。
-            "mealPeriodFallbackLayers");
+            "mealPeriodFallbackLayers",
+            // 候补链：某位优先来源取不到时的回补顺序（有序数组，元素须为已启用来源）；空数组＝不回补、缺口保留。
+            "slotFallbackOrder");
     private static final Set<String> METRICS = Set.of("cosine", "weightedJaccard");
     private static final Set<String> MODES = Set.of("merchantSimilar", "userSimilar", "sameCategory");
     private static final Set<String> CATEGORY_LEVELS = Set.of("primary", "secondary", "tertiary");
@@ -108,7 +110,6 @@ public final class AdSimilarAlgorithmParams {
             if (!RULE_KEYS.contains(key)) throw invalid();
         });
         String metric = text(rules.get("metric"), METRICS);
-        integer(rules.get("merchantSimilarityThreshold"), 1, 100);
         JsonNode modes = rules.get("modes");
         if (modes == null || !modes.isArray() || modes.isEmpty()) throw invalid();
         List<String> modeList = new java.util.ArrayList<>();
@@ -122,9 +123,22 @@ public final class AdSimilarAlgorithmParams {
         String slot2 = text(rules.get("slot2Source"), MODES);
         if (!modeList.contains(slot1)) throw invalid();
         if (resultCount == 2 && !modeList.contains(slot2)) throw invalid();
+        // 两路相似门槛同构：仅在对应来源启用时必填；未启用却出现该键一律拒绝（前端已改为条件下发）。
+        // 修正前商家门槛是无条件必填，与「未启用不得出现」自相矛盾，导致不含商家相似的配置永远无法保存。
         if (!modeList.contains("merchantSimilar") && rules.has("merchantSimilarityThreshold")) throw invalid();
+        if (modeList.contains("merchantSimilar")) integer(rules.get("merchantSimilarityThreshold"), 1, 100);
         if (!modeList.contains("userSimilar") && rules.has("userSimilarityThreshold")) throw invalid();
         if (modeList.contains("userSimilar")) integer(rules.get("userSimilarityThreshold"), 1, 100);
+        // 候补链：可选数组；元素必须取自来源词表、不得重复，且只能是已启用来源；空数组＝不回补、缺口保留。
+        if (rules.has("slotFallbackOrder")) {
+            JsonNode order = rules.get("slotFallbackOrder");
+            if (order == null || !order.isArray()) throw invalid();
+            Set<String> seen = new java.util.HashSet<>();
+            order.forEach(item -> {
+                String value = item == null || !item.isTextual() ? null : item.asText();
+                if (value == null || !MODES.contains(value) || !modeList.contains(value) || !seen.add(value)) throw invalid();
+            });
+        }
         String trigger = text(rules.get("triggerMode"), Set.of("instant", "dwell"));
         if ("dwell".equals(trigger)) integer(rules.get("dwellSeconds"), 3, 120);
         String dailyMode = text(rules.get("dailyLimitMode"), Set.of("unlimited", "limited"));

@@ -6,7 +6,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeftOutlined, SaveOutlined, AppstoreOutlined, PlusOutlined, DeleteOutlined, QuestionCircleOutlined, ShopOutlined } from '@ant-design/icons'
 import AlgorithmSection from './AlgorithmForm/AlgorithmSection'
 import MerchantStatusFields, { ConsistencyCheckField } from './AlgorithmForm/MerchantStatusFields'
-import FormulaExamples, { RandomExposureFormulaContent } from './AlgorithmForm/FormulaExamples'
+import { RandomExposureTrial, RoundRobinTrial } from './AlgorithmForm/ExposureTrials'
 import { AlgorithmType, AppType, APP_OPTIONS } from '@mftb/contracts/recommendConstants'
 import dayjs from 'dayjs'
 import { fetchAdAlgorithmDetail, createAdAlgorithm, updateAdAlgorithm, appTypeToBrand, brandToAppType, type AdAlgorithmRequest } from '@/api/adPromotion'
@@ -160,7 +160,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
   const [continuousPurchase, _setContinuousPurchase] = useState(false) // false: 不支持, true: 支持
   const [merchantLimit, _setMerchantLimit] = useState(false) // false: 不限制, true: 限制
   const [selectedMerchants, setSelectedMerchants] = useState<string[]>([])
-  // 盘活复苏 - 配送范围计算（4 个固定参数：短程/中程/远程/跨桥）
+  // 盘活复苏 - 配送范围计算（5 个固定参数：专送/快送/远程/跨桥/自取）
   const [reviveDeliveryRange, setReviveDeliveryRange] = useState<string[]>([])
   const [merchantModalVisible, setMerchantModalVisible] = useState(false)
   const [regionLimit, _setRegionLimit] = useState(true) // false: 不限制, true: 限制
@@ -1446,9 +1446,8 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                       style={{ width: '100%', maxWidth: 360 }}
                       options={[
                         { label: t('recommend:roundRobinCalc'), value: 'random' },
-                        { label: t('recommend:weightedRandomCalc'), value: 'weightedRandom' },
                       ]}
-                      disabled={isDetailMode}
+                      disabled
                     />
                   </Form.Item>
                 </div>
@@ -1462,38 +1461,8 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                   </div>
                 )}
 
-                {/* 加權隨機說明 */}
-                {merchantExposureStrategy === 'weightedRandom' && (
-                  <div className="algorithm-form__note">
-                    <div style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: '22px', marginBottom: 8 }}>
-                      {t('recommend:weightedRandomDesc')}
-                    </div>
-                    <div style={{ padding: '8px 10px', background: 'var(--surface-2)', border: '1px solid #e8e8e8', borderRadius: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontWeight: 600, color: 'var(--warning-deep)', fontSize: 12 }}>{t('recommend:allocationFormula')}</span>
-                      <span style={{ fontFamily: 'monospace', fontSize: 12 }}>P(店鋪i) = score_i / Σ(達標店鋪得分)</span>
-                      <Popover
-                        trigger="click"
-                        placement="right"
-                        title={<span style={{ fontWeight: 600, color: 'var(--warning-deep)' }}>{t('recommend:allocationExampleTitle')}</span>}
-                        content={
-                          <div style={{ maxWidth: 300, fontSize: 12, lineHeight: '20px' }}>
-                            <div style={{ color: 'var(--text-2)', marginBottom: 6 }}>
-                              {t('recommend:allocationExampleDesc')}
-                            </div>
-                            <div style={{ color: 'var(--text-2)' }}>
-                              {t('recommend:allocationExampleResult')}
-                            </div>
-                            <div style={{ marginTop: 8, padding: '6px 8px', background: 'var(--warning-soft)', borderRadius: 4, color: 'var(--text-3)', fontSize: 11 }}>
-                              {t('recommend:allocationExampleHint')}
-                            </div>
-                          </div>
-                        }
-                      >
-                        <QuestionCircleOutlined style={{ color: 'var(--warning-deep)', cursor: 'pointer', fontSize: 13 }} />
-                      </Popover>
-                    </div>
-                  </div>
-                )}
+                {/* 轮询计算口径与试算：合并为单一入口，按钮自动落到本模块标题行。 */}
+                <RoundRobinTrial />
               </div>
             </AlgorithmSection>
           )}
@@ -1556,15 +1525,16 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
             </div>
           )}
 
-          {/* 配送範圍計算（僅盤活復蘇） - 4 個固定參數 */}
+          {/* 配送範圍計算（僅盤活復蘇） - 5 個固定參數：專送/快送/遠程/跨橋/自取 */}
           {selectedAlgorithmType === AlgorithmType.HOT_REVIVE_AD && (
             <AlgorithmSection title={t('recommend:deliveryRangeCalc')}>
               <Checkbox.Group
                 options={[
-                  { label: t('recommend:rangeShort'), value: 'short' },
-                  { label: t('recommend:rangeMedium'), value: 'medium' },
+                  { label: t('recommend:rangeDedicated'), value: 'dedicated' },
+                  { label: t('recommend:rangeFast'), value: 'fast' },
                   { label: t('recommend:rangeLong'), value: 'long' },
                   { label: t('recommend:crossBridge'), value: 'cross_bridge' },
+                  { label: t('recommend:rangeSelfPickup'), value: 'self_pickup' },
                 ]}
                 value={reviveDeliveryRange}
                 disabled={isDetailMode}
@@ -1609,10 +1579,9 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                         </div>
                       )}
 
-                      {/* 随机计算无打分公式，此入口只讲抽样口径与概率算例；盘活复苏为轮询计算，不挂本入口。 */}
-                      {selectedAlgorithmType === AlgorithmType.INVINCIBLE_STAR && (
-                        <FormulaExamples title={t('recommend:randomCalc')}><RandomExposureFormulaContent /></FormulaExamples>
-                      )}
+                      {/* 商家曝光策略无打分公式：合并为单一「算法口径与试算」入口（左公式与口径，右参数代入验算）。 */}
+                      {selectedAlgorithmType === AlgorithmType.INVINCIBLE_STAR && <RandomExposureTrial />}
+                      {selectedAlgorithmType === AlgorithmType.HOT_REVIVE_AD && <RoundRobinTrial />}
 
                       {/* 按商家维度配置 */}
                       {merchantExposureStrategy === 'merchant' && (
@@ -1949,7 +1918,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                           options={[
                             { label: t('recommend:roundRobinCalc'), value: 'random' },
                           ]}
-                          disabled={isDetailMode}
+                          disabled
                         />
                       </Form.Item>
                     </div>
@@ -1964,6 +1933,8 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                           </div>
                         </div>
                       )}
+                      {/* 轮询计算口径与试算：合并为单一入口，按钮自动落到本模块标题行。 */}
+                      <RoundRobinTrial />
                   </div>
               </AlgorithmSection>
           )}
@@ -2021,7 +1992,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                           options={[
                             { label: t('recommend:roundRobinCalc'), value: 'random' },
                           ]}
-                          disabled={isDetailMode}
+                          disabled
                         />
                       </Form.Item>
                     </div>
@@ -2036,6 +2007,8 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                           </div>
                         </div>
                       )}
+                      {/* 轮询计算口径与试算：合并为单一入口，按钮自动落到本模块标题行。 */}
+                      <RoundRobinTrial />
                   </div>
               </AlgorithmSection>
           )}
@@ -2078,7 +2051,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                 {/* 商家曝光策略 */}
                 <div className="algorithm-fields algorithm-fields--compact">
                   <Form.Item label={t('recommend:merchantExposureLabel')}>
-                    <Select value="roundRobin" options={[{ label: t('recommend:roundRobinCalc'), value: 'roundRobin' }]} disabled={isDetailMode} />
+                    <Select value="roundRobin" options={[{ label: t('recommend:roundRobinCalc'), value: 'roundRobin' }]} disabled />
                   </Form.Item>
                 </div>
 
@@ -2088,6 +2061,8 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                     {t('recommend:newStoreRoundRobinDesc')}
                   </span>
                 </div>
+                {/* 轮询计算口径与试算：合并为单一入口，按钮自动落到本模块标题行。 */}
+                <RoundRobinTrial />
               </div>
             </AlgorithmSection>
           )}

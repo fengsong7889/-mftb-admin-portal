@@ -161,7 +161,7 @@ describe('距離衰減分時段滿分面板', () => {
 
   it('试算跟随当前时段与距离：默认午餐 3km = 85，改距离即时重算', () => {
     const panel = mount()
-    fireEvent.click(panel.getByRole('button', { name: '試算距離衰減' }))
+    fireEvent.click(panel.getByRole('button', { name: '算法口徑與試算' }))
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByLabelText('單項總得分')).toHaveTextContent('85 分')
     fireEvent.change(within(dialog).getByRole('spinbutton', { name: '模擬距離' }), { target: { value: '4' } })
@@ -173,7 +173,7 @@ describe('距離衰減分時段滿分面板', () => {
 
   it('试算未配置时段明确提示不计分', () => {
     const panel = mount({ config: PARTIAL })
-    fireEvent.click(panel.getByRole('button', { name: '試算距離衰減' }))
+    fireEvent.click(panel.getByRole('button', { name: '算法口徑與試算' }))
     const dialog = screen.getByRole('dialog')
     // 午餐满分 60、3km → 45
     expect(within(dialog).getByLabelText('單項總得分')).toHaveTextContent('45 分')

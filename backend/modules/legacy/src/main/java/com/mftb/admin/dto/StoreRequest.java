@@ -2,8 +2,10 @@ package com.mftb.admin.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -43,4 +45,34 @@ public class StoreRequest {
 
     /** 辅营时段码值（1~2 个，不可与主营重复）；仅美食外卖门店可填 */
     private List<Integer> secondaryPeriods;
+
+    /** 门店分组（平台运营分组 A~F；可空） */
+    @Size(max = 8, message = "門店分組最多 8 個字符")
+    private String storeGroup;
+
+    /** 门店币种：MOP=澳門幣 / HKD=港幣 / CNY=人民幣；可空 */
+    @Size(max = 8, message = "門店貨幣最多 8 個字符")
+    private String currency;
+
+    /** 老闆聯繫電話 */
+    @Size(max = 32, message = "老闆聯繫電話最多 32 個字符")
+    private String bossPhone;
+
+    /** 經度（-180 ~ 180；可空） */
+    private BigDecimal longitude;
+
+    /** 緯度（-90 ~ 90；可空） */
+    private BigDecimal latitude;
+
+    /** 衞生署編號 */
+    @Size(max = 64, message = "衞生署編號最多 64 個字符")
+    private String hygieneNo;
+
+    /** 登記證編號 */
+    @Size(max = 64, message = "登記證編號最多 64 個字符")
+    private String regCertNo;
+
+    /** 納税人編號 */
+    @Size(max = 64, message = "納税人編號最多 64 個字符")
+    private String taxpayerNo;
 }

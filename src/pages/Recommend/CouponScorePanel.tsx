@@ -3,7 +3,7 @@ import { Alert, Button, ConfigProvider, Input, InputNumber, Modal, Space, Switch
 import {
   EditOutlined, SaveOutlined, PlusOutlined, DeleteOutlined,
   QuestionCircleOutlined, TrophyOutlined, ThunderboltOutlined,
-  SafetyCertificateOutlined, CalculatorOutlined,
+  SafetyCertificateOutlined,
 } from '@ant-design/icons'
 import AlgorithmSection from './AlgorithmForm/AlgorithmSection'
 import EnrollmentScoreTag from './AlgorithmForm/EnrollmentScoreTag'
@@ -19,7 +19,7 @@ import {
  * 券类计分 v1 面板（满额立减 + 券类活动 COM_01/03/04/05/07）：得分 = 报名分 + 门槛分 + 力度分。
  * 基准直接取系统已有的「门店客单价」指标（与满减类活动共用），面板不再提供统计口径配置；
  * 力度分母为「计价基数 = 客单价与门槛取大」，高门槛券的分母被抬高，空转券力度分自动压低。
- * 公式与口径统一写在「試算與說明」弹窗的规则说明里，面板顶部不再重复展示，节省空间。
+ * 公式与口径统一写在「算法口徑與試算」弹窗的规则说明里，面板顶部不再重复展示，节省空间。
  * 评分说明是规则的真实后端字段（与其他计分项一致，随保存写库）；档位配置仅存页面草稿。
  */
 
@@ -141,8 +141,8 @@ export default function CouponScorePanel({ ruleName, config, hasDraft, descripti
             </span>
           )}
           {/* 詳情只讀模式下父級 Form disabled 會連帶禁用按鈕，試算必須保留可用，因此顯式 disabled={false} */}
-          <Button ref={previewTrigger} aria-label="試算與說明" disabled={false} size="small" icon={<QuestionCircleOutlined aria-hidden="true" />} onClick={handleOpenPreview}>
-            試算與說明
+          <Button ref={previewTrigger} aria-label="算法口徑與試算" disabled={false} size="small" icon={<QuestionCircleOutlined aria-hidden="true" />} onClick={handleOpenPreview}>
+            算法口徑與試算
           </Button>
           {!isEditing && !readOnly && (
             <Button size="small" icon={<EditOutlined aria-hidden="true" />} onClick={handleEdit}
@@ -358,65 +358,78 @@ export default function CouponScorePanel({ ruleName, config, hasDraft, descripti
       </>}
 
       <ConfigProvider componentDisabled={false}>
-        <Modal title={`${ruleName} · 試算與說明`} open={previewOpen} onCancel={() => setPreviewOpen(false)}
-          centered width={860} afterOpenChange={open => { if (!open) previewTrigger.current?.focus() }}
+        <Modal title={`${ruleName} · 算法口徑與試算`} open={previewOpen} onCancel={() => setPreviewOpen(false)}
+          centered width="min(1160px, calc(100vw - 48px))" afterOpenChange={open => { if (!open) previewTrigger.current?.focus() }}
           styles={{ body: { maxHeight: '70vh', overflowY: 'auto' } }}
           footer={<Space><Button onClick={resetPreview}>重置試算</Button><Button onClick={() => setPreviewOpen(false)}>關閉</Button></Space>}>
-          <AlgorithmSection title="規則說明" icon={<QuestionCircleOutlined />} tone="info">
-            <p className="algorithm-form__hint">符號：B = 門店客單價，T = 使用門檻，D = {amountLabel}；得分 = 報名分 + 門檻分（T ÷ B 查檔） + 力度分（D ÷ 計價基數查檔）；匹配不到檔位即 0 分。</p>
-            <p className="algorithm-form__hint">計價基數 = max(B, T)，即「這張券真正生效的那筆消費額」：門檻 ≤ 客單價時顧客不用湊單（券在 ≈B 那一單生效），門檻 &gt; 客單價時顧客必須湊到門檻（券在 T 這筆生效）。例（B=100）：滿 30 減 30 → 30%（用 D÷T 會虛高成 100%）；滿 150 減 100 → 66.7%（用 D÷B 會算成 100% 讓空轉券拿滿分）；無門檻券也只有本口徑能直接計算。</p>
-            <p className="algorithm-form__hint">總分 = 報名分 + 門檻檔分值 + 力度檔分值；任一模組匹配不到檔位即該模組 0 分；門檻 {`>`} {view.guardMultiplier} 倍客單價時視為空轉券，門檻分與力度分都為 0。</p>
-            <p className="algorithm-form__hint">{BENCHMARK_SOURCE}</p>
-          </AlgorithmSection>
-          <AlgorithmSection title="示例試算" icon={<CalculatorOutlined />} tone="info">
-            <Space wrap style={{ marginBottom: 16 }}>{PREVIEW_CASES.map(item =>
-              <Button key={item.name} aria-label={item.name} size="small" onClick={() => { setBenchmark(item.B); setThreshold(item.T); setCouponAmount(item.amount) }}>{item.name}</Button>)}
-            </Space>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
-                <div>
-                  <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 4 }}>門店客單價 B（元）</div>
-                  <InputNumber aria-label="門店客單價 B" value={benchmark} min={0} max={10000000} precision={2} step={10} onChange={v => setBenchmark(v ?? 0)} style={{ width: '100%' }} />
+          {/* 双栏：左=公式与口径（靠前），右=参数 + 代入与结果（靠前）。 */}
+          <div className="doc-trial__grid">
+            <div className="doc-trial__col">
+              <div className="doc-trial__module">
+                <div className="doc-trial__module-title">公式與口徑</div>
+                <div className="algorithm-formula-examples__body">
+                  <p>符號：B = 門店客單價，T = 使用門檻，D = {amountLabel}；得分 = 報名分 + 門檻分（T ÷ B 查檔） + 力度分（D ÷ 計價基數查檔）；匹配不到檔位即 0 分。</p>
+                  <p>計價基數 = max(B, T)，即「這張券真正生效的那筆消費額」：門檻 ≤ 客單價時顧客不用湊單（券在 ≈B 那一單生效），門檻 &gt; 客單價時顧客必須湊到門檻（券在 T 這筆生效）。例（B=100）：滿 30 減 30 → 30%（用 D÷T 會虛高成 100%）；滿 150 減 100 → 66.7%（用 D÷B 會算成 100% 讓空轉券拿滿分）；無門檻券也只有本口徑能直接計算。</p>
+                  <p>總分 = 報名分 + 門檻檔分值 + 力度檔分值；任一模組匹配不到檔位即該模組 0 分；門檻 {`>`} {view.guardMultiplier} 倍客單價時視為空轉券，門檻分與力度分都為 0。</p>
+                  <p>{BENCHMARK_SOURCE}</p>
                 </div>
-                <div>
-                  <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 4 }}>使用門檻 T（元，無門檻填 0）</div>
-                  <InputNumber aria-label="使用門檻 T" value={threshold} min={0} max={10000000} precision={2} step={10} onChange={v => setThreshold(v ?? 0)} style={{ width: '100%' }} />
-                </div>
-                <div>
-                  <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 4 }}>{amountLabel} D（元）</div>
-                  <InputNumber aria-label={`${amountLabel} D`} value={couponAmount} min={0} max={10000000} precision={2} step={10} onChange={v => setCouponAmount(v ?? 0)} style={{ width: '100%' }} />
-                </div>
-              </div>
-
-              {!preview.canCompute && <Alert type="info" showIcon message={preview.reason} />}
-              {validationError && <Alert type="warning" showIcon message={`請先修正配置：${validationError}`} />}
-              {preview.guarded && preview.canCompute && <Alert type="warning" showIcon message={`硬護欄已觸發：門檻 ${preview.thresholdRatio} 倍客單價，超過 ${view.guardMultiplier} 倍視為空轉券，門檻分與力度分都不發。`} />}
-              {(!view.thresholdEnabled || !view.discountEnabled) && <Alert type="info" showIcon
-                message={`${[!view.thresholdEnabled && '門檻計分', !view.discountEnabled && '力度計分'].filter(Boolean).join(' 與 ')} 模組已停用，該項不計入總分。`} />}
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
-                <MetricCell label="門檻倍率 = T / B" value={preview.canCompute ? `${preview.thresholdRatio} 倍` : '—'} highlight="#1890FF" />
-                <MetricCell label="優惠力度 = D ÷ 計價基數（B 與 T 取大）" value={preview.canCompute ? `${preview.discountRate}%` : '—'} highlight="#E8720C" />
-                <MetricCell label="命中門檻檔" value={preview.thresholdBand ? `≤ ${preview.thresholdBand.upper === Infinity ? '不限' : preview.thresholdBand.upper} 倍` : '未命中'} note={!view.thresholdEnabled ? '模組停用' : undefined} />
-                <MetricCell label="計價基數 = max(B, T)"
-                  value={preview.canCompute ? `${preview.intensityBase} 元` : '—'}
-                  note={preview.intensityBaseFromThreshold ? '門檻較高，取 T' : '門檻未超客單價，取 B'}
-                  highlight="#1890FF" />
-                <MetricCell label="命中力度檔" value={preview.discountBand ? `≥ ${preview.discountBand.lower}%` : '未命中'} note={!view.discountEnabled ? '模組停用' : undefined} />
-                <MetricCell label="報名分" value={`+${preview.enrollmentScore}`} color="#52C41A" />
-                <MetricCell label="門檻分" value={`+${preview.thresholdScore}`} color={view.thresholdEnabled ? '#1890FF' : '#8C8C8C'} />
-                <MetricCell label="力度分" value={`+${preview.discountScore}`} color={view.discountEnabled ? '#E8720C' : '#8C8C8C'} />
-              </div>
-
-              <div style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                padding: '14px 20px', background: 'var(--warning-soft)', border: '1px solid var(--brand-border)', borderRadius: 8,
-              }}>
-                <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>單項總得分 = 報名分 + 門檻分 + 力度分</span>
-                <output aria-label="單項總得分" aria-live="polite" style={{ fontSize: 24, fontWeight: 700, color: 'var(--brand)' }}>{preview.total} 分</output>
               </div>
             </div>
-          </AlgorithmSection>
+            <div className="doc-trial__col">
+              <div className="doc-trial__module">
+                <div className="doc-trial__module-title">參數</div>
+                <Space wrap style={{ marginBottom: 16 }}>{PREVIEW_CASES.map(item =>
+                  <Button key={item.name} aria-label={item.name} size="small" onClick={() => { setBenchmark(item.B); setThreshold(item.T); setCouponAmount(item.amount) }}>{item.name}</Button>)}
+                </Space>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+                  <div>
+                    <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 4 }}>門店客單價 B（元）</div>
+                    <InputNumber aria-label="門店客單價 B" value={benchmark} min={0} max={10000000} precision={2} step={10} onChange={v => setBenchmark(v ?? 0)} style={{ width: '100%' }} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 4 }}>使用門檻 T（元，無門檻填 0）</div>
+                    <InputNumber aria-label="使用門檻 T" value={threshold} min={0} max={10000000} precision={2} step={10} onChange={v => setThreshold(v ?? 0)} style={{ width: '100%' }} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 4 }}>{amountLabel} D（元）</div>
+                    <InputNumber aria-label={`${amountLabel} D`} value={couponAmount} min={0} max={10000000} precision={2} step={10} onChange={v => setCouponAmount(v ?? 0)} style={{ width: '100%' }} />
+                  </div>
+                </div>
+              </div>
+              <div className="doc-trial__module">
+                <div className="doc-trial__module-title">代入與結果</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                  {!preview.canCompute && <Alert type="info" showIcon message={preview.reason} />}
+                  {validationError && <Alert type="warning" showIcon message={`請先修正配置：${validationError}`} />}
+                  {preview.guarded && preview.canCompute && <Alert type="warning" showIcon message={`硬護欄已觸發：門檻 ${preview.thresholdRatio} 倍客單價，超過 ${view.guardMultiplier} 倍視為空轉券，門檻分與力度分都不發。`} />}
+                  {(!view.thresholdEnabled || !view.discountEnabled) && <Alert type="info" showIcon
+                    message={`${[!view.thresholdEnabled && '門檻計分', !view.discountEnabled && '力度計分'].filter(Boolean).join(' 與 ')} 模組已停用，該項不計入總分。`} />}
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+                    <MetricCell label="門檻倍率 = T / B" value={preview.canCompute ? `${preview.thresholdRatio} 倍` : '—'} highlight="#1890FF" />
+                    <MetricCell label="優惠力度 = D ÷ 計價基數（B 與 T 取大）" value={preview.canCompute ? `${preview.discountRate}%` : '—'} highlight="#E8720C" />
+                    <MetricCell label="命中門檻檔" value={preview.thresholdBand ? `≤ ${preview.thresholdBand.upper === Infinity ? '不限' : preview.thresholdBand.upper} 倍` : '未命中'} note={!view.thresholdEnabled ? '模組停用' : undefined} />
+                    <MetricCell label="計價基數 = max(B, T)"
+                      value={preview.canCompute ? `${preview.intensityBase} 元` : '—'}
+                      note={preview.intensityBaseFromThreshold ? '門檻較高，取 T' : '門檻未超客單價，取 B'}
+                      highlight="#1890FF" />
+                    <MetricCell label="命中力度檔" value={preview.discountBand ? `≥ ${preview.discountBand.lower}%` : '未命中'} note={!view.discountEnabled ? '模組停用' : undefined} />
+                    <MetricCell label="報名分" value={`+${preview.enrollmentScore}`} color="#52C41A" />
+                    <MetricCell label="門檻分" value={`+${preview.thresholdScore}`} color={view.thresholdEnabled ? '#1890FF' : '#8C8C8C'} />
+                    <MetricCell label="力度分" value={`+${preview.discountScore}`} color={view.discountEnabled ? '#E8720C' : '#8C8C8C'} />
+                  </div>
+
+                  <div style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    padding: '14px 20px', background: 'var(--warning-soft)', border: '1px solid var(--brand-border)', borderRadius: 8,
+                  }}>
+                    <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>單項總得分 = 報名分 + 門檻分 + 力度分</span>
+                    <output aria-label="單項總得分" aria-live="polite" style={{ fontSize: 24, fontWeight: 700, color: 'var(--brand)' }}>{preview.total} 分</output>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </Modal>
       </ConfigProvider>
     </section>

@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 商户集团服务实现
@@ -35,6 +36,9 @@ public class MerchantGroupServiceImpl implements MerchantGroupService {
 
     /** 搜索下拉框返回的最大选项数 */
     private static final int OPTION_LIMIT = 50;
+
+    /** 來源渠道白名单：platform=平台入駐 / bd=BD拓展 / invite=邀請入駐 */
+    private static final Set<String> SOURCE_CHANNELS = Set.of("platform", "bd", "invite");
 
     private final BizMerchantGroupMapper groupMapper;
     private final BizStoreMapper storeMapper;
@@ -125,6 +129,7 @@ public class MerchantGroupServiceImpl implements MerchantGroupService {
         group.setGroupCode(generateGroupCode());
         group.setGroupName(request.getGroupName().trim());
         group.setLoginAccount(request.getLoginAccount());
+        group.setSourceChannel(normalizeSourceChannel(request.getSourceChannel()));
         group.setUpdatedBy(operatorResolver.currentOperatorName());
         group.setDeleted(0);
         groupMapper.insert(group);
@@ -137,6 +142,7 @@ public class MerchantGroupServiceImpl implements MerchantGroupService {
         // 集团ID 为系统自增编号, 编辑时不允许变更
         group.setGroupName(request.getGroupName().trim());
         group.setLoginAccount(request.getLoginAccount());
+        group.setSourceChannel(normalizeSourceChannel(request.getSourceChannel()));
         group.setUpdatedBy(operatorResolver.currentOperatorName());
         groupMapper.updateById(group);
         Long storeCount = storeMapper.selectCount(
@@ -156,6 +162,20 @@ public class MerchantGroupServiceImpl implements MerchantGroupService {
         group.setUpdatedBy(operatorResolver.currentOperatorName());
         groupMapper.updateById(group);
         groupMapper.deleteById(id);
+    }
+
+    /**
+     * 來源渠道归一化 + 白名单校验：空串归一为 null，非法值 422（不静默丢弃前端传值）。
+     */
+    private static String normalizeSourceChannel(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String normalized = value.trim().toLowerCase();
+        if (!SOURCE_CHANNELS.contains(normalized)) {
+            throw new BusinessException(422, "非法的來源渠道: " + value);
+        }
+        return normalized;
     }
 
     /**

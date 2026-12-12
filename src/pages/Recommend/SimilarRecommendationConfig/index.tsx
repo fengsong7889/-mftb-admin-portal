@@ -21,10 +21,12 @@ import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
 import MerchantStatusFields from '../AlgorithmForm/MerchantStatusFields'
 import { PrototypeHeader, SimilarEngineIcon } from './PrototypeParts'
 import InsertStyleTrial from './InsertStyleTrial'
+import SlotAllocationTrial from './SlotAllocationTrial'
+import { MerchantGateTrial, UserGateTrial } from './GateTrial'
 import { ConfigPanel, MealPeriodLayerPicker } from '../TrafficAlgorithmConfig/sections'
-import FormulaExamples, { FormulaTopicContent, type FormulaTopic } from '../AlgorithmForm/FormulaExamples'
-import { RankTrial, SimilarityTrial, ThresholdTrial, RecallPoolTrial } from '../TrafficAlgorithmConfig/trialCalc'
-import { DocFormulaBlock } from '../TrafficAlgorithmConfig/TrafficMath'
+import { FormulaTopicContent, type FormulaTopic } from '../AlgorithmForm/FormulaExamples'
+import { RankTrial, SimilarityTrial, ThresholdTrial, RecallPoolTrial, DocOnlyTrial } from '../TrafficAlgorithmConfig/trialCalc'
+import { TrafficMath } from '../TrafficAlgorithmConfig/TrafficMath'
 import type { TrafficAlgorithmValues } from '../TrafficAlgorithmConfig/config'
 import { RANK_FACTOR_OPTIONS, RANK_TIE_BREAK_OPTIONS, RANK_TIE_TO_FACTOR, deadTieBreaks } from '../TrafficAlgorithmConfig/config'
 import { TagDecayReference } from '../TagDecaySettings'
@@ -33,7 +35,7 @@ import '../TrafficAlgorithmConfig/index.css'
 import {
   BRAND_OPTIONS, CATEGORY_LEVEL_OPTIONS, INSERT_STYLE_OPTIONS, NUMBER_FIELDS, PROTOTYPE_DEFAULTS, REGION_SCOPE_OPTIONS, SIMILAR_ALGO_NAME, SIMILAR_PREVIEW_TYPE,
   SOURCE_OPTIONS, numberPrecision, readSimilarParams, serializeSimilarParams, validatePrototype,
-  type Business, type Factor, type NumericField, type PrototypeIssue, type PrototypeValues, type TieBreak,
+  type Business, type Factor, type NumericField, type PrototypeIssue, type PrototypeValues, type Source, type TieBreak,
 } from './prototype'
 import { sceneByCode, SCENE_STRATEGY, SCENE_OVERRIDES, type OverrideField } from './scenes'
 
@@ -47,9 +49,10 @@ const sectionOfField = (name: keyof PrototypeValues): SectionKey => {
     case 'statusOpen': case 'statusRest': case 'statusOverwhelmed': case 'statusClosedReservation':
     case 'soldOutFilterEnabled': return 'availability'
     case 'regionScope': case 'timeSlotEnabled': case 'timeSlotFill': case 'mealPeriodFallbackLayers': return 'recall'
-    case 'merchantMinimum': case 'userMinimum': case 'metric': return 'labels'
+    case 'merchantMinimum': case 'userMinimum': return 'labels'
+    case 'metric': return 'sources'
     case 'modes': case 'threshold': case 'userThreshold': case 'categoryLevel':
-    case 'count': case 'slot1': case 'slot2': case 'triggerMode': case 'dwellSeconds': return 'sources'
+    case 'count': case 'slot1': case 'slot2': case 'slotFallbackOrder': case 'triggerMode': case 'dwellSeconds': return 'sources'
     case 'rankPreset': case 'factors': case 'tieBreak': return 'ranking'
     case 'dailyMode': case 'dailyLimit': case 'merchantFreqHours': case 'merchantFreqTimes': return 'frequency'
     case 'insertStyle': case 'insertAnimMs': return 'insertStyle'
@@ -57,15 +60,52 @@ const sectionOfField = (name: keyof PrototypeValues): SectionKey => {
   }
 }
 
-/** 全域策略与交互式推荐共用双入口：只读教学与可交互试算各自独立，不互相替代。 */
-function FormulaRow({ formula, title, content, topic, metric, rankPreset, trial }: {
-  formula: string; title: string; content: HelpSection[]; topic: FormulaTopic; metric?: string; rankPreset?: string; trial?: ReactNode
+/** 合并入口：公式与算例（doc）+ 口径边界（sections）注入试算弹窗，不再并排双按钮。 */
+function FormulaRow({ formula, content, topic, metric, rankPreset, renderTrial }: {
+  // title 保留在入参类型里以兼容既有调用点（合并后试算弹窗自带标题，本行不再使用）。
+  formula: string; title?: string; content: HelpSection[]; topic: FormulaTopic; metric?: string; rankPreset?: string
+  renderTrial: (doc: ReactNode, sections: HelpSection[]) => ReactNode
 }) {
   const { t } = useTranslation()
-  return <FormulaExamples title={title} sections={content} trial={trial}>
+  const doc = <>
     <section className="algorithm-formula-examples__section"><h3>{t('recommend.formulaExamples.currentFormula', { defaultValue: '當前配置公式' })}</h3><p>{formula}</p></section>
     <FormulaTopicContent topic={topic} metric={metric} rankPreset={rankPreset} />
-  </FormulaExamples>
+  </>
+  return <>{renderTrial(doc, content)}</>
+}
+
+/** 候补链：已启用来源的勾选与排序（有序多选，可留空）。全部取消＝不回补、缺口保留。
+ *  受控于 Form.Item 注入的 value/onChange，因此能正确触发 onValuesChange（不用 setFieldsValue）。 */
+function SlotFallbackPicker({ value, onChange, modes, disabled }: { value?: string[]; onChange?: (next: string[]) => void; modes: Source[]; disabled?: boolean }) {
+  const { t } = useTranslation()
+  const order = value ?? []
+  const options = SOURCE_OPTIONS.filter(option => modes.includes(option.value))
+  const labelOf = (source: Source) => t(`recommend.similar.form.source.${source}`, { defaultValue: SOURCE_OPTIONS.find(o => o.value === source)?.label ?? source })
+  const toggle = (source: Source, checked: boolean) => onChange?.(checked ? [...order, source] : order.filter(item => item !== source))
+  const move = (source: Source, delta: number) => {
+    const index = order.indexOf(source)
+    const target = index + delta
+    if (index < 0 || target < 0 || target >= order.length) return
+    const next = [...order]
+    const [item] = next.splice(index, 1)
+    next.splice(target, 0, item)
+    onChange?.(next)
+  }
+  const idle = options.filter(option => !order.includes(option.value))
+  return <div className="traffic-period-layers">
+    {options.map(option => {
+      const checked = order.includes(option.value)
+      const index = order.indexOf(option.value)
+      return <div className="traffic-period-layers__row" key={option.value}>
+        <span className="traffic-period-layers__index">{checked ? index + 1 : '—'}</span>
+        <Checkbox checked={checked} disabled={disabled} onChange={event => toggle(option.value, event.target.checked)}>{labelOf(option.value)}</Checkbox>
+        <Button size="small" type="text" disabled={disabled || !checked || index <= 0} aria-label={`${labelOf(option.value)}${t('recommend.trafficCfg.field.period.moveUp', { defaultValue: '上移' })}`} onClick={() => move(option.value, -1)}>{t('recommend.trafficCfg.field.period.moveUp', { defaultValue: '上移' })}</Button>
+        <Button size="small" type="text" disabled={disabled || !checked || index >= order.length - 1} aria-label={`${labelOf(option.value)}${t('recommend.trafficCfg.field.period.moveDown', { defaultValue: '下移' })}`} onClick={() => move(option.value, 1)}>{t('recommend.trafficCfg.field.period.moveDown', { defaultValue: '下移' })}</Button>
+      </div>
+    })}
+    {order.length === 0 && <p className="traffic-config__warning">{t('recommend.similar.form.fallbackEmptyWarn', { defaultValue: '候補鏈為空：某位優先來源取不到時不回補，缺口直接保留。' })}</p>}
+    {idle.length > 0 && order.length > 0 && <p className="traffic-config__hint">{t('recommend.similar.form.fallbackIdleHint', { defaultValue: '已啟用但不在候補鏈：{{names}}（不會作為候補）。', names: idle.map(option => labelOf(option.value)).join('、') })}</p>}
+  </div>
 }
 
 /** type17 的独立路由分支：真实读写算法库接口，但不进入旧算法表单分支。 */
@@ -169,10 +209,13 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
 
   const handleChange = (changed: Partial<PrototypeValues>, next: PrototypeValues) => {
     const updated = { ...values, ...next, business, tagDecayPolicy: TAG_DECAY_POLICY }
-    if (changed.modes?.length) {
-      if (!changed.modes.includes(next.slot1)) updated.slot1 = changed.modes[0]
-      if (!changed.modes.includes(next.slot2)) updated.slot2 = changed.modes[0]
-      form.setFieldsValue({ slot1: updated.slot1, slot2: updated.slot2 })
+    const nextModes = changed.modes
+    if (nextModes?.length) {
+      if (!nextModes.includes(next.slot1)) updated.slot1 = nextModes[0]
+      if (!nextModes.includes(next.slot2)) updated.slot2 = nextModes[0]
+      // 候补链只剔除已取消启用的来源，其余顺序保持用户已排好的结果；新增启用不自动追加（界面有提示）。
+      updated.slotFallbackOrder = (next.slotFallbackOrder ?? []).filter(source => (nextModes as string[]).includes(source))
+      form.setFieldsValue({ slot1: updated.slot1, slot2: updated.slot2, slotFallbackOrder: updated.slotFallbackOrder })
     }
     setValues(updated)
     setDirty(true)
@@ -297,15 +340,18 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
   const errorCountOf = (section: SectionKey) => issues.filter(issue => sectionOfField(issue.name) === section).length
   // 概覽卡的補齊層摘要：當前時段（固定首位）→ 已勾可配層（按順序）→ 全時段（固定層）。
   const layerLabels = [...values.mealPeriodFallbackLayers, 'any'].map(layer => t(`recommend.trafficCfg.opt.mealPeriodFallback.${layer}`, { defaultValue: layer === 'secondary' ? '輔營時段' : layer === 'adjacent' ? '相鄰時段' : '全時段' })).join(' → ')
+  const fallbackLabels = values.slotFallbackOrder.length
+    ? values.slotFallbackOrder.map(source => t(`recommend.similar.form.source.${source}`, { defaultValue: SOURCE_OPTIONS.find(o => o.value === source)?.label ?? source })).join(' → ')
+    : t('recommend.similar.form.fallbackNone', { defaultValue: '不回補（缺口保留）' })
   // 時段與候補：復用投流 MealPeriodLayerPicker（只讀 mealPeriodFallbackLayers，寫回同一表單字段）。
   const periodValues = { mealPeriodFallbackLayers: values.mealPeriodFallbackLayers } as Partial<TrafficAlgorithmValues>
   const sectionList: { key: SectionKey; title: string; icon: ReactNode; tone: 'info' | 'strategy' }[] = [
     { key: 'basic', title: t('recommend.similar.form.basic', { defaultValue: '基礎信息' }), icon: <AppstoreOutlined />, tone: 'info' },
     { key: 'availability', title: t('recommend.similar.form.availabilityTitle', { defaultValue: '基礎與可用性' }), icon: <ShopOutlined />, tone: 'strategy' },
     { key: 'recall', title: t('recommend.similar.form.recall', { defaultValue: '召回範圍' }), icon: <EnvironmentOutlined />, tone: 'strategy' },
-    { key: 'labels', title: t('recommend.similar.form.labelsTitle', { defaultValue: '標籤與相似計算' }), icon: <AimOutlined />, tone: 'strategy' },
+    { key: 'labels', title: t('recommend.similar.form.labelsTitleOpt', { defaultValue: '標籤與偏好門檻' }), icon: <AimOutlined />, tone: 'strategy' },
     ...(values.scene === 1 ? [
-      { key: 'sources' as const, title: t('recommend.similar.form.sourcesTitle', { defaultValue: '推薦來源與準入' }), icon: <ApartmentOutlined />, tone: 'strategy' as const },
+      { key: 'sources' as const, title: t('recommend.similar.form.sourcesTitleOpt', { defaultValue: '推薦來源與門檻' }), icon: <ApartmentOutlined />, tone: 'strategy' as const },
       { key: 'ranking' as const, title: t('recommend.similar.form.rankingTitle', { defaultValue: '排序規則' }), icon: <SortDescendingOutlined />, tone: 'strategy' as const },
       { key: 'frequency' as const, title: t('recommend.similar.form.frequencyTitle', { defaultValue: '頻控' }), icon: <FieldTimeOutlined />, tone: 'strategy' as const },
       { key: 'insertStyle' as const, title: t('recommend.similar.form.insertStyleTitle', { defaultValue: '插入樣式' }), icon: <PictureOutlined />, tone: 'strategy' as const },
@@ -341,8 +387,10 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
         <dl className="traffic-config__summary">
           <div><dt>{t('recommend.similar.form.recall', { defaultValue: '召回範圍' })}</dt><dd>{t('recommend.similar.form.trafficOnly', { defaultValue: '僅投流商家' })} · {t(`recommend.similar.form.region.${values.regionScope}`, { defaultValue: REGION_SCOPE_OPTIONS.find(o => o.value === values.regionScope)?.label })} · {values.timeSlotEnabled ? `${t('recommend.similar.form.timeSlot', { defaultValue: '當前時段優先' })}（${layerLabels}）` : t('recommend.similar.form.timeSlotOff', { defaultValue: '時段優先關閉' })}</dd></div>
           <div><dt>{t('recommend.similar.form.tagThreshold', { defaultValue: '標籤門檻' })}</dt><dd>{t('recommend.similar.form.fixedStatsMerchant', { defaultValue: '商家標籤統計範圍' })} {t('recommend.trafficCfg.allHistory', { defaultValue: '全部歷史' })} · 商家 ≥ {amount(values.merchantMinimum)} 分 / 用戶 ≥ {amount(values.userMinimum)} 分</dd></div>
-          <div><dt>{t('recommend.similar.form.similarityGroup', { defaultValue: '相似度算法（引擎級）' })}</dt><dd>{metricLabel}{values.modes.includes('merchantSimilar') && ` · 商家門檻 ${amount(values.threshold)}%`}{values.modes.includes('userSimilar') && ` · 用戶門檻 ${amount(values.userThreshold)}%`}</dd></div>
+          {/* 概览与面板同步：两路相似来源都未启用时，相似度算法面板已隐藏，摘要行一并隐藏。 */}
+          {(values.modes.includes('merchantSimilar') || values.modes.includes('userSimilar')) && <div><dt>{t('recommend.similar.form.similarityOverviewTitle', { defaultValue: '相似度算法（兩路共用）' })}</dt><dd>{metricLabel}{values.modes.includes('merchantSimilar') && ` · 商家門檻 ${amount(values.threshold)}%`}{values.modes.includes('userSimilar') && ` · 用戶門檻 ${amount(values.userThreshold)}%`}</dd></div>}
           <div><dt>{t('recommend.similar.form.fieldModes', { defaultValue: '推薦模式' })}</dt><dd>{modeLabels} · 每次 {amount(values.count)} 家 · {values.triggerMode === 'dwell' ? `${t('recommend.similar.form.triggerDwell', { defaultValue: '停留達標後，返回時展示' })}（${amount(values.dwellSeconds)} 秒）` : t('recommend.similar.form.triggerInstant', { defaultValue: '無停留門檻，返回時展示' })}</dd></div>
+          <div><dt>{t('recommend.similar.form.fallbackTitle', { defaultValue: '候補順序' })}</dt><dd>{fallbackLabels}</dd></div>
           <div><dt>{t('recommend.similar.form.frequencyTitle', { defaultValue: '頻控' })}</dt><dd>{values.dailyMode === 'limited' ? `單用戶每日 ${amount(values.dailyLimit)} 次` : t('recommend.similar.form.dailyUnlimited', { defaultValue: '不限制業務次數' })} · 同店 {amount(values.merchantFreqHours)} 小時 / {amount(values.merchantFreqTimes)} 次</dd></div>
           <div><dt>{t('recommend.similar.form.rankAndStyle', { defaultValue: '排序與呈現' })}</dt><dd>{t(`recommend.similar.form.rank${values.rankPreset === 'matchFirst' ? 'MatchFirst' : values.rankPreset === 'consumeFirst' ? 'ConsumeFirst' : 'Custom'}`, { defaultValue: values.rankPreset === 'matchFirst' ? '匹配優先' : values.rankPreset === 'consumeFirst' ? '消耗優先（僅投流模式）' : '自定義因子' })}{values.rankPreset === 'custom' && `（${(values.factors ?? []).length} 因子）`} · {t(`recommend.similar.form.insertStyleOpt.${values.insertStyle}`, { defaultValue: INSERT_STYLE_OPTIONS.find(o => o.value === values.insertStyle)?.label })} {amount(values.insertAnimMs)}ms</dd></div>
         </dl>
@@ -396,9 +444,7 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
           {/* 候選池約束鏈：與投流同一公式與試算（复用 recallPool / RecallPoolTrial），五道過濾先於標籤計算。 */}
           <ConfigPanel span={12} caption={t('recommend.similar.form.recallChainCaption', { defaultValue: '候選池約束鏈' })}>
             <p className="traffic-config__hint">{t('recommend.similar.form.recallChainHint', { defaultValue: '商家資格 → 區域 → 時段分層；被丟棄的商家其標籤完全不參與相似度計算。僅投流候選時另需已購且有余量（由瀑布流綁定的候選範圍決定）。' })}</p>
-            <FormulaExamples title={t('recommend.similar.form.recallPoolTitle', { defaultValue: '召回候選池約束鏈' })} trial={<RecallPoolTrial values={trialValues} />}>
-              <DocFormulaBlock specId="recallPool" />
-            </FormulaExamples>
+            <RecallPoolTrial values={trialValues} />
           </ConfigPanel>
           <ConfigPanel span={4} caption={t('recommend.similar.form.merchantScope', { defaultValue: '商家召回範圍' })} help={<HelpPopover title={t('recommend.similar.form.merchantScopeHelpTitle', { defaultValue: '商家召回範圍口徑' })} ariaLabel={t('recommend.similar.form.merchantScopeHelpAria', { defaultValue: '商家召回範圍說明' })} content={[
             { label: t('recommend.similar.form.hCurrent', { defaultValue: '當前口徑' }), body: t('recommend.similar.form.merchantScopeBody1', { defaultValue: '本算法只在「已購投流的商家」池內以錨點商家做相似召回；未購投流商家即使相似度再高也不進入本算法候補，不佔用推薦數量額度。' }), tone: 'info' },
@@ -441,7 +487,7 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
         { label: t('recommend.similar.form.labelsItemExisting', { defaultValue: '既有計分' }), body: t('recommend.similar.form.labelsBodyExisting', { defaultValue: '商家按完成訂單商品走量，每件其標準標籤 +1；用戶按不同商品類型計分，同訂單同類型多件不重複、不同類型同標籤各 +1。僅已完成訂單。' }), tone: 'info' },
         { label: t('recommend.similar.form.labelsItemNoBoost', { defaultValue: '不新增行為加分' }), body: t('recommend.similar.form.labelsBodyNoBoost', { defaultValue: '點擊與返回只選定本次錨點，不增加標籤分。商家與用戶使用不同門檻；原始累計與衰減後有效分分開。' }), tone: 'warn' },
       ]} />)}>
-        {/* 子标题分区与投流「標籤與興趣匹配」同构：① 標籤數據口徑 ② 準入門檻 ③ 相似度計算。 */}
+        {/* 子标题分区与投流「標籤與興趣匹配」同构：① 標籤數據口徑 ② 標籤有效分門檻；相似度算法已移入「推薦來源與門檻」。 */}
         <h4 className="traffic-config__subtitle">{t('recommend.similar.form.statsSubtitle', { defaultValue: '① 標籤數據口徑' })}</h4>
         {/* 统计范围固定为全部历史：与投流同款只读口径卡，避免配置人员误以为可选时间窗。 */}
         <div className="traffic-config__fixed-stats" role="note" aria-label={t('recommend.similar.form.fixedStatsAria', { defaultValue: '標籤統計範圍固定口徑' })}>
@@ -452,55 +498,57 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
           <p>{t('recommend.similar.form.fixedStatsNoteShort', { defaultValue: '僅累計全部歷史已完成訂單，不提供自定義窗口；時效性由全局衰變規則統一遞減。' })}</p>
         </div>
         <TagDecayReference />
-        <h4 className="traffic-config__subtitle">{t('recommend.similar.form.entrySubtitleV2', { defaultValue: '② 準入門檻' })}</h4>
+        <h4 className="traffic-config__subtitle">{t('recommend.similar.form.entrySubtitleV3', { defaultValue: '② 標籤有效分門檻' })}</h4>
         <div className="traffic-config__grid">
-          <ConfigPanel span={6} caption={t('recommend.similar.form.preferenceGroup', { defaultValue: '偏好門檻' })}>
+          <ConfigPanel span={12} caption={t('recommend.similar.form.preferenceGroup', { defaultValue: '偏好門檻' })}>
             <div className="traffic-fields-inline">
               {number('merchantMinimum')}{number('userMinimum')}
             </div>
             <p className="traffic-config__hint">{t('recommend.similar.form.preferenceHintShort', { defaultValue: '商家聚合全體買家訂單，用戶僅本人訂單，門檻需分別配置。' })}</p>
+            {/* 两路相似来源都未启用时门槛不参与计算：只提示、不隐藏（标签底座仍需维护）。 */}
+            {!values.modes.includes('merchantSimilar') && !values.modes.includes('userSimilar') && <p className="traffic-config__warning">{t('recommend.similar.form.preferenceIdleWarn', { defaultValue: '當前未啟用商家相似／用戶協同：本門檻不參與計算（同類目只比類目碼，不看標籤）。' })}</p>}
             {/* 公式与算例、试算均复用投流「偏好门槛」同一真源：门槛只做准入过滤，本引擎不套覆盖率过滤（coverageThreshold 传 0）。 */}
-            <FormulaExamples title={t('recommend.similar.form.preferenceFormulaTitle', { defaultValue: '偏好門檻與達標集合' })} trial={<ThresholdTrial values={trialValues} />}>
-              <DocFormulaBlock specId="thresholdFilter" />
-            </FormulaExamples>
-          </ConfigPanel>
-        </div>
-        <h4 className="traffic-config__subtitle">{t('recommend.similar.form.similaritySubtitleV2', { defaultValue: '③ 相似度計算' })}</h4>
-        <div className="traffic-config__grid">
-          <ConfigPanel span={6} caption={t('recommend.similar.form.similarityGroup', { defaultValue: '相似度算法（引擎級）' })}>
-            <div className="traffic-fields-inline">
-              <Form.Item layout="horizontal" name="metric" label={t('recommend.similar.form.fieldMetric', { defaultValue: '相似度算法' })} required><Select options={[{ value: 'cosine', label: t('recommend.similar.form.metricCosine', { defaultValue: '余弦相似度' }) }, { value: 'weightedJaccard', label: t('recommend.similar.form.metricJaccard', { defaultValue: '加權 Jaccard' }) }]} /></Form.Item>
-            </div>
-            <FormulaRow formula={values.metric === 'cosine' ? t('recommend.similar.form.simFormulaCosine', { defaultValue: 'sim(A,B) = Σ(aᵢ·bᵢ) ÷ (√Σaᵢ² × √Σbᵢ²)' }) : t('recommend.similar.form.simFormulaJaccard', { defaultValue: 'sim(A,B) = Σ min(aᵢ,bᵢ) ÷ Σ max(aᵢ,bᵢ)' })}
-              title={t('recommend.similar.form.similarityTitle', { defaultValue: '相似度算法與口徑' })} topic="similarity" metric={values.metric} trial={<SimilarityTrial values={trialValues} />} content={[
-                { label: t('recommend.similar.form.simItemScope', { defaultValue: '計算口徑' }), body: t('recommend.similar.form.simBodyScope', { defaultValue: '兩側獨立篩出有效標籤，統一標籤 ID 按並集對齊，缺失一側補 0；分母使用完整向量，不只保留共同標籤。零向量不產生相似候補。' }), tone: 'info' },
-                { label: t('recommend.similar.form.simItemTarget', { defaultValue: '作用對象' }), body: t('recommend.similar.form.simBodyTarget', { defaultValue: '本引擎的相似度首先用於 被點擊商家 × 候補商家 的 I2I 比較（商家相似度準入）；同時被復用於 用戶 × 用戶 找鄰居，協同路的商家得分是 CF 投票、不是相似度本身。' }), tone: 'neutral' },
-                { label: t('recommend.similar.form.simItemMetric', { defaultValue: '指標不可混用門檻' }), body: t('recommend.similar.form.simBodyMetric', { defaultValue: '余弦對絕對量級不敏感（只看分布對齊）；加權 Jaccard 對量級敏感。切換指標後商家／用戶門檻需重新校準，不能沿用另一指標的數值。' }), tone: 'warn' },
-              ]} />
+            <ThresholdTrial values={trialValues} />
           </ConfigPanel>
         </div>
       </AlgorithmSection>
-      {values.scene === 1 && <AlgorithmSection {...sectionProps('sources', <HelpPopover title={t('recommend.similar.form.strategySourceTitle', { defaultValue: '來源與排序' })} ariaLabel={t('recommend.similar.form.strategySourceAria', { defaultValue: '推薦來源與排序說明' })} content={[
+      {values.scene === 1 && <AlgorithmSection {...sectionProps('sources', <HelpPopover title={t('recommend.similar.form.strategySourceTitleOpt', { defaultValue: '來源與門檻' })} ariaLabel={t('recommend.similar.form.strategySourceAriaOpt', { defaultValue: '推薦來源與門檻說明' })} content={[
         { label: t('recommend.similar.form.sourceItemMerchant', { defaultValue: '商家相似' }), body: t('recommend.similar.form.sourceBodyMerchant', { defaultValue: '被點擊商家與候選商家按有效標籤計算相似度。' }), tone: 'info' },
         { label: t('recommend.similar.form.sourceItemUser', { defaultValue: '用戶協同' }), body: t('recommend.similar.form.sourceBodyUser', { defaultValue: '以用戶標籤找前 20 位相似鄰居，再彙總其有效成交商家計算 CF。不是用戶×商家直接匹配；無真實資料時該路為空。' }), tone: 'neutral' },
         { label: t('recommend.similar.form.sourceItemCategory', { defaultValue: '同類目' }), body: t('recommend.similar.form.sourceBodyCategory', { defaultValue: '按商家主營類目碼在所選「類目匹配層級」精確比對，不虛構上級類目、不做模糊歸併；該路不產生相似度（匹配分記 0）。各路分數不直接混排，某位不足僅回補其他已啟用來源。' }), tone: 'neutral' },
       ]} />)}>
         <div className="traffic-config__grid">
           <ConfigPanel span={12} caption={t('recommend.similar.form.modesGroup', { defaultValue: '推薦模式' })} help={<HelpPopover title={t('recommend.similar.form.modesHelpTitle', { defaultValue: '沿用投流相似推薦規則集' })} ariaLabel={t('recommend.similar.form.modesHelpAria', { defaultValue: '場景1規則集說明' })}
-            content={t('recommend.similar.form.modesHelpBody', { defaultValue: '本場景即投流廣告「相似推薦」模块拆出後的獨立算法，沿用其規則集：來源／準入／觸發／數量／頻控／排序均在此配置；其它場景各自獨立策略。' })} />}>
+            content={t('recommend.similar.form.modesHelpBodyOpt', { defaultValue: '本場景即投流廣告「相似推薦」模块拆出後的獨立算法，沿用其規則集：來源／門檻／觸發／數量均在此配置；排序規則、頻控與插入樣式見各自模組。其它場景各自獨立策略。' })} />}>
             {/* 推荐模式旁恢复原有可交互试算；来源说明与标准算例保留独立入口。 */}
             <div className="similar-inline-row">
               <Form.Item layout="horizontal" name="modes" label={t('recommend.similar.form.fieldModes', { defaultValue: '推薦模式' })} rules={[{ required: true, message: t('recommend.similar.form.modesRequired', { defaultValue: '至少選擇一種來源' }) }]}><Checkbox.Group options={SOURCE_OPTIONS.map(option => ({ ...option, label: t(`recommend.similar.form.source.${option.value}`, { defaultValue: option.label }) }))} /></Form.Item>
-              <FormulaExamples title="推薦來源與候補分配" trial={<SimilarityTrial values={trialValues} />}><FormulaTopicContent topic="sources" /></FormulaExamples>
+              {/* 公式弹层只讲来源分工与 CF；数量与候补链口径统一在「推薦數量」面板，避免两处公式互相矛盾。 */}
+              <DocOnlyTrial title="推薦來源與候補分配" doc={<FormulaTopicContent topic="sourcesOnly" />} />
             </div>
           </ConfigPanel>
-          {/* 三个准入面板按已勾来源条件显示：字段保持挂载（hidden 而非卸载），取消勾选不丢历史值。 */}
+          {/* 相似度算法为两路相似来源共用：两路都未启用时整块隐藏，避免「配了用不上」。 */}
+          <div className="traffic-config__cell traffic-config__cell--12" hidden={!values.modes.includes('merchantSimilar') && !values.modes.includes('userSimilar')}>
+            <ConfigPanel span={12} caption={t('recommend.similar.form.similarityGroupOpt', { defaultValue: '相似度算法（兩路相似來源共用）' })}>
+              <div className="traffic-fields-inline">
+                <Form.Item layout="horizontal" name="metric" label={t('recommend.similar.form.fieldMetric', { defaultValue: '相似度算法' })} required><Select options={[{ value: 'cosine', label: t('recommend.similar.form.metricCosine', { defaultValue: '余弦相似度' }) }, { value: 'weightedJaccard', label: t('recommend.similar.form.metricJaccard', { defaultValue: '加權 Jaccard' }) }]} /></Form.Item>
+              </div>
+              <p className="traffic-config__hint">{t('recommend.similar.form.similaritySharedHint', { defaultValue: '商家相似度（被點擊商家 × 候補商家）與用戶協同（用戶 × 用戶找鄰居）共用同一算法；同類目不產生相似度，不使用本項。' })}</p>
+              <FormulaRow formula={values.metric === 'cosine' ? t('recommend.similar.form.simFormulaCosine', { defaultValue: 'sim(A,B) = Σ(aᵢ·bᵢ) ÷ (√Σaᵢ² × √Σbᵢ²)' }) : t('recommend.similar.form.simFormulaJaccard', { defaultValue: 'sim(A,B) = Σ min(aᵢ,bᵢ) ÷ Σ max(aᵢ,bᵢ)' })}
+                title={t('recommend.similar.form.similarityTitle', { defaultValue: '相似度算法與口徑' })} topic="similarity" metric={values.metric} renderTrial={(doc, sections) => <SimilarityTrial values={trialValues} doc={doc} sections={sections} />} content={[
+                  { label: t('recommend.similar.form.simItemScope', { defaultValue: '計算口徑' }), body: t('recommend.similar.form.simBodyScope', { defaultValue: '兩側獨立篩出有效標籤，統一標籤 ID 按並集對齊，缺失一側補 0；分母使用完整向量，不只保留共同標籤。零向量不產生相似候補。' }), tone: 'info' },
+                  { label: t('recommend.similar.form.simItemTargetOpt', { defaultValue: '作用對象' }), body: t('recommend.similar.form.simBodyTargetOpt', { defaultValue: '本引擎的相似度首先用於 被點擊商家 × 候補商家 的 I2I 比較（商家相似度門檻）；同時被復用於 用戶 × 用戶 找鄰居，協同路的商家得分是 CF 投票、不是相似度本身。' }), tone: 'neutral' },
+                  { label: t('recommend.similar.form.simItemMetric', { defaultValue: '指標不可混用門檻' }), body: t('recommend.similar.form.simBodyMetric', { defaultValue: '余弦對絕對量級不敏感（只看分布對齊）；加權 Jaccard 對量級敏感。切換指標後商家／用戶門檻需重新校準，不能沿用另一指標的數值。' }), tone: 'warn' },
+                ]} />
+            </ConfigPanel>
+          </div>
+          {/* 三个门槛面板按已勾来源条件显示：字段保持挂载（hidden 而非卸载），取消勾选不丢历史值。 */}
           <div className="traffic-config__cell traffic-config__cell--6" hidden={!values.modes.includes('merchantSimilar')}>
-            <ConfigPanel span={6} caption={t('recommend.similar.form.merchantGateGroup', { defaultValue: '商家相似度準入' })}>
+            <ConfigPanel span={6} caption={t('recommend.similar.form.merchantGateGroupOpt', { defaultValue: '商家相似度門檻' })}>
               <div className="traffic-fields-inline">{number('threshold')}</div>
               <p className="traffic-config__hint">{t('recommend.similar.form.merchantGateHintShort', { defaultValue: '比較對象固定為：被點擊商家 × 候補商家；兩側都使用商家標籤門檻。' })}</p>
               <FormulaRow formula={t('recommend.similar.form.merchantGateFormula', { threshold: values.threshold, defaultValue: `入選 = sim(被點擊商家, 候補商家) × 100 ≥ ${values.threshold}%` })}
-                title={t('recommend.similar.form.merchantGateTitle', { defaultValue: '商家相似度準入' })} topic="merchantGate" metric={values.metric} content={[
+                title={t('recommend.similar.form.merchantGateTitleOpt', { defaultValue: '商家相似度門檻' })} topic="merchantGate" metric={values.metric} renderTrial={(doc, sections) => <MerchantGateTrial values={values} doc={doc} sections={sections} />} content={[
                   { label: t('recommend.similar.form.gateItemOrder', { defaultValue: '判定順序' }), body: t('recommend.similar.form.gateBodyOrder', { defaultValue: '先按商家標籤門檻篩出兩側有效標籤並計算相似度，再與本門檻比對；未達標候補直接退出，不因名額不足而放寬。' }), tone: 'info' },
                   { label: t('recommend.similar.form.gateItemSplit', { defaultValue: '與用戶門檻分離' }), body: t('recommend.similar.form.gateBodySplit', { defaultValue: '本門檻只約束返回後的商家相似路；用戶協同的鄰居門檻、普通投流的覆蓋比例均獨立設定。' }), tone: 'neutral' },
                   { label: t('recommend.similar.form.gateItemExample', { defaultValue: '算例邊界' }), body: t('recommend.similar.form.gateBodyExample', { defaultValue: '固定教學算例不讀取真實消費者與商家資料、不產生曝光或扣量；實際門檻校準仍需同批候選的分布對照。' }), tone: 'warn' },
@@ -508,11 +556,11 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
             </ConfigPanel>
           </div>
           <div className="traffic-config__cell traffic-config__cell--6" hidden={!values.modes.includes('userSimilar')}>
-            <ConfigPanel span={6} caption={t('recommend.similar.form.userGateGroup', { defaultValue: '用戶協同準入' })}>
+            <ConfigPanel span={6} caption={t('recommend.similar.form.userGateGroupOpt', { defaultValue: '用戶協同門檻' })}>
               <div className="traffic-fields-inline">{number('userThreshold')}</div>
               <p className="traffic-config__hint">{t('recommend.similar.form.userGateHintShort', { defaultValue: '此門檻僅用於返回後用戶協同；無真實鄰居成交資料時該路為空。' })}</p>
               <FormulaRow formula={t('recommend.similar.form.cfFormula', { defaultValue: 'CF(u,m) = Σ sim(u,v)·I(v 有效成交 m) ÷ Σ sim(u,v)' })}
-                title={t('recommend.similar.form.cfTitle', { defaultValue: '用戶協同與 CF 得分' })} topic="collaborative" content={[
+                title={t('recommend.similar.form.cfTitle', { defaultValue: '用戶協同與 CF 得分' })} topic="collaborative" renderTrial={(doc, sections) => <UserGateTrial values={values} doc={doc} sections={sections} />} content={[
                   { label: t('recommend.similar.form.cfItemNeighbors', { defaultValue: '找鄰居' }), body: t('recommend.similar.form.cfBodyNeighbors', { defaultValue: '當前用戶與其他用戶各取達標標籤，按並集對齊補零算相似度；排除本人、零相似與未達本門檻者，取前 20 位鄰居。' }), tone: 'info' },
                   { label: t('recommend.similar.form.cfItemVote', { defaultValue: '投票得分' }), body: t('recommend.similar.form.cfBodyVote', { defaultValue: '同一鄰居對同一商家只計一次支持；僅統計有效完成、未取消/未全額退款訂單。CF 分不是相似度本身。' }), tone: 'neutral' },
                   { label: t('recommend.similar.form.cfItemOutput', { defaultValue: '輸出邊界' }), body: t('recommend.similar.form.cfBodyOutput', { defaultValue: '鄰居成交過的非投流店可作行為輸入，但不能成為付費輸出；無有效鄰居時返回空候補，不構造隨機推薦。' }), tone: 'warn' },
@@ -539,15 +587,87 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
               {number('dwellSeconds', values.triggerMode !== 'dwell')}
             </div>
           </ConfigPanel>
-          <ConfigPanel span={6} caption={t('recommend.similar.form.countGroup', { defaultValue: '推薦數量' })} help={<HelpPopover title={t('recommend.similar.form.countHelpTitle', { defaultValue: '推薦數量' })} ariaLabel={t('recommend.similar.form.countHelpAria', { defaultValue: '推薦數量說明' })} content={[
+          <ConfigPanel span={12} caption={t('recommend.similar.form.countGroup', { defaultValue: '推薦數量' })} help={<HelpPopover title={t('recommend.similar.form.countHelpTitle', { defaultValue: '推薦數量' })} ariaLabel={t('recommend.similar.form.countHelpAria', { defaultValue: '推薦數量說明' })} content={[
           { label: t('recommend.similar.form.countItemTarget', { defaultValue: '目標 1–2 家' }), body: t('recommend.similar.form.countBodyTarget', { defaultValue: '候選不足允許 0 或 1 家；不放寬履約、屏蔽、付費資格與頻控來湊數。' }), tone: 'warn' },
-          { label: t('recommend.similar.form.countItemSlot', { defaultValue: '按位取來源' }), body: t('recommend.similar.form.countBodySlot', { defaultValue: '第 1/2 位只可選已勾選模式；某位不足時按固定順序回補其餘已啟用來源，跨位去重。' }), tone: 'info' },
+          { label: t('recommend.similar.form.countItemSlot', { defaultValue: '按位取來源' }), body: t('recommend.similar.form.countBodySlot', { defaultValue: '第 1/2 位只可選已勾選模式；第 2 位優先來源取不到、或仍有空位時，按下方「候補順序」回補，跨位按商家 ID 去重。' }), tone: 'info' },
+          { label: t('recommend.similar.form.countItemFallback', { defaultValue: '候補順序可留空' }), body: t('recommend.similar.form.countBodyFallback', { defaultValue: '候補順序為有序多選，只列已啟用來源；全部取消＝不回補，缺口直接保留（沒有數據就不推薦）。' }), tone: 'info' },
+          { label: t('recommend.similar.form.countItemGap', { defaultValue: '缺口邊界' }), body: t('recommend.similar.form.countBodyGap', { defaultValue: '本算法不插入時缺口交回瀑布流，由瀑布流自身的自然流量兜底排布——那不是本算法用自然流插入，本算法本輪不計曝光、不計費。不用自然流湊數 ≠ 候選池不能有自然商家（候選範圍由瀑布流綁定決定）。' }), tone: 'warn' },
+          { label: t('recommend.similar.form.countItemHard', { defaultValue: '硬插入' }), body: t('recommend.similar.form.countBodyHard', { defaultValue: '點擊商家返回瀑布流即插入推薦商家，不受瀑布流坑位數約束；因此數量只由配置決定（1 或 2 家）。' }), tone: 'neutral' },
           ]} />}>
             <div className="traffic-fields-inline">
               {number('count')}
               <Form.Item layout="horizontal" name="slot1" label={t('recommend.similar.form.fieldSlot1', { defaultValue: '第 1 位優先來源' })} required><Select options={sourceOptions} /></Form.Item>
               <Form.Item layout="horizontal" name="slot2" label={t('recommend.similar.form.fieldSlot2', { defaultValue: '第 2 位優先來源' })} hidden={values.count !== 2} required><Select options={sourceOptions} /></Form.Item>
             </div>
+            <Form.Item layout="horizontal" name="slotFallbackOrder" label={t('recommend.similar.form.fallbackTitle', { defaultValue: '候補順序' })}>
+              <SlotFallbackPicker modes={values.modes} disabled={disabled} />
+            </Form.Item>
+            <p className="traffic-config__hint">{t('recommend.similar.form.fallbackHintShort', { defaultValue: '第 2 位優先來源取不到、或仍有空位時按此順序回補；可留空＝不回補。' })}</p>
+            <SlotAllocationTrial values={values} sections={[
+              { label: t('recommend.similar.form.countRuleOrder', { defaultValue: '取數順序' }), body: t('recommend.similar.form.countRuleOrderBody', { defaultValue: '① 第 1 位取第 1 位優先來源；② 第 2 位取第 2 位優先來源，取不到按候補順序回補（跳過已試過的來源）；③ 仍有空位按候補順序補位；④ 跨位按商家 ID 去重，被點擊商家自身不重複推薦。' }), tone: 'info' },
+              { label: t('recommend.similar.form.countRuleGap', { defaultValue: '缺口與兜底' }), body: t('recommend.similar.form.countRuleGapBody', { defaultValue: '候補順序取不到時保留缺口：不複製商家補滿、不放寬准入、不用自然流湊數。缺口交回瀑布流由其自身自然流量兜底排布，不等於本算法插入自然流。' }), tone: 'warn' },
+              { label: t('recommend.similar.form.countRuleSource', { defaultValue: '來源特性' }), body: t('recommend.similar.form.countRuleSourceBody', { defaultValue: '同類目不產生相似度（匹配分記 0），只按類目碼精確比對；它與商家相似度候選重疊度高，真正不可替代的是「標籤側算不出相似度」的商家。類目匹配層級當前僅作配置真源，試算按錨點類目精確匹配。' }), tone: 'neutral' },
+            ]} doc={<>
+              <section className="algorithm-formula-examples__section">
+                <h3>{t('recommend.formulaExamples.currentFormula', { defaultValue: '當前配置公式' })}</h3>
+                <TrafficMath latex={'L=\\min\\left(2,\\ N_{\\text{req}}\\right),\\qquad k=\\min\\left(L,\\ \\left|\\bigcup_{s\\in S}\\mathrm{Pool}_{s}\\right|\\right)'} />
+                <p>{t('recommend.similar.form.countFormulaNote', { defaultValue: 'L 為本輪可插入上限（硬插入，不受瀑布流坑位約束）；N_req 為配置的每次推薦商家數（1 或 2）；k 為各來源去重後實際可取到的候選數；缺口 L − k 保留。' })}</p>
+              </section>
+              <section className="algorithm-formula-examples__section">
+                <h3>{t('recommend.similar.form.countExampleTitle', { defaultValue: '標準算例' })}</h3>
+                <p>{t('recommend.similar.form.countExampleInput', { defaultValue: '配置：N_req = 2；第 1 位優先＝商家相似；第 2 位優先＝用戶協同；候補順序＝用戶協同 → 同類目；商家相似度門檻 60%。候選：商家相似池 X（sim 72%）、Y（sim 55%）；協同池 Z（CF 0.40）；同類目池 W。' })}</p>
+                <ol>
+                  <li>{t('recommend.similar.form.countExampleStep1', { defaultValue: 'L = min(2, 2) = 2。' })}</li>
+                  <li>{t('recommend.similar.form.countExampleStep2', { defaultValue: 'Y 的 55% < 60% 被門檻過濾；第 1 位取商家相似 → X。' })}</li>
+                  <li>{t('recommend.similar.form.countExampleStep3', { defaultValue: '第 2 位取用戶協同 → Z。k = 2，無缺口。' })}</li>
+                  <li>{t('recommend.similar.form.countExampleStep4', { defaultValue: '變體 A（商家相似池為空）：第 1 位取不到；第 2 位取協同 → Z；仍有空位按候補順序補 → 同類目 W。最終 [Z, W]。' })}</li>
+                  <li>{t('recommend.similar.form.countExampleStep5', { defaultValue: '變體 B（候補順序留空且商家相似池為空）：兩位都取不到且不回補 → k = 0，缺口 2，保留原列表。' })}</li>
+                </ol>
+                <p className="algorithm-formula-examples__result">{t('recommend.similar.form.countExampleResult', { defaultValue: '同一配置下，候補順序決定「不足時補不補、補哪一路」；缺口永遠保留，不複製商家、不放寬准入。' })}</p>
+              </section>
+            </>} />
+          </ConfigPanel>
+        </div>
+      </AlgorithmSection>}
+      {values.scene === 1 && <AlgorithmSection {...sectionProps('ranking')}>
+        <p className="traffic-config__hint">{t('recommend.similar.form.rankingIntroShort', { defaultValue: '只決定本次點擊插入候選內誰先占坑，不改變坑位數量與頻控。' })}</p>
+        <div className="traffic-config__grid">
+          <ConfigPanel span={12} caption={t('recommend.similar.form.insertScoreGroup', { defaultValue: '插入候选打分與填充' })} help={<HelpPopover
+            title={t('recommend.similar.form.insertPriorityHelpTitle', { defaultValue: '插入優先級口徑' })}
+            ariaLabel={t('recommend.similar.form.insertPriorityHelpAria', { defaultValue: '插入優先級說明' })}
+            width={560}
+            maxHeight={420}
+            content={[
+              { label: t('recommend.similar.form.priorityItemScope', { defaultValue: '作用邊界' }), body: t('recommend.similar.form.priorityBodyScope', { defaultValue: '只決定本次點擊插入候选內誰先占坑（合計最多 2 家），不改變瀑布流坑位數量與本廣告其他排序。' }), tone: 'info' },
+              { label: t('recommend.similar.form.priorityItemSplit', { defaultValue: '與投流排序分工' }), body: t('recommend.similar.form.priorityBodySplit', { defaultValue: '此處不再繼承某條投流算法的排序。自然模式禁止消耗優先或流量因子，不相容時在瀑布流引用處阻止保存與試算。' }), tone: 'warn' },
+              { label: t('recommend.similar.form.priorityItemNorm', { defaultValue: '因子歸一（0~1）' }), body: t('recommend.similar.form.priorityBodyNorm', { defaultValue: '匹配分＝商家相似度；質量＝商家質量分 ÷ 5；距離＝1 − min(直線距離 ÷ 最大直線距離, 1)；剩餘比例＝剩餘曝光 ÷ 總曝光（僅投流）；匹配標籤熱度＝商家在命中交集標籤上有效分之和 ÷ 本輪候选最大值（供給強度軸，與匹配分互補不重複）。' }), tone: 'neutral' },
+              { label: t('recommend.similar.form.priorityItemTie', { defaultValue: '同分決勝與坑位填充' }), body: t('recommend.similar.form.priorityBodyTie', { defaultValue: '同分按「同分決勝」打破平局（自定義模式隨已勾因子聯動顯示）；決勝仍同分時按商家 ID 確定性兜底（非選項），保證同一輸入順序可重現；某位來源不足時按固定順序回補其餘已啟用來源，跨位按商家 ID 去重。' }), tone: 'neutral' },
+            ]}
+          />}>
+            <div className="traffic-fields-inline">
+              <Form.Item layout="horizontal" name="rankPreset" label={t('recommend.similar.form.fieldRankPreset', { defaultValue: '排序策略' })} required><Select options={[{ value: 'matchFirst', label: t('recommend.similar.form.rankMatchFirst', { defaultValue: '匹配優先' }) }, { value: 'consumeFirst', label: t('recommend.similar.form.rankConsumeFirst', { defaultValue: '消耗優先（僅投流模式）' }) }, { value: 'custom', label: t('recommend.similar.form.rankCustom', { defaultValue: '自定義因子' }) }]} /></Form.Item>
+            </div>
+            <p className="traffic-config__hint">{values.rankPreset === 'matchFirst' ? t('recommend.similar.form.rankDescMatch', { defaultValue: '按商家相似度得分（sim）從高到低排序；同分走同分決勝。' }) : values.rankPreset === 'consumeFirst' ? t('recommend.similar.form.rankDescConsume', { defaultValue: '在匹配達標的商家中按流量包剩餘量從多到少排序；同分走同分決勝。' }) : t('recommend.similar.form.rankDescCustom', { defaultValue: '所選因子歸一後等權相加，綜合分高者優先；剩餘比例不等於剩餘次數。' })}</p>
+            {/* 同类目不产生相似度：非消耗优先时同类目候选彼此同分，先后完全由同分决胜决定，需明示避免误读。 */}
+            {values.modes.includes('sameCategory') && values.rankPreset !== 'consumeFirst' && <p className="traffic-config__warning">{t('recommend.similar.form.rankCategoryWarn', { defaultValue: '同類目來源不產生相似度（匹配分記 0）：當前排序策略下同類目候選彼此同分，實際先後完全由「同分決勝」決定。' })}</p>}
+            {/* 照搬投流结构：hidden 套外层裸 div——display:flex 的类会压过 [hidden] 的 UA 默认 display:none。 */}
+            <div hidden={values.rankPreset !== 'custom'}>
+              <div className="traffic-fields-inline">
+                <Form.Item layout="horizontal" name="factors" label={t('recommend.similar.form.fieldFactors', { defaultValue: '參與排序因子' })} required={values.rankPreset === 'custom'}><Checkbox.Group options={RANK_FACTOR_OPTIONS} /></Form.Item>
+              </div>
+            </div>
+            <div className="traffic-fields-inline">
+              <Form.Item layout="horizontal" name="tieBreak" label={t('recommend.similar.form.fieldTieBreak', { defaultValue: '同分決勝' })} required><Select options={insertTieOptions} /></Form.Item>
+            </div>
+            <p className="traffic-config__hint">{t('recommend.similar.form.tieHintShort', { defaultValue: '自定義：決勝僅從已勾選因子或隨機探索中選擇；預設：同軸選項已剔除。仍同分則按商家 ID 確定性兜底。' })}</p>
+            <FormulaRow formula={values.rankPreset === 'matchFirst' ? t('recommend.similar.form.rankFormulaMatch', { defaultValue: 'score = sim(被點擊商家, 候補商家)（匹配優先・單軸）' })
+              : values.rankPreset === 'consumeFirst' ? t('recommend.similar.form.rankFormulaConsume', { defaultValue: 'score = 流量包剩餘量（匹配達標者內）' }) : t('recommend.similar.form.rankFormulaCustom', { defaultValue: 'score = Σ(所選因子歸一分) ÷ 所選因子數' })}
+              title={t('recommend.similar.form.rankFormulaTitle', { defaultValue: '插入排序公式' })} topic="ranking" rankPreset={values.rankPreset} renderTrial={(doc, sections) => <RankTrial values={trialValues} prefix="rank" doc={doc} sections={sections} />} content={[
+                { label: t('recommend.similar.form.rankItemNorm', { defaultValue: '因子歸一' }), body: t('recommend.similar.form.rankBodyNorm', { defaultValue: '匹配分＝商家相似度；質量＝商家質量分 ÷ 5；距離＝1 − min(直線距離 ÷ 最大距離, 1)；剩餘比例＝剩餘曝光 ÷ 總曝光（僅投流）；匹配標籤熱度＝命中交集標籤有效分之和 ÷ 候选最大值。' }), tone: 'info' },
+                { label: t('recommend.similar.form.rankItemPreset', { defaultValue: '預設與自定義' }), body: t('recommend.similar.form.rankBodyPreset', { defaultValue: '匹配優先＝只按相似度降序；自定義＝勾選因子各自歸一後等權相加，比綜合分而非單科最高。' }), tone: 'neutral' },
+                { label: t('recommend.similar.form.rankItemTie', { defaultValue: '同分決勝' }), body: t('recommend.similar.form.rankBodyTie', { defaultValue: '僅在主排序同分時啟用，不引入未勾選的維度；與主排序同軸的選項被剔除（死選項）；決勝仍同分時按商家 ID 確定性兜底（非選項），保證同一輸入順序可重現。' }), tone: 'warn' },
+                { label: t('recommend.similar.form.rankItemScope', { defaultValue: '作用邊界' }), body: t('recommend.similar.form.rankBodyScope2', { defaultValue: '只決定插入候補內誰先占坑，不改變坑位數量與頻控；各路分數不跨來源混排。' }), tone: 'neutral' },
+              ]} />
           </ConfigPanel>
         </div>
       </AlgorithmSection>}
@@ -576,46 +696,6 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
               {number('merchantFreqHours')}{number('merchantFreqTimes')}
             </div>
             <p className="traffic-config__hint">{t('recommend.similar.form.merchantCapHintShort', { defaultValue: '次數是上限不是配額；跨會話共用頻控，不按坑位或算法版本清零。' })}</p>
-          </ConfigPanel>
-        </div>
-      </AlgorithmSection>}
-      {values.scene === 1 && <AlgorithmSection {...sectionProps('ranking')}>
-        <p className="traffic-config__hint">{t('recommend.similar.form.rankingIntroShort', { defaultValue: '只決定本次點擊插入候選內誰先占坑，不改變坑位數量與頻控。' })}</p>
-        <div className="traffic-config__grid">
-          <ConfigPanel span={12} caption={t('recommend.similar.form.insertScoreGroup', { defaultValue: '插入候选打分與填充' })} help={<HelpPopover
-            title={t('recommend.similar.form.insertPriorityHelpTitle', { defaultValue: '插入優先級口徑' })}
-            ariaLabel={t('recommend.similar.form.insertPriorityHelpAria', { defaultValue: '插入優先級說明' })}
-            width={560}
-            maxHeight={420}
-            content={[
-              { label: t('recommend.similar.form.priorityItemScope', { defaultValue: '作用邊界' }), body: t('recommend.similar.form.priorityBodyScope', { defaultValue: '只決定本次點擊插入候选內誰先占坑（合計最多 2 家），不改變瀑布流坑位數量與本廣告其他排序。' }), tone: 'info' },
-              { label: t('recommend.similar.form.priorityItemSplit', { defaultValue: '與投流排序分工' }), body: t('recommend.similar.form.priorityBodySplit', { defaultValue: '此處不再繼承某條投流算法的排序。自然模式禁止消耗優先或流量因子，不相容時在瀑布流引用處阻止保存與試算。' }), tone: 'warn' },
-              { label: t('recommend.similar.form.priorityItemNorm', { defaultValue: '因子歸一（0~1）' }), body: t('recommend.similar.form.priorityBodyNorm', { defaultValue: '匹配分＝商家相似度；質量＝商家質量分 ÷ 5；距離＝1 − min(直線距離 ÷ 最大直線距離, 1)；剩餘比例＝剩餘曝光 ÷ 總曝光（僅投流）；匹配標籤熱度＝商家在命中交集標籤上有效分之和 ÷ 本輪候选最大值（供給強度軸，與匹配分互補不重複）。' }), tone: 'neutral' },
-              { label: t('recommend.similar.form.priorityItemTie', { defaultValue: '同分決勝與坑位填充' }), body: t('recommend.similar.form.priorityBodyTie', { defaultValue: '同分按「同分決勝」打破平局（自定義模式隨已勾因子聯動顯示）；決勝仍同分時按商家 ID 確定性兜底（非選項），保證同一輸入順序可重現；某位來源不足時按固定順序回補其餘已啟用來源，跨位按商家 ID 去重。' }), tone: 'neutral' },
-            ]}
-          />}>
-            <div className="traffic-fields-inline">
-              <Form.Item layout="horizontal" name="rankPreset" label={t('recommend.similar.form.fieldRankPreset', { defaultValue: '排序策略' })} required><Select options={[{ value: 'matchFirst', label: t('recommend.similar.form.rankMatchFirst', { defaultValue: '匹配優先' }) }, { value: 'consumeFirst', label: t('recommend.similar.form.rankConsumeFirst', { defaultValue: '消耗優先（僅投流模式）' }) }, { value: 'custom', label: t('recommend.similar.form.rankCustom', { defaultValue: '自定義因子' }) }]} /></Form.Item>
-            </div>
-            <p className="traffic-config__hint">{values.rankPreset === 'matchFirst' ? t('recommend.similar.form.rankDescMatch', { defaultValue: '按商家相似度得分（sim）從高到低排序；同分走同分決勝。' }) : values.rankPreset === 'consumeFirst' ? t('recommend.similar.form.rankDescConsume', { defaultValue: '在匹配達標的商家中按流量包剩餘量從多到少排序；同分走同分決勝。' }) : t('recommend.similar.form.rankDescCustom', { defaultValue: '所選因子歸一後等權相加，綜合分高者優先；剩餘比例不等於剩餘次數。' })}</p>
-            {/* 照搬投流结构：hidden 套外层裸 div——display:flex 的类会压过 [hidden] 的 UA 默认 display:none。 */}
-            <div hidden={values.rankPreset !== 'custom'}>
-              <div className="traffic-fields-inline">
-                <Form.Item layout="horizontal" name="factors" label={t('recommend.similar.form.fieldFactors', { defaultValue: '參與排序因子' })} required={values.rankPreset === 'custom'}><Checkbox.Group options={RANK_FACTOR_OPTIONS} /></Form.Item>
-              </div>
-            </div>
-            <div className="traffic-fields-inline">
-              <Form.Item layout="horizontal" name="tieBreak" label={t('recommend.similar.form.fieldTieBreak', { defaultValue: '同分決勝' })} required><Select options={insertTieOptions} /></Form.Item>
-            </div>
-            <p className="traffic-config__hint">{t('recommend.similar.form.tieHintShort', { defaultValue: '自定義：決勝僅從已勾選因子或隨機探索中選擇；預設：同軸選項已剔除。仍同分則按商家 ID 確定性兜底。' })}</p>
-            <FormulaRow formula={values.rankPreset === 'matchFirst' ? t('recommend.similar.form.rankFormulaMatch', { defaultValue: 'score = sim(被點擊商家, 候補商家)（匹配優先・單軸）' })
-              : values.rankPreset === 'consumeFirst' ? t('recommend.similar.form.rankFormulaConsume', { defaultValue: 'score = 流量包剩餘量（匹配達標者內）' }) : t('recommend.similar.form.rankFormulaCustom', { defaultValue: 'score = Σ(所選因子歸一分) ÷ 所選因子數' })}
-              title={t('recommend.similar.form.rankFormulaTitle', { defaultValue: '插入排序公式' })} topic="ranking" rankPreset={values.rankPreset} trial={<RankTrial values={trialValues} prefix="rank" />} content={[
-                { label: t('recommend.similar.form.rankItemNorm', { defaultValue: '因子歸一' }), body: t('recommend.similar.form.rankBodyNorm', { defaultValue: '匹配分＝商家相似度；質量＝商家質量分 ÷ 5；距離＝1 − min(直線距離 ÷ 最大距離, 1)；剩餘比例＝剩餘曝光 ÷ 總曝光（僅投流）；匹配標籤熱度＝命中交集標籤有效分之和 ÷ 候选最大值。' }), tone: 'info' },
-                { label: t('recommend.similar.form.rankItemPreset', { defaultValue: '預設與自定義' }), body: t('recommend.similar.form.rankBodyPreset', { defaultValue: '匹配優先＝只按相似度降序；自定義＝勾選因子各自歸一後等權相加，比綜合分而非單科最高。' }), tone: 'neutral' },
-                { label: t('recommend.similar.form.rankItemTie', { defaultValue: '同分決勝' }), body: t('recommend.similar.form.rankBodyTie', { defaultValue: '僅在主排序同分時啟用，不引入未勾選的維度；與主排序同軸的選項被剔除（死選項）；決勝仍同分時按商家 ID 確定性兜底（非選項），保證同一輸入順序可重現。' }), tone: 'warn' },
-                { label: t('recommend.similar.form.rankItemScope', { defaultValue: '作用邊界' }), body: t('recommend.similar.form.rankBodyScope2', { defaultValue: '只決定插入候補內誰先占坑，不改變坑位數量與頻控；各路分數不跨來源混排。' }), tone: 'neutral' },
-              ]} />
           </ConfigPanel>
         </div>
       </AlgorithmSection>}

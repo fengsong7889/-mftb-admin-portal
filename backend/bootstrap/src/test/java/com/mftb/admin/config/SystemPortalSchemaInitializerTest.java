@@ -342,7 +342,7 @@ class SystemPortalSchemaInitializerTest {
 
         Map<String, String> authoritative = Map.ofEntries(
                 Map.entry("ads", "廣告推薦系統"),
-                Map.entry("merchant", "商戶運營系統"),
+                Map.entry("merchant", "商家中台系統"),
                 Map.entry("seller", "店鋪經營系統"),
                 Map.entry("search", "搜索運營系統"),
                 Map.entry("finance", "財務結算系統"),

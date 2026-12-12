@@ -437,7 +437,7 @@ public class SystemPortalSchemaInitializer implements CommandLineRunner {
         Object[][] rows = {
                 {SystemCode.ADS.code(), "廣告推薦系統", "Advertising & Recommendations",
                         "廣告投放、商家推廣與團購活動，助力業務增長", "AimOutlined", 10},
-                {SystemCode.MERCHANT.code(), "商戶運營系統", "Merchant Operations",
+                {SystemCode.MERCHANT.code(), "商家中台系統", "Merchant Middle Platform",
                         "統一管理商戶集團、門店資料與地圖規劃", "ShopOutlined", 20},
                 {SystemCode.SELLER.code(), "店鋪經營系統", "Store Operations",
                         "門店經營、訂單處理與營業數據，一站式商家自運空間", "ShopOutlined", 25},
@@ -495,7 +495,7 @@ public class SystemPortalSchemaInitializer implements CommandLineRunner {
      */
     private void backfillTopLevelMenuSystem() {
         updateMenuSystem(SystemCode.PORTAL.code(),    List.of("home"));
-        updateMenuSystem(SystemCode.MERCHANT.code(),  List.of("merchant-group-list", "store-list"));
+        updateMenuSystem(SystemCode.MERCHANT.code(),  List.of("merchant-group-root", "store-list"));
         updateMenuSystem(SystemCode.SELLER.code(),    List.of("promotion-sales-config", "promotion-report-group"));
         updateMenuSystem(SystemCode.ADS.code(),       List.of("merchant_promotion", "group-purchase"));
         updateMenuSystem(SystemCode.SEARCH.code(),    List.of("search-config-new", "search-guide", "search-library",
@@ -521,7 +521,7 @@ public class SystemPortalSchemaInitializer implements CommandLineRunner {
         updateMenuSystem(SystemCode.CPM.code(),       List.of("cpm-my", "cpm-holiday", "cpm-report", "cpm-team", "cpm-template", "cpm-rule"));
         // 菜单配置是治理面菜单，归 iam 而非 platform
         updateMenuSystem(SystemCode.IAM.code(),       List.of("authorization-center", "role-management",
-                "function-permission", "data-permission", "system-authorization", "menu-config"));
+                "function-permission", "data-permission", "system-authorization", "menu-config", "merchant-role-list"));
         updateMenuSystem(SystemCode.PLATFORM.code(),  List.of("rule-config", "rule-center", "version-history",
                 "notification-config"));
         updateMenuSystem(SystemCode.TRANSLATION.code(), List.of("translation-manage", "i18n-language",

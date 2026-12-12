@@ -48,7 +48,7 @@ const PORTAL_SYSTEM_CATALOG: readonly PortalSystem[] = [
     description: '廣告銷售、商家推廣、推廣通、團購秒殺', icon: 'AimOutlined',
   },
   {
-    code: 'merchant', name: '商戶運營系統', nameEn: 'Merchant Ops',
+    code: 'merchant', name: '商家中台系統', nameEn: 'Merchant Middle Platform',
     description: '商戶集團、門店、門店數據、地圖規劃', icon: 'ShopOutlined',
   },
   {

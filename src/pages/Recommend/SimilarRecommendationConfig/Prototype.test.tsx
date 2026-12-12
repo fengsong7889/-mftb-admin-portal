@@ -216,10 +216,12 @@ describe('瀑布流场景绑定', () => {
     // 2026-11-25 非必填改造：先開啟「啟用交互式推薦」开关，算法下拉才可選。
     fireEvent.click(screen.getByRole('switch', { name: '啟用交互式推薦' }))
     await choose('交互式推薦算法', '漢堡相似算法（SFJH0001）')
+    // 候选范围锁定仅投流后，必须选定允许集合才能保存（blocked 同时禁用保存与试算）。
+    await choose('允許的投流算法', '投流A（SFTL0001）')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存綁定' })) })
     await waitFor(() => expect(api.putBinding).toHaveBeenCalledWith(9, expect.objectContaining({
-      // 绑定简化（2026-11-25）：客户端只传算法实例，最新已发布版本由服务端解析
-      sceneCode: 1, algorithmId: 31, enabled: 1, candidateScope: 1, expectedVersion: null, trafficAlgorithmIds: [],
+      // 绑定简化（2026-11-25）：客户端只传算法实例，最新已发布版本由服务端解析；候选范围已锁定为仅投流商家（2）。
+      sceneCode: 1, algorithmId: 31, enabled: 1, candidateScope: 2, expectedVersion: null, trafficAlgorithmIds: [51],
     })))
   })
   it('仅投流候选未选允许集合时阻止保存，试算标注付费口径', async () => {
@@ -230,11 +232,14 @@ describe('瀑布流场景绑定', () => {
     render(<ConfigProvider theme={{ token: { motion: false } }}><WaterfallBinding {...props} /></ConfigProvider>)
     fireEvent.click(screen.getByRole('switch', { name: '啟用交互式推薦' }))
     await choose('交互式推薦算法', '漢堡相似算法（SFJH0001）')
-    await waitFor(() => expect(screen.getByRole('button', { name: '相似推薦試算' })).not.toBeDisabled())
-    await choose('候選範圍', '僅有效投流商家（有效曝光扣量）')
+    // 候选范围锁定为仅投流商家：控件不可改，未选允许集合时保存与试算均被阻止。
+    expect(screen.getByRole('combobox', { name: '候選範圍' })).toBeDisabled()
+    expect(screen.getByText('僅有效投流商家（有效曝光扣量）')).toBeInTheDocument()
     expect(screen.getByText('僅投流候選必須至少選擇一個允許的投流算法。')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '保存綁定' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '相似推薦試算' })).toBeDisabled()
     await choose('允許的投流算法', '投流A（SFTL0001）')
+    await waitFor(() => expect(screen.getByRole('button', { name: '相似推薦試算' })).not.toBeDisabled())
     fireEvent.click(screen.getByRole('button', { name: '相似推薦試算' }))
     enterAndReturn()
     expect(screen.getAllByText('廣告 · 上線後有效曝光扣量').length).toBeGreaterThan(0)
@@ -258,14 +263,16 @@ describe('插入优先级与频控分区（表单契约）', () => {
     return [...drop.querySelectorAll('.ant-select-item-option-content')].map(e => e.textContent ?? '')
   }
 
-  it('标签与相似计算内三级编号子标题齐备；频控/排序/插入样式已提升为独立模块，决胜词表与投流同源且剔除同轴死选项', () => {
+  it('标签模块只留两级编号子标题（相似度计算已移入来源模块）；频控/排序/插入样式为独立模块，排序在频控之前', () => {
     mount('/promotion-algorithm-add?type=17&tab=delivery')
-    // 与投流同构后，编号子标题只留在「標籤與相似計算」内部；其余分组上升为可折叠模块。
+    // 相似度算法改为两路相似来源共用项后已移入「推薦來源與門檻」，标签模块只剩数据口径与有效分门槛两级。
     expect([...document.querySelectorAll('.traffic-config__subtitle')].map(e => e.textContent))
-      .toEqual(['① 標籤數據口徑', '② 準入門檻', '③ 相似度計算'])
+      .toEqual(['① 標籤數據口徑', '② 標籤有效分門檻'])
     const sectionTitles = [...document.querySelectorAll('.algorithm-section__title')].map(e => e.textContent)
     expect(sectionTitles).toEqual(expect.arrayContaining(
-      ['基礎信息', '基礎與可用性', '召回範圍', '標籤與相似計算', '推薦來源與準入', '排序規則', '頻控', '插入樣式']))
+      ['基礎信息', '基礎與可用性', '召回範圍', '標籤與偏好門檻', '推薦來源與門檻', '排序規則', '頻控', '插入樣式']))
+    // 概览导航顺序必须与版面顺序一致：排序規則在頻控之前。
+    expect(sectionTitles.indexOf('排序規則')).toBeLessThan(sectionTitles.indexOf('頻控'))
   })
 
   it('预设态因子行整体隐藏且 hidden 落在外层裸 div，决胜词表与投流同源', async () => {

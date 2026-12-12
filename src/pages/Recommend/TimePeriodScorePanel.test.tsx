@@ -178,7 +178,7 @@ describe('主營時段分時段計分面板', () => {
 
   it('试算按当前时段给分，未配置时段明确提示不计分', () => {
     const panel = mount()
-    fireEvent.click(panel.getByRole('button', { name: '試算當前時段' }))
+    fireEvent.click(panel.getByRole('button', { name: '算法口徑與試算' }))
     const dialog = screen.getByRole('dialog')
     // 默认落在午餐：命中 60 分
     expect(within(dialog).getByLabelText('單項總得分')).toHaveTextContent('60 分')

@@ -150,7 +150,7 @@ describe('通用计分项：模块卡片与减免运费开关', () => {
     // 灰顯行保留原分值 20，但標籤改為已停用
     expect(fsPanel.getByText('報名分已停用').closest('.organic-score-row')).toHaveTextContent('+20 分')
     // 試算：門檻 30 元命中 15 分檔，報名分停發 → 總分 15
-    fireEvent.click(fsPanel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(fsPanel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     expect(within(screen.getByRole('dialog')).getByLabelText('單項總得分')).toHaveTextContent('15 分')
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { hidden: true, name: /[关關]\s*[闭閉]/ }))
     const savedFs = JSON.parse(api.update.mock.calls[0][1].freeShippingConfig)
@@ -164,7 +164,7 @@ describe('通用计分项：模块卡片与减免运费开关', () => {
     fireEvent.click(screen.getByRole('button', { hidden: true, name: /保\s*存/ }))
     expect(mbPanel.getByText('報名分已停用').closest('.organic-score-row')).toHaveTextContent('+10 分')
     // 試算：加碼 10 元命中 10 分檔，報名分停發 → 總分 10
-    fireEvent.click(mbPanel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(mbPanel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     expect(within(screen.getByRole('dialog')).getByLabelText('單項總得分')).toHaveTextContent('10 分')
     const savedMb = JSON.parse(api.update.mock.calls[1][1].memberBonusConfig)
     expect(savedMb.enrollmentEnabled).toBe(false)
@@ -408,7 +408,7 @@ describe('通用计分项：模块卡片与减免运费开关', () => {
     const panel = within(screen.getByLabelText('進店領券計分配置'))
     const couponGroup = rightAlignedGroup(panel.getByText('修改人：'))
     expect(couponGroup).toBeTruthy()
-    expect(within(couponGroup!).getByRole('button', { hidden: true, name: '試算與說明' })).toBeInTheDocument()
+    expect(within(couponGroup!).getByRole('button', { hidden: true, name: '算法口徑與試算' })).toBeInTheDocument()
     expect(within(couponGroup!).getByRole('button', { hidden: true, name: /編\s*輯/ })).toBeInTheDocument()
   }, 120000)
 })

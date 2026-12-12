@@ -137,6 +137,8 @@ import {
   DeleteOutlined, // 报废
   TagsOutlined, // 资产分类
   TagOutlined, // 资产标签
+  TrademarkOutlined, // 品牌庫（商家中台批次1）
+  CommentOutlined, // 商家意見（商家中台）
   ContactsOutlined, // 供应商管理
   CalendarOutlined, // 請假管理
   BarcodeOutlined, // 產品庫
@@ -437,7 +439,16 @@ interface SidebarProps {
 const keyToIcon: Record<string, ReactNode> = {
   'home': <HomeOutlined />,
   'merchant_group': <ShopOutlined />,
-  'merchant-group-list': <ShopOutlined />,
+  // 商家中台 · 商戶集團管理：父级目录 + 8 个子菜单（与后端 MENU_ICON_DEFAULTS 一致，同系统内不重名）
+  'merchant-group-root': <ApartmentOutlined />,
+  'merchant-settle-list': <SolutionOutlined />,
+  'merchant-unsettled-list': <ClockCircleOutlined />,
+  'merchant-feedback-list': <CommentOutlined />,
+  'merchant-group-list': <ClusterOutlined />,
+  'merchant-role-list': <TeamOutlined />,
+  'store-info-list': <DatabaseOutlined />,
+  'contract-list': <FileTextOutlined />,
+  'brand-list': <TrademarkOutlined />,
   'store-list': <ShopOutlined />,
     // 門店管理拆分（v47）：子菜單圖標與父級、兄弟均不重複
     'store-delivery': <CarOutlined />,

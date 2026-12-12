@@ -9,33 +9,70 @@
  * 交互形态对齐自然流量计分面板试算（小按钮+弹层、输入即时重算、只读态仍可用）；
  * 纯函数导出供单测，弹层只做演示计算，不写库、不替代后端重验。 */
 import { useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Alert, Button, ConfigProvider, Input, InputNumber, Modal, Radio, Select, Space, Switch, Tag } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { CalculatorOutlined, DeleteOutlined, PlusOutlined, QuestionCircleOutlined, LineChartOutlined, ShopOutlined, UserOutlined, ClockCircleOutlined, ReloadOutlined, DownOutlined, SafetyOutlined, CheckCircleOutlined } from '@ant-design/icons'
-import HelpPopover from '@/components/HelpPopover'
+import HelpPopover, { type HelpSection } from '@/components/HelpPopover'
 import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
 import { MEAL_PERIOD_FIXED_LAYER, MEAL_PERIOD_LAYER_OPTIONS, RANK_TIE_BREAK_OPTIONS, RANK_TIE_TO_FACTOR, TRAFFIC_FIELDS, rankField, trafficOptionKey, trafficUnitKey, type RankPrefix, type TrafficAlgorithmValues } from './config'
 import { computeCoverage, decayState, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, matchOf, evaluateRecallPool, buildAllPositiveRows, computeSimilarity, normalizeRank, randomTieScore, rankScore, tieBreakOrder, tagSetJaccard, computeExplorationQuotas, type RankNorms, type SimRow, type TagScore, type TrialMerchant, type RankInput, type Neighbor, type TieRaw, type ExplorationQuotaSourceId, type RecallCandidate } from './trialCalcMath'
 import { DocFormulaBlock, TrafficMath } from './TrafficMath'
+import { usePanelSlot, useDocTrialLabel } from '../AlgorithmForm/panelSlot'
 
-/** 试算触发按钮：只读态父 Form disabled 会连带禁用按钮，试算必须保留可用（对齐自然流量面板）。 */
-function TrialTrigger({ aria, onClick, label }: { aria: string; onClick: () => void; label?: string }) {
+/** 试算触发按钮：只读态父 Form disabled 会连带禁用按钮，试算必须保留可用（对齐自然流量面板）。
+ *  导出供全域相似策略新增试算复用：触发形态与弹窗高度口径不得各写一套。 */
+export function TrialTrigger({ aria, onClick, label }: { aria: string; onClick: () => void; label?: string }) {
   const { t } = useTranslation()
-  return (
+  const slot = usePanelSlot()
+  const button = (
     <Button type="link" size="small" disabled={false} aria-label={aria} icon={<CalculatorOutlined aria-hidden />} onClick={onClick}>
       {label ?? t('recommend.similar.trial.button', { defaultValue: '試算' })}
     </Button>
   )
+  // undefined=独立使用原地渲染；null=标题行插槽未就绪暂不渲染；节点就绪则 portal 到模块标题行（左对齐并排，不占正文一行）。
+  if (slot === undefined) return button
+  if (slot === null) return null
+  return createPortal(button, slot)
+}
+
+/** 纯说明单入口：本就无试算体的模块（不强行造右栏参数），复用同一按钮文案与弹层，仅展示公式与口径。 */
+export function DocOnlyTrial({ title, doc, sections }: { title: string; doc?: ReactNode; sections?: readonly HelpSection[] }) {
+  const [open, setOpen] = useState(false)
+  const label = useDocTrialLabel()
+  return (
+    <>
+      <TrialTrigger aria={`${label}：${title}`} label={label} onClick={() => setOpen(true)} />
+      <TrialModal open={open} onClose={() => setOpen(false)} title={`${title} · ${label}`} width="min(1160px, calc(100vw - 48px))" doc={doc} sections={sections}>
+        <></>
+      </TrialModal>
+    </>
+  )
 }
 
 /** 试算弹窗：默认高度与「公式与算例」弹层一致（min(72vh, 760px)），两个入口的弹窗等高；
- *  内容装不下时在弹窗内滚动，不再出现「弹窗很矮要反复上下滑」。数据量大的试算（相似度/点击后推荐）传更高值。 */
-function TrialModal({ open, onClose, title, width = 600, maxHeight = 'min(72vh, 760px)', centered = false, footer = null, children }: { open: boolean; onClose: () => void; title: string; width?: number | string; maxHeight?: number | string; centered?: boolean; footer?: ReactNode; children: ReactNode }) {
+ *  内容装不下时在弹窗内滚动，不再出现「弹窗很矮要反复上下滑」。数据量大的试算（相似度/点击后推荐）传更高值。
+ *  doc/sections：合并入口后，原「公式与算例」的补充内容并入本弹窗，渲染在双栏之下（全宽）。 */
+export function TrialModal({ open, onClose, title, width = 600, maxHeight = 'min(72vh, 760px)', centered = false, footer = null, children, doc, sections }: { open: boolean; onClose: () => void; title: string; width?: number | string; maxHeight?: number | string; centered?: boolean; footer?: ReactNode; children: ReactNode; doc?: ReactNode; sections?: readonly HelpSection[] }) {
+  const hasDoc = doc != null || (sections != null && sections.length > 0)
   return (
     <Modal open={open} onCancel={onClose} footer={footer} width={width} centered={centered} title={title}
       styles={{ body: { maxHeight, overflowY: 'auto' } }}>
       <ConfigProvider componentDisabled={false}>
-        <div className="traffic-trial">{children}</div>
+        <div className="traffic-trial">
+          {children}
+          {hasDoc && (
+            <div className="algorithm-formula-examples__body traffic-trial__doc">
+              {doc}
+              {sections?.map((section, index) => (
+                <section key={index} className={`algorithm-formula-examples__section algorithm-formula-examples__section--${section.tone ?? 'neutral'}`}>
+                  {section.label && <h4>{section.label}</h4>}
+                  {typeof section.body === 'string' ? <p>{section.body}</p> : section.body}
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
       </ConfigProvider>
     </Modal>
   )
@@ -43,7 +80,7 @@ function TrialModal({ open, onClose, title, width = 600, maxHeight = 'min(72vh, 
 
 const newRandomSeed = () => Math.floor(Math.random() * 0xffffffff)
 
-function Num({ label, value, onChange, min, max, step, unit, labelHelp }: {
+export function Num({ label, value, onChange, min, max, step, unit, labelHelp }: {
   label: string; value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; unit?: string; labelHelp?: ReactNode
 }) {
   return (
@@ -68,8 +105,9 @@ function TagHeatEvidence({ name, rows }: { name: string; rows: SimRow[] }) {
 }
 
 /** 覆盖率试算：输入用户达标标签总数与商家覆盖数，即时看覆盖率与门槛判定。 */
-export function CoverageTrial({ values }: { values: Partial<TrafficAlgorithmValues> }) {
+export function CoverageTrial({ values, doc, sections }: { values: Partial<TrafficAlgorithmValues>; doc?: ReactNode; sections?: readonly HelpSection[] }) {
   const { t } = useTranslation()
+  const label = useDocTrialLabel()
   const [open, setOpen] = useState(false)
   const [total, setTotal] = useState(5)
   const [covered, setCovered] = useState(2)
@@ -80,8 +118,8 @@ export function CoverageTrial({ values }: { values: Partial<TrafficAlgorithmValu
   const pass = valid && covered > 0 && (threshold === 0 || cov >= threshold)
   return (
     <>
-      <TrialTrigger aria="覆盖率试算" onClick={() => setOpen(true)} />
-      <TrialModal open={open} onClose={() => setOpen(false)} title="覆盖率试算" width="min(1160px, calc(100vw - 48px))">
+      <TrialTrigger aria="覆盖率试算" label={label} onClick={() => setOpen(true)} />
+      <TrialModal open={open} onClose={() => setOpen(false)} title="覆盖率试算" width="min(1160px, calc(100vw - 48px))" doc={doc} sections={sections}>
         <div className="traffic-trial__grid">
           <div className="traffic-trial__col">
             <div className="traffic-trial__module">
@@ -312,8 +350,9 @@ const DEMO_MAX_DISTANCE = 5
 
 /** 统一探索配额试算：三类来源同以本广告总坑位 L 为分母，合计受共享上限与固定优先级约束。
  * triggerAria 供同一组件被多个面板复用时区分入口；可见文本统一用默认「試算」。 */
-export function ExplorationQuotaTrial({ values, triggerAria = '探索配额试算' }: { values: Partial<TrafficAlgorithmValues>; triggerAria?: string }) {
+export function ExplorationQuotaTrial({ values, triggerAria = '探索配额试算', doc, sections }: { values: Partial<TrafficAlgorithmValues>; triggerAria?: string; doc?: ReactNode; sections?: readonly HelpSection[] }) {
   const [open, setOpen] = useState(false)
+  const label = useDocTrialLabel()
   const initial = (): { totalSlots: number; capPercent: number; collaborative: QuotaSourceLocal; quasiEmpty: QuotaSourceLocal; merchantColdStart: QuotaSourceLocal } => ({
     totalSlots: 10,
     capPercent: values.explorationCapPercent ?? 30,
@@ -351,8 +390,8 @@ export function ExplorationQuotaTrial({ values, triggerAria = '探索配额试�
   }
   return (
     <>
-      <TrialTrigger aria={triggerAria} onClick={() => { setLocal(initial()); setOpen(true) }} />
-      <TrialModal open={open} onClose={() => setOpen(false)} title="探索预留共享配额试算" width="min(1160px, calc(100vw - 48px))">
+      <TrialTrigger aria={triggerAria} label={label} onClick={() => { setLocal(initial()); setOpen(true) }} />
+      <TrialModal open={open} onClose={() => setOpen(false)} title="探索预留共享配额试算" width="min(1160px, calc(100vw - 48px))" doc={doc} sections={sections}>
         <div className="traffic-trial__grid">
           <div className="traffic-trial__col">
             <div className="traffic-trial__module">
@@ -410,8 +449,9 @@ type QuotaSourceLocal = { enabled: boolean; mode: 'fill' | 'ratio' | 'fixed'; ra
 
 /** 相似度试算·推荐推演：四模块双栏——①标签准入 ②相似度计算 ③同分决胜 ④最终结果排序。
  * 门槛/算法/策略/决胜均读当前配置；落选商家给原因；输入即时重算；大面板尽量一屏看全。 */
-export function SimilarityTrial({ values, triggerAria = '相似度试算' }: { values: Partial<TrafficAlgorithmValues>; triggerAria?: string }) {
+export function SimilarityTrial({ values, triggerAria = '相似度试算', doc, sections }: { values: Partial<TrafficAlgorithmValues>; triggerAria?: string; doc?: ReactNode; sections?: readonly HelpSection[] }) {
   const { t } = useTranslation()
+  const label = useDocTrialLabel()
   const [open, setOpen] = useState(false)
   const [user, setUser] = useState<TagScore[]>(DEMO_USER)
   const [merchants, setMerchants] = useState<MerchantDemo[]>(DEMO_MERCHANTS)
@@ -422,7 +462,7 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算' }: { v
     'similarityMetric' | 'userPreferenceMinScore' | 'merchantPreferenceMinScore' | 'coverageFilterEnabled' | 'matchThreshold'>>>({})
   const handleClose = () => { setOpen(false); setLocalParams({}) }
   // 弹层关闭时不重算：父表单每次键入都会重渲染本组件，CF/全量匹配只在打开时计算。
-  if (!open) return <TrialTrigger aria={triggerAria} onClick={() => { setLocalParams({}); setOpen(true) }} />
+  if (!open) return <TrialTrigger aria={triggerAria} label={label} onClick={() => { setLocalParams({}); setOpen(true) }} />
   const metric = localParams.similarityMetric ?? values.similarityMetric ?? 'cosine'
   const metricLabel = t(trafficOptionKey('similarityMetric', metric), { defaultValue: TRAFFIC_FIELDS.similarityMetric.options?.find(o => o.value === metric)?.label })
   const uMin = localParams.userPreferenceMinScore ?? values.userPreferenceMinScore ?? 10
@@ -498,7 +538,7 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算' }: { v
     setMerchants(ms => ms.map((m, j) => (j === mi ? { ...m, tags: m.tags.map((t, k) => (k === ti ? { ...t, [key]: v } : t)) } : m)))
   return (
     <>
-      <TrialModal open={open} onClose={handleClose} title="兴趣匹配试算 · 标签与商家" width="min(1160px, calc(100vw - 48px))" maxHeight="calc(100vh - 140px)">
+      <TrialModal open={open} onClose={handleClose} title="兴趣匹配试算 · 标签与商家" width="min(1160px, calc(100vw - 48px))" maxHeight="calc(100vh - 140px)" doc={doc} sections={sections}>
         <Alert type="info" showIcon message="局部试算：当前用户 → 候选商家" description="直接匹配优先；协同按所选补充方式参与（不足时补充／按比例预留）；无用户标签走冷启动。全部输出只选已购本广告商家。" />
         <div className="traffic-trial__fields" role="group" aria-label={t('recommend.trafficCfg.trial.localGroup', { defaultValue: '試算參數調整' })}>
           <label className="traffic-trial__field"><span>{t('recommend.trafficCfg.trial.localMetric', { defaultValue: '試算相似度算法' })}</span>
@@ -699,7 +739,8 @@ function CollaborativeEvidence({ cf, user, minimum, merchants }: { cf: ReturnTyp
 }
 
 /** 点击后推荐：来源内排序、业务可选来源顺序，实际选取最多两家付费商家。 */
-export function ClickRecTrial({ values }: { values: Partial<TrafficAlgorithmValues> }) {
+export function ClickRecTrial({ values, doc, sections }: { values: Partial<TrafficAlgorithmValues>; doc?: ReactNode; sections?: readonly HelpSection[] }) {
+  const label = useDocTrialLabel()
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const metric = values.similarityMetric ?? 'cosine'
@@ -708,7 +749,7 @@ export function ClickRecTrial({ values }: { values: Partial<TrafficAlgorithmValu
   const modes = values.similarRecModes ?? ['merchantSimilar']
   const [availableSlots, setAvailableSlots] = useState(2)
   const [randomSeed, setRandomSeed] = useState(newRandomSeed)
-  if (!open) return <TrialTrigger aria="点击后推荐试算" onClick={() => setOpen(true)} />
+  if (!open) return <TrialTrigger aria="点击后推荐试算" label={label} onClick={() => setOpen(true)} />
   const anchor = DEMO_MERCHANTS[0]
   const prefix = values.similarRankMode === 'independent' ? 'similarRank' : 'rank'
   const { layers, selected, cf, limit, shortfall, rejected } = evaluateClickTrial({
@@ -725,7 +766,7 @@ export function ClickRecTrial({ values }: { values: Partial<TrafficAlgorithmValu
   const sourceLabel: Record<string, string> = { merchantSimilar: '商家相似', userSimilar: '用户协同', sameCategory: '同类目' }
   return (
     <>
-      <TrialModal open={open} onClose={() => setOpen(false)} title="点击后推荐试算 · 分层来源" width="min(1160px, calc(100vw - 48px))" maxHeight="calc(100vh - 140px)">
+      <TrialModal open={open} onClose={() => setOpen(false)} title="点击后推荐试算 · 分层来源" width="min(1160px, calc(100vw - 48px))" maxHeight="calc(100vh - 140px)" doc={doc} sections={sections}>
         <Alert type="info" showIcon message="局部试算：被点击商家 → 付费推荐名单" description="读取业务为第 1/2 位选择的优先来源，按位取人、不足回补其余已启用来源。候选需已购本广告，排除被点击商家、按商家 ID 去重。仅模拟选取，不执行真实瀑布流插入、曝光或扣量。" />
         <div className="traffic-trial__fields">
           <Num label="示例点击后可用投流坑位" value={availableSlots} onChange={setAvailableSlots} min={0} max={5} unit="个" />
@@ -821,7 +862,8 @@ const RANK_TIE_DESC: Record<string, string> = {
 }
 
 /** 准空弱相关试算：公式仅在此展示（配置界面不摆公式）；标签名 Jaccard 不计分＋独立同分决胜。 */
-export function QuasiEmptyTrial({ values }: { values: Partial<TrafficAlgorithmValues> }) {
+export function QuasiEmptyTrial({ values, doc, sections }: { values: Partial<TrafficAlgorithmValues>; doc?: ReactNode; sections?: readonly HelpSection[] }) {
+  const label = useDocTrialLabel()
   const [open, setOpen] = useState(false)
   const [userTags, setUserTags] = useState('汉堡,薯条')
   const [aTags, setATags] = useState('汉堡,薯条,可乐')
@@ -861,8 +903,8 @@ export function QuasiEmptyTrial({ values }: { values: Partial<TrafficAlgorithmVa
   )
   return (
     <>
-      <TrialTrigger aria="准空弱相关试算" onClick={() => setOpen(true)} />
-      <TrialModal open={open} onClose={() => setOpen(false)} title="准空弱相关试算" width="min(1160px, calc(100vw - 48px))">
+      <TrialTrigger aria="准空弱相关试算" label={label} onClick={() => setOpen(true)} />
+      <TrialModal open={open} onClose={() => setOpen(false)} title="准空弱相关试算" width="min(1160px, calc(100vw - 48px))" doc={doc} sections={sections}>
         <div className="traffic-trial__grid">
           <div className="traffic-trial__col">
             <div className="traffic-trial__module">
@@ -919,7 +961,8 @@ export function QuasiEmptyTrial({ values }: { values: Partial<TrafficAlgorithmVa
 }
 
 /** 坑位排序试算：只展示当前主排序策略与同分决胜实际使用的参数和公式。 */
-export function RankTrial({ values, prefix }: { values: Partial<TrafficAlgorithmValues>; prefix: RankPrefix }) {
+export function RankTrial({ values, prefix, doc, sections }: { values: Partial<TrafficAlgorithmValues>; prefix: RankPrefix; doc?: ReactNode; sections?: readonly HelpSection[] }) {
+  const label = useDocTrialLabel()
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [a, setA] = useState<RankRaw>(DEMO_A)
@@ -1042,8 +1085,8 @@ export function RankTrial({ values, prefix }: { values: Partial<TrafficAlgorithm
   )
   return (
     <>
-      <TrialTrigger aria={`${name}试算`} onClick={() => setOpen(true)} />
-      <TrialModal open={open} onClose={() => setOpen(false)} title={`${name}试算`} width="min(1160px, calc(100vw - 48px))">
+      <TrialTrigger aria={`${name}试算`} label={label} onClick={() => setOpen(true)} />
+      <TrialModal open={open} onClose={() => setOpen(false)} title={`${name}试算`} width="min(1160px, calc(100vw - 48px))" doc={doc} sections={sections}>
         <div className="traffic-trial__grid">
           <div className="traffic-trial__col">
             <div className="traffic-trial__module">
@@ -1197,7 +1240,8 @@ function parseNames(text: string): string[] {
 }
 
 /** 偏好门槛试算：两侧独立门槛 → 达标集合、交集、覆盖率与准入判定；可模拟售罄或下架商品标签截断。 */
-export function ThresholdTrial({ values }: { values: Partial<TrafficAlgorithmValues> }) {
+export function ThresholdTrial({ values, doc, sections }: { values: Partial<TrafficAlgorithmValues>; doc?: ReactNode; sections?: readonly HelpSection[] }) {
+  const label = useDocTrialLabel()
   const [open, setOpen] = useState(false)
   const [userTags, setUserTags] = useState<TagScore[]>([{ label: '汉堡', score: 100 }, { label: '沙拉', score: 12 }, { label: '薯条', score: 8 }])
   const [merchantTags, setMerchantTags] = useState<TagScore[]>([{ label: '汉堡', score: 120 }, { label: '沙拉', score: 30 }, { label: '甜品', score: 20 }])
@@ -1220,8 +1264,8 @@ export function ThresholdTrial({ values }: { values: Partial<TrafficAlgorithmVal
     setUnavailable(prev => (available ? prev.filter(name => name !== id) : [...new Set([...prev, id])]))
   return (
     <>
-      <TrialTrigger aria="偏好门槛试算" onClick={() => setOpen(true)} />
-      <TrialModal open={open} onClose={() => setOpen(false)} title="偏好门槛与达标集合试算" width="min(1160px, calc(100vw - 48px))">
+      <TrialTrigger aria="偏好门槛试算" label={label} onClick={() => setOpen(true)} />
+      <TrialModal open={open} onClose={() => setOpen(false)} title="偏好门槛与达标集合试算" width="min(1160px, calc(100vw - 48px))" doc={doc} sections={sections}>
         <div className="traffic-trial__grid">
           <div className="traffic-trial__col">
             <div className="traffic-trial__module">
@@ -1314,7 +1358,8 @@ const RECALL_PRESETS: RecallCandidate[] = [
 ]
 
 /** 召回候选池试算：逐道过约束链并给出丢弃原因；含商家资格与售罄或下架商品标签截断两个场景。 */
-export function RecallPoolTrial({ values }: { values: Partial<TrafficAlgorithmValues> }) {
+export function RecallPoolTrial({ values, doc, sections }: { values: Partial<TrafficAlgorithmValues>; doc?: ReactNode; sections?: readonly HelpSection[] }) {
+  const label = useDocTrialLabel()
   const [open, setOpen] = useState(false)
   const [currentPeriod, setCurrentPeriod] = useState('午餐')
   const [regionScope, setRegionScope] = useState(values.coldStartRegionScope ?? 'delivery')
@@ -1332,8 +1377,8 @@ export function RecallPoolTrial({ values }: { values: Partial<TrafficAlgorithmVa
   const layerLabel = (layer: string | null) => (layer === 'current' ? '当前时段' : layer === 'secondary' ? '辅营时段' : layer === 'adjacent' ? '相邻时段' : layer === 'rest' ? '全时段' : '不分层')
   return (
     <>
-      <TrialTrigger aria="召回候选池试算" onClick={() => setOpen(true)} />
-      <TrialModal open={open} onClose={() => setOpen(false)} title="召回候选池约束链试算" width="min(1160px, calc(100vw - 48px))">
+      <TrialTrigger aria="召回候选池试算" label={label} onClick={() => setOpen(true)} />
+      <TrialModal open={open} onClose={() => setOpen(false)} title="召回候选池约束链试算" width="min(1160px, calc(100vw - 48px))" doc={doc} sections={sections}>
         <div className="traffic-trial__grid">
           <div className="traffic-trial__col">
             <div className="traffic-trial__module">
@@ -1418,7 +1463,8 @@ export function RecallPoolTrial({ values }: { values: Partial<TrafficAlgorithmVa
 }
 
 /** 标签截断豁免试算：对比关闭/开启时的相似度输入向量，直观列出「开启多纳入」与「关闭舍弃」的标签。 */
-export function TruncationTrial({ values }: { values: Partial<TrafficAlgorithmValues> }) {
+export function TruncationTrial({ values, doc, sections }: { values: Partial<TrafficAlgorithmValues>; doc?: ReactNode; sections?: readonly HelpSection[] }) {
+  const label = useDocTrialLabel()
   const [open, setOpen] = useState(false)
   const [userTags, setUserTags] = useState<TagScore[]>([{ label: '汉堡', score: 100 }, { label: '沙拉', score: 12 }, { label: '薯条', score: 8 }])
   const [merchantTags, setMerchantTags] = useState<TagScore[]>([{ label: '汉堡', score: 120 }, { label: '沙拉', score: 30 }, { label: '甜品', score: 20 }])
@@ -1440,8 +1486,8 @@ export function TruncationTrial({ values }: { values: Partial<TrafficAlgorithmVa
   const patchMerchant = (index: number, patch: Partial<TagScore>) => setMerchantTags(prev => prev.map((tag, i) => (i === index ? { ...tag, ...patch } : tag)))
   return (
     <>
-      <TrialTrigger aria="标签截断豁免试算" onClick={() => setOpen(true)} />
-      <TrialModal open={open} onClose={() => setOpen(false)} title="标签截断豁免试算" width="min(1160px, calc(100vw - 48px))">
+      <TrialTrigger aria="标签截断豁免试算" label={label} onClick={() => setOpen(true)} />
+      <TrialModal open={open} onClose={() => setOpen(false)} title="标签截断豁免试算" width="min(1160px, calc(100vw - 48px))" doc={doc} sections={sections}>
         <div className="traffic-trial__grid">
           <div className="traffic-trial__col">
             <div className="traffic-trial__module">

@@ -166,6 +166,9 @@ import {
   GoldOutlined,
   ProfileOutlined,
   FundOutlined,
+  // 商家中台 · 商戶集團管理（与后端 MENU_ICON_DEFAULTS / sys_menu.icon 同名，缺一处菜单图标就为空）
+  TrademarkOutlined,
+  CommentOutlined,
 } from '@ant-design/icons'
 
 /** 菜单可用图标注册表：图标名称 → 组件（数据库 icon 字段存储名称字符串） */
@@ -326,6 +329,9 @@ const ICON_COMPONENTS: Record<string, ComponentType> = {
   'ShoppingCartOutlined': ShoppingCartOutlined,
   'FileDoneOutlined': FileDoneOutlined,
   'HistoryOutlined': HistoryOutlined,
+  // 商家中台 · 商戶集團管理
+  'TrademarkOutlined': TrademarkOutlined,
+  'CommentOutlined': CommentOutlined,
 }
 
 /** 全部可用图标名称（用于图标选择器） */

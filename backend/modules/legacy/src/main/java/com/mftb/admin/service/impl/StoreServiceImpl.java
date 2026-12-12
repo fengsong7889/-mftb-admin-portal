@@ -28,6 +28,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -57,6 +58,17 @@ public class StoreServiceImpl implements StoreService {
 
     /** 时段码值：1=早餐 2=午餐 3=下午茶 4=晚餐 5=宵夜 */
     private static final Set<Integer> PERIOD_CODES = Set.of(1, 2, 3, 4, 5);
+
+    /** 门店分组白名单（平台运营分组 A~F；商家中台批次1） */
+    private static final Set<String> STORE_GROUPS = Set.of("A", "B", "C", "D", "E", "F");
+
+    /** 门店币种白名单：MOP=澳門幣 / HKD=港幣 / CNY=人民幣 */
+    private static final Set<String> CURRENCIES = Set.of("MOP", "HKD", "CNY");
+
+    private static final BigDecimal LNG_MIN = new BigDecimal("-180");
+    private static final BigDecimal LNG_MAX = new BigDecimal("180");
+    private static final BigDecimal LAT_MIN = new BigDecimal("-90");
+    private static final BigDecimal LAT_MAX = new BigDecimal("90");
 
     private final BizStoreMapper storeMapper;
     private final BizMerchantGroupMapper groupMapper;
@@ -213,6 +225,7 @@ public class StoreServiceImpl implements StoreService {
             store.setRegion(request.getRegion());
             store.setCategory(normalizeCategory(request.getCategory()));
             store.setAddress(request.getAddress());
+            applyExtFields(store, request);
             store.setUpdatedBy(operatorResolver.currentOperatorName());
             store.setDeleted(0);
             try {
@@ -248,10 +261,58 @@ public class StoreServiceImpl implements StoreService {
         store.setRegion(request.getRegion());
         store.setCategory(normalizeCategory(request.getCategory()));
         store.setAddress(request.getAddress());
+        applyExtFields(store, request);
         store.setUpdatedBy(operatorResolver.currentOperatorName());
         storeMapper.updateById(store);
         BizMerchantGroup group = groupMapper.selectById(request.getGroupId());
         return StoreVO.from(store, group.getGroupCode(), group.getGroupName());
+    }
+
+    /**
+     * 商家中台扩展字段（门店分组/币种/老闆電話/經緯度/证照編號）：校验 + 归一化后写入实体。
+     * <p>分组与币种走白名单、經緯度走区间校验，非法值一律 422，不静默丢弃前端传值。
+     */
+    private void applyExtFields(BizStore store, StoreRequest request) {
+        String group = normalizeUpper(request.getStoreGroup());
+        if (group != null && !STORE_GROUPS.contains(group)) {
+            throw new BusinessException(422, "非法的門店分組: " + request.getStoreGroup());
+        }
+        String currency = normalizeUpper(request.getCurrency());
+        if (currency != null && !CURRENCIES.contains(currency)) {
+            throw new BusinessException(422, "非法的門店貨幣: " + request.getCurrency());
+        }
+        BigDecimal longitude = request.getLongitude();
+        if (longitude != null && (longitude.compareTo(LNG_MIN) < 0 || longitude.compareTo(LNG_MAX) > 0)) {
+            throw new BusinessException(422, "經度需在 -180 ~ 180 之間");
+        }
+        BigDecimal latitude = request.getLatitude();
+        if (latitude != null && (latitude.compareTo(LAT_MIN) < 0 || latitude.compareTo(LAT_MAX) > 0)) {
+            throw new BusinessException(422, "緯度需在 -90 ~ 90 之間");
+        }
+        store.setStoreGroup(group);
+        store.setCurrency(currency);
+        store.setBossPhone(trimToNull(request.getBossPhone()));
+        store.setLongitude(longitude);
+        store.setLatitude(latitude);
+        store.setHygieneNo(trimToNull(request.getHygieneNo()));
+        store.setRegCertNo(trimToNull(request.getRegCertNo()));
+        store.setTaxpayerNo(trimToNull(request.getTaxpayerNo()));
+    }
+
+    /** 去空白后转大写；空串归一为 null（分组/币种为可空字段）。 */
+    private static String normalizeUpper(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        return value.trim().toUpperCase();
+    }
+
+    /** 去空白；空串归一为 null。 */
+    private static String trimToNull(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        return value.trim();
     }
 
     /** 业务频道解析：逗号分隔去重；空值返回空集合。 */

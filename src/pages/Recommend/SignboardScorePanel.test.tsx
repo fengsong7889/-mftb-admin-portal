@@ -99,7 +99,7 @@ describe('金字招牌計分面板', () => {
 
   it('试算按勾选逐个累加，全部取消后为 0 分并说明未命中', () => {
     const panel = mount()
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     const dialog = within(screen.getByRole('dialog'))
     expect(dialog.getByLabelText('單項總得分')).toHaveTextContent('18 分')
     // 取消勾选「收藏」→ 只剩熱門 10 分
@@ -149,7 +149,7 @@ describe('金字招牌計分面板', () => {
     </ConfigProvider>)
     const panel = within(screen.getByLabelText('金字招牌(廣告)計分配置'))
     expect(panel.queryByRole('button', { hidden: true, name: /[编編]\s*[辑輯]/ })).not.toBeInTheDocument()
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     expect(within(screen.getByRole('dialog')).getByLabelText('單項總得分')).toHaveTextContent('18 分')
   })
 })

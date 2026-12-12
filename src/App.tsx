@@ -109,10 +109,24 @@ const MerchantScoreInsight = lazy(() => import('@/pages/TrafficSandbox/MerchantS
 const MerchantPromotionDiagnose = lazy(() => import('@/pages/TrafficSandbox/MerchantPromotionDiagnose'))
 const PromotionOrderManageStandalone = lazy(() => import('@/pages/PromotionOrderManageStandalone'))
 const OrderDetail = lazy(() => import('@/pages/OrderDetail'))
-// 商戶集團管理
+// 商戶集團管理（商家中台系统 · 批次1）
 const GroupList = lazy(() => import('@/pages/MerchantGroup/GroupList'))
+const GroupFormPage = lazy(() => import('@/pages/MerchantGroup/GroupFormPage'))
 const StoreList = lazy(() => import('@/pages/MerchantGroup/StoreList'))
 const StoreDataConfig = lazy(() => import('@/pages/MerchantGroup/StoreDataConfig'))
+const MerchantSettleList = lazy(() => import('@/pages/MerchantGroup/MerchantSettleList'))
+const UnsettledMerchantList = lazy(() => import('@/pages/MerchantGroup/UnsettledMerchantList'))
+const MerchantFeedbackList = lazy(() => import('@/pages/MerchantGroup/MerchantFeedbackList'))
+const MerchantFeedbackDetail = lazy(() => import('@/pages/MerchantGroup/MerchantFeedbackDetail'))
+const GroupRoleList = lazy(() => import('@/pages/MerchantGroup/GroupRoleList'))
+const GroupRoleFormPage = lazy(() => import('@/pages/MerchantGroup/GroupRoleFormPage'))
+const StoreInfoList = lazy(() => import('@/pages/MerchantGroup/StoreInfoList'))
+const StoreFormPage = lazy(() => import('@/pages/MerchantGroup/StoreFormPage'))
+const BrandList = lazy(() => import('@/pages/MerchantGroup/BrandList'))
+const BrandFormPage = lazy(() => import('@/pages/MerchantGroup/BrandFormPage'))
+const ContractList = lazy(() => import('@/pages/MerchantGroup/ContractList'))
+const ContractDetail = lazy(() => import('@/pages/MerchantGroup/ContractDetail'))
+const ContractFormPage = lazy(() => import('@/pages/MerchantGroup/ContractFormPage'))
 // 赠送管理
 const GiftDetail = lazy(() => import('@/pages/GiftManage/GiftDetail'))
 const GiftAdd = lazy(() => import('@/pages/GiftManage/GiftAdd'))
@@ -498,12 +512,26 @@ function AuthenticatedLayout() {
               <Route path="/function-permission" element={<Navigate to="/authorization-center" replace />} />
               <Route path="/system-authorization" element={<Navigate to="/authorization-center" replace />} />
               <Route path="/data-permission" element={<DataPermission />} />
-              {/* 商戶集團管理 */}
+              {/* 商戶集團管理（商家中台系统 · 批次1） */}
               <Route path="/merchant-group-list" element={<GroupList />} />
+              <Route path="/merchant-group-form" element={<GroupFormPage />} />
+              <Route path="/merchant-settle-list" element={<MerchantSettleList />} />
+              <Route path="/merchant-unsettled-list" element={<UnsettledMerchantList />} />
+              <Route path="/merchant-feedback-list" element={<MerchantFeedbackList />} />
+              <Route path="/merchant-feedback-detail" element={<MerchantFeedbackDetail />} />
+              <Route path="/merchant-role-list" element={<GroupRoleList />} />
+              <Route path="/merchant-role-form" element={<GroupRoleFormPage />} />
               <Route path="/store-list" element={<StoreList />} />
                             <Route path="/store-delivery" element={<StoreList bizType="delivery" />} />
                             <Route path="/store-groupbuy" element={<StoreList bizType="groupBuy" />} />
               <Route path="/store-data-config" element={<StoreDataConfig />} />
+              <Route path="/store-info-list" element={<StoreInfoList />} />
+              <Route path="/store-form" element={<StoreFormPage />} />
+              <Route path="/brand-list" element={<BrandList />} />
+              <Route path="/brand-form" element={<BrandFormPage />} />
+              <Route path="/contract-list" element={<ContractList />} />
+              <Route path="/contract-detail" element={<ContractDetail />} />
+              <Route path="/contract-form" element={<ContractFormPage />} />
               {/* 商家推广工具 */}
               <Route path="/promotion-dashboard" element={<PromotionDashboard />} />
               <Route path="/promotion-algorithm" element={<PromotionAlgorithm />} />

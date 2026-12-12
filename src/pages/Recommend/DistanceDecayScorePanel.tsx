@@ -9,7 +9,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Alert, Button, ConfigProvider, Input, InputNumber, Modal, Radio, Select, Space, Tag, Tooltip, message } from 'antd'
 import {
   EditOutlined, SaveOutlined, PlusOutlined, DeleteOutlined,
-  QuestionCircleOutlined, FieldTimeOutlined, CalculatorOutlined, LockOutlined,
+  QuestionCircleOutlined, FieldTimeOutlined, LockOutlined,
 } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import AlgorithmSection from './AlgorithmForm/AlgorithmSection'
@@ -241,59 +241,75 @@ export default function DistanceDecayScorePanel({ ruleName, config, coefficient,
 
       <ConfigProvider componentDisabled={false}>
         <Modal title={t(K('previewTitle'), { name: ruleName })} open={previewOpen} onCancel={() => setPreviewOpen(false)}
-          centered width={760} afterOpenChange={open => { if (!open) previewTrigger.current?.focus() }}
+          centered width="min(1160px, calc(100vw - 48px))" afterOpenChange={open => { if (!open) previewTrigger.current?.focus() }}
           styles={{ body: { maxHeight: '70vh', overflowY: 'auto' } }}
           footer={<Space><Button onClick={resetPreview}>{t(K('reset'))}</Button><Button onClick={() => setPreviewOpen(false)}>{t(K('close'))}</Button></Space>}>
-          <AlgorithmSection title={t(K('ruleSection'))} icon={<QuestionCircleOutlined />} tone="info">
-            <p className="algorithm-form__hint">{t(D('formula'))}，最低 0 分；滿分取當前時段配置值，衰減係數全局單一。</p>
-            <p className="algorithm-form__hint">當前所屬時段由業務系統依門店營業與下單時間判定並傳入，此處不改時段歸屬、只配滿分與衰減係數。</p>
-          </AlgorithmSection>
-          <AlgorithmSection title={t(K('exampleSection'))} icon={<CalculatorOutlined />} tone="info">
-            {view.items.length === 0 ? (
-              <Alert type="info" showIcon message={t(D('exampleEmpty'))} />
-            ) : <>
-              <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 8 }}>{t(K('pickPeriod'))}</div>
-              <Radio.Group aria-label={t(K('radioGroupAria'))} value={current} onChange={e => setCurrent(e.target.value as string)}
-                style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
-                {TIME_PERIOD_KEYS.map(period => {
-                  const item = view.items.find(configured => configured.periodValue === period)
-                  return (
-                    <Radio key={period} value={period}>
-                      {item
-                        ? t(D('option'), { label: TIME_PERIOD_LABELS[period], score: item.score })
-                        : t(D('optionUnconfigured'), { label: TIME_PERIOD_LABELS[period] })}
-                    </Radio>
-                  )
-                })}
-              </Radio.Group>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-                <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{t(D('distanceLabel'))}</span>
-                <InputNumber aria-label={t(D('distanceLabel'))} value={distance} min={0} max={100} step={0.5} style={{ width: 120 }}
-                  addonAfter="km" onChange={val => setDistance(val ?? 0)} />
+          {/* 双栏：左=公式与口径（靠前），右=参数 + 代入与结果（靠前）。 */}
+          <div className="doc-trial__grid">
+            <div className="doc-trial__col">
+              <div className="doc-trial__module">
+                <div className="doc-trial__module-title">公式與口徑</div>
+                <div className="algorithm-formula-examples__body">
+                  <p>{t(D('formula'))}，最低 0 分；滿分取當前時段配置值，衰減係數全局單一。</p>
+                  <p>當前所屬時段由業務系統依門店營業與下單時間判定並傳入，此處不改時段歸屬、只配滿分與衰減係數。</p>
+                </div>
               </div>
-              {preview.unconfigured && (
-                <Alert type="warning" showIcon style={{ marginBottom: 12 }}
-                  message={t(D('unconfiguredAlert'), { label: currentLabel })} />
+            </div>
+            <div className="doc-trial__col">
+              <div className="doc-trial__module">
+                <div className="doc-trial__module-title">參數</div>
+                {view.items.length === 0 ? (
+                  <Alert type="info" showIcon message={t(D('exampleEmpty'))} />
+                ) : <>
+                  <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 8 }}>{t(K('pickPeriod'))}</div>
+                  <Radio.Group aria-label={t(K('radioGroupAria'))} value={current} onChange={e => setCurrent(e.target.value as string)}
+                    style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
+                    {TIME_PERIOD_KEYS.map(period => {
+                      const item = view.items.find(configured => configured.periodValue === period)
+                      return (
+                        <Radio key={period} value={period}>
+                          {item
+                            ? t(D('option'), { label: TIME_PERIOD_LABELS[period], score: item.score })
+                            : t(D('optionUnconfigured'), { label: TIME_PERIOD_LABELS[period] })}
+                        </Radio>
+                      )
+                    })}
+                  </Radio.Group>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{t(D('distanceLabel'))}</span>
+                    <InputNumber aria-label={t(D('distanceLabel'))} value={distance} min={0} max={100} step={0.5} style={{ width: 120 }}
+                      addonAfter="km" onChange={val => setDistance(val ?? 0)} />
+                  </div>
+                </>}
+              </div>
+              {view.items.length > 0 && (
+                <div className="doc-trial__module">
+                  <div className="doc-trial__module-title">代入與結果</div>
+                  {preview.unconfigured && (
+                    <Alert type="warning" showIcon style={{ marginBottom: 12 }}
+                      message={t(D('unconfiguredAlert'), { label: currentLabel })} />
+                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-2)' }}>
+                      <span>{t(D('maxScoreRow'), { label: currentLabel })}</span>
+                      <span style={{ fontWeight: 600 }}>{preview.maxScore} {t(K('scoreUnit'))}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-2)' }}>
+                      <span>{t(D('decayRow'))}</span>
+                      <span style={{ fontWeight: 600 }}>- {preview.coefficient} × {distance} km</span>
+                    </div>
+                  </div>
+                  <div style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    padding: '14px 20px', background: 'var(--warning-soft)', border: '1px solid var(--brand-border)', borderRadius: 8,
+                  }}>
+                    <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>{t(D('totalLabel'))}</span>
+                    <output aria-label={t(K('totalAria'))} aria-live="polite" style={{ fontSize: 24, fontWeight: 700, color: 'var(--brand)' }}>{preview.total} {t(K('scoreUnit'))}</output>
+                  </div>
+                </div>
               )}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-2)' }}>
-                  <span>{t(D('maxScoreRow'), { label: currentLabel })}</span>
-                  <span style={{ fontWeight: 600 }}>{preview.maxScore} {t(K('scoreUnit'))}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-2)' }}>
-                  <span>{t(D('decayRow'))}</span>
-                  <span style={{ fontWeight: 600 }}>- {preview.coefficient} × {distance} km</span>
-                </div>
-              </div>
-              <div style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                padding: '14px 20px', background: 'var(--warning-soft)', border: '1px solid var(--brand-border)', borderRadius: 8,
-              }}>
-                <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>{t(D('totalLabel'))}</span>
-                <output aria-label={t(K('totalAria'))} aria-live="polite" style={{ fontSize: 24, fontWeight: 700, color: 'var(--brand)' }}>{preview.total} {t(K('scoreUnit'))}</output>
-              </div>
-            </>}
-          </AlgorithmSection>
+            </div>
+          </div>
         </Modal>
       </ConfigProvider>
     </section>

@@ -7,6 +7,8 @@ export interface MerchantGroupItem {
   groupCode: string
   groupName: string
   loginAccount?: string
+  /** 來源渠道：platform=平台入駐 / bd=BD拓展 / invite=邀請入駐 */
+  sourceChannel?: string | null
   storeCount: number
   updatedBy?: string
   createdAt?: string
@@ -23,6 +25,8 @@ export interface MerchantGroupPageResult {
 export interface MerchantGroupPayload {
   groupName: string
   loginAccount?: string
+  /** 來源渠道：platform / bd / invite；可空 */
+  sourceChannel?: string | null
 }
 
 /** 集团列表查询参数 */

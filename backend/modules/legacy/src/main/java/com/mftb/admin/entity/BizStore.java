@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
@@ -51,6 +52,30 @@ public class BizStore {
 
     /** 辅营时段码值，逗号分隔（1~2 个，不可与主营重复；仅美食外卖门店有值） */
     private String secondaryPeriods;
+
+    /** 门店分组（平台运营分组 A~F；商家中台批次1） */
+    private String storeGroup;
+
+    /** 门店经营与结算币种：MOP=澳門幣 / HKD=港幣 / CNY=人民幣 */
+    private String currency;
+
+    /** 老闆聯繫電話 */
+    private String bossPhone;
+
+    /** 經度（-180 ~ 180） */
+    private BigDecimal longitude;
+
+    /** 緯度（-90 ~ 90） */
+    private BigDecimal latitude;
+
+    /** 衞生署編號（证照信息） */
+    private String hygieneNo;
+
+    /** 登記證編號（证照信息） */
+    private String regCertNo;
+
+    /** 納税人編號（证照信息） */
+    private String taxpayerNo;
 
     /** 最后更新人 */
     private String updatedBy;

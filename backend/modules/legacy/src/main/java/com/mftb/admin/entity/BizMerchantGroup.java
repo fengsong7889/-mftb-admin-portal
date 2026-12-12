@@ -28,6 +28,9 @@ public class BizMerchantGroup {
     /** 登录主账号 */
     private String loginAccount;
 
+    /** 來源渠道：platform=平台入駐 / bd=BD拓展 / invite=邀請入駐（商家中台批次1） */
+    private String sourceChannel;
+
     /** 最后更新人 */
     private String updatedBy;
 

@@ -186,7 +186,7 @@ describe('全澳格價分檔位計分面板', () => {
   it('试算按当前档位给分，未配置档位明确提示不计分', () => {
     const partial: PriceLevelScoreConfig = { items: [{ levelValue: 'lowest', levelName: '至低', score: 30 }] }
     const panel = mount({ config: partial })
-    fireEvent.click(panel.getByRole('button', { name: '試算當前價格檔位' }))
+    fireEvent.click(panel.getByRole('button', { name: '算法口徑與試算' }))
     const dialog = screen.getByRole('dialog')
     // 默认落在至低：命中 30 分
     expect(within(dialog).getByLabelText('單項總得分')).toHaveTextContent('30 分')

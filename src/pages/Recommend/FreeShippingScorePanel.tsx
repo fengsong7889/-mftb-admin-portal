@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Alert, Button, ConfigProvider, Input, InputNumber, Modal, Space, Switch, Tag, message } from 'antd'
 import {
   EditOutlined, SaveOutlined, PlusOutlined, DeleteOutlined,
-  QuestionCircleOutlined, TrophyOutlined, SafetyCertificateOutlined, CalculatorOutlined,
+  QuestionCircleOutlined, TrophyOutlined, SafetyCertificateOutlined,
 } from '@ant-design/icons'
 import AlgorithmSection from './AlgorithmForm/AlgorithmSection'
 import EnrollmentScoreTag from './AlgorithmForm/EnrollmentScoreTag'
@@ -120,9 +120,9 @@ export default function FreeShippingScorePanel({
             </span>
           )}
           {/* 详情只读模式下父级 Form disabled 会连带禁用按钮，试算必须保留可用，因此显式 disabled={false} */}
-          <Button ref={previewTrigger} aria-label="試算與說明" disabled={false} size="small"
+          <Button ref={previewTrigger} aria-label="算法口徑與試算" disabled={false} size="small"
             icon={<QuestionCircleOutlined aria-hidden="true" />} onClick={handleOpenPreview}>
-            試算與說明
+            算法口徑與試算
           </Button>
           {!isEditing && !readOnly && (
             <Button size="small" icon={<EditOutlined aria-hidden="true" />} onClick={handleEdit}
@@ -312,57 +312,70 @@ export default function FreeShippingScorePanel({
       </>}
 
       <ConfigProvider componentDisabled={false}>
-        <Modal title={`${ruleName} · 試算與說明`} open={previewOpen} onCancel={() => setPreviewOpen(false)}
-          centered width={760} afterOpenChange={open => { if (!open) previewTrigger.current?.focus() }}
+        <Modal title={`${ruleName} · 算法口徑與試算`} open={previewOpen} onCancel={() => setPreviewOpen(false)}
+          centered width="min(1160px, calc(100vw - 48px))" afterOpenChange={open => { if (!open) previewTrigger.current?.focus() }}
           styles={{ body: { maxHeight: '70vh', overflowY: 'auto' } }}
           footer={<Space><Button onClick={() => setPreviewThreshold(DEMO_THRESHOLD)}>重置試算</Button><Button onClick={() => setPreviewOpen(false)}>關閉</Button></Space>}>
-          <AlgorithmSection title="規則說明" icon={<QuestionCircleOutlined />} tone="info">
-            <p className="algorithm-form__hint">得分 = 報名分 + 門檻分（按商家生效活動的減免門檻金額查檔）；匹配不到檔位即 0 分。</p>
-            <p className="algorithm-form__hint">平台配置的減免運費活動與商家自建活動最終只生效一個；只要商家報名即給報名分，多個活動不重複累加。</p>
-            <p className="algorithm-form__hint">門檻檔位由運營人工配置（不使用門店客單價換算）：0 元檔承接無門檻活動，門檻越低越好達成，分值不得隨門檻升高而升高。</p>
-            <p className="algorithm-form__hint">報名分護欄：有效上限默認跟隨末檔，也可手動覆蓋（不得低於末檔）；活動門檻超出上限視為空轉，門檻分不發，報名分預設一併停發。</p>
-            <p className="algorithm-form__hint">注意：商家實際活動門檻由報名數據帶入；若首檔門檻大於 0 元，無門檻活動將拿不到門檻分。</p>
-          </AlgorithmSection>
-          <AlgorithmSection title="示例試算" icon={<CalculatorOutlined />} tone="info">
-            <Space wrap style={{ marginBottom: 16 }}>
-              {PREVIEW_CASES.map(item =>
-                <Button key={item.name} aria-label={item.name} size="small" onClick={() => setPreviewThreshold(item.threshold)}>{item.name}</Button>)}
-            </Space>
-            <div style={{ marginBottom: 16 }}>
-              <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 4 }}>商家生效活動的減免門檻（元，無門檻填 0）</div>
-              <InputNumber aria-label="減免門檻" value={previewThreshold} min={0} max={10000000} precision={2} step={10}
-                onChange={v => setPreviewThreshold(v ?? 0)} style={{ width: '100%' }} />
+          {/* 双栏：左=公式与口径（靠前），右=参数 + 代入与结果（靠前）。 */}
+          <div className="doc-trial__grid">
+            <div className="doc-trial__col">
+              <div className="doc-trial__module">
+                <div className="doc-trial__module-title">公式與口徑</div>
+                <div className="algorithm-formula-examples__body">
+                  <p>得分 = 報名分 + 門檻分（按商家生效活動的減免門檻金額查檔）；匹配不到檔位即 0 分。</p>
+                  <p>平台配置的減免運費活動與商家自建活動最終只生效一個；只要商家報名即給報名分，多個活動不重複累加。</p>
+                  <p>門檻檔位由運營人工配置（不使用門店客單價換算）：0 元檔承接無門檻活動，門檻越低越好達成，分值不得隨門檻升高而升高。</p>
+                  <p>報名分護欄：有效上限默認跟隨末檔，也可手動覆蓋（不得低於末檔）；活動門檻超出上限視為空轉，門檻分不發，報名分預設一併停發。</p>
+                  <p>注意：商家實際活動門檻由報名數據帶入；若首檔門檻大於 0 元，無門檻活動將拿不到門檻分。</p>
+                </div>
+              </div>
             </div>
+            <div className="doc-trial__col">
+              <div className="doc-trial__module">
+                <div className="doc-trial__module-title">參數</div>
+                <Space wrap style={{ marginBottom: 16 }}>
+                  {PREVIEW_CASES.map(item =>
+                    <Button key={item.name} aria-label={item.name} size="small" onClick={() => setPreviewThreshold(item.threshold)}>{item.name}</Button>)}
+                </Space>
+                <div>
+                  <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 4 }}>商家生效活動的減免門檻（元，無門檻填 0）</div>
+                  <InputNumber aria-label="減免門檻" value={previewThreshold} min={0} max={10000000} precision={2} step={10}
+                    onChange={v => setPreviewThreshold(v ?? 0)} style={{ width: '100%' }} />
+                </div>
+              </div>
+              <div className="doc-trial__module">
+                <div className="doc-trial__module-title">代入與結果</div>
+                {!view.thresholdEnabled && <Alert type="info" showIcon style={{ marginBottom: 12 }} message="門檻計分模組已停用，該項不計入總分。" />}
+                {preview.guarded && preview.limit !== undefined && (
+                  <Alert type="warning" showIcon style={{ marginBottom: 12 }}
+                    message={`已超有效上限 ${preview.limit} 元，視為空轉活動：門檻分不發，報名分${view.enrollWhenGuarded ? '仍發' : '一併停發'}。`} />
+                )}
+                {validationError && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`請先修正配置：${validationError}`} />}
 
-            {!view.thresholdEnabled && <Alert type="info" showIcon style={{ marginBottom: 12 }} message="門檻計分模組已停用，該項不計入總分。" />}
-            {preview.guarded && preview.limit !== undefined && (
-              <Alert type="warning" showIcon style={{ marginBottom: 12 }}
-                message={`已超有效上限 ${preview.limit} 元，視為空轉活動：門檻分不發，報名分${view.enrollWhenGuarded ? '仍發' : '一併停發'}。`} />
-            )}
-            {validationError && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`請先修正配置：${validationError}`} />}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+                  <MetricCell label="命中門檻檔"
+                    value={preview.thresholdBand ? freeShippingBandLabel(preview.thresholdBand) : '未命中'}
+                    note={!view.thresholdEnabled ? '模組停用' : undefined} />
+                  <MetricCell label="商家生效活動門檻" value={`${previewThreshold || 0} 元`} />
+                  <MetricCell label="有效門檻上限" value={preview.limit === undefined ? '未設定' : `${preview.limit} 元`}
+                    note={preview.limit === undefined ? undefined : view.guardThreshold !== undefined ? '手動覆蓋' : '跟隨末檔'} />
+                  <MetricCell label="護欄狀態" value={preview.guarded ? '超限' : '未超限'}
+                    color={preview.guarded ? '#FF4D4F' : '#52C41A'}
+                    note={preview.guarded ? (view.enrollWhenGuarded ? '報名分仍發' : '報名分停發') : undefined} />
+                  <MetricCell label="報名分" value={`+${preview.enrollmentScore}`} color={preview.enrollmentScore > 0 ? '#52C41A' : '#8C8C8C'} />
+                  <MetricCell label="門檻分" value={`+${preview.thresholdScore}`} color={view.thresholdEnabled ? '#1890FF' : '#8C8C8C'} />
+                </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
-              <MetricCell label="命中門檻檔"
-                value={preview.thresholdBand ? freeShippingBandLabel(preview.thresholdBand) : '未命中'}
-                note={!view.thresholdEnabled ? '模組停用' : undefined} />
-              <MetricCell label="商家生效活動門檻" value={`${previewThreshold || 0} 元`} />
-              <MetricCell label="有效門檻上限" value={preview.limit === undefined ? '未設定' : `${preview.limit} 元`}
-                note={preview.limit === undefined ? undefined : view.guardThreshold !== undefined ? '手動覆蓋' : '跟隨末檔'} />
-              <MetricCell label="護欄狀態" value={preview.guarded ? '超限' : '未超限'}
-                color={preview.guarded ? '#FF4D4F' : '#52C41A'}
-                note={preview.guarded ? (view.enrollWhenGuarded ? '報名分仍發' : '報名分停發') : undefined} />
-              <MetricCell label="報名分" value={`+${preview.enrollmentScore}`} color={preview.enrollmentScore > 0 ? '#52C41A' : '#8C8C8C'} />
-              <MetricCell label="門檻分" value={`+${preview.thresholdScore}`} color={view.thresholdEnabled ? '#1890FF' : '#8C8C8C'} />
+                <div style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 16,
+                  padding: '14px 20px', background: 'var(--warning-soft)', border: '1px solid var(--brand-border)', borderRadius: 8,
+                }}>
+                  <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>單項總得分 = 報名分 + 門檻分</span>
+                  <output aria-label="單項總得分" aria-live="polite" style={{ fontSize: 24, fontWeight: 700, color: 'var(--brand)' }}>{preview.total} 分</output>
+                </div>
+              </div>
             </div>
-
-            <div style={{
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 16,
-              padding: '14px 20px', background: 'var(--warning-soft)', border: '1px solid var(--brand-border)', borderRadius: 8,
-            }}>
-              <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>單項總得分 = 報名分 + 門檻分</span>
-              <output aria-label="單項總得分" aria-live="polite" style={{ fontSize: 24, fontWeight: 700, color: 'var(--brand)' }}>{preview.total} 分</output>
-            </div>
-          </AlgorithmSection>
+          </div>
         </Modal>
       </ConfigProvider>
     </section>

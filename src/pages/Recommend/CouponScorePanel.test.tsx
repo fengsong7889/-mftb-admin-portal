@@ -153,7 +153,7 @@ describe('进店领券方案 v1 面板', () => {
     expect(panel.getByText(/硬護欄：門檻 > 2 倍客單價/)).toBeInTheDocument()
     expect(panel.getByText(/滿 290 減 100 → 0 分/)).toBeInTheDocument()
     // 试算弹窗已同步到新口径：公式与口径只在弹窗里描述，顶部模板 Alert 已删除
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     const drawer = within(screen.getByRole('dialog'))
     expect(drawer.queryByText('示例模板試算')).not.toBeInTheDocument()
     expect(drawer.getByText(/符號：B = 門店客單價，T = 使用門檻，D = 券面金額/)).toBeInTheDocument()
@@ -175,7 +175,7 @@ describe('进店领券方案 v1 面板', () => {
     await mount(true)
     const panel = openPanel()
     expect(panel.queryByRole('button', { hidden: true, name: /[编編]\s*[辑輯]/ })).not.toBeInTheDocument()
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     const dialog = within(screen.getByRole('dialog'))
     expect(dialog.getByLabelText('單項總得分')).toHaveTextContent('78 分')
     expect(dialog.getByRole('button', { hidden: true, name: '重置試算' })).toBeEnabled()
@@ -209,7 +209,7 @@ describe('进店领券方案 v1 面板', () => {
     fireEvent.click(screen.getByRole('button', { hidden: true, name: /保\s*存/ }))
     expect(panel.getByText('停用不計分')).toBeInTheDocument()
 
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     const drawer = within(screen.getByRole('dialog'))
     // 力度模組停用：只剩報名 25 + 門檻 8（1 倍档），並明確提示被停用的模組
     expect(drawer.getByText(/力度計分 模組已停用/)).toBeInTheDocument()
@@ -220,7 +220,7 @@ describe('进店领券方案 v1 面板', () => {
     fireEvent.click(panel.getByRole('button', { hidden: true, name: /[编編]\s*[辑輯]/ }))
     fireEvent.click(panel.getByRole('switch', { name: '啟用力度計分' }))
     fireEvent.click(screen.getByRole('button', { hidden: true, name: /保\s*存/ }))
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     const drawer2 = within(screen.getByRole('dialog'))
     expect(drawer2.getByLabelText('單項總得分')).toHaveTextContent('93 分')
 
@@ -250,7 +250,7 @@ describe('进店领券方案 v1 面板', () => {
     expect(tag).toBeInTheDocument()
     // 灰显行仍展示原值 10 分，但试算里的报名分为 0，避免把停用值误读成生效加分
     expect(tag.closest('.organic-score-row')?.querySelector('.organic-score-value--disabled')).toHaveTextContent('+10 分')
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     const dialog = within(screen.getByRole('dialog'))
     expect(dialog.getByText('報名分')).toBeInTheDocument()
     expect(dialog.getByLabelText('單項總得分')).toHaveTextContent('68 分')
@@ -303,7 +303,7 @@ describe('滿額立減與券類活動統一使用 v1 面板', () => {
     // 券类术语不应泄漏到满额立减面板
     expect(panel.queryByText(/券面金額/)).not.toBeInTheDocument()
     // 试算弹窗里的 D 也跟随术语
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     const dialog = within(screen.getByRole('dialog'))
     expect(dialog.getByText(/D = 立減金額/)).toBeInTheDocument()
     expect(dialog.getByLabelText('立減金額 D')).toBeInTheDocument()

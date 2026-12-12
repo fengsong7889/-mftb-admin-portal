@@ -103,7 +103,7 @@ describe('平台会员红包计分面板', () => {
     expect(panel.queryByText('門檻計分檔位')).not.toBeInTheDocument()
     expect(panel.queryByText('力度計分檔位')).not.toBeInTheDocument()
 
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     const dialog = within(screen.getByRole('dialog'))
     expect(dialog.getByLabelText('單項總得分')).toHaveTextContent('20 分')
     fireEvent.click(dialog.getByRole('button', { name: '未加碼' }))
@@ -146,7 +146,7 @@ describe('平台会员红包计分面板', () => {
     await mount(true)
     const panel = openPanel()
     expect(panel.queryByRole('button', { hidden: true, name: /[编編]\s*[辑輯]/ })).not.toBeInTheDocument()
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     const dialog = within(screen.getByRole('dialog'))
     expect(dialog.getByLabelText('單項總得分')).toHaveTextContent('20 分')
     expect(dialog.getByRole('button', { hidden: true, name: '重置試算' })).toBeEnabled()

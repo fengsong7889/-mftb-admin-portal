@@ -15,6 +15,8 @@ public class MerchantGroupVO {
     private String groupCode;
     private String groupName;
     private String loginAccount;
+    /** 來源渠道：platform / bd / invite */
+    private String sourceChannel;
     /** 门店数量 */
     private Long storeCount;
     private String updatedBy;
@@ -27,6 +29,7 @@ public class MerchantGroupVO {
         vo.setGroupCode(group.getGroupCode());
         vo.setGroupName(group.getGroupName());
         vo.setLoginAccount(group.getLoginAccount());
+        vo.setSourceChannel(group.getSourceChannel());
         vo.setStoreCount(storeCount != null ? storeCount : 0L);
         vo.setUpdatedBy(group.getUpdatedBy());
         vo.setCreatedAt(group.getCreatedAt());

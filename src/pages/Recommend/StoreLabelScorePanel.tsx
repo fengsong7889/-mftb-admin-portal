@@ -9,7 +9,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Alert, Button, ConfigProvider, Input, InputNumber, Modal, Radio, Select, Space, Tag, message } from 'antd'
 import {
   EditOutlined, SaveOutlined, PlusOutlined, DeleteOutlined,
-  QuestionCircleOutlined, TagOutlined, CalculatorOutlined,
+  QuestionCircleOutlined, TagOutlined,
 } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import AlgorithmSection from './AlgorithmForm/AlgorithmSection'
@@ -192,53 +192,69 @@ export default function StoreLabelScorePanel({ ruleName, config, hasSavedConfig,
 
       <ConfigProvider componentDisabled={false}>
         <Modal title={t(K('previewTitle'), { name: ruleName })} open={previewOpen} onCancel={() => setPreviewOpen(false)}
-          centered width={760} afterOpenChange={open => { if (!open) previewTrigger.current?.focus() }}
+          centered width="min(1160px, calc(100vw - 48px))" afterOpenChange={open => { if (!open) previewTrigger.current?.focus() }}
           styles={{ body: { maxHeight: '70vh', overflowY: 'auto' } }}
           footer={<Space><Button onClick={resetPreview}>{t(K('reset'))}</Button><Button onClick={() => setPreviewOpen(false)}>{t(K('close'))}</Button></Space>}>
-          <AlgorithmSection title={t(K('ruleSection'))} icon={<QuestionCircleOutlined />} tone="info">
-            <p className="algorithm-form__hint">{t(K('ruleFormula'))}</p>
-            <p className="algorithm-form__hint">{t(K('basisNote'))}</p>
-            <p className="algorithm-form__hint">{t(K('ruleSource'))}</p>
-          </AlgorithmSection>
-          <AlgorithmSection title={t(K('exampleSection'))} icon={<CalculatorOutlined />} tone="info">
-            {view.items.length === 0 ? (
-              <Alert type="info" showIcon message={t(K('exampleEmpty'))} />
-            ) : <>
-              <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 8 }}>{t(K('pickLabel'))}</div>
-              <Radio.Group aria-label={t(K('radioGroupAria'))} value={owned} onChange={e => setOwned(e.target.value as string)}
-                style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
-                {STORE_LABELS.map(label => {
-                  const item = view.items.find(configured => configured.labelValue === label.value)
-                  return (
-                    <Radio key={label.value} value={label.value}>
-                      {item
-                        ? t(K('option'), { label: label.label, score: item.score })
-                        : t(K('optionUnconfigured'), { label: label.label })}
-                    </Radio>
-                  )
-                })}
-              </Radio.Group>
-              {preview.unconfigured && (
-                <Alert type="warning" showIcon style={{ marginBottom: 12 }}
-                  message={t(K('unconfiguredAlert'), { label: storeLabelText(owned) })} />
-              )}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
-                {preview.matched ? (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-2)' }}>
-                    <span>{storeLabelText(owned)}</span>
-                    <span style={{ color: 'var(--success)', fontWeight: 600 }}>+{preview.matched.score} {t(K('scoreUnit'))}</span>
+          {/* 双栏：左=公式与口径（靠前），右=参数 + 代入与结果（靠前）。 */}
+          <div className="doc-trial__grid">
+            <div className="doc-trial__col">
+              <div className="doc-trial__module">
+                <div className="doc-trial__module-title">公式與口徑</div>
+                <div className="algorithm-formula-examples__body">
+                  <p>{t(K('ruleFormula'))}</p>
+                  <p>{t(K('basisNote'))}</p>
+                  <p>{t(K('ruleSource'))}</p>
+                </div>
+              </div>
+            </div>
+            <div className="doc-trial__col">
+              <div className="doc-trial__module">
+                <div className="doc-trial__module-title">參數</div>
+                {view.items.length === 0 ? (
+                  <Alert type="info" showIcon message={t(K('exampleEmpty'))} />
+                ) : <>
+                  <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 8 }}>{t(K('pickLabel'))}</div>
+                  <Radio.Group aria-label={t(K('radioGroupAria'))} value={owned} onChange={e => setOwned(e.target.value as string)}
+                    style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {STORE_LABELS.map(label => {
+                      const item = view.items.find(configured => configured.labelValue === label.value)
+                      return (
+                        <Radio key={label.value} value={label.value}>
+                          {item
+                            ? t(K('option'), { label: label.label, score: item.score })
+                            : t(K('optionUnconfigured'), { label: label.label })}
+                        </Radio>
+                      )
+                    })}
+                  </Radio.Group>
+                </>}
+              </div>
+              {view.items.length > 0 && (
+                <div className="doc-trial__module">
+                  <div className="doc-trial__module-title">代入與結果</div>
+                  {preview.unconfigured && (
+                    <Alert type="warning" showIcon style={{ marginBottom: 12 }}
+                      message={t(K('unconfiguredAlert'), { label: storeLabelText(owned) })} />
+                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
+                    {preview.matched ? (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-2)' }}>
+                        <span>{storeLabelText(owned)}</span>
+                        <span style={{ color: 'var(--success)', fontWeight: 600 }}>+{preview.matched.score} {t(K('scoreUnit'))}</span>
+                      </div>
+                    ) : <span style={{ fontSize: 13, color: 'var(--text-3)' }}>{t(K('noMatch'))}</span>}
                   </div>
-                ) : <span style={{ fontSize: 13, color: 'var(--text-3)' }}>{t(K('noMatch'))}</span>}
-              </div>
-              <div style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                padding: '14px 20px', background: 'var(--warning-soft)', border: '1px solid var(--brand-border)', borderRadius: 8,
-              }}>
-                <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>{t(K('total'))}</span>
-                <output aria-label={t(K('totalAria'))} aria-live="polite" style={{ fontSize: 24, fontWeight: 700, color: 'var(--brand)' }}>{preview.total} {t(K('scoreUnit'))}</output>
-              </div>
-            </>}
-          </AlgorithmSection>
+                  <div style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    padding: '14px 20px', background: 'var(--warning-soft)', border: '1px solid var(--brand-border)', borderRadius: 8,
+                  }}>
+                    <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>{t(K('total'))}</span>
+                    <output aria-label={t(K('totalAria'))} aria-live="polite" style={{ fontSize: 24, fontWeight: 700, color: 'var(--brand)' }}>{preview.total} {t(K('scoreUnit'))}</output>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </Modal>
       </ConfigProvider>
     </section>

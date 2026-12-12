@@ -1,5 +1,6 @@
-import { useId, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { DownOutlined, SettingOutlined } from '@ant-design/icons'
+import { PanelSlotContext } from './panelSlot'
 import './index.css'
 
 interface Props {
@@ -20,6 +21,7 @@ interface Props {
 export default function AlgorithmSection({ title, icon = <SettingOutlined />, tone = 'strategy', children, extra,
   readOnly = false, expanded = true, onExpandedChange, headingId, bodyId, className = '' }: Props) {
   const id = useId()
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
   const labelId = headingId ?? `algorithm-heading-${id}`
   const contentId = bodyId ?? `algorithm-body-${id}`
   const heading = <>
@@ -40,8 +42,12 @@ export default function AlgorithmSection({ title, icon = <SettingOutlined />, to
           ) : <span id={labelId} className="algorithm-section__static-heading">{heading}</span>}
         </h3>
         {extra && <div className="algorithm-section__extra">{extra}</div>}
+        {/* 标题行插槽：模块内试算触发按钮 portal 到此，与标题/问号说明左对齐并排，不占正文一行。 */}
+        <span className="algorithm-section__trial-slot" ref={setSlot} />
       </div>
-      <div id={contentId} hidden={!expanded} className="algorithm-section__body">{children}</div>
+      <PanelSlotContext.Provider value={slot}>
+        <div id={contentId} hidden={!expanded} className="algorithm-section__body">{children}</div>
+      </PanelSlotContext.Provider>
     </section>
   )
 }

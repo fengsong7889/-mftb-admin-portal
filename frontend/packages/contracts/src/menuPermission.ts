@@ -73,13 +73,52 @@ export const MENU_ACTIONS_MAP: Record<string, Array<{ key: string; label: string
     { key: 'delete', label: '刪除' },
     { key: 'export', label: '導出' },
   ],
-  // 門店管理拆分（v47）：store-list 保留为目录，動作權限掛在兩個子菜單
+  // 門店管理拆分（v47）：store-list 保留为目錄，動作權限掛在兩個子菜單
   'store-delivery': [
     { key: 'view', label: '查看' },
     { key: 'create', label: '新增' },
     { key: 'edit', label: '編輯' },
     { key: 'delete', label: '刪除' },
     { key: 'export', label: '導出' },
+  ],
+  // 商家中台 · 商戶集團管理（批次1）
+  'merchant-settle-list': [
+    { key: 'view', label: '查看' },
+    { key: 'copy', label: '複製' },
+    { key: 'follow', label: '跟進' },
+  ],
+  'merchant-unsettled-list': [
+    { key: 'view', label: '查看' },
+    { key: 'edit', label: '編輯' },
+    { key: 'delete', label: '刪除' },
+  ],
+  'merchant-feedback-list': [
+    { key: 'view', label: '查看' },
+    { key: 'handle', label: '標記已處理' },
+  ],
+  'merchant-role-list': [
+    { key: 'view', label: '查看' },
+    { key: 'create', label: '新增' },
+    { key: 'edit', label: '編輯' },
+    { key: 'disable', label: '停用' },
+  ],
+  'store-info-list': [
+    { key: 'view', label: '查看' },
+    { key: 'create', label: '新增' },
+    { key: 'edit', label: '編輯' },
+    { key: 'export', label: '導出' },
+  ],
+  'brand-list': [
+    { key: 'view', label: '查看' },
+    { key: 'create', label: '新增' },
+    { key: 'edit', label: '編輯' },
+    { key: 'delete', label: '刪除' },
+  ],
+  'contract-list': [
+    { key: 'view', label: '查看' },
+    { key: 'create', label: '新增' },
+    { key: 'export', label: '導出' },
+    { key: 'terminate', label: '終止' },
   ],
   'store-groupbuy': [
     { key: 'view', label: '查看' },
@@ -1821,6 +1860,14 @@ export const CONTROLLED_MENU_KEYS: string[] = [
   'merchant-group-list',
   'store-delivery',
   'store-groupbuy',
+  // 商家中台 · 商戶集團管理（批次1）
+  'merchant-settle-list',
+  'merchant-unsettled-list',
+  'merchant-feedback-list',
+  'merchant-role-list',
+  'store-info-list',
+  'brand-list',
+  'contract-list',
   // 商家推廣工具
   'promotion-dashboard',
   'promotion-algorithm',
@@ -2114,9 +2161,24 @@ export const ROUTE_MENU_KEY_MAP: Record<string, string> = {
   '/': 'home',
   // 商戶集團管理
   '/merchant-group-list': 'merchant-group-list',
+  '/merchant-group-form': 'merchant-group-list',
   // /store-list 拆分後只是重定向到子菜單，目錄節點不再作為路由權限錨點（權限由 store-delivery／store-groupbuy 守衛）
   '/store-delivery': 'store-delivery',
   '/store-groupbuy': 'store-groupbuy',
+  // 商家中台 · 商戶集團管理（表单/详情页权限锚回父菜单）
+  '/merchant-settle-list': 'merchant-settle-list',
+  '/merchant-unsettled-list': 'merchant-unsettled-list',
+  '/merchant-feedback-list': 'merchant-feedback-list',
+  '/merchant-feedback-detail': 'merchant-feedback-list',
+  '/merchant-role-list': 'merchant-role-list',
+  '/merchant-role-form': 'merchant-role-list',
+  '/store-info-list': 'store-info-list',
+  '/store-form': 'store-info-list',
+  '/brand-list': 'brand-list',
+  '/brand-form': 'brand-list',
+  '/contract-list': 'contract-list',
+  '/contract-detail': 'contract-list',
+  '/contract-form': 'contract-list',
   // 商家推廣工具
   '/promotion-dashboard': 'promotion-dashboard',
   '/promotion-algorithm': 'promotion-algorithm',

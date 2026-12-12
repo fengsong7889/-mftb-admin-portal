@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Alert, Button, Checkbox, ConfigProvider, Input, InputNumber, Modal, Select, Space, Tag, message } from 'antd'
 import {
   EditOutlined, SaveOutlined, PlusOutlined, DeleteOutlined,
-  QuestionCircleOutlined, TrophyOutlined, CalculatorOutlined,
+  QuestionCircleOutlined, TrophyOutlined,
 } from '@ant-design/icons'
 import AlgorithmSection from './AlgorithmForm/AlgorithmSection'
 import ScoreRow from './AlgorithmForm/ScoreRow'
@@ -112,8 +112,8 @@ export default function SignboardScorePanel({ ruleName, config, hasDraft, descri
             </span>
           )}
           {/* 详情只读模式下父级 Form disabled 会连带禁用按钮，试算必须保留可用，因此显式 disabled={false} */}
-          <Button ref={previewTrigger} aria-label="試算與說明" disabled={false} size="small" icon={<QuestionCircleOutlined aria-hidden="true" />} onClick={handleOpenPreview}>
-            試算與說明
+          <Button ref={previewTrigger} aria-label="算法口徑與試算" disabled={false} size="small" icon={<QuestionCircleOutlined aria-hidden="true" />} onClick={handleOpenPreview}>
+            算法口徑與試算
           </Button>
           {!isEditing && !readOnly && (
             <Button size="small" icon={<EditOutlined aria-hidden="true" />} onClick={handleEdit}
@@ -182,47 +182,63 @@ export default function SignboardScorePanel({ ruleName, config, hasDraft, descri
       </>}
 
       <ConfigProvider componentDisabled={false}>
-        <Modal title={`${ruleName} · 試算與說明`} open={previewOpen} onCancel={() => setPreviewOpen(false)}
-          centered width={760} afterOpenChange={open => { if (!open) previewTrigger.current?.focus() }}
+        <Modal title={`${ruleName} · 算法口徑與試算`} open={previewOpen} onCancel={() => setPreviewOpen(false)}
+          centered width="min(1160px, calc(100vw - 48px))" afterOpenChange={open => { if (!open) previewTrigger.current?.focus() }}
           styles={{ body: { maxHeight: '70vh', overflowY: 'auto' } }}
           footer={<Space><Button onClick={resetPreview}>重置試算</Button><Button onClick={() => setPreviewOpen(false)}>關閉</Button></Space>}>
-          <AlgorithmSection title="規則說明" icon={<QuestionCircleOutlined />} tone="info">
-            <p className="algorithm-form__hint">得分 = Σ（商家已購買且在投放期內的標籤分值）；每個標籤的分值在上方「標籤分值明細」配置，未配置的標籤不計分。</p>
-            <p className="algorithm-form__hint">{SCORE_BASIS_NOTE}</p>
-            <p className="algorithm-form__hint">標籤的滿足條件在算法庫「金字招牌」算法中配置（可多套、可啟停），此處不重複校驗，也不以算法是否啟用決定得分。</p>
-          </AlgorithmSection>
-          <AlgorithmSection title="示例試算" icon={<CalculatorOutlined />} tone="info">
-            {view.items.length === 0 ? (
-              <Alert type="info" showIcon message="尚未配置標籤分值，先保存至少一個標籤再試算。" />
-            ) : <>
-              <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 8 }}>勾選該商家目前持有（已購買且投放期內）的標籤：</div>
-              <Checkbox.Group aria-label="商家持有標籤" value={owned} onChange={values => setOwned(values as string[])}
-                style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
-                {view.items.map(item => (
-                  <Checkbox key={item.labelType} value={item.labelType}>{signboardLabelText(item.labelType)}（+{item.score} 分）</Checkbox>
-                ))}
-              </Checkbox.Group>
-              {preview.unconfigured.length > 0 && (
-                <Alert type="warning" showIcon style={{ marginBottom: 12 }}
-                  message={`以下標籤商家已持有但未配置分值，本次不計分：${preview.unconfigured.map(signboardLabelText).join('、')}`} />
-              )}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
-                {preview.matched.map(item => (
-                  <div key={item.labelType} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-2)' }}>
-                    <span>{signboardLabelText(item.labelType)}</span><span style={{ color: 'var(--success)', fontWeight: 600 }}>+{item.score} 分</span>
+          {/* 双栏：左=公式与口径（靠前），右=参数 + 代入与结果（靠前）。 */}
+          <div className="doc-trial__grid">
+            <div className="doc-trial__col">
+              <div className="doc-trial__module">
+                <div className="doc-trial__module-title">公式與口徑</div>
+                <div className="algorithm-formula-examples__body">
+                  <p>得分 = Σ（商家已購買且在投放期內的標籤分值）；每個標籤的分值在上方「標籤分值明細」配置，未配置的標籤不計分。</p>
+                  <p>{SCORE_BASIS_NOTE}</p>
+                  <p>標籤的滿足條件在算法庫「金字招牌」算法中配置（可多套、可啟停），此處不重複校驗，也不以算法是否啟用決定得分。</p>
+                </div>
+              </div>
+            </div>
+            <div className="doc-trial__col">
+              <div className="doc-trial__module">
+                <div className="doc-trial__module-title">參數</div>
+                {view.items.length === 0 ? (
+                  <Alert type="info" showIcon message="尚未配置標籤分值，先保存至少一個標籤再試算。" />
+                ) : <>
+                  <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 8 }}>勾選該商家目前持有（已購買且投放期內）的標籤：</div>
+                  <Checkbox.Group aria-label="商家持有標籤" value={owned} onChange={values => setOwned(values as string[])}
+                    style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {view.items.map(item => (
+                      <Checkbox key={item.labelType} value={item.labelType}>{signboardLabelText(item.labelType)}（+{item.score} 分）</Checkbox>
+                    ))}
+                  </Checkbox.Group>
+                </>}
+              </div>
+              {view.items.length > 0 && (
+                <div className="doc-trial__module">
+                  <div className="doc-trial__module-title">代入與結果</div>
+                  {preview.unconfigured.length > 0 && (
+                    <Alert type="warning" showIcon style={{ marginBottom: 12 }}
+                      message={`以下標籤商家已持有但未配置分值，本次不計分：${preview.unconfigured.map(signboardLabelText).join('、')}`} />
+                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
+                    {preview.matched.map(item => (
+                      <div key={item.labelType} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-2)' }}>
+                        <span>{signboardLabelText(item.labelType)}</span><span style={{ color: 'var(--success)', fontWeight: 600 }}>+{item.score} 分</span>
+                      </div>
+                    ))}
+                    {preview.matched.length === 0 && <span style={{ fontSize: 13, color: 'var(--text-3)' }}>未命中任何已配置標籤，得分 0 分</span>}
                   </div>
-                ))}
-                {preview.matched.length === 0 && <span style={{ fontSize: 13, color: 'var(--text-3)' }}>未命中任何已配置標籤，得分 0 分</span>}
-              </div>
-              <div style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                padding: '14px 20px', background: 'var(--warning-soft)', border: '1px solid var(--brand-border)', borderRadius: 8,
-              }}>
-                <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>單項總得分 = 各持有標籤分值累加</span>
-                <output aria-label="單項總得分" aria-live="polite" style={{ fontSize: 24, fontWeight: 700, color: 'var(--brand)' }}>{preview.total} 分</output>
-              </div>
-            </>}
-          </AlgorithmSection>
+                  <div style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    padding: '14px 20px', background: 'var(--warning-soft)', border: '1px solid var(--brand-border)', borderRadius: 8,
+                  }}>
+                    <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>單項總得分 = 各持有標籤分值累加</span>
+                    <output aria-label="單項總得分" aria-live="polite" style={{ fontSize: 24, fontWeight: 700, color: 'var(--brand)' }}>{preview.total} 分</output>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </Modal>
       </ConfigProvider>
     </section>

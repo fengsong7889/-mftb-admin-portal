@@ -42,8 +42,8 @@ function PreviewSession({ values, binding, columns = 1 }: Props) {
   const handleReturn = () => {
     if (result) return // 同一次返回事件只消费一次；重播不追加卡片。
     let next: PreviewResult
-    if (visitGeneration !== generation) next = { items: [], reasons: [t('recommend.similar.trial.prev.staleGen', { defaultValue: 'Feed 已刷新，舊代次結果已丟棄，不插入也不扣量' })] }
-    else if (values.triggerMode === 'dwell' && (dwell === null || !Number.isFinite(dwell) || dwell < values.dwellSeconds)) next = { items: [], reasons: [t('recommend.similar.trial.prev.dwellNotMet', { defaultValue: '示例停留未達門檻，保留原列表' })] }
+    if (visitGeneration !== generation) next = { items: [], reasons: [t('recommend.similar.trial.prev.staleGen', { defaultValue: 'Feed 已刷新，舊代次結果已丟棄，不插入也不扣量' })], picks: [], shortfall: 0 }
+    else if (values.triggerMode === 'dwell' && (dwell === null || !Number.isFinite(dwell) || dwell < values.dwellSeconds)) next = { items: [], reasons: [t('recommend.similar.trial.prev.dwellNotMet', { defaultValue: '示例停留未達門檻，保留原列表' })], picks: [], shortfall: 0 }
     else next = simulatePreview(values, binding, scenario)
     setResult(next)
     setInDetail(false)

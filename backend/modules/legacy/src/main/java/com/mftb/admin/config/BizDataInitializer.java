@@ -46,6 +46,12 @@ public class BizDataInitializer implements CommandLineRunner {
     /** 存量违规业务频道（同时含 1 与 2）收敛为美食外卖 */
     private static final String V_STORE_CHANNEL_NORMALIZE = "biz:store-biz-channel-normalize-v1.0";
 
+    /** 商家中台批次1 扩展列：门店分组/币种/老闆電話/經緯度/证照編號 + 集团來源渠道 */
+    private static final String V_MERCHANT_EXT_FIELDS = "biz:merchant-ext-fields-v1.0";
+
+    /** 商家中台批次1 品牌库与合同台账建表 */
+    private static final String V_MERCHANT_BRAND_CONTRACT = "biz:merchant-brand-contract-v1.0";
+
     @Override
     public void run(String... args) {
         // 一次性步骤按版本执行, 重启时已执行的直接跳过 (启动提速)
@@ -72,6 +78,13 @@ public class BizDataInitializer implements CommandLineRunner {
                 versionTracker.applyOnce(V_STORE_PERIOD, this::addStorePeriodColumns, this::verifyStorePeriodColumns));
         // 存量违规业务频道收敛（同时含 1 与 2 → 保留 1），数据类一次性迁移 + 后置校验。
         versionTracker.applyOnce(V_STORE_CHANNEL_NORMALIZE, this::normalizeStoreBizChannels, this::verifyStoreBizChannels);
+        // 商家中台批次1 扩展列：结构类迁移，持迁移锁 + 后置校验。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_MERCHANT_EXT_FIELDS, this::addMerchantExtColumns, this::verifyMerchantExtColumns));
+        // 商家中台批次1 品牌库/合同台账建表：结构类迁移，持迁移锁 + 后置校验。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_MERCHANT_BRAND_CONTRACT, this::createMerchantBrandContractTables,
+                        this::verifyMerchantBrandContractTables));
         versionTracker.applyOnce(V_LEGACY, () -> {
             migrateLegacyGroupCodes();
             migrateLegacyStoreCodes();
@@ -244,6 +257,7 @@ public class BizDataInitializer implements CommandLineRunner {
                         + "group_code VARCHAR(32) NOT NULL COMMENT '集团ID（系统自增，如 JT000001）', "
                         + "group_name VARCHAR(128) NOT NULL COMMENT '集团名称', "
                         + "login_account VARCHAR(64) NULL COMMENT '登录主账号', "
+                        + "source_channel VARCHAR(32) NULL COMMENT '來源渠道：platform=平台入駐 / bd=BD拓展 / invite=邀請入駐', "
                         + "updated_by VARCHAR(64) NULL COMMENT '最后更新人', "
                         + "deleted TINYINT DEFAULT 0 COMMENT '逻辑删除: 0=未删除 1=已删除', "
                         + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间', "
@@ -272,6 +286,14 @@ public class BizDataInitializer implements CommandLineRunner {
                         + "address VARCHAR(256) NULL COMMENT '门店地址', "
                         + "main_period INT NULL COMMENT '主营时段码值：1=早餐 2=午餐 3=下午茶 4=晚餐 5=宵夜；仅美食外卖门店有值', "
                         + "secondary_periods VARCHAR(16) NULL COMMENT '辅营时段码值，逗号分隔（1~2 个，不可与主营重复）；仅美食外卖门店有值', "
+                        + "store_group VARCHAR(8) NULL COMMENT '门店分组 A~F', "
+                        + "currency VARCHAR(8) NULL COMMENT '门店币种：MOP=澳門幣 / HKD=港幣 / CNY=人民幣', "
+                        + "boss_phone VARCHAR(32) NULL COMMENT '老闆聯繫電話', "
+                        + "longitude DECIMAL(10,6) NULL COMMENT '經度（-180~180）', "
+                        + "latitude DECIMAL(10,6) NULL COMMENT '緯度（-90~90）', "
+                        + "hygiene_no VARCHAR(64) NULL COMMENT '衞生署編號', "
+                        + "reg_cert_no VARCHAR(64) NULL COMMENT '登記證編號', "
+                        + "taxpayer_no VARCHAR(64) NULL COMMENT '納税人編號', "
                         + "updated_by VARCHAR(64) NULL COMMENT '最后更新人', "
                         + "deleted TINYINT DEFAULT 0 COMMENT '逻辑删除', "
                         + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间', "
@@ -896,6 +918,152 @@ public class BizDataInitializer implements CommandLineRunner {
     private void verifyStorePeriodColumns() {
         if (!columnExists("biz_store", "main_period") || !columnExists("biz_store", "secondary_periods")) {
             throw new IllegalStateException("biz_store 主/辅营时段列未就绪");
+        }
+    }
+
+    /**
+     * 存量库兼容：商家中台批次1 扩展列（新库已包含在 CREATE TABLE 中）；失败直接抛出，不吞异常。
+     * <p>全为可空加列，不改存量数据；生产禁止 DROP，仅 ADD。
+     */
+    private void addMerchantExtColumns() {
+        addStoreColumnIfAbsent("store_group", "VARCHAR(8) NULL COMMENT '门店分组 A~F' AFTER secondary_periods");
+        addStoreColumnIfAbsent("currency", "VARCHAR(8) NULL COMMENT '门店币种：MOP=澳門幣 / HKD=港幣 / CNY=人民幣' AFTER store_group");
+        addStoreColumnIfAbsent("boss_phone", "VARCHAR(32) NULL COMMENT '老闆聯繫電話' AFTER currency");
+        addStoreColumnIfAbsent("longitude", "DECIMAL(10,6) NULL COMMENT '經度（-180~180）' AFTER boss_phone");
+        addStoreColumnIfAbsent("latitude", "DECIMAL(10,6) NULL COMMENT '緯度（-90~90）' AFTER longitude");
+        addStoreColumnIfAbsent("hygiene_no", "VARCHAR(64) NULL COMMENT '衞生署編號' AFTER latitude");
+        addStoreColumnIfAbsent("reg_cert_no", "VARCHAR(64) NULL COMMENT '登記證編號' AFTER hygiene_no");
+        addStoreColumnIfAbsent("taxpayer_no", "VARCHAR(64) NULL COMMENT '納税人編號' AFTER reg_cert_no");
+        if (!columnExists("biz_merchant_group", "source_channel")) {
+            jdbcTemplate.execute("ALTER TABLE biz_merchant_group ADD COLUMN source_channel VARCHAR(32) NULL"
+                    + " COMMENT '來源渠道：platform=平台入駐 / bd=BD拓展 / invite=邀請入駐' AFTER login_account");
+            log.info("已为 biz_merchant_group 添加 source_channel 列");
+        }
+    }
+
+    /** 门店表加列小工具：已存在则跳过（幂等），不存在则 ADD COLUMN。 */
+    private void addStoreColumnIfAbsent(String column, String definition) {
+        if (columnExists("biz_store", column)) {
+            return;
+        }
+        jdbcTemplate.execute("ALTER TABLE biz_store ADD COLUMN " + column + " " + definition);
+        log.info("已为 biz_store 添加 {} 列", column);
+    }
+
+    /** 后置校验：9 列全部就绪才允许记录迁移版本 */
+    private void verifyMerchantExtColumns() {
+        for (String column : List.of("store_group", "currency", "boss_phone", "longitude", "latitude",
+                "hygiene_no", "reg_cert_no", "taxpayer_no")) {
+            if (!columnExists("biz_store", column)) {
+                throw new IllegalStateException("biz_store." + column + " 列未就绪");
+            }
+        }
+        if (!columnExists("biz_merchant_group", "source_channel")) {
+            throw new IllegalStateException("biz_merchant_group.source_channel 列未就绪");
+        }
+    }
+
+    /**
+     * 商家中台批次1：品牌库 + 合同台账（主表/历史活动/审核记录）建表与品牌种子。
+     * <p>全部为新建表，不动存量数据；失败直接抛出，不吞异常。
+     */
+    private void createMerchantBrandContractTables() {
+        if (!tableExists("biz_brand")) {
+            jdbcTemplate.execute(
+                    "CREATE TABLE biz_brand ("
+                            + "id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '主键ID', "
+                            + "brand_code VARCHAR(32) NOT NULL COMMENT '品牌码值（与 biz_store.brand 一致）', "
+                            + "brand_name VARCHAR(64) NOT NULL COMMENT '品牌名称', "
+                            + "brand_name_en VARCHAR(64) NULL COMMENT '品牌英文名称', "
+                            + "status TINYINT NOT NULL DEFAULT 1 COMMENT '状态：1=启用 2=停用', "
+                            + "updated_by VARCHAR(64) NULL COMMENT '最后更新人', "
+                            + "deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0=未删除 1=已删除', "
+                            + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间', "
+                            + "updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间', "
+                            + "UNIQUE KEY uk_brand_code (brand_code)"
+                            + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='集团门店品牌库'");
+            log.info("已创建品牌库表 biz_brand");
+        }
+        if (!tableExists("biz_merchant_contract")) {
+            jdbcTemplate.execute(
+                    "CREATE TABLE biz_merchant_contract ("
+                            + "id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '主键ID', "
+                            + "contract_no VARCHAR(32) NOT NULL COMMENT '合同编号（HT+yyyyMM+4位序号）', "
+                            + "group_id BIGINT NOT NULL COMMENT '集团主键（关联 biz_merchant_group.id）', "
+                            + "store_id BIGINT NULL COMMENT '门店主键（关联 biz_store.id；集团级合同可空）', "
+                            + "brand VARCHAR(64) NULL COMMENT '所属品牌', "
+                            + "biz_type VARCHAR(128) NULL COMMENT '业务类型（多值逗号分隔）', "
+                            + "settlement VARCHAR(32) NULL COMMENT '结算方式', "
+                            + "currency VARCHAR(8) NULL COMMENT '货币：MOP/HKD/CNY', "
+                            + "reconcile_cycle VARCHAR(32) NULL COMMENT '对账周期', "
+                            + "commission_plan VARCHAR(128) NULL COMMENT '佣金方案名称', "
+                            + "use_template TINYINT NOT NULL DEFAULT 0 COMMENT '是否使用模板参数：1=是 0=否', "
+                            + "audit_node VARCHAR(64) NULL COMMENT '审核节点', "
+                            + "status TINYINT NOT NULL DEFAULT 1 COMMENT '合同状态：1=生效中 2=已过期 3=已终止', "
+                            + "period_start DATE NULL COMMENT '合同期开始', "
+                            + "period_end DATE NULL COMMENT '合同期结束', "
+                            + "updated_by VARCHAR(64) NULL COMMENT '最后更新人', "
+                            + "deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0=未删除 1=已删除', "
+                            + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间', "
+                            + "updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间', "
+                            + "UNIQUE KEY uk_contract_no (contract_no), "
+                            + "KEY idx_contract_group (group_id), "
+                            + "KEY idx_contract_store (store_id), "
+                            + "KEY idx_contract_status (status)"
+                            + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商家合同台账'");
+            log.info("已创建合同台账表 biz_merchant_contract");
+        }
+        if (!tableExists("biz_merchant_contract_activity")) {
+            jdbcTemplate.execute(
+                    "CREATE TABLE biz_merchant_contract_activity ("
+                            + "id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '主键ID', "
+                            + "contract_id BIGINT NOT NULL COMMENT '合同主键', "
+                            + "actor VARCHAR(64) NULL COMMENT '操作人', "
+                            + "action VARCHAR(64) NOT NULL COMMENT '动作（創建合同/終止合同 等）', "
+                            + "note VARCHAR(255) NULL COMMENT '备注', "
+                            + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间', "
+                            + "KEY idx_activity_contract (contract_id)"
+                            + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='合同历史活动'");
+            log.info("已创建合同历史活动表 biz_merchant_contract_activity");
+        }
+        if (!tableExists("biz_merchant_contract_audit")) {
+            jdbcTemplate.execute(
+                    "CREATE TABLE biz_merchant_contract_audit ("
+                            + "id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '主键ID', "
+                            + "contract_id BIGINT NOT NULL COMMENT '合同主键', "
+                            + "node VARCHAR(64) NOT NULL COMMENT '审核节点', "
+                            + "auditor VARCHAR(64) NULL COMMENT '审核人', "
+                            + "result VARCHAR(32) NULL COMMENT '审核结果', "
+                            + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间', "
+                            + "KEY idx_audit_contract (contract_id)"
+                            + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='合同审核记录'");
+            log.info("已创建合同审核记录表 biz_merchant_contract_audit");
+        }
+        // 品牌种子：与现有门店 brand 字段码值对齐（mFood / flashBee）
+        insertBrandIfAbsent("mFood", "mFood", "mFood");
+        insertBrandIfAbsent("flashBee", "閃蜂", "FlashBee");
+    }
+
+    private void insertBrandIfAbsent(String code, String name, String nameEn) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_brand WHERE brand_code = ?", Integer.class, code);
+        if (count != null && count > 0) {
+            return;
+        }
+        jdbcTemplate.update(
+                "INSERT INTO biz_brand (brand_code, brand_name, brand_name_en, status, updated_by, deleted) "
+                        + "VALUES (?, ?, ?, 1, 'system', 0)",
+                code, name, nameEn);
+        log.info("已种子化品牌 {}", code);
+    }
+
+    /** 后置校验：4 张表全部就绪才允许记录迁移版本 */
+    private void verifyMerchantBrandContractTables() {
+        for (String table : List.of("biz_brand", "biz_merchant_contract",
+                "biz_merchant_contract_activity", "biz_merchant_contract_audit")) {
+            if (!tableExists(table)) {
+                throw new IllegalStateException(table + " 表未就绪");
+            }
         }
     }
 

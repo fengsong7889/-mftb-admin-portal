@@ -116,7 +116,7 @@ export function SimilarityFormulaContent({ metric = 'cosine', pair = 'userMercha
   </>
 }
 
-export type FormulaTopic = 'decay' | 'similarity' | 'merchantGate' | 'collaborative' | 'ranking' | 'sources'
+export type FormulaTopic = 'decay' | 'similarity' | 'merchantGate' | 'collaborative' | 'ranking' | 'sources' | 'sourcesOnly'
 
 /** 已有文档公式继续复用单一展示源；本组件只组织教学内容，不更改算法或协议。 */
 export function FormulaTopicContent({ topic, metric = 'cosine', rankPreset = 'matchFirst' }: {
@@ -141,13 +141,15 @@ export function FormulaTopicContent({ topic, metric = 'cosine', rankPreset = 'ma
       <p>等於門檻亦通過；商家仍須符合候選資格。未達標不因坑位不足而放寬。</p>
     </section>
   </>
-  if (topic === 'sources') return <>
+  if (topic === 'sources' || topic === 'sourcesOnly') return <>
     <section className="algorithm-formula-examples__section">
       <h3>來源分工</h3>
       <p>商家相似比較錨點商家與候選商家；用戶協同由鄰居有效成交投票；同類目精確比對類目碼，不虛構相似度。各來源獨立排序，跨坑位按商家 ID 去重。</p>
     </section>
     <DocFormulaBlock specId="cf" />
-    <DocFormulaBlock specId="clickLimit" showPending={false} />
+    {/* sourcesOnly：全域相似策略为硬插入（不受瀑布流坑位约束），数量口径改在「推薦數量」面板单列，
+        不复用投流的 N_slot 公式，避免同一页面出现两套互相矛盾的数量口径。 */}
+    {topic === 'sources' && <DocFormulaBlock specId="clickLimit" showPending={false} />}
   </>
   return <>
     <DocFormulaBlock specId="rankMatch" />
@@ -160,8 +162,8 @@ export function FormulaTopicContent({ topic, metric = 'cosine', rankPreset = 'ma
   </>
 }
 
-/** 随机计算（曝光分配）口径：抽样规则而非打分公式；固定教学算例，不参与任何计算。 */
-export function RandomExposureFormulaContent() {
+/** 随机计算·公式与算例（①符号表②抽样口径③标准算例）：合并入口左栏主体，靠前展示。 */
+export function RandomExposureFormulaPart() {
   return <>
     <section className="algorithm-formula-examples__section">
       <h3>① 計算對象與符號表</h3>
@@ -191,14 +193,78 @@ export function RandomExposureFormulaContent() {
       </table></div>
       <p className="algorithm-formula-examples__result">同一組輸入只決定「抽幾家、每家被抽中的概率」，不決定具體抽中誰；具體名單由隨機抽樣產生。</p>
     </section>
+  </>
+}
+
+/** 随机计算·口径与边界（④）：合并入口右栏补充说明，用于均衡版面。 */
+export function RandomExposureNotesPart() {
+  return <section className="algorithm-formula-examples__section">
+    <h3>④ 與輪詢計算的差異與邊界</h3>
+    <ul>
+      <li>輪詢計算：按順序輪播、抽中後移至隊尾，保證機會均衡；隨機計算不保證。</li>
+      <li>當前配置：門店與商品推廣固定為隨機計算（控件鎖定），輪詢僅保留為存量記錄標籤。</li>
+      <li>投流廣告不使用隨機計算：其曝光策略已退役，保存時歸檔，不再參與現行排序。</li>
+      <li>執行端未接入：本頁只記錄合同口徑，真實推薦執行服務尚未對接，線上實際抽樣以執行側為準。</li>
+    </ul>
+  </section>
+}
+
+/** 随机计算完整口径（公式与算例 + 口径与边界），保留兼容既有单入口调用。 */
+export function RandomExposureFormulaContent() {
+  return <><RandomExposureFormulaPart /><RandomExposureNotesPart /></>
+}
+
+/** 轮询计算·公式与算例（①符号表②轮播口径③标准算例）：合并入口左栏主体，靠前展示。 */
+export function RoundRobinFormulaPart() {
+  return <>
     <section className="algorithm-formula-examples__section">
-      <h3>④ 與輪詢計算的差異與邊界</h3>
-      <ul>
-        <li>輪詢計算：按順序輪播、抽中後移至隊尾，保證機會均衡；隨機計算不保證。</li>
-        <li>當前配置：門店與商品推廣固定為隨機計算（控件鎖定），輪詢僅保留為存量記錄標籤。</li>
-        <li>投流廣告不使用隨機計算：其曝光策略已退役，保存時歸檔，不再參與現行排序。</li>
-        <li>執行端未接入：本頁只記錄合同口徑，真實推薦執行服務尚未對接，線上實際抽樣以執行側為準。</li>
-      </ul>
+      <h3>① 計算對象與符號表</h3>
+      <p>輪詢計算是「按順序輪播」的分配規則：不產生分數、不排序、不加權，只保證同一區域內每位廣告商家機會均等。</p>
+      <dl className="traffic-doc-formula__symbols">
+        <div><dt>N</dt><dd>本區域合格候選商家數（已購買廣告且通過資格、狀態與頻控等准入）。</dd></div>
+        <div><dt>s</dt><dd>每次請求可用坑位數，由瀑布流決定。</dd></div>
+        <div><dt>k</dt><dd>本次實際展示數，k = min(s, N)。</dd></div>
+        <div><dt>c</dt><dd>隊首指針：商家隊列按加入順序排列，本次從第 c 位起依序取 k 家展示，取出的商家移至隊尾。</dd></div>
+      </dl>
+    </section>
+    <section className="algorithm-formula-examples__section">
+      <h3>② 輪播口徑</h3>
+      <TrafficMath latex={'k=\\min(s,\\,N),\\qquad c\\leftarrow(c+k)\\bmod N'} />
+      <p>每請求展示隊首連續 k 家，隨後將這 k 家整體移到隊尾，指針 c 前移 k 位並對 N 取模；下一請求從新隊首繼續。不按銷量、評分、標籤或任何權重加權；候選不足（s &gt; N）時展示全部 N 家，剩餘坑位交回瀑布流補位。</p>
+      <p>一個完整輪次（N 家各曝光一次）需 <TrafficMath latex={'\\lceil N/k\\rceil'} display={false} /> 次請求；與隨機計算不同，輪播為確定性順序，任意時刻任意兩家商家的累計曝光次數差恆 <TrafficMath latex={'\\le 1'} display={false} />，即長期機會均等。k 不能整除 N 時，邊界商家本輪可能多曝光 1 次，下一輪由落後商家追平。</p>
+    </section>
+    <section className="algorithm-formula-examples__section">
+      <h3>③ 標準算例</h3>
+      <p>固定教學情境：某區域 5 家廣告商家按加入順序排成隊列 A、B、C、D、E（N = 5），每次請求 2 個坑位（s = 2，故 k = 2）。</p>
+      <div className="algorithm-formula-examples__table-wrap"><table>
+        <thead><tr><th>請求</th><th>本次隊首順序</th><th>展示</th><th>輪播後隊列</th></tr></thead>
+        <tbody>
+          <tr><th>1</th><td>A B C D E</td><td>A、B</td><td>C D E A B</td></tr>
+          <tr><th>2</th><td>C D E A B</td><td>C、D</td><td>E A B C D</td></tr>
+          <tr><th>3</th><td>E A B C D</td><td>E、A</td><td>B C D E A</td></tr>
+          <tr><th>4</th><td>B C D E A</td><td>B、C</td><td>D E A B C</td></tr>
+        </tbody>
+      </table></div>
+      <p>累計曝光：請求 3 次後 A = 2、B/C/D/E = 1；請求 4 次後 A/B/C = 2、D/E = 1。全程最大最小差恆為 1，無商家被長期餓死。</p>
+      <p className="algorithm-formula-examples__result">同一組輸入只決定「按什麼順序、每次幾家」，具體名單由隊列順序與指針推進確定，非隨機產生。</p>
     </section>
   </>
+}
+
+/** 轮询计算·口径与边界（④）：合并入口右栏补充说明，用于均衡版面。 */
+export function RoundRobinNotesPart() {
+  return <section className="algorithm-formula-examples__section">
+    <h3>④ 動態增刪與邊界</h3>
+    <ul>
+      <li>新增購買商家：自動納入候選隊列並加入排序，自下一輪起參與輪播，不打亂在隊商家的既有順序。</li>
+      <li>取消推廣商家：即時從隊列剔除，後續商家依次往前頂補位，指針不跳過任何在隊商家。</li>
+      <li>與隨機計算的差異：輪詢按順序輪播、保證長期機會均等；隨機計算等概率無放回抽樣，短期可能重複命中或長期遺漏，不保證均勻。</li>
+      <li>執行端未接入：本頁只記錄合同口徑，真實推薦執行服務尚未對接，線上實際輪播順序以執行側為準。</li>
+    </ul>
+  </section>
+}
+
+/** 轮询计算完整口径（公式与算例 + 口径与边界），保留兼容既有单入口调用。 */
+export function RoundRobinFormulaContent() {
+  return <><RoundRobinFormulaPart /><RoundRobinNotesPart /></>
 }

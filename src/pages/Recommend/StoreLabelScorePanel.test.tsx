@@ -113,7 +113,7 @@ describe('門店標籤計分面板', () => {
 
   it('试算单选切换标签只取该档分值，未配置标签提示补配', () => {
     const panel = mount()
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     const dialog = within(screen.getByRole('dialog'))
     // 默认选中金牌 → 20 分
     expect(dialog.getByLabelText('單項總得分')).toHaveTextContent('20 分')
@@ -169,7 +169,7 @@ describe('門店標籤計分面板', () => {
     </ConfigProvider>)
     const panel = within(screen.getByLabelText('門店標籤計分配置'))
     expect(panel.queryByRole('button', { hidden: true, name: /[编編]\s*[辑輯]/ })).not.toBeInTheDocument()
-    fireEvent.click(panel.getByRole('button', { hidden: true, name: '試算與說明' }))
+    fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     expect(within(screen.getByRole('dialog')).getByLabelText('單項總得分')).toHaveTextContent('20 分')
   })
 })

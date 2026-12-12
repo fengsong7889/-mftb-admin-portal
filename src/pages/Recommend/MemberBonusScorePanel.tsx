@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Alert, Button, ConfigProvider, Input, InputNumber, Modal, Space, Switch, Tag, message } from 'antd'
 import {
   EditOutlined, SaveOutlined, PlusOutlined, DeleteOutlined,
-  QuestionCircleOutlined, TrophyOutlined, ThunderboltOutlined, CalculatorOutlined,
+  QuestionCircleOutlined, TrophyOutlined, ThunderboltOutlined,
 } from '@ant-design/icons'
 import AlgorithmSection from './AlgorithmForm/AlgorithmSection'
 import EnrollmentScoreTag from './AlgorithmForm/EnrollmentScoreTag'
@@ -113,9 +113,9 @@ export default function MemberBonusScorePanel({
             </span>
           )}
           {/* 详情只读模式下父级 Form disabled 会连带禁用按钮，试算必须保留可用，因此显式 disabled={false} */}
-          <Button ref={previewTrigger} aria-label="試算與說明" disabled={false} size="small"
+          <Button ref={previewTrigger} aria-label="算法口徑與試算" disabled={false} size="small"
             icon={<QuestionCircleOutlined aria-hidden="true" />} onClick={handleOpenPreview}>
-            試算與說明
+            算法口徑與試算
           </Button>
           {!isEditing && !readOnly && (
             <Button size="small" icon={<EditOutlined aria-hidden="true" />} onClick={handleEdit}
@@ -218,44 +218,55 @@ export default function MemberBonusScorePanel({
       </>}
 
       <ConfigProvider componentDisabled={false}>
-        <Modal title={`${ruleName} · 試算與說明`} open={previewOpen} onCancel={() => setPreviewOpen(false)}
-          centered width={760} afterOpenChange={open => { if (!open) previewTrigger.current?.focus() }}
+        <Modal title={`${ruleName} · 算法口徑與試算`} open={previewOpen} onCancel={() => setPreviewOpen(false)}
+          centered width="min(1160px, calc(100vw - 48px))" afterOpenChange={open => { if (!open) previewTrigger.current?.focus() }}
           styles={{ body: { maxHeight: '70vh', overflowY: 'auto' } }}
           footer={<Space><Button onClick={() => setPreviewAmount(DEMO_AMOUNT)}>重置試算</Button><Button onClick={() => setPreviewOpen(false)}>關閉</Button></Space>}>
-          <AlgorithmSection title="規則說明" icon={<QuestionCircleOutlined />} tone="info">
-            <p className="algorithm-form__hint">得分 = 報名分 + 加碼分（按商家額外加碼金額查檔）；未達首檔只拿報名分。</p>
-            <p className="algorithm-form__hint">商家報名會員紅包活動，滿足條件可得報名分；紅包金額商家可自行額外加碼。</p>
-            <p className="algorithm-form__hint">加碼越多分越高，按金額從低到高匹配，命中一檔即停、分數不累加；分值不得隨加碼升高而降低。</p>
-          </AlgorithmSection>
-          <AlgorithmSection title="示例試算" icon={<CalculatorOutlined />} tone="info">
-            <Space wrap style={{ marginBottom: 16 }}>
-              {PREVIEW_CASES.map(item =>
-                <Button key={item.name} aria-label={item.name} size="small" onClick={() => setPreviewAmount(item.amount)}>{item.name}</Button>)}
-            </Space>
-            <div style={{ marginBottom: 16 }}>
-              <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 4 }}>商家額外加碼金額（元，未加碼填 0）</div>
-              <InputNumber aria-label="商家加碼金額" value={previewAmount} min={0} max={10000000} precision={2} step={5}
-                onChange={v => setPreviewAmount(v ?? 0)} style={{ width: '100%' }} />
+          {/* 双栏：左=公式与口径（靠前），右=参数 + 代入与结果（靠前）。 */}
+          <div className="doc-trial__grid">
+            <div className="doc-trial__col">
+              <div className="doc-trial__module">
+                <div className="doc-trial__module-title">公式與口徑</div>
+                <div className="algorithm-formula-examples__body">
+                  <p>得分 = 報名分 + 加碼分（按商家額外加碼金額查檔）；未達首檔只拿報名分。</p>
+                  <p>商家報名會員紅包活動，滿足條件可得報名分；紅包金額商家可自行額外加碼。</p>
+                  <p>加碼越多分越高，按金額從低到高匹配，命中一檔即停、分數不累加；分值不得隨加碼升高而降低。</p>
+                </div>
+              </div>
             </div>
-
-            {validationError && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`請先修正配置：${validationError}`} />}
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
-              <MetricCell label="命中加碼檔"
-                value={preview.matchedTier ? memberBonusTierLabel(preview.matchedTier) : '未達檔位'} />
-              <MetricCell label="商家加碼金額" value={`${previewAmount || 0} 元`} />
-              <MetricCell label="報名分" value={`+${preview.enrollmentScore}`} color="#52C41A" />
-              <MetricCell label="加碼分" value={`+${preview.bonusScore}`} color={preview.bonusScore > 0 ? '#E8720C' : '#8C8C8C'} />
+            <div className="doc-trial__col">
+              <div className="doc-trial__module">
+                <div className="doc-trial__module-title">參數</div>
+                <Space wrap style={{ marginBottom: 16 }}>
+                  {PREVIEW_CASES.map(item =>
+                    <Button key={item.name} aria-label={item.name} size="small" onClick={() => setPreviewAmount(item.amount)}>{item.name}</Button>)}
+                </Space>
+                <div>
+                  <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 4 }}>商家額外加碼金額（元，未加碼填 0）</div>
+                  <InputNumber aria-label="商家加碼金額" value={previewAmount} min={0} max={10000000} precision={2} step={5}
+                    onChange={v => setPreviewAmount(v ?? 0)} style={{ width: '100%' }} />
+                </div>
+              </div>
+              <div className="doc-trial__module">
+                <div className="doc-trial__module-title">代入與結果</div>
+                {validationError && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`請先修正配置：${validationError}`} />}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+                  <MetricCell label="命中加碼檔"
+                    value={preview.matchedTier ? memberBonusTierLabel(preview.matchedTier) : '未達檔位'} />
+                  <MetricCell label="商家加碼金額" value={`${previewAmount || 0} 元`} />
+                  <MetricCell label="報名分" value={`+${preview.enrollmentScore}`} color="#52C41A" />
+                  <MetricCell label="加碼分" value={`+${preview.bonusScore}`} color={preview.bonusScore > 0 ? '#E8720C' : '#8C8C8C'} />
+                </div>
+                <div style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 16,
+                  padding: '14px 20px', background: 'var(--warning-soft)', border: '1px solid var(--brand-border)', borderRadius: 8,
+                }}>
+                  <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>單項總得分 = 報名分 + 加碼分</span>
+                  <output aria-label="單項總得分" aria-live="polite" style={{ fontSize: 24, fontWeight: 700, color: 'var(--brand)' }}>{preview.total} 分</output>
+                </div>
+              </div>
             </div>
-
-            <div style={{
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 16,
-              padding: '14px 20px', background: 'var(--warning-soft)', border: '1px solid var(--brand-border)', borderRadius: 8,
-            }}>
-              <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>單項總得分 = 報名分 + 加碼分</span>
-              <output aria-label="單項總得分" aria-live="polite" style={{ fontSize: 24, fontWeight: 700, color: 'var(--brand)' }}>{preview.total} 分</output>
-            </div>
-          </AlgorithmSection>
+          </div>
         </Modal>
       </ConfigProvider>
     </section>

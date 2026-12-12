@@ -19,8 +19,15 @@
 export const keyToPath: Record<string, string> = {
   // 首頁
   'home': '/',
-  // 商戶集團管理
+  // 商戶集團管理（父级 merchant-group-root 为目录，不进 keyToPath；表单/详情页不进菜单，权限锚回父菜单）
+  'merchant-settle-list': '/merchant-settle-list',
+  'merchant-unsettled-list': '/merchant-unsettled-list',
+  'merchant-feedback-list': '/merchant-feedback-list',
   'merchant-group-list': '/merchant-group-list',
+  'merchant-role-list': '/merchant-role-list',
+  'store-info-list': '/store-info-list',
+  'contract-list': '/contract-list',
+  'brand-list': '/brand-list',
   'store-list': '/store-list',
     'store-delivery': '/store-delivery',
     'store-groupbuy': '/store-groupbuy',
@@ -656,6 +663,8 @@ export const BACKEND_CONNECTED_KEYS: Set<string> = new Set([
   // 商戶集團管理
   'merchant-group-list', 'store-list',
     'store-delivery', 'store-groupbuy',
+  // 商家中台 · 商戶集團管理（品牌庫/合同台账已接入真实接口）
+  'store-info-list', 'brand-list', 'contract-list',
   // 财务管理
   'account-balance', 'consume-risk', 'batch-query', 'detail-query',
   'writeoff-reconcile', 'debt-reconcile', 'approval-center',

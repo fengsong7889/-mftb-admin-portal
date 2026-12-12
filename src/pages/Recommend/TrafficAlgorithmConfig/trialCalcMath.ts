@@ -439,6 +439,62 @@ function uniqueCandidates(items: TrialCandidate[]): TrialCandidate[] {
   })
 }
 
+/** 候补链的固定默认顺序：商家相似 → 用户协同 → 同类目（相似性强度递减、保量性递增）。
+ *  仅在调用方未显式给出候补链时使用；显式给出空数组表示「不回补、缺口保留」。 */
+export const SLOT_FALLBACK_ORDER: readonly TrialSource[] = ['merchantSimilar', 'userSimilar', 'sameCategory']
+
+/** 取数方式：slot1／slot2＝命中该位优先来源；slot2Fallback＝第 2 位优先来源取不到、经候补链回补；fill＝仍有空位、按候补链补位。 */
+export type SlotPickReason = 'slot1' | 'slot2' | 'slot2Fallback' | 'fill'
+export interface SlotPick<T> { position: number; item: T; source: TrialSource; preferred: string | null; reason: SlotPickReason }
+export interface SlotAllocationInput<T> {
+  /** 各来源已排序候选池（来源内排序由调用方完成；本函数不跨来源混排） */
+  pools: ReadonlyArray<{ source: TrialSource; items: readonly T[] }>
+  /** 本轮可插入数量上限（硬插入场景＝配置数量，不再受瀑布流坑位约束） */
+  limit: number
+  modes: readonly string[]
+  slot1Source: string
+  slot2Source: string
+  /** 候补链：某位优先来源取不到时按此顺序回补；空数组＝不回补；缺省＝固定顺序。 */
+  fallbackOrder?: readonly string[]
+  /** 候选唯一标识（跨位去重键）；投流取 m.id，本页预览取 id。 */
+  idOf: (item: T) => string
+}
+export interface SlotAllocationResult<T> { picks: SlotPick<T>[]; shortfall: number }
+
+/** 按位取数 + 候补链（单一真源，投流点击后推荐与全域相似策略共用，位次语义不得各写一套）：
+ *  ① 第 1 位只取 slot1 优先来源；② 第 2 位取 slot2 优先来源，取不到时按候补链回补（跳过已试过的 slot2）；
+ *  ③ 仍有空位时按候补链顺序补满；④ 跨位按 idOf 去重；⑤ 候补链取不到则保留缺口，
+ *  不复制商家、不放宽准入、不用自然流凑数。 */
+export function allocateSlots<T>(input: SlotAllocationInput<T>): SlotAllocationResult<T> {
+  const limit = slotCount(input.limit)
+  const order = input.fallbackOrder ?? SLOT_FALLBACK_ORDER
+  // 存量配置可能指向已取消勾选的来源：运行时回退到首个已启用来源，不空坑。
+  const s1 = input.modes.includes(input.slot1Source) ? input.slot1Source : (input.modes[0] ?? 'merchantSimilar')
+  const s2 = input.modes.includes(input.slot2Source) ? input.slot2Source : (input.modes[0] ?? 'merchantSimilar')
+  const used = new Set<string>()
+  const picks: SlotPick<T>[] = []
+  const takeFrom = (source: string, preferred: string | null, reason: SlotPickReason): boolean => {
+    for (const item of input.pools.find(pool => pool.source === source)?.items ?? []) {
+      if (picks.length >= limit) return false
+      const id = input.idOf(item)
+      if (used.has(id)) continue
+      picks.push({ position: picks.length + 1, item, source: source as TrialSource, preferred, reason })
+      used.add(id)
+      return true
+    }
+    return false
+  }
+  if (limit >= 1) takeFrom(s1, s1, 'slot1')
+  if (limit >= 2 && !takeFrom(s2, s2, 'slot2')) {
+    for (const source of order) if (source !== s2 && takeFrom(source, s2, 'slot2Fallback')) break
+  }
+  for (const source of order) {
+    if (picks.length >= limit) break
+    takeFrom(source, null, 'fill')
+  }
+  return { picks, shortfall: Math.max(0, limit - picks.length) }
+}
+
 /** 来源内按当前排序配置算分，来源间绝不把 CF 和商家相似度混成同一个排行榜。 */
 function rankSource(items: Array<{ m: TrialMerchant; matchScore: number | null }>, source: TrialSource, settings: TrialSettings): TrialCandidate[] {
   const candidates = uniqueCandidates(items.flatMap(({ m, matchScore }) => {
@@ -538,26 +594,12 @@ export function evaluateClickTrial(opts: CollaborativeTrialInput & { anchorMerch
   }
   const orderedLayers = order.flatMap(source => layers.filter(layer => layer.source === source))
   const combined = uniqueCandidates(orderedLayers.flatMap(l => l.items))
-  const used = new Set<string>()
-  const selected: TrialCandidate[] = []
-  const takeFrom = (source: string): boolean => {
-    for (const item of orderedLayers.find(l => l.source === source)?.items ?? []) {
-      if (selected.length >= limit) return false
-      if (used.has(item.m.id)) continue
-      selected.push(item); used.add(item.m.id); return true
-    }
-    return false
-  }
-  // 存量配置可能指向已取消勾选的来源：运行时回退到首个已启用来源，不空坑。
-  const s1 = settings.modes.includes(settings.slot1Source) ? settings.slot1Source : (settings.modes[0] ?? 'merchantSimilar')
-  const s2 = settings.modes.includes(settings.slot2Source) ? settings.slot2Source : (settings.modes[0] ?? 'merchantSimilar')
-  if (limit >= 1) takeFrom(s1)
-  if (limit >= 2 && !takeFrom(s2)) {
-    for (const source of order) if (source !== s2 && takeFrom(source)) break
-  }
-  for (const source of order) { if (selected.length >= limit) break; takeFrom(source) }
-  return { layers: orderedLayers, combined, selected, cf, limit,
-    shortfall: limit - selected.length, rejected: checked.filter(x => x.reason) }
+  // 位次与候补语义统一走 allocateSlots（单一真源）；投流未传候补链时按固定顺序，行为与历史一致。
+  const { picks, shortfall } = allocateSlots<TrialCandidate>({
+    pools: orderedLayers, limit, modes: settings.modes,
+    slot1Source: settings.slot1Source, slot2Source: settings.slot2Source, idOf: item => item.m.id,
+  })
+  return { layers: orderedLayers, combined, selected: picks.map(pick => pick.item), cf, limit, shortfall, rejected: checked.filter(x => x.reason) }
 }
 
 export interface TieRaw { quality: number; distance: number; remaining: number; qualityKnown?: boolean; tagHeat?: number; match?: number }

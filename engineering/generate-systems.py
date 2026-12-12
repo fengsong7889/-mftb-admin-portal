@@ -106,7 +106,10 @@ BACKEND_PREFIXES = {
     # 名字看着像平台基础设施，但它只服务文档资产（图片/附件）的存取，不接其他域，故归 doc 而非 platform。
     'doc': ['Doc', 'S3'],
     'oa': ['Oa', 'Workflow', 'Approver'],
-    'merchant': ['Merchant', 'Store', 'Biz'],
+    'merchant': ['Merchant', 'Store', 'Biz',
+                 # Brand* = 集团门店品牌库（BrandController/BrandService/BrandServiceImpl/
+                 # BrandQuery/BrandRequest/BrandVO，商家中台 · 商戶集團管理，物理位置 legacy 模块）
+                 'Brand'],
     'iam': ['Role', 'Permission', 'Authorization', 'Data', 'Menu'],
     'platform': ['Sys', 'System', 'Notification', 'Translation', 'Version', 'Schema',
                  'Migration', 'Word', 'Ding', 'Api', 'Avatar', 'Batch', 'Date'],
@@ -132,7 +135,7 @@ MULTI_OWNER_EXCEPTIONS = {
 }
 
 SYSTEM_NAMES = {
-    'portal': '企业门户', 'ads': '广告与推广系统', 'merchant': '商户运营系统',
+    'portal': '企业门户', 'ads': '广告与推广系统', 'merchant': '商家中台系统',
     'seller': '店鋪經營系統', 'search': '搜索运营系统', 'finance': '财务系统',
     'ai': 'AI 管理系统', 'hr': 'HR 系统', 'organization': '组织架构系统',
     'payroll': '薪酬系统', 'attendance': '考勤系统', 'eam': '物资管理系统',

@@ -108,3 +108,78 @@
   color: var(--text-1);
   font-weight: 500;
 }
+
+/* ── 合并入口「算法口径与试算」双栏弹窗：左公式与口径，右参数代入与结果 ── */
+.doc-trial__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.doc-trial__col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.doc-trial__module {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-3);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.doc-trial__module-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.doc-trial__fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.doc-trial__formula {
+  padding: 8px 12px;
+  border: 1px solid var(--border-3);
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--text-1);
+  font-family: monospace;
+  font-size: 13px;
+}
+
+.doc-trial__result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.doc-trial__grid .algorithm-formula-examples__body {
+  gap: 12px;
+}
+
+/* 标题行插槽：试算触发按钮 portal 进来后与标题/问号说明同行左对齐并排。 */
+.traffic-config__panel-slot,
+.algorithm-section__trial-slot {
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (max-width: 900px) {
+  .doc-trial__grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -113,8 +113,8 @@
     "Card": 4
    },
    "testCounts": {
-    "frontend": 39,
-    "backend": 44
+    "frontend": 41,
+    "backend": 45
    }
   },
   "ai": {
@@ -718,7 +718,7 @@
    }
   },
   "merchant": {
-   "name": "商户运营系统",
+   "name": "商家中台系统",
    "priority": false,
    "isolation": {
     "frontend": "pending",
@@ -744,7 +744,8 @@
    "backendPrefixes": {
     "Biz": 42,
     "Store": 12,
-    "Merchant": 6
+    "Merchant": 6,
+    "Brand": 6
    },
    "testCounts": {
     "frontend": 0,

@@ -20,7 +20,7 @@ public final class DocApiSystemMap {
 
     static {
         NAMES.put(SystemCode.ADS.code(), "廣告推薦系統");
-        NAMES.put(SystemCode.MERCHANT.code(), "商戶運營系統");
+        NAMES.put(SystemCode.MERCHANT.code(), "商家中台系統");
         NAMES.put(SystemCode.SELLER.code(), "店鋪經營系統");
         NAMES.put(SystemCode.SEARCH.code(), "搜索運營系統");
         NAMES.put(SystemCode.FINANCE.code(), "財務結算系統");

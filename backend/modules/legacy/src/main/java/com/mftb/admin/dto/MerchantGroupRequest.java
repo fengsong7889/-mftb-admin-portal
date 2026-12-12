@@ -1,6 +1,7 @@
 package com.mftb.admin.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 /**
@@ -16,4 +17,8 @@ public class MerchantGroupRequest {
 
     /** 登录主账号 */
     private String loginAccount;
+
+    /** 來源渠道：platform=平台入駐 / bd=BD拓展 / invite=邀請入駐；可空 */
+    @Size(max = 32, message = "來源渠道最多 32 個字符")
+    private String sourceChannel;
 }

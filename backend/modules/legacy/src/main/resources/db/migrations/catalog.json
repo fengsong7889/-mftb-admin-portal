@@ -5049,6 +5049,40 @@
       "intent": "存量在途订单一次性冻结成交定价快照：按当时定价生成快照并标 snapshot_source=2，定价已不可查的标 3 待核验并由退款侧拒绝自动处理转人工",
       "author": "Qoder",
       "comment": "用户拍定口径：新订单锁定成交快照，旧订单单独核验归档，不把当前配置冒充原始快照。范围仅 status IN (1,2,3) 且未终态、非新店(algo_type<>2，新店无独立定价且退款不读定价) 的订单；已终态（已退款/已取消）不回溯，金额已定并已入财务账，回溯改写反而是风险。algo_id 语义按类型分派不统一解释：星星(1)/盘活(3) 存算法主键按「算法+頻道」定位定价行，人气商家(5)/金字招牌(13)/投流(15)/时段推荐(16) 存定价配置主键。定价查询故意不加 deleted=0：「定价已被删除」恰恰是最需要冻结的场景，跳过会把订单留成无快照。幂等：只处理 pricing_snapshot 与 snapshot_source 双双为空的行，重跑不覆盖已冻结快照；按 200 笔一批循环处理至无剩余。后置校验要求未终态非新店订单 snapshot_source 全非空，否则抛异常不记版本、下次启动续跑，避免「迁移记成功但订单没快照」。"
+    },
+    {
+      "versionKey": "biz:merchant-ext-fields-v1.0",
+      "module": "biz",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "bizDataInitializer",
+      "dependencies": [
+        "biz:tables-v1"
+      ],
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "374_merchant_ext_fields.sql"
+      ],
+      "intent": "商家中台批次1 扩展列：biz_store 补 store_group/currency/boss_phone/longitude/latitude/hygiene_no/reg_cert_no/taxpayer_no 八列，biz_merchant_group 补 source_channel 一列",
+      "author": "fengsong7889",
+      "comment": "门店分组(A~F)/币种(MOP/HKD/CNY)/老闆聯繫電話/經緯度/证照編號 与集团來源渠道(platform/bd/invite) 此前只是前端界面字段，保存时被丢弃。全部为可空加列（纯加法，不改存量数据，生产禁止 DROP 仅 ADD），持迁移命名锁 + 后置校验：9 列全部就绪才记版本、缺列抛 IllegalStateException 使 applyOnce 不记版本下次启动重试。参考 SQL: sql/374_merchant_ext_fields.sql（仅参照文档）。"
+    },
+    {
+      "versionKey": "biz:merchant-brand-contract-v1.0",
+      "module": "biz",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "bizDataInitializer",
+      "dependencies": [
+        "biz:tables-v1"
+      ],
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "375_merchant_brand_contract.sql"
+      ],
+      "intent": "商家中台批次1 品牌库与合同台账建表：biz_brand、biz_merchant_contract、biz_merchant_contract_activity、biz_merchant_contract_audit 四张新表 + 品牌种子（mFood/flashBee）",
+      "author": "fengsong7889",
+      "comment": "品牌库与合同台账此前只有前端 Mock。全部为新建表（不动存量数据），持迁移命名锁 + 后置校验：4 张表全部就绪才记版本、缺表抛 IllegalStateException 使 applyOnce 不记版本下次启动重试；品牌种子按 brand_code 幂等，与现有 biz_store.brand 码值对齐。参考 SQL: sql/375_merchant_brand_contract.sql（仅参照文档）。"
     }
   ]
 }

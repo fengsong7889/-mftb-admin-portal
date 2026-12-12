@@ -4,6 +4,7 @@ import com.mftb.admin.constant.StoreCategory;
 import com.mftb.admin.entity.BizStore;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
@@ -35,6 +36,22 @@ public class StoreVO {
     private Integer mainPeriod;
     /** 辅营时段码值列表（1~2 个，不可与主营重复） */
     private List<Integer> secondaryPeriods;
+    /** 门店分组（A~F） */
+    private String storeGroup;
+    /** 门店币种：MOP/HKD/CNY */
+    private String currency;
+    /** 老闆聯繫電話 */
+    private String bossPhone;
+    /** 經度 */
+    private BigDecimal longitude;
+    /** 緯度 */
+    private BigDecimal latitude;
+    /** 衞生署編號 */
+    private String hygieneNo;
+    /** 登記證編號 */
+    private String regCertNo;
+    /** 納税人編號 */
+    private String taxpayerNo;
     /** 已绑定的BD列表（一家门店可绑定多个） */
     private List<StoreBdVO> bdList;
     private String updatedBy;
@@ -58,6 +75,14 @@ public class StoreVO {
         vo.setAddress(store.getAddress());
         vo.setMainPeriod(store.getMainPeriod());
         vo.setSecondaryPeriods(parsePeriods(store.getSecondaryPeriods()));
+        vo.setStoreGroup(store.getStoreGroup());
+        vo.setCurrency(store.getCurrency());
+        vo.setBossPhone(store.getBossPhone());
+        vo.setLongitude(store.getLongitude());
+        vo.setLatitude(store.getLatitude());
+        vo.setHygieneNo(store.getHygieneNo());
+        vo.setRegCertNo(store.getRegCertNo());
+        vo.setTaxpayerNo(store.getTaxpayerNo());
         vo.setUpdatedBy(store.getUpdatedBy());
         vo.setCreatedAt(store.getCreatedAt());
         vo.setUpdatedAt(store.getUpdatedAt());
