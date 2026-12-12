@@ -2,6 +2,8 @@
 
 Spring Boot 3 + MyBatis-Plus + Spring Security + JWT + MySQL 8 的后端服务，为前端 React 管理后台提供 REST API。
 
+> 本文件同时作为后端 CI（`backend-docker.yml` 按 `backend/**` 路径过滤）的部署触发锚点：需要重新触发生产镜像构建与滚动更新时，对本文件做一次无害修订即可。
+
 ## 一、环境要求
 
 | 工具 | 版本 |
