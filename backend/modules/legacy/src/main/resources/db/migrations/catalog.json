@@ -5083,6 +5083,31 @@
       "intent": "商家中台批次1 品牌库与合同台账建表：biz_brand、biz_merchant_contract、biz_merchant_contract_activity、biz_merchant_contract_audit 四张新表 + 品牌种子（mFood/flashBee）",
       "author": "fengsong7889",
       "comment": "品牌库与合同台账此前只有前端 Mock。全部为新建表（不动存量数据），持迁移命名锁 + 后置校验：4 张表全部就绪才记版本、缺表抛 IllegalStateException 使 applyOnce 不记版本下次启动重试；品牌种子按 brand_code 幂等，与现有 biz_store.brand 码值对齐。参考 SQL: sql/375_merchant_brand_contract.sql（仅参照文档）。"
+    },
+    {
+      "versionKey": "pagerule:schema-v1.0",
+      "module": "pagerule",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "pageRuleSchemaMigrationInitializer",
+      "status": "ACTIVE",
+      "dependencies": ["core:schema-v10"],
+      "scriptFiles": ["384_page_rule_note.sql"],
+      "intent": "页面级规则说明八表：page_rule_note / annotation / like / reply / asset / reading_progress / view / audit",
+      "author": "fengsong7889",
+      "comment": "与文档中心需求文档库完全解耦：独立表与独立权限锚点（page-rule-note），不做数据同步与权限互通。正文存 sections 树 JSON（与文档库同构，驱动同一套分页与编辑器），不存渲染结果；page_key 为页面稳定键（菜单 key，可带界面变体），单页单版本因此没有版本表。DDL 只在脚本存一份、Java 读 classpath 执行，契约从脚本切片派生不在 Java 重抄；applyOnce 之外每次启动再 verify，结构漂移在就绪探针前暴露。参考 SQL: sql/384_page_rule_note.sql（仅参照文档）。"
+    },
+    {
+      "versionKey": "pagerule:menu-v1.0",
+      "module": "pagerule",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "pageRuleSchemaMigrationInitializer",
+      "status": "ACTIVE",
+      "dependencies": ["pagerule:schema-v1.0"],
+      "intent": "页面级规则说明写权限点：sys_menu 登记 page-rule-note（type=3 按钮项，无 path）+ admin 授权",
+      "author": "fengsong7889",
+      "comment": "不复用业务菜单的 edit：业务运营持有业务菜单编辑权是常态，挂在业务菜单上会让他们顺带获得改规则的能力。独立权限点由授权中心按角色授予研发/测试。菜单对齐是幂等活逻辑，applyOnce 之外每次启动重放，并清权限缓存避免已登录会话按旧权限判定。"
     }
-  ]
+]
 }

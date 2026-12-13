@@ -259,14 +259,14 @@ export default function PetMascot() {
     }
   }, [currentPrd, defaultPrd, isPageTip])
 
-  // 点击 - 跳转到PRD全页查看
+  // 点击 - 打开当前界面的规则说明页（页面级 README，与文档中心解耦）
   const handleClick = () => {
     resetIdleTimer()
     if (dragMovedRef.current) {
       dragMovedRef.current = false
       return
     }
-    navigate(`/page-prd-view?from=${encodeURIComponent(prdKey)}`)
+    navigate(`/page-rule?pageKey=${encodeURIComponent(prdKey)}`)
   }
 
   // 获取气泡显示内容

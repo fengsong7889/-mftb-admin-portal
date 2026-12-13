@@ -1,4 +1,12 @@
 {
+  "pageRule": {
+    "emptyTitle": "此界面尚未填写规则说明",
+    "writeNow": "立即编写",
+    "saved": "规则说明已保存",
+    "backToView": "返回查看页",
+    "save": "保存",
+    "finishBack": "读完了 · 返回原页面"
+  },
   "prdRevision": {
     "title": "修订历史",
     "noPermission": "无修订历史查看权限",

@@ -72,7 +72,9 @@ EXTRA_FRONTEND_DIRS = {
     'search': [('HintCreate', '搜索提示新建'), ('HintPreview', '搜索提示预览'),
                ('HotSearchPreview', '热词预览'), ('SearchVerifyDetail', '效果校验详情')],
     'platform': [('NotificationChannelForm', '通知渠道配置表单'),
-                 ('PageDescriptionEditor', '页面说明/帮助文案编辑器')],
+                 ('PageDescriptionEditor', '页面说明/帮助文案编辑器'),
+                 ('PageRule', '页面级规则说明（小蜜蜂就地查看当前界面规则）；跨系统公共能力，'
+                              '权限锚点为平台级 page-rule-note，不归属任何业务系统')],
     'rdm': [('RdmDailyReportView', '日报免登看板'), ('PagePRDView', 'PRD 免登查看')],
     'i18n': [('TranslationManage', '翻译管理')],
     'merchant': [('MapPlanning', '地图规划，商户运营域')],
@@ -112,7 +114,7 @@ BACKEND_PREFIXES = {
                  'Brand'],
     'iam': ['Role', 'Permission', 'Authorization', 'Data', 'Menu'],
     'platform': ['Sys', 'System', 'Notification', 'Translation', 'Version', 'Schema',
-                 'Migration', 'Word', 'Ding', 'Api', 'Avatar', 'Batch', 'Date'],
+                 'Migration', 'Word', 'Ding', 'Api', 'Avatar', 'Batch', 'Date', 'Page'],
     'search': ['Search', 'Hint', 'HotSearch', 'StopWord', 'Synonym'],
     # 多语言系统（前端目录见 line 75 的 'i18n'）：`I18n*` 类（如 I18nLocaleMirror 语言包镜像视图）
     # 归本系统；`Translation*` 仍在 platform 下，那是平台侧的翻译服务与管理接口，不搬。

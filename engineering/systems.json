@@ -742,9 +742,9 @@
     }
    },
    "backendPrefixes": {
-    "Biz": 42,
+    "Biz": 50,
+    "Merchant": 13,
     "Store": 12,
-    "Merchant": 6,
     "Brand": 6
    },
    "testCounts": {
@@ -860,6 +860,10 @@
      "evidence": "naming",
      "reason": "页面说明/帮助文案编辑器"
     },
+    "PageRule": {
+     "evidence": "naming",
+     "reason": "页面级规则说明（小蜜蜂就地查看当前界面规则）；跨系统公共能力，权限锚点为平台级 page-rule-note，不归属任何业务系统"
+    },
     "RuleConfig": {
      "evidence": "menu-route",
      "menuKeys": [
@@ -882,6 +886,7 @@
     "Sys": 43,
     "System": 20,
     "Notification": 9,
+    "Page": 8,
     "Translation": 7,
     "Word": 6,
     "Version": 5,

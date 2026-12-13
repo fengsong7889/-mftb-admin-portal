@@ -50,6 +50,9 @@ const SearchVerifyDetail = lazy(() => import('@/pages/SearchVerifyDetail'))
 const HintVerify = lazy(() => import('@/pages/HintVerify'))
 const HotSearchVerify = lazy(() => import('@/pages/HotSearchVerify'))
 const PageDescriptionEditor = lazy(() => import('@/pages/PageDescriptionEditor'))
+// 页面级规则说明（页面级 README）：独立于文档中心，小蜜蜂点击后进入
+const PageRuleView = lazy(() => import('@/pages/PageRule/RuleNoteView'))
+const PageRuleEdit = lazy(() => import('@/pages/PageRule/RuleNoteEdit'))
 // 搜索配置管理(新系统)
 const GlobalConfig = lazy(() => import('@/pages/SearchConfigNew/GlobalConfig'))
 // 菜单融合第一阶段（方案 §18）：已融入的既有叶子统一渲染 SearchV2 工作台对应能力域，
@@ -744,6 +747,9 @@ function AuthenticatedLayout() {
               <Route path="/workflow-config/:id" element={<WorkflowEditor />} />
               {/* 页面说明编辑 */}
               <Route path="/page-description-editor" element={<PageDescriptionEditor />} />
+              {/* 页面级规则说明：查看 / 编辑（新增编辑必须独立页面，不用弹窗） */}
+              <Route path="/page-rule" element={<PageRuleView />} />
+              <Route path="/page-rule/edit" element={<PageRuleEdit />} />
               {/* PRD需求查看 */}
               {/* 文檔中心：騰訊文檔為內容中台，本系統為索引與查閱入口；子視圖按 pathname 切換，
                   守衛按精確路徑校驗，三條路徑逐條顯式註冊 */}

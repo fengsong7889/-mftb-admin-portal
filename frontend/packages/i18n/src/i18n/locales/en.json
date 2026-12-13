@@ -1,4 +1,12 @@
 {
+  "pageRule": {
+    "emptyTitle": "No rule notes for this page yet",
+    "writeNow": "Write now",
+    "saved": "Rule notes saved",
+    "backToView": "Back to view",
+    "save": "Save",
+    "finishBack": "Done · Back to page"
+  },
   "prdRevision": {
     "title": "Revision history",
     "noPermission": "Revision history requires document editing permission",

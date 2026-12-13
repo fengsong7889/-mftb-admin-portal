@@ -1,0 +1,21 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+/*
+ * 页面级规则说明 · 壳样式。
+ *
+ * 只负责给阅读器一个确定高度的容器：分页预算取自 .prdr-single-content 的 clientHeight，
+ * 容器不定高时预算恒为 0，一页都分不出来。阅读器自身样式在 reader/prdReader.css。
+ */
+
+.page-rule { display: flex; flex-direction: column; }
+
+/* 按视口剩余高度定高（扣除顶部导航、页签与内容区内边距），与文档中心阅读页的可视高度同量级 */
+.page-rule__reader { height: calc(100vh - 150px); min-height: 520px; }
+
+/* 阅读器原样式按「嵌在滚动容器里」写了负外边距出血，壳容器已定高，这里改回正常流 */
+.page-rule__reader .prdr-reader { margin: 0; height: 100%; }

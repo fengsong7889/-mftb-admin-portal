@@ -1,4 +1,12 @@
 {
+  "pageRule": {
+    "emptyTitle": "此界面尚未填寫規則說明",
+    "writeNow": "立即編寫",
+    "saved": "規則說明已保存",
+    "backToView": "返回查看頁",
+    "save": "保存",
+    "finishBack": "讀完了 · 返回原頁面"
+  },
   "prdRevision": {
     "title": "修訂歷史",
     "noPermission": "無修訂歷史查看權限",

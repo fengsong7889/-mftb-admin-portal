@@ -221,6 +221,9 @@ const SUB_PAGE_FULL_TITLE: Record<string, SubPageTitle> = {
   // 页面说明（页面标题含动态页面名，取静态主体）
   '/page-description-editor': { fixed: '編輯界面說明' },
   '/page-prd-view': { fixed: '界面需求說明' },
+  // 页面级规则说明（查看 / 编辑）：标题含动态页面名，页签取静态主体
+  '/page-rule': { fixed: '界面規則說明' },
+  '/page-rule/edit': { fixed: '編輯界面規則' },
   // 用車管理子頁面：不登記的話會全部退化到父菜單名，一個「用車辦理」能堆出 6 個同名標籤
   '/vehicle-ledger/detail': { fixed: '用車詳情' },
   '/vehicle-ledger/correct': { fixed: '授權更正' },
