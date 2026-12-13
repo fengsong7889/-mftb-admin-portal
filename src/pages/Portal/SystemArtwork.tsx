@@ -1133,7 +1133,9 @@ function PayrollScene() {
   </g>
 }
 
-const scenes: Record<PortalSystemKey | 'generic', ReactNode> = {
+// 场景表只登记已设插画的系统；新增系统（如批次2 外賣到家）先落到 generic 场景，
+// 避免「加一个系统必须先画一张插画」成为上线阻塞，也不会因漏一项而渲染空白。
+const scenes: Partial<Record<PortalSystemKey | 'generic', ReactNode>> = {
   finance: (
     <>
       <g transform="rotate(-8 137 96)">
@@ -1866,7 +1868,7 @@ export default function SystemArtwork({ code, name = '', active = false, style =
         {scene === 'translation'
           ? <TranslationScene playing={playback === 'running'} />
           /* 有两套构图的系统按随机风格切换，其余场景直接取静态构图 */
-          : variantScenes[scene]?.(style) ?? scenes[scene]}
+          : variantScenes[scene]?.(style) ?? scenes[scene] ?? scenes.generic}
       </g>
       <circle cx="286" cy="91" r="3" fill="currentColor" opacity="0.2" />
       <path d="M34 100h8m-4-4v8" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2" />

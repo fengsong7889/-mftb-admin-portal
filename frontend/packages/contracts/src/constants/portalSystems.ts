@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next'
 
 /** 门户展示映射只选择文案与插画，不参与系统准入或导航判断。 */
 const PORTAL_SYSTEM_KEYS = [
-  'ads', 'merchant', 'search', 'finance', 'ai', 'organization', 'payroll', 'hr', 'attendance', 'eam', 'rdm', 'oa', 'iam', 'platform',
+  'ads', 'merchant', 'delivery', 'groupbuy', 'supermarket', 'search', 'finance', 'ai', 'organization', 'payroll', 'hr', 'attendance', 'eam', 'rdm', 'oa', 'iam', 'platform',
   'merchantWorkbench', 'translation', 'meeting', 'doc', 'cpm',
 ] as const
 
@@ -12,6 +12,10 @@ export type PortalSystemKey = (typeof PORTAL_SYSTEM_KEYS)[number]
 export const PORTAL_SYSTEM_ICONS: Record<PortalSystemKey, string> = {
   ads: 'AimOutlined',
   merchant: 'ShopOutlined',
+  delivery: 'ShoppingFilled',
+  groupbuy: 'GiftFilled',
+  // 商家中台批次4：超市百貨（与外賣同属到家域，复用到家表按频道分流，但门户入口独立）
+  supermarket: 'ShoppingCartOutlined',
   search: 'SearchOutlined',
   finance: 'AccountBookOutlined',
   ai: 'RobotOutlined',

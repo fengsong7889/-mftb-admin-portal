@@ -475,6 +475,15 @@ public class SystemPortalSchemaInitializer implements CommandLineRunner {
                 // 88：紧跟文檔中心（同屬協作與交付域），早於權限管理（90）
                 {SystemCode.CPM.code(), "持續績效系統", "Continuous Performance",
                         "工作記錄、週期匯報與持續反饋，沉澱可追溯的績效證據", "RiseOutlined", 88},
+                // 21：紧跟商家中台（20）。團購到店 22；超市百貨（23）待批次4 菜单与页面就绪后再种入，
+                // 否则门户会出现进去什么都没有的空系统。
+                {SystemCode.DELIVERY.code(), "外賣到家系統", "Food Delivery",
+                        "外賣門店、菜品與訂單台账，支撐到家用戶的履約全程", "ShoppingFilled", 21},
+                {SystemCode.GROUPBUY.code(), "團購到店系統", "Group Buy In-Store",
+                        "團購套餐、門店設施與核銷台账，覆蓋到店履約全程", "GiftFilled", 22},
+                // 23：超市百貨——与外賣同属到家域（共用 biz_delivery_* 表靠 channel 分流），但权限面独立
+                {SystemCode.SUPERMARKET.code(), "超市百貨系統", "Supermarket",
+                        "超市门店、商品与订单台账，复用到家域数据按超市频道分流", "ShoppingCartOutlined", 23},
         };
         for (Object[] r : rows) {
             jdbcTemplate.update(
@@ -496,6 +505,22 @@ public class SystemPortalSchemaInitializer implements CommandLineRunner {
     private void backfillTopLevelMenuSystem() {
         updateMenuSystem(SystemCode.PORTAL.code(),    List.of("home"));
         updateMenuSystem(SystemCode.MERCHANT.code(),  List.of("merchant-group-root", "store-list"));
+        // 商家中台批次2/3：外賣到家与團購到店均已扁平化（2026-12-13），不再有 *-root 一级目录；
+        // 顶级菜单就是页面本身，system_code 逐个显式登记，不依赖父级继承。
+        // 超市百貨（批次4）待菜单与页面就绪后登记。
+        updateMenuSystem(SystemCode.DELIVERY.code(), List.of("delivery-store-list", "delivery-store-category",
+                "delivery-product-list", "delivery-product-category", "delivery-product-tag", "delivery-product-param",
+                "delivery-order-list", "delivery-refund-order", "delivery-refund-reason"));
+        updateMenuSystem(SystemCode.GROUPBUY.code(), List.of("groupbuy-store-list", "groupbuy-store-category",
+                "groupbuy-refund-reason", "groupbuy-store-district", "groupbuy-store-facility",
+                "groupbuy-product-list", "groupbuy-product-category", "groupbuy-points-template", "groupbuy-product-tag",
+                // 订单中心（批次3 第三段）：扁平口径下每个顶级叶子都要显式登记，不能依赖父级继承
+                "groupbuy-order-list", "groupbuy-verification", "groupbuy-appointment",
+                "groupbuy-review", "groupbuy-review-keyword"));
+        // 超市百貨（批次4）：同到家域但频道不同，6 个菜单均为顶级页面，逐个叶键显式登记归属
+        updateMenuSystem(SystemCode.SUPERMARKET.code(), List.of("supermarket-store-list",
+                "supermarket-store-category", "supermarket-product-category", "supermarket-product-list",
+                "supermarket-order-list", "supermarket-refund-order"));
         updateMenuSystem(SystemCode.SELLER.code(),    List.of("promotion-sales-config", "promotion-report-group"));
         updateMenuSystem(SystemCode.ADS.code(),       List.of("merchant_promotion", "group-purchase"));
         updateMenuSystem(SystemCode.SEARCH.code(),    List.of("search-config-new", "search-guide", "search-library",

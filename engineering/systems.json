@@ -105,7 +105,7 @@
    },
    "backendPrefixes": {
     "Ad": 166,
-    "Groupbuy": 14,
+    "Groupbuy": 48,
     "Organic": 13,
     "Gift": 7,
     "Activity": 5,
@@ -114,7 +114,7 @@
    },
    "testCounts": {
     "frontend": 41,
-    "backend": 45
+    "backend": 48
    }
   },
   "ai": {
@@ -284,6 +284,31 @@
    "testCounts": {
     "frontend": 11,
     "backend": 18
+   }
+  },
+  "delivery": {
+   "name": "外卖到家系统",
+   "priority": false,
+   "isolation": {
+    "frontend": "pending",
+    "backend": "pending"
+   },
+   "planned": {
+    "frontendApp": "frontend/apps/delivery",
+    "backendModule": "backend/modules/delivery"
+   },
+   "frontendDirs": {
+    "FoodDelivery": {
+     "evidence": "naming",
+     "reason": "外卖到家系统的分类/标签/参数/商品/订单/退款页面（商家中台批次2，批次4 超市同构复用同一目录）"
+    }
+   },
+   "backendPrefixes": {
+    "Delivery": 26
+   },
+   "testCounts": {
+    "frontend": 0,
+    "backend": 3
    }
   },
   "doc": {
@@ -476,6 +501,31 @@
     "backend": 2
    }
   },
+  "groupbuy": {
+   "name": "团购到店系统",
+   "priority": false,
+   "isolation": {
+    "frontend": "pending",
+    "backend": "pending"
+   },
+   "planned": {
+    "frontendApp": "frontend/apps/groupbuy",
+    "backendModule": "backend/modules/groupbuy"
+   },
+   "frontendDirs": {
+    "GroupBuyAdmin": {
+     "evidence": "naming",
+     "reason": "团购到店系统的门店分类/自定义商圈/服务设施/退款原因页面（商家中台批次3）"
+    }
+   },
+   "backendPrefixes": {
+    "Groupbuy": 48
+   },
+   "testCounts": {
+    "frontend": 0,
+    "backend": 4
+   }
+  },
   "hr": {
    "name": "HR 系统",
    "priority": true,
@@ -586,7 +636,7 @@
    },
    "testCounts": {
     "frontend": 11,
-    "backend": 45
+    "backend": 46
    }
   },
   "i18n": {
@@ -742,14 +792,14 @@
     }
    },
    "backendPrefixes": {
-    "Biz": 50,
-    "Merchant": 13,
+    "Biz": 52,
+    "Merchant": 30,
     "Store": 12,
     "Brand": 6
    },
    "testCounts": {
     "frontend": 0,
-    "backend": 7
+    "backend": 11
    }
   },
   "oa": {
@@ -1118,6 +1168,26 @@
    "testCounts": {
     "frontend": 0,
     "backend": 0
+   }
+  },
+  "supermarket": {
+   "name": "超市百货系统",
+   "priority": false,
+   "isolation": {
+    "frontend": "pending",
+    "backend": "pending"
+   },
+   "planned": {
+    "frontendApp": "frontend/apps/supermarket",
+    "backendModule": "backend/modules/supermarket"
+   },
+   "frontendDirs": {},
+   "backendPrefixes": {
+    "Supermarket": 1
+   },
+   "testCounts": {
+    "frontend": 0,
+    "backend": 1
    }
   }
  },

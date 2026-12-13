@@ -16,6 +16,7 @@ import {
   RedEnvelopeOutlined,
   FileTextOutlined,
   ShoppingFilled,
+  GiftFilled,
   ShoppingOutlined,
   ReadOutlined,
   ThunderboltOutlined,
@@ -185,6 +186,8 @@ const ICON_COMPONENTS: Record<string, ComponentType> = {
   'RedEnvelopeOutlined': RedEnvelopeOutlined,
   'FileTextOutlined': FileTextOutlined,
   'ShoppingFilled': ShoppingFilled,
+  // 團購到店系統（商家中台批次3）：门户卡片与 groupbuy-root 菜单图标
+  'GiftFilled': GiftFilled,
   'ShoppingOutlined': ShoppingOutlined,
   'ReadOutlined': ReadOutlined,
   'ThunderboltOutlined': ThunderboltOutlined,

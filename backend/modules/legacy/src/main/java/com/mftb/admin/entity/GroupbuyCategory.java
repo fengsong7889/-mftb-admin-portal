@@ -46,6 +46,12 @@ public class GroupbuyCategory {
     /** 1=启用 0=停用 */
     private Integer status;
 
+    /** 分類圖片（中文）：采集档案同一类目按语言各配一张图（商家中台批次3） */
+    private String imageZh;
+
+    /** 分類圖片（英文） */
+    private String imageEn;
+
     /** 备注 */
     private String remark;
 

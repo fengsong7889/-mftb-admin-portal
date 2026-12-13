@@ -290,10 +290,10 @@ public class MerchantContractServiceImpl implements MerchantContractService {
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         Set<Long> storeIds = contracts.stream().map(BizMerchantContract::getStoreId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<Long, BizMerchantGroup> groupMap = groupIds.isEmpty() ? Map.of()
+        Map<Long, BizMerchantGroup> groupMap = groupIds.isEmpty() ? java.util.Collections.emptyMap()
                 : groupMapper.selectBatchIds(groupIds).stream()
                         .collect(Collectors.toMap(BizMerchantGroup::getId, Function.identity()));
-        Map<Long, BizStore> storeMap = storeIds.isEmpty() ? Map.of()
+        Map<Long, BizStore> storeMap = storeIds.isEmpty() ? java.util.Collections.emptyMap()
                 : storeMapper.selectBatchIds(storeIds).stream()
                         .collect(Collectors.toMap(BizStore::getId, Function.identity()));
 

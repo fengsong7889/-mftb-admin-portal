@@ -38,6 +38,17 @@ public class SysRole {
      */
     private Integer selfServiceRequestable;
 
+    /**
+     * 角色作用域：1=平台角色（由权限管理系统的角色管理/授权中心治理），2=商戶集團角色
+     * （商家中台·集團權限入口治理）。
+     * <p>它<b>不是权限开关</b>，只决定哪个后台入口负责维护这个角色及其列表范围；两类角色
+     * 共用同一套 {@code sys_role_menu/sys_role_system} 生效链路，员工绑定与鉴权行为完全一致。
+     * <p>列由迁移 {@code iam:merchant-role-scope-v1.0} 补齐，NOT NULL DEFAULT 1：
+     * 存量角色一律保持平台归属，不因加列而可被商家侧入口改写。
+     * 真值见 {@link com.mftb.admin.constant.RoleScopes}。
+     */
+    private Integer roleScope;
+
     /** 菜单权限 JSON数组: [{"menuKey":"xxx","actions":["view","edit"]}] */
     private String permissions;
 

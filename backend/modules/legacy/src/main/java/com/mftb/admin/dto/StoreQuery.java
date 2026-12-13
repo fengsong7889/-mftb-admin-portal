@@ -22,6 +22,9 @@ public class StoreQuery extends AuditPageQuery {
     /** 所属品牌 */
     private String brand;
 
+    /** 入驻状态：1=已入驻 2=未入驻；商家入駐 / 未入駐商家 视图用 */
+    private Integer settleStatus;
+
     /** 业务频道（历史模糊匹配参数，保留以兼容广告销售等既有调用方） */
     private String bizChannel;
 

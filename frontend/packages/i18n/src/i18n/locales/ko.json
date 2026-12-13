@@ -111,7 +111,9 @@
       "govern": "AI 및 플랫폼 관리",
       "governDesc": "AI 기능, 권한 부여 및 플랫폼 설정",
       "other": "기타 시스템",
-      "otherDesc": "분류되지 않은 시스템"
+      "otherDesc": "분류되지 않은 시스템",
+      "merchantOps": "가맹점 셀프 관리",
+      "merchantOpsDesc": "가맹점이 직접 매장을 운영하고 프로모션을 관리합니다."
     },
     "guideAccess": "권한 안내",
     "guideApply": "신청 방법",
@@ -262,6 +264,18 @@
       "payroll": {
         "name": "급여복리 시스템",
         "description": "급여 항목, 급여 기준, 정산 배치, 급여 명세서를 지역별 규칙으로 관리"
+      },
+      "delivery": {
+        "name": "배달 시스템",
+        "description": "배달 매장, 메뉴, 주문 대장을 통합 관리합니다."
+      },
+      "groupbuy": {
+        "name": "공동 구매 시스템",
+        "description": "공동 구매 상품, 매장 시설, 소멸 대장을 통합 관리합니다."
+      },
+      "supermarket": {
+        "name": "슈퍼백화점 시스템",
+        "description": "슈퍼 매장, 상품, 주문 및 환불 대장을 배달 채널 기준으로 통합 관리"
       }
     }
   },

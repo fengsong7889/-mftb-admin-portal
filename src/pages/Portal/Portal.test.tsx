@@ -313,8 +313,8 @@ describe('门户场景卡片与授权边界', () => {
     expect(card.querySelector('.portal-card-body .anticon')).toBeNull()
     fireEvent.click(screen.getByRole('tab', { name: /未獲得權限/ }))
     const cards = within(screen.getByRole('tabpanel')).getAllByRole('button')
-    // 目录卡片数 = sys_system 业务系统数（新增 cpm 持續績效系統后为 18）
-    expect(cards).toHaveLength(18)
+    // 目录卡片数 = sys_system 业务系统数（新增 supermarket 超市百貨系統后为 21）
+    expect(cards).toHaveLength(21)
     cards.forEach(button => {
       expect(button).toBeEnabled()
       expect(button).toHaveClass('is-locked')
@@ -327,8 +327,8 @@ describe('门户场景卡片与授权边界', () => {
     expect(loadSystemNavigation).not.toHaveBeenCalled()
     expect(localStorage.getItem('current_system_code')).toBeNull()
     const scenes = Array.from(container.querySelectorAll('[data-scene]'), image => image.getAttribute('data-scene'))
-    // 18 个目录系统 + 接口返回的 finance = 19 张卡片，每张都有专属场景插画
-    expect(new Set(scenes).size).toBe(19)
+    // 21 个目录系统 + 接口返回的 finance = 22 张卡片，每张都有场景占位（新系统未设插画前复用 generic 构图）
+    expect(new Set(scenes).size).toBe(22)
     expect(Array.from(screen.getByRole('tabpanel').querySelectorAll('.portal-card-body'), node => node.textContent).join('')).not.toMatch(/[A-Za-z]/)
   })
 
@@ -389,7 +389,8 @@ describe('门户场景卡片与授权边界', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /取\s*消/ }))
     await waitFor(() => expect(dialog).toHaveClass(/ant-zoom-leave/))
     expect(document.querySelector('[data-testid="system-route"]')).toBeNull()
-    expect(document.querySelectorAll('.portal-card.is-locked').length).toBe(18)
+    // 未授权卡片数 = 目录系统数（新增 supermarket 超市百貨系統后为 21）
+    expect(document.querySelectorAll('.portal-card.is-locked').length).toBe(21)
     expect(localStorage.getItem('current_system_code')).toBeNull()
     expect(loadSystemNavigation).not.toHaveBeenCalled()
   })
@@ -409,8 +410,8 @@ describe('门户场景卡片与授权边界', () => {
     expect(await screen.findByText(zh.portal.noSystem)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: /未獲得權限/ }))
     const cards = within(screen.getByRole('tabpanel')).getAllByRole('button')
-    // 18 个业务系统 + 测试内注入的 future 系统 = 19 张未授权卡片
-    expect(cards).toHaveLength(19)
+    // 21 个业务系统 + 测试内注入的 future 系统 = 22 张未授权卡片
+    expect(cards).toHaveLength(22)
     cards.forEach(button => expect(button).toHaveClass('is-locked'))
   })
 

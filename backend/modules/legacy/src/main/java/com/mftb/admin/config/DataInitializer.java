@@ -24,8 +24,10 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -216,6 +218,20 @@ public class DataInitializer implements CommandLineRunner {
         //      默认 0（不开放）：存量角色一律不进自助目录，需管理员逐个打开并补写业务说明。
         versionTracker.applyOnce("iam:role-self-service-v1",
                 this::migrateRoleSelfServiceColumn, this::verifyRoleSelfServiceColumn);
+        // 378: sys_role.role_scope——集團權限入口复用 sys_role 的作用域标记。
+        //      同一陷阱：SysRole 实体已带该字段，MyBatis-Plus 生成的显式列清单会 SELECT 它，
+        //      故必须紧跟在 role-self-service 之后、任何 sys_role 实体查询之前。
+        //      默认 1（平台角色）：存量角色一律不被商家中台入口接管，否则一次加列就开放了提权面。
+        versionTracker.applyOnce("iam:merchant-role-scope-v1.0",
+                this::migrateMerchantRoleScope, this::verifyMerchantRoleScope);
+        // 批次6 第一步：集團權限的可授系统面从 merchant 扩到白名单（含 seller），
+        // 店鋪經營菜单必须同时有可授动作集，否则非 admin 只能拿到 view，商家登录后实际无法使用。
+        versionTracker.applyOnce("iam:merchant-role-grant-scope-v1", this::backfillSellerMenuActions,
+                this::verifySellerMenuActions);
+        // 批次6 第二步 S1：可授系统面改为外賣/團購/超市/店鋪經營四个，商家中台移出；
+        // 存量集团角色上的 merchant 授权与准入必须清掉，否则商家员工能进平台侧主数据页。
+        versionTracker.applyOnce("iam:merchant-role-grant-scope-v2", this::migrateMerchantGrantScopeV2,
+                this::verifyMerchantGrantScopeV2);
         // 机翻引擎配置表 + 种子数据（每次启动幂等检查, 不受 V_SCHEMA 版本门控）
         migrateMtEngineTable();
         // 迁移旧表数据到统一 OA 表
@@ -235,6 +251,20 @@ public class DataInitializer implements CommandLineRunner {
         // 集團權限(運營主管) 从商家中台迁到权限管理系统（iam）：门店账号后续主要操作店铺经营系统菜单，
         // 集团侧角色授权属平台治理面。存量库由一次性迁移改父级/归属/图标/排序。
         versionTracker.applyOnce("iam:merchant-role-menu-v1", this::moveMerchantRoleMenuToIam);
+        // 商家中台批次2：外賣到家独立系统（批次3/4 菜单就绪后再扩展本方法）。
+        // 存量库 V_MENU_SEED 已记账不会重跑，故挂独立版本键一次性落菜单。
+        versionTracker.applyOnce("biz:business-vertical-menus-v1", this::seedBusinessVerticalMenus);
+        // 團購到店系统菜单随批次3 分三段推进，每段菜单与页面同批交付（菜单先于页面会造出空入口）。
+        versionTracker.applyOnce("biz:groupbuy-store-menus-v1", this::seedGroupbuyStoreMenus);
+        versionTracker.applyOnce("biz:groupbuy-product-menus-v1", this::seedGroupbuyProductMenus);
+        // 團購到店·订单中心（批次3 第三段）：四个只读台账 + 一份高频词配置
+        versionTracker.applyOnce("biz:groupbuy-order-menus-v1", this::seedGroupbuyOrderMenus);
+        // 超市百貨（批次4）：不建第二套商品/订单表，复用 biz_delivery_* 的 channel=2，菜单与权限锚点独立
+        versionTracker.applyOnce("biz:supermarket-menus-v1", this::seedSupermarketMenus);
+        // 存量库收敛：把已种出的「外賣到家/團購到店」一级目录去掉，子菜单升为系统顶级。
+        // 必须在三段菜单种子之后执行，否则被提升的子菜单又会被下一次重跑挂回根目录。
+        versionTracker.applyOnce("biz:vertical-menu-flatten-v1", this::flattenVerticalMenus,
+                this::verifyVerticalMenuFlatten);
         // 321: 「商家評分透視」→「商家權重分排名」。占比（權重）配置模塊已停用，
         // 頁面只展示三維度得分合計；種子不會覆蓋存量名稱，故用一次性遷移改名。
         versionTracker.applyOnce("ads:merchant-score-menu-rename-v1", this::renameMerchantScoreInsightMenu);
@@ -2221,6 +2251,321 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
     }
 
     /**
+     * 378: sys_role 补 role_scope 列（角色作用域），并种子化 3 个集團側角色。
+     * <p>语义：1=平台角色（角色管理/授权中心治理），2=商戶集團角色（商家中台·集團權限入口治理）。
+     * 它不授予任何权限，只决定列表范围与哪个入口能写它；两类角色共用 sys_role_menu/sys_role_system 生效链路。
+     * <p>不写 AFTER 子句：self_service_requestable 自身由前置迁移补列，依赖列位置会让新库建表顺序敏感。
+     */
+    private void migrateMerchantRoleScope() {
+        addColumnIfAbsent("sys_role", "role_scope",
+                "ALTER TABLE sys_role ADD COLUMN role_scope TINYINT NOT NULL DEFAULT 1 "
+                        + "COMMENT '角色作用域：1=平台角色 2=商戶集團角色'");
+        backfillMerchantMenuActions();
+        seedMerchantGroupRoles();
+    }
+
+    /**
+     * 回填商家中台菜单的 {@code sys_menu.actions}（可授动作集）。
+     * <p>为何必须回填：新菜单建时 actions 为 NULL，授权中心列不出自定义动作，
+     * 「跟進 / 標記已處理 / 終止 / 停用」这类能力只能给内置 admin（它直通），
+     * 其他角色根本勾不到；同时 {@code MerchantRoleServiceImpl} 以本列作为动作合法性真值。
+     * <p>只填 NULL/空值，不覆盖管理员在菜單配置里改过的动作集。
+     */
+    private void backfillMerchantMenuActions() {
+        Map<String, String> actionsByMenu = new LinkedHashMap<>();
+        actionsByMenu.put("merchant-role-list", "view,create,edit,disable");
+        actionsByMenu.put("merchant-group-list", "view,create,edit,delete");
+        actionsByMenu.put("store-info-list", "view,create,edit,export");
+        actionsByMenu.put("contract-list", "view,create,export,terminate");
+        actionsByMenu.put("brand-list", "view,create,edit,delete");
+        actionsByMenu.put("merchant-settle-list", "view,copy,follow");
+        actionsByMenu.put("merchant-unsettled-list", "view,edit,delete");
+        actionsByMenu.put("merchant-feedback-list", "view,handle");
+        int filled = 0;
+        for (Map.Entry<String, String> entry : actionsByMenu.entrySet()) {
+            List<String> actions = List.of(entry.getValue().split(","));
+            filled += jdbcTemplate.update(
+                    "UPDATE sys_menu SET actions = ? WHERE menu_key = ? AND deleted = 0 "
+                            + "AND (actions IS NULL OR actions = '' OR actions = '[]')",
+                    JsonUtils.toJson(actions), entry.getKey());
+        }
+        if (filled > 0) {
+            log.info("已回填 {} 个商家中台菜单的可授动作集", filled);
+        }
+    }
+
+    /**
+     * 批次6 第二步 S1：商家侧可授系统面改为四个业务系统，并清理商家中台授权。
+     * <p>清理范围严格限定：只动 {@code role_scope=2} 的角色，且只动 merchant 系统的菜单授权与准入；
+     * 平台各模块初始化器给所有角色补的基线授权（rdm/meeting/cpm 等）一律不动——那些行重启就会被重新补上，
+     * 删了也白删，而且它们不属于本次可授面。
+     * <p>三个演示角色同时按新白名单重授：不重授的话，集团角色列表里会留着「无任何授权」的空角色，
+     * 运营会以为授权功能坏了。
+     */
+    private void migrateMerchantGrantScopeV2() {
+        int removedGrants = jdbcTemplate.update(
+                "DELETE rm FROM sys_role_menu rm JOIN sys_menu m ON m.id = rm.menu_id "
+                        + "JOIN sys_role r ON r.id = rm.role_id "
+                        + "WHERE r.role_scope = 2 AND r.deleted = 0 AND m.system_code = 'merchant'");
+        int removedAccess = jdbcTemplate.update(
+                "DELETE rs FROM sys_role_system rs JOIN sys_role r ON r.id = rs.role_id "
+                        + "WHERE r.role_scope = 2 AND r.deleted = 0 AND rs.system_code = 'merchant'");
+        int reseeded = reseedMerchantRoleGrants();
+        log.info("商家可授面收敛：清除 merchant 授权 {} 条 / 准入 {} 条，重授演示角色 {} 个",
+                removedGrants, removedAccess, reseeded);
+    }
+
+    /**
+     * 三个演示集团角色按新白名单重授（只覆盖白名单四个系统内的授权行，scoped delete + insert）。
+     * <p>动作一律取「想要的动作 ∩ sys_menu.actions」，交集为空则回落到 view：宁少授一个动作，
+     * 也不写出一条后端不认的授权行。
+     */
+    private int reseedMerchantRoleGrants() {
+        // {角色编码, 新描述, String[] "menuKey:actions"}
+        Object[][] roles = {
+                {"MG_GROUP_OPERATOR", "集團側經營權限：外賣/團購/超市/店鋪經營的門店、商品、訂單與報表查看", new String[]{
+                        "delivery-store-list:view,export", "delivery-product-list:view",
+                        "delivery-order-list:view,export", "delivery-refund-order:view",
+                        "groupbuy-store-list:view", "groupbuy-product-list:view",
+                        "groupbuy-order-list:view,export", "groupbuy-verification:view", "groupbuy-review:view",
+                        "supermarket-store-list:view", "supermarket-product-list:view",
+                        "supermarket-order-list:view,export", "supermarket-refund-order:view",
+                        "promotion-sales-config:view", "promotion-report-overview:view",
+                        "promotion-report-order:view", "promotion-report-compare:view"}},
+                {"MG_STORE_MANAGER", "維護本門店的商品與訂單，不含集團級配置", new String[]{
+                        "delivery-product-list:view,create,edit,shelf", "delivery-order-list:view,export",
+                        "supermarket-product-list:view,edit", "supermarket-order-list:view,export"}},
+                {"MG_FINANCE_RECONCILE", "查看四個系統的訂單與退款台账以對賬，不可改商品", new String[]{
+                        "delivery-order-list:view,export", "delivery-refund-order:view,export",
+                        "groupbuy-order-list:view,export", "groupbuy-verification:view,export",
+                        "supermarket-order-list:view,export", "supermarket-refund-order:view,export"}},
+        };
+        Map<String, List<String>> allowedByKey = new LinkedHashMap<>();
+        Map<String, Long> idByKey = new LinkedHashMap<>();
+        Map<String, String> systemByKey = new LinkedHashMap<>();
+        jdbcTemplate.query(
+                "SELECT id, menu_key, system_code, actions FROM sys_menu WHERE deleted = 0 AND type = 2 "
+                        + "AND system_code IN ('delivery', 'groupbuy', 'supermarket', 'seller')",
+                rs -> {
+                    String key = rs.getString("menu_key");
+                    idByKey.put(key, rs.getLong("id"));
+                    systemByKey.put(key, rs.getString("system_code"));
+                    List<String> parsed = JsonUtils.parseStringList(rs.getString("actions"));
+                    allowedByKey.put(key, parsed == null ? List.of("view") : parsed);
+                });
+        int reseeded = 0;
+        for (Object[] role : roles) {
+            String code = (String) role[0];
+            Long roleId = jdbcTemplate.queryForObject(
+                    "SELECT id FROM sys_role WHERE code = ? AND role_scope = 2 AND deleted = 0 LIMIT 1",
+                    Long.class, code);
+            if (roleId == null) {
+                continue;
+            }
+            jdbcTemplate.update("UPDATE sys_role SET description = ?, updated_by = 'system' WHERE id = ?",
+                    role[1], roleId);
+            List<Long> scopedMenuIds = new ArrayList<>(idByKey.values());
+            if (!scopedMenuIds.isEmpty()) {
+                String marks = scopedMenuIds.stream().map(id -> "?").collect(Collectors.joining(","));
+                jdbcTemplate.update("DELETE FROM sys_role_menu WHERE role_id = ? AND menu_id IN (" + marks + ")",
+                        concatArgs(roleId, scopedMenuIds));
+            }
+            Set<String> grantedSystems = new LinkedHashSet<>();
+            for (String grant : (String[]) role[2]) {
+                String[] parts = grant.split(":", 2);
+                Long menuId = idByKey.get(parts[0]);
+                if (menuId == null) {
+                    continue;
+                }
+                List<String> allowed = allowedByKey.getOrDefault(parts[0], List.of("view"));
+                List<String> wanted = Arrays.stream(parts[1].split(",")).map(String::trim)
+                        .filter(allowed::contains).collect(Collectors.toList());
+                if (wanted.isEmpty()) {
+                    wanted = List.of("view");
+                }
+                jdbcTemplate.update("INSERT IGNORE INTO sys_role_menu (role_id, menu_id, actions) VALUES (?, ?, ?)",
+                        roleId, menuId, JsonUtils.toJson(wanted));
+                grantedSystems.add(systemByKey.get(parts[0]));
+            }
+            // 准入按实授系统重算：先删白名单四个系统的旧行，再按本次实授补（不动其它系统）
+            jdbcTemplate.update("DELETE FROM sys_role_system WHERE role_id = ? "
+                    + "AND system_code IN ('delivery', 'groupbuy', 'supermarket', 'seller')", roleId);
+            for (String system : grantedSystems) {
+                jdbcTemplate.update("INSERT IGNORE INTO sys_role_system (role_id, system_code) VALUES (?, ?)",
+                        roleId, system);
+            }
+            reseeded++;
+        }
+        return reseeded;
+    }
+
+    private static Object[] concatArgs(Object first, List<Long> rest) {
+        Object[] args = new Object[rest.size() + 1];
+        args[0] = first;
+        for (int i = 0; i < rest.size(); i++) {
+            args[i + 1] = rest.get(i);
+        }
+        return args;
+    }
+
+    /**
+     * 后置校验：集团角色不得再持有商家中台的菜单授权与准入。
+     * <p>fail-closed 的理由与 role_scope 那次一样：这两类行如果残留，不会报错、不会警告，
+     * 只会让商家员工登录后安静地多出平台侧菜单。
+     */
+    private void verifyMerchantGrantScopeV2() {
+        Long leftoverGrants = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_role_menu rm JOIN sys_menu m ON m.id = rm.menu_id "
+                        + "JOIN sys_role r ON r.id = rm.role_id "
+                        + "WHERE r.role_scope = 2 AND r.deleted = 0 AND m.system_code = 'merchant'", Long.class);
+        Long leftoverAccess = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_role_system rs JOIN sys_role r ON r.id = rs.role_id "
+                        + "WHERE r.role_scope = 2 AND r.deleted = 0 AND rs.system_code = 'merchant'", Long.class);
+        if ((leftoverGrants != null && leftoverGrants > 0) || (leftoverAccess != null && leftoverAccess > 0)) {
+            throw new IllegalStateException("集團角色仍持有商家中台授权：" + leftoverGrants
+                    + " 条菜单授权 / " + leftoverAccess + " 条准入");
+        }
+    }
+
+    /**
+     * 回填店鋪經營系統（seller）菜单的 {@code sys_menu.actions}。
+     * <p>背景：集團權限入口的可授系统面已扩到 seller（RoleScopes.MERCHANT_GRANTABLE_SYSTEMS），
+     * 而这 5 个菜单的 actions 至今为 NULL——服务层会把可授动作回退成仅 view，
+     * 商家角色拿不到「店鋪隨心推」的下单/导出能力，等于扩了面却没用。
+     * <p>动作集逐字对齐前端真值 {@code MENU_ACTIONS_MAP}（两侧不一致会让授权中心勾不到）。
+     * {@code promotion-report-group} 是目录节点，无页面也不开放授权。
+     * <p>与商家中台同一口径：只填 NULL/空值，不覆盖管理员在菜單配置里改过的动作集。
+     */
+    private void backfillSellerMenuActions() {
+        Map<String, String> actionsByMenu = new LinkedHashMap<>();
+        actionsByMenu.put("promotion-sales-config", "view,create,edit,delete,export");
+        actionsByMenu.put("promotion-report-overview", "view,export");
+        actionsByMenu.put("promotion-report-order", "view,export");
+        actionsByMenu.put("promotion-report-compare", "view,export");
+        int filled = 0;
+        for (Map.Entry<String, String> entry : actionsByMenu.entrySet()) {
+            List<String> actions = List.of(entry.getValue().split(","));
+            filled += jdbcTemplate.update(
+                    "UPDATE sys_menu SET actions = ? WHERE menu_key = ? AND system_code = 'seller' AND deleted = 0 "
+                            + "AND (actions IS NULL OR actions = '' OR actions = '[]')",
+                    JsonUtils.toJson(actions), entry.getKey());
+        }
+        // 存量持有 seller 菜单的角色必须同时有系统准入，否则菜单可见但进不去
+        int access = jdbcTemplate.update(
+                "INSERT IGNORE INTO sys_role_system (role_id, system_code) "
+                        + "SELECT DISTINCT rm.role_id, 'seller' FROM sys_role_menu rm "
+                        + "JOIN sys_menu m ON m.id = rm.menu_id AND m.system_code = 'seller' AND m.deleted = 0 "
+                        + "JOIN sys_role r ON r.id = rm.role_id AND r.deleted = 0 AND r.status = 1 "
+                        + "WHERE r.code <> 'admin'");
+        if (filled > 0 || access > 0) {
+            log.info("已回填店鋪經營菜单可授动作 {} 个，反推补 seller 系统准入 {} 条", filled, access);
+        }
+    }
+
+    /**
+     * 后置校验：四个 seller 页面菜单都拿到动作集才记版本。
+     * <p>fail-closed 的理由：动作集缺失时入口不会报错，只会默默退化成“只能授 view”，
+     * 这种静默降级比直接失败更难发现。
+     */
+    private void verifySellerMenuActions() {
+        Long missing = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu WHERE system_code = 'seller' AND deleted = 0 "
+                        + "AND menu_key IN ('promotion-sales-config', 'promotion-report-overview', "
+                        + "'promotion-report-order', 'promotion-report-compare') "
+                        + "AND (actions IS NULL OR actions = '' OR actions = '[]')", Long.class);
+        if (missing != null && missing > 0) {
+            throw new IllegalStateException("仍有 " + missing + " 个店鋪經營菜单未拿到可授动作集");
+        }
+    }
+
+    /**
+     * 后置校验：列存在、且 NOT NULL DEFAULT 1。
+     * <p>为何连默认值一起校：若列可空或默认为 2，存量平台角色会默默被划给商家中台入口，
+     * 相当于一次结构迁移就把平台角色的可写句柄交给商家侧管理员，必须 fail-closed。
+     */
+    private void verifyMerchantRoleScope() {
+        if (!columnExists("sys_role", "role_scope")) {
+            throw new IllegalStateException("sys_role.role_scope 列未就绪");
+        }
+        Integer platformByDefault = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS "
+                        + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_role' "
+                        + "AND COLUMN_NAME = 'role_scope' AND IS_NULLABLE = 'NO' AND COLUMN_DEFAULT = '1'",
+                Integer.class);
+        if (platformByDefault == null || platformByDefault == 0) {
+            throw new IllegalStateException(
+                    "sys_role.role_scope 必须 NOT NULL DEFAULT 1（防止存量平台角色被默认划给商家中台入口）");
+        }
+    }
+
+    /**
+     * 集團側角色种子（按 code 幂等）：已存在则整体跳过，不刷授权，避免覆盖管理员在授权中心做过的调整。
+     * <p>只授商家中台（system_code=merchant）菜单，并补 sys_role_system 准入；
+     * data_scope 固定 1=仅本人，self_service_requestable 固定 0（不进门户自助目录）。
+     */
+    private void seedMerchantGroupRoles() {
+        Map<String, Long> menuIdByKey = new LinkedHashMap<>();
+        jdbcTemplate.query(
+                "SELECT id, menu_key FROM sys_menu WHERE system_code = 'merchant' AND deleted = 0",
+                rs -> {
+                    menuIdByKey.put(rs.getString("menu_key"), rs.getLong("id"));
+                });
+        if (menuIdByKey.isEmpty()) {
+            log.warn("未查到商家中台菜单，跳過集團側角色种子写入");
+            return;
+        }
+        // {角色编码, 角色名称, 角色描述, String[] 菜单授权 "menuKey:actions"}
+        Object[][] roles = {
+                {"MG_GROUP_OPERATOR", "集團運營主管", "集團側全量運營權限，可管理門店、合同、品牌與商家意見", new String[]{
+                        "merchant-group-list:view", "store-info-list:view,edit,export",
+                        "contract-list:view,create,export,terminate", "brand-list:view,create,edit,delete",
+                        "merchant-settle-list:view,copy,follow", "merchant-unsettled-list:view,edit,delete",
+                        "merchant-feedback-list:view,handle"}},
+                {"MG_STORE_MANAGER", "門店店长", "僅可維護本門店基礎信息，不含合同與品牌治理", new String[]{
+                        "store-info-list:view,edit"}},
+                {"MG_FINANCE_RECONCILE", "財務對賬專員", "查看合同與商家意見以便對賬，不可終止合同", new String[]{
+                        "merchant-group-list:view", "contract-list:view", "merchant-feedback-list:view"}},
+        };
+        int seeded = 0;
+        for (Object[] role : roles) {
+            String code = (String) role[0];
+            Integer exists = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM sys_role WHERE code = ?", Integer.class, code);
+            if (exists != null && exists > 0) {
+                continue;
+            }
+            jdbcTemplate.update(
+                    "INSERT INTO sys_role (name, code, description, self_service_requestable, role_scope, data_scope, "
+                            + "status, updated_by, deleted) VALUES (?, ?, ?, 0, 2, 1, 1, 'system', 0)",
+                    role[1], code, role[2]);
+            Long roleId = jdbcTemplate.queryForObject(
+                    "SELECT id FROM sys_role WHERE code = ? LIMIT 1", Long.class, code);
+            if (roleId == null) {
+                continue;
+            }
+            for (String grant : (String[]) role[3]) {
+                int split = grant.indexOf(':');
+                String menuKey = grant.substring(0, split);
+                Long menuId = menuIdByKey.get(menuKey);
+                if (menuId == null) {
+                    // 菜单被下线/改名时只跳过该项，不能凭 menuKey 自动建占位菜单（那会把治理入口造出真菜单）
+                    log.warn("集團側角色 {} 的种子授权菜单 {} 不存在，跳过该项", code, menuKey);
+                    continue;
+                }
+                List<String> actions = List.of(grant.substring(split + 1).split(","));
+                jdbcTemplate.update(
+                        "INSERT INTO sys_role_menu (role_id, menu_id, actions) VALUES (?, ?, ?)",
+                        roleId, menuId, JsonUtils.toJson(actions));
+            }
+            jdbcTemplate.update("INSERT IGNORE INTO sys_role_system (role_id, system_code) VALUES (?, 'merchant')", roleId);
+            seeded++;
+        }
+        if (seeded > 0) {
+            log.info("已种子化 {} 个集團側角色（role_scope=2）", seeded);
+        }
+    }
+
+    /**
      * 后置校验：列存在、且 NOT NULL DEFAULT 0。
      * <p>为何连默认值一起校：若列可空或默认为 1，存量角色会默默变成「已开放自助申请」，
      * 等于一次结构迁移就把全量角色暴露到门户目录——这是权限面变更，必须 fail-closed。
@@ -3028,6 +3373,40 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         // v47: 門店管理拆两个二级菜单；store-list 保留为目录 key，存量授权由 splitStoreMenus() 复制。
         menus.put("store-delivery",      new String[]{"外賣到家",         "store-list", "1"});
         menus.put("store-groupbuy",      new String[]{"團購到店",         "store-list", "2"});
+        // ── 外賣到家系統（批次2）：到家業務的商品域 + 訂單台账；扁平口径，菜单纯挂系統顶级 ──
+        menus.put("delivery-store-list",      new String[]{"門店列表", null, "1"});
+        menus.put("delivery-store-category",  new String[]{"門店營業品類", null, "2"});
+        menus.put("delivery-product-list",    new String[]{"商品列表", null, "3"});
+        menus.put("delivery-product-category", new String[]{"商品平台分類", null, "4"});
+        menus.put("delivery-product-tag",     new String[]{"商品標籤", null, "5"});
+        menus.put("delivery-product-param",   new String[]{"商品參數", null, "6"});
+        menus.put("delivery-order-list",      new String[]{"訂單列表", null, "7"});
+        menus.put("delivery-refund-order",    new String[]{"退款訂單", null, "8"});
+        menus.put("delivery-refund-reason",   new String[]{"退款理由", null, "9"});
+        // ── 團購到店系統（批次3）：源系統「到店業務(團購)」三段；扁平口径 ──
+        menus.put("groupbuy-store-list",     new String[]{"團購門店列表", null, "1"});
+        menus.put("groupbuy-store-category", new String[]{"門店分類", null, "2"});
+        menus.put("groupbuy-refund-reason",  new String[]{"退款原因", null, "3"});
+        menus.put("groupbuy-store-district", new String[]{"自定義商圈", null, "4"});
+        menus.put("groupbuy-store-facility", new String[]{"門店服務設施", null, "5"});
+        // ── 團購到店·商品管理域（批次3 第二段）──
+        menus.put("groupbuy-product-list",      new String[]{"商品列表", null, "6"});
+        menus.put("groupbuy-product-category",  new String[]{"商品分類", null, "7"});
+        menus.put("groupbuy-points-template",   new String[]{"積分抵扣模板", null, "8"});
+        menus.put("groupbuy-product-tag",       new String[]{"商品標籤", null, "9"});
+        // ── 團購到店·订单中心（批次3 第三段）──
+        menus.put("groupbuy-order-list",        new String[]{"團購訂單", null, "10"});
+        menus.put("groupbuy-verification",      new String[]{"核銷碼管理", null, "11"});
+        menus.put("groupbuy-appointment",       new String[]{"預約單管理", null, "12"});
+        menus.put("groupbuy-review",            new String[]{"訂單評價管理", null, "13"});
+        menus.put("groupbuy-review-keyword",    new String[]{"評價高頻詞", null, "14"});
+        // ── 超市百貨（批次4）：与外賣同构，但菜单独立一份便于分开授权 ──
+        menus.put("supermarket-store-list",        new String[]{"超市門店列表", null, "1"});
+        menus.put("supermarket-store-category",    new String[]{"經營品類", null, "2"});
+        menus.put("supermarket-product-category",  new String[]{"商品分類", null, "3"});
+        menus.put("supermarket-product-list",      new String[]{"商品列表", null, "4"});
+        menus.put("supermarket-order-list",        new String[]{"訂單列表", null, "5"});
+        menus.put("supermarket-refund-order",      new String[]{"退款訂單", null, "6"});
         // ── 商家推广工具 ──
         menus.put("promotion-dashboard", new String[]{"數據看板",         "merchant_promotion", "1"});
         menus.put("promotion-algorithm", new String[]{"算法庫",           "merchant_promotion", "2"});
@@ -3380,6 +3759,199 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         ensureAdminMenuGrants(grantKeys);
         log.info("集團權限(運營主管) 已从商家中台迁至权限管理系统（iam）");
     }
+
+    /**
+     * 批次2：外賣到家系统的菜单一次性落库（幂等）。
+     * <p>与 seedSystemMenus 收敛到同一状态：根节点 type=1 目录、叶子 type=2 直达页，
+     * system_code 显式写入（不依赖 propagateSystemToDescendants 的旧版本门控），
+     * 并回填 sys_menu.actions 可授动作集，否则这些动作只能在内置 admin 下能用。
+     * <p>已存在则只对齐名称/层级/归属/排序（与 batch1 同款取舍）：会覆盖「菜單配置」页对
+     * 本批 10 个菜单的自定义，这是菜单结构按源系统对齐的必要代价。
+     * <p>團購到店（批次3）与超市百貨（批次4）的菜单待各自接口与页面就绪后另挂版本键落库。
+     */
+    private void seedBusinessVerticalMenus() {
+        // {menuKey, 名称, 父级(null=顶级), 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
+        // 扁平口径（2026-12-13 用户拍定）：进入系统后不再套一层「外賣到家」目录，
+        // 菜单直接作为系统顶级项展示（原本二级→一级），type 仍为 2=页面，否则入口解析取不到路径。
+        Object[][] menus = {
+                {"delivery-store-list", "門店列表", null, "1", "ShopOutlined", "delivery", "view,export", "2"},
+                {"delivery-store-category", "門店營業品類", null, "2", "AppstoreOutlined", "delivery", "view,create,edit,delete", "2"},
+                {"delivery-product-list", "商品列表", null, "3", "ProfileOutlined", "delivery", "view,create,edit,shelf,audit,delete", "2"},
+                {"delivery-product-category", "商品平台分類", null, "4", "FolderOutlined", "delivery", "view,create,edit,delete", "2"},
+                {"delivery-product-tag", "商品標籤", null, "5", "TagsOutlined", "delivery", "view,create,edit,delete", "2"},
+                {"delivery-product-param", "商品參數", null, "6", "SlidersOutlined", "delivery", "view,create,edit,delete", "2"},
+                {"delivery-order-list", "訂單列表", null, "7", "OrderedListOutlined", "delivery", "view,export", "2"},
+                {"delivery-refund-order", "退款訂單", null, "8", "ReconciliationOutlined", "delivery", "view,export", "2"},
+                {"delivery-refund-reason", "退款理由", null, "9", "FileDoneOutlined", "delivery", "view,create,edit,disable,delete", "2"},
+        };
+        Map<String, String[]> grantKeys = new LinkedHashMap<>();
+        seedVerticalMenus(menus, grantKeys, "批次2 外賣到家");
+    }
+
+    /**
+     * 團購到店系統·門店管理域菜单种子（商家中台批次3 第一段）。
+     * <p>商品域与订单中心各挂独立版本键，随各自页面同批落：菜单先于页面存在，
+     * 会让侧边栏出现“点进去什么都没有”的空入口，并当场打红 check:routes/menuPermissionCoverage。
+     */
+    private void seedGroupbuyStoreMenus() {
+        // {menuKey, 名称, 父级(null=顶级), 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
+        // 同外賣侧：不套「團購到店」一级目录，菜单直接挂系统顶级（扁平口径 2026-12-13）。
+        Object[][] menus = {
+                {"groupbuy-store-list", "團購門店列表", null, "1", "ShopOutlined", "groupbuy", "view,export", "2"},
+                {"groupbuy-store-category", "門店分類", null, "2", "ApartmentOutlined", "groupbuy", "view,create,edit,delete", "2"},
+                {"groupbuy-refund-reason", "退款原因", null, "3", "FileDoneOutlined", "groupbuy", "view,create,edit,delete", "2"},
+                {"groupbuy-store-district", "自定義商圈", null, "4", "EnvironmentOutlined", "groupbuy", "view,create,edit,disable,delete", "2"},
+                {"groupbuy-store-facility", "門店服務設施", null, "5", "ToolOutlined", "groupbuy", "view,create,edit,delete", "2"},
+        };
+        Map<String, String[]> grantKeys = new LinkedHashMap<>();
+        seedVerticalMenus(menus, grantKeys, "批次3 團購到店門店域");
+    }
+
+    /**
+     * 團購到店商品管理域菜单（批次3 第二段）。
+     * <p>商品分类的行操作只有 編輯/隱藏/顯示（源系统菜单名即「主管勿刪」），
+     * 因此本菜单不给 delete 动作；商品列表多一个 shelf 动作专管上下架。
+     */
+    private void seedGroupbuyProductMenus() {
+        // {menuKey, 名称, 父级(null=顶级), 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
+        Object[][] menus = {
+                {"groupbuy-product-list", "商品列表", null, "6", "ProfileOutlined", "groupbuy", "view,create,edit,shelf,delete,export", "2"},
+                {"groupbuy-product-category", "商品分類", null, "7", "FolderOutlined", "groupbuy", "view,create,edit,disable", "2"},
+                {"groupbuy-points-template", "積分抵扣模板", null, "8", "PayCircleOutlined", "groupbuy", "view,create,edit,delete", "2"},
+                {"groupbuy-product-tag", "商品標籤", null, "9", "TagsOutlined", "groupbuy", "view,create,edit,delete", "2"},
+        };
+        Map<String, String[]> grantKeys = new LinkedHashMap<>();
+        seedVerticalMenus(menus, grantKeys, "批次3 團購到店商品域");
+    }
+
+    /**
+     * 團購到店订单中心菜单（批次3 第三段）。
+     * <p>四个台账只读，因此动作集不超过 view,export；高频词是本批唯一可写域，给全 CRUD。
+     * 口径必须与前端 MENU_ACTIONS_MAP 逐字一致，不一致会让授权中心勾不到、接口又真认这个动作。
+     */
+    private void seedGroupbuyOrderMenus() {
+        // {menuKey, 名称, 父级(null=顶级), 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
+        Object[][] menus = {
+                {"groupbuy-order-list", "團購訂單", null, "10", "AccountBookOutlined", "groupbuy", "view,export", "2"},
+                {"groupbuy-verification", "核銷碼管理", null, "11", "BarcodeOutlined", "groupbuy", "view,export", "2"},
+                {"groupbuy-appointment", "預約單管理", null, "12", "CalendarOutlined", "groupbuy", "view,export", "2"},
+                {"groupbuy-review", "訂單評價管理", null, "13", "StarOutlined", "groupbuy", "view,export", "2"},
+                {"groupbuy-review-keyword", "評價高頻詞", null, "14", "FireOutlined", "groupbuy", "view,create,edit,disable,delete", "2"},
+        };
+        Map<String, String[]> grantKeys = new LinkedHashMap<>();
+        seedVerticalMenus(menus, grantKeys, "批次3 團購到店订单中心");
+    }
+
+    /**
+     * 超市百貨菜单（批次4）。
+     * <p>菜单面只覆盖带 channel 列的四张表（分類/商品/訂單/退款單）+ 门店视图；
+     * 標籤/參數/退款理由无 channel 列（全局字典），再造一份超市菜单就是两份字典真值，所以不种。
+     * <p>动作集必须与前端 MENU_ACTIONS_MAP 逐字一致；門店列表沿用商家中台的视图页，
+     * 取数同口径，只多一个 bizType=superMarket 过滤。
+     */
+    private void seedSupermarketMenus() {
+        // {menuKey, 名称, 父级(null=顶级), 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
+        Object[][] menus = {
+                {"supermarket-store-list", "超市門店列表", null, "1", "ShopOutlined", "supermarket", "view,export", "2"},
+                {"supermarket-store-category", "經營品類", null, "2", "ApartmentOutlined", "supermarket", "view,create,edit,delete", "2"},
+                {"supermarket-product-category", "商品分類", null, "3", "FolderOpenOutlined", "supermarket", "view,create,edit,delete", "2"},
+                {"supermarket-product-list", "商品列表", null, "4", "ProfileOutlined", "supermarket", "view,create,edit,shelf,delete", "2"},
+                {"supermarket-order-list", "訂單列表", null, "5", "AccountBookOutlined", "supermarket", "view,export", "2"},
+                {"supermarket-refund-order", "退款訂單", null, "6", "RollbackOutlined", "supermarket", "view,export", "2"},
+        };
+        Map<String, String[]> grantKeys = new LinkedHashMap<>();
+        seedVerticalMenus(menus, grantKeys, "批次4 超市百貨");
+    }
+
+    /**
+     * 业务垂直系统菜单扁平化（2026-12-13 用户拍定）。
+     * <p>进入系统后再看到一层与系统同名的「外賣到家/團購到店」目录是冗余信息，
+     * 因此子菜单整体升一级（原二级→一级），根目录直接退役。
+     * <p>提升后必须保留 type=2=页面：{@code pickFirstEntryPath} 只认 type=2 且带路径的节点，
+     * 误改成目录会让系统卡片点进去取不到入口。
+     * <p>根目录自身的授权一并删除，否则授权中心会残留指向已删菜单的幽灵勾选。
+     */
+    private void flattenVerticalMenus() {
+        for (String rootKey : List.of("delivery-root", "groupbuy-root")) {
+            Long rootId = queryMenuIdByKey(rootKey);
+            if (rootId == null) {
+                // 全新库直接按扁平结构种菜单，不存在需要收敛的根目录
+                continue;
+            }
+            int promoted = jdbcTemplate.update(
+                    "UPDATE sys_menu SET parent_id = NULL, type = 2, updated_by = 'system' "
+                            + "WHERE parent_id = ? AND deleted = 0", rootId);
+            int roleGrants = jdbcTemplate.update("DELETE FROM sys_role_menu WHERE menu_id = ?", rootId);
+            int deptGrants = jdbcTemplate.update("DELETE FROM sys_department_menu WHERE menu_id = ?", rootId);
+            jdbcTemplate.update("UPDATE sys_menu SET deleted = 1, updated_by = 'system' WHERE id = ?", rootId);
+            log.info("菜单扁平化：{} 提升 {} 个子菜单为顶级，清理根目录授权 角色 {} 条 / 部门 {} 条",
+                    rootKey, promoted, roleGrants, deptGrants);
+        }
+    }
+
+    /** 后置校验：不得再有未删菜单挂在两个业务根目录下（新库本就没种根，同样为 0） */
+    private void verifyVerticalMenuFlatten() {
+        Long leftovers = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu c JOIN sys_menu p ON c.parent_id = p.id "
+                        + "WHERE c.deleted = 0 AND p.menu_key IN ('delivery-root', 'groupbuy-root')",
+                Long.class);
+        if (leftovers != null && leftovers > 0) {
+            throw new IllegalStateException("仍有 " + leftovers + " 个菜单挂在已退役的业务根目录下");
+        }
+    }
+
+    /** 业务垂直系统菜单的共用落库与回填：新建写全字段，已存在只对齐名称/层级/归属/排序，动作仅在空值时回写 */
+    private void seedVerticalMenus(Object[][] menus, Map<String, String[]> grantKeys, String label) {
+        int created = 0;
+        for (Object[] item : menus) {
+            String menuKey = (String) item[0];
+            String name = (String) item[1];
+            String parentKey = (String) item[2];
+            int sort = Integer.parseInt((String) item[3]);
+            String icon = (String) item[4];
+            String systemCode = (String) item[5];
+            String actions = (String) item[6];
+            // 顶级页面菜单（type=2）与顶级目录（type=1）都合法：业务垂直系统扁平化后，
+            // 菜单直接挂在系统下但仍是可进入的页面，不能因为 parentKey 为空就被当成目录。
+            int type = item.length > 7 ? Integer.parseInt((String) item[7]) : (parentKey == null ? 1 : 2);
+            Long parentId = parentKey == null ? null : queryMenuIdByKey(parentKey);
+            if (parentKey != null && parentId == null) {
+                log.warn("業務菜單 {} 的父級 {} 不存在，本次跳過", menuKey, parentKey);
+                continue;
+            }
+            Long menuId = queryMenuIdByKey(menuKey);
+            if (menuId == null) {
+                jdbcTemplate.update("DELETE FROM sys_menu WHERE menu_key = ? AND deleted = 1", menuKey);
+                jdbcTemplate.update(
+                        "INSERT INTO sys_menu (parent_id, menu_key, name, icon, type, sort_order, actions, system_code, status, deleted, updated_by) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 'system')",
+                        parentId, menuKey, name, icon, type, sort, actionsJson(actions), systemCode);
+                created++;
+            } else {
+                jdbcTemplate.update(
+                        "UPDATE sys_menu SET parent_id = ?, name = ?, icon = ?, type = ?, sort_order = ?, system_code = ? "
+                                + "WHERE id = ?",
+                        parentId, name, icon, type, sort, systemCode, menuId);
+                if (actions != null) {
+                    jdbcTemplate.update("UPDATE sys_menu SET actions = ? WHERE id = ? "
+                                    + "AND (actions IS NULL OR actions = '' OR actions = '[]')",
+                            actionsJson(actions), menuId);
+                }
+            }
+            grantKeys.put(menuKey, new String[]{name, parentKey, String.valueOf(sort)});
+        }
+        ensureAdminMenuGrants(grantKeys);
+        log.info("商家中台 {} 菜單已就緒：共 {} 個（新建 {} 個）", label, menus.length, created);
+    }
+
+    /** 动作 CSV → sys_menu.actions 的 JSON 数组字面量 */
+    private static String actionsJson(String actions) {
+        if (actions == null || actions.isBlank()) {
+            return null;
+        }
+        return "[\"" + String.join("\",\"", actions.split(",")) + "\"]";
+    }
+
 
     /**
      * v47: 门店管理拆分为「外賣到家／團購到店」两个二级菜单的一次性收敛（幂等）。
@@ -4105,6 +4677,17 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
             Map.entry("merchant-role-list", "TeamOutlined"),
             Map.entry("store-info-list", "DatabaseOutlined"),
             Map.entry("brand-list", "TrademarkOutlined"),
+            // 商家中台批次2/3/4：三个业务垂直系统的菜单图标（同系统内不重复）
+            Map.entry("delivery-root", "ShoppingFilled"),
+            Map.entry("delivery-store-list", "ShopOutlined"),
+            Map.entry("delivery-store-category", "AppstoreOutlined"),
+            Map.entry("delivery-product-list", "ProfileOutlined"),
+            Map.entry("delivery-product-category", "FolderOutlined"),
+            Map.entry("delivery-product-tag", "TagsOutlined"),
+            Map.entry("delivery-product-param", "SlidersOutlined"),
+            Map.entry("delivery-order-list", "OrderedListOutlined"),
+            Map.entry("delivery-refund-order", "ReconciliationOutlined"),
+            Map.entry("delivery-refund-reason", "FileDoneOutlined"),
             Map.entry("contract-list", "FileTextOutlined"),
             Map.entry("merchant-promotion-diagnose", "MedicineBoxOutlined"),
             Map.entry("merchant-reconcile", "AuditOutlined"),

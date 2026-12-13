@@ -65,6 +65,10 @@ export interface ProductAdminVO {
   pointsConfig?: string | null
   commissionConfig?: string | null
   image?: string | null
+  /** 積分抵扣模板ID（商家中台批次3 团购侧） */
+  pointsTemplateId?: number | null
+  /** 商品標籤ID（商家中台批次3） */
+  tagIds?: number[]
   monthlySales?: number | null
   stores: ProductStoreRef[]
   updatedBy?: string | null
@@ -93,6 +97,10 @@ export interface ProductAdminRequest {
   pointsConfig?: string | null
   commissionConfig?: string | null
   image?: string | null
+  /** 積分抵扣模板ID；服务端会同时把模板名刷进 pointsConfig 快照 */
+  pointsTemplateId?: number | null
+  /** 商品標籤ID（不得重复，且均必须存在） */
+  tagIds?: number[]
 }
 
 /** 列表查询参数 */

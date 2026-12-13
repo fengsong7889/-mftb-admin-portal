@@ -77,6 +77,42 @@ public class BizStore {
     /** 納税人編號（证照信息） */
     private String taxpayerNo;
 
+    /** 入驻状态：1=已入驻 2=未入驻（商家入駐 / 未入駐商家 两个视图的分流依据） */
+    private Integer settleStatus;
+
+    /** 入驻联系人 */
+    private String settleContact;
+
+    /** 入驻备注 / 跟进记录 */
+    private String settleRemark;
+
+    /** 入驻或最近跟进的操作人 */
+    private String settleOperator;
+
+    /** 入驻或最近跟进时间 */
+    private LocalDateTime settleAt;
+
+    /** 门店状态：1=正常 2=已关闭（是否仍在合作，与当天是否营业无关） */
+    private Integer storeStatus;
+
+    /** 营业状态：1=营业中 2=休息中 */
+    private Integer businessStatus;
+
+    /** 自定義商圈（关联 biz_groupbuy_district.id；与 region 表示的行政商圈并存） */
+    private Long customDistrictId;
+
+    /** 團購門店分類（关联 biz_groupbuy_store_category.id；与外賣用的 category 列并存） */
+    private Long groupbuyCategoryId;
+
+    /** 門店等級：1~5（團購到店视图） */
+    private Integer storeLevel;
+
+    /** 服務設施ID（逗号分隔，关联 biz_groupbuy_facility.id） */
+    private String facilityIds;
+
+    /** 套餐默認有效期（天） */
+    private Integer packageExpireDays;
+
     /** 最后更新人 */
     private String updatedBy;
 

@@ -8,70 +8,72 @@
 /**
  * 商家意見（商家中台系统 · 商戶集團管理）
  * 筛选项与列照搬源系统「商家意見」：6 项筛选、16 列 + 查看詳情/標記已處理行操作。
- * 第一阶段使用 Mock 数据。
+ * 数据来自 /api/merchant-feedbacks（biz_merchant_feedback），筛选与分页均在服务端完成。
  */
-import { useState, useMemo } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Button, Space, Form, Input, Select, DatePicker, Table, Tag, Modal, message } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { SearchOutlined, ReloadOutlined, ExportOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
-import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
+import { useTranslation } from 'react-i18next'
+import BrandTag from '@/components/BrandTag'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
 import { exportToCSV } from '@/utils/exportCSV'
+import { formatBizChannel } from '@/constants/bizChannel'
 import { sumColumnWidths } from './components/shared'
-import type { FeedbackMockItem } from './mockData'
-import { MOCK_FEEDBACKS, FEEDBACK_STATUS_TEXT } from './mockData'
-import { useTranslation } from 'react-i18next'
+import type { MerchantFeedbackItem } from '@/api/merchantFeedback'
+import {
+  FEEDBACK_LOGIN_PORT_LABEL_KEY,
+  FEEDBACK_LOGIN_PORT,
+  FEEDBACK_STATUS,
+  FEEDBACK_STATUS_LABEL_KEY,
+  fetchMerchantFeedbacks,
+  markMerchantFeedbackHandled,
+} from '@/api/merchantFeedback'
 
 const { RangePicker } = DatePicker
-
-/** 登錄端口選項（源系统筛选项） */
-const LOGIN_PORT_OPTIONS = [
-  { labelKey: 'loginPortApp', value: '商家端 App' },
-  { labelKey: 'loginPortWeb', value: '商家端 Web' },
-]
 
 interface FeedbackFilters {
   feedbackFrom?: string
   feedbackTo?: string
   storeCode?: string
   storeName?: string
-  groupName?: string
+  groupKeyword?: string
   keyword?: string
-  loginPort?: string
+  loginPort?: number
 }
 
-type FeedbackRow = FeedbackMockItem & { seq: number }
+const LOGIN_PORT_OPTIONS = [FEEDBACK_LOGIN_PORT.APP, FEEDBACK_LOGIN_PORT.WEB]
+  .map(value => ({ value, labelKey: FEEDBACK_LOGIN_PORT_LABEL_KEY[value] }))
 
 export default function MerchantFeedbackList() {
   const { t } = useTranslation('merchantGroup')
   const navigate = useNavigate()
   const [form] = Form.useForm()
+  const [loading, setLoading] = useState(false)
+  const [dataSource, setDataSource] = useState<MerchantFeedbackItem[]>([])
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(10)
   const [filters, setFilters] = useState<FeedbackFilters>({})
-  const [dataSource, setDataSource] = useState<FeedbackMockItem[]>(MOCK_FEEDBACKS)
 
-  const rows = useMemo<FeedbackRow[]>(() => {
-    return dataSource
-      .filter((item) => {
-        if (filters.storeCode && !item.storeCode.includes(filters.storeCode)) return false
-        if (filters.storeName && !item.storeName.includes(filters.storeName)) return false
-        if (filters.groupName && !item.groupName.includes(filters.groupName)) return false
-        if (filters.loginPort && item.loginPort !== filters.loginPort) return false
-        if (filters.keyword) {
-          const kw = filters.keyword
-          const hit = item.description.includes(kw) || item.issueType.includes(kw) || item.contactName.includes(kw)
-          if (!hit) return false
-        }
-        if (filters.feedbackFrom || filters.feedbackTo) {
-          const at = dayjs(item.feedbackAt)
-          if (filters.feedbackFrom && at.isBefore(dayjs(filters.feedbackFrom).startOf('day'))) return false
-          if (filters.feedbackTo && at.isAfter(dayjs(filters.feedbackTo).endOf('day'))) return false
-        }
-        return true
-      })
-      .map((item, index) => ({ ...item, seq: index + 1 }))
-  }, [dataSource, filters])
+  const loadData = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res = await fetchMerchantFeedbacks({ page, size, ...filters })
+      setDataSource(res.records || [])
+      setTotal(res.total || 0)
+    } catch {
+      message.error(t('common:queryFailed'))
+    } finally {
+      setLoading(false)
+    }
+  }, [page, size, filters, t])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
 
   const handleSearch = () => {
     const values = form.getFieldsValue()
@@ -81,87 +83,117 @@ export default function MerchantFeedbackList() {
       feedbackTo: range?.[1]?.format('YYYY-MM-DD'),
       storeCode: values.storeCode?.trim() || undefined,
       storeName: values.storeName?.trim() || undefined,
-      groupName: values.groupName?.trim() || undefined,
+      groupKeyword: values.groupKeyword?.trim() || undefined,
       keyword: values.keyword?.trim() || undefined,
-      loginPort: values.loginPort || undefined,
+      loginPort: values.loginPort ?? undefined,
     })
+    setPage(1)
   }
 
   const handleReset = () => {
     form.resetFields()
     setFilters({})
+    setPage(1)
   }
 
-  const handleView = (record: FeedbackRow) => {
-    navigate(`/merchant-feedback-detail?id=${record.id}`, { state: { record } })
+  const handleView = (record: MerchantFeedbackItem) => {
+    navigate(`/merchant-feedback-detail?id=${record.id}`)
   }
 
-  const handleMarkHandled = (record: FeedbackRow) => {
+  const handleMarkHandled = (record: MerchantFeedbackItem) => {
     Modal.confirm({
       className: 'custom-confirm-modal',
       icon: <div className="confirm-icon-wrapper"><span className="confirm-icon-text">!</span></div>,
       title: t('confirmMarkHandled'),
-      content: t('confirmMarkHandledStore', { name: record.storeName }),
+      content: t('confirmMarkHandledStore', { name: record.storeName || record.groupName || record.description }),
       okText: t('common:confirm'),
       cancelText: t('common:cancel'),
-      onOk: () => {
-        setDataSource(prev => prev.map(item => item.id === record.id
-          ? { ...item, status: 'handled', handledBy: '當前運營', handledAt: dayjs().format('YYYY-MM-DD HH:mm:ss') }
-          : item))
-        message.success(t('markedHandledMock'))
+      onOk: async () => {
+        try {
+          await markMerchantFeedbackHandled(record.id)
+          message.success(t('markedHandled'))
+          // 处理人/处理时间由服务端写入，重新取数而不是本地拼一份，避免两端口径分叉
+          void loadData()
+        } catch (error) {
+          message.error(error instanceof Error ? error.message : t('common:operationFailed'))
+        }
       },
     })
   }
 
   const handleExport = () => {
-    if (!rows.length) {
+    if (!dataSource.length) {
       message.warning(t('common:noDataToExport'))
       return
     }
-    exportToCSV(`商家意見_${new Date().toISOString().slice(0, 10)}`, [
+    // 序號是屏面行号，导出时按当前分页真实展开（不能拿门店编码顶替）
+    const exportRows = dataSource.map((record, index) => ({ ...record, seq: (page - 1) * size + index + 1 }))
+    exportToCSV(`${t('feedbackTitle')}_${new Date().toISOString().slice(0, 10)}`, [
       { title: t('colSeq'), dataIndex: 'seq' },
       { title: t('colGroupId'), dataIndex: 'groupCode' },
       { title: t('colGroupName'), dataIndex: 'groupName' },
       { title: t('colStoreId'), dataIndex: 'storeCode' },
       { title: t('colStoreName'), dataIndex: 'storeName' },
       { title: t('colBelongBrand'), dataIndex: 'brand' },
-      { title: t('colBizType'), dataIndex: 'bizType' },
+      { title: t('colBizType'), dataIndex: 'bizType', render: (v: string) => formatBizChannel(v) },
       { title: t('colIssueType'), dataIndex: 'issueType' },
       { title: t('colIssueDesc'), dataIndex: 'description' },
-      { title: t('colLoginPort'), dataIndex: 'loginPort' },
+      { title: t('colLoginPort'), dataIndex: 'loginPort', render: (v: number) => t(FEEDBACK_LOGIN_PORT_LABEL_KEY[v] ?? '') || '-' },
       { title: t('colAppVersion'), dataIndex: 'appVersion' },
       { title: t('colContact'), dataIndex: 'contactName' },
       { title: t('colUserPhone'), dataIndex: 'userPhone' },
-      { title: t('colStatus'), dataIndex: 'status', render: (v: FeedbackMockItem['status']) => FEEDBACK_STATUS_TEXT[v] },
+      { title: t('colStatus'), dataIndex: 'status', render: (v: number) => t(FEEDBACK_STATUS_LABEL_KEY[v] ?? '') || '-' },
       { title: t('colFeedbackAt'), dataIndex: 'feedbackAt' },
-    ], rows)
+    ], exportRows)
     message.success(t('common:exportSuccess'))
   }
 
-  const columns: TableColumnsType<FeedbackRow> = [
-    { title: t('colSeq'), dataIndex: 'seq', key: 'seq', width: 70, fixed: 'left' },
-    { title: t('colGroupId'), dataIndex: 'groupCode', key: 'groupCode', width: 130 },
-    { title: t('colGroupName'), dataIndex: 'groupName', key: 'groupName', width: 160 },
-    { title: t('colStoreId'), dataIndex: 'storeCode', key: 'storeCode', width: 130 },
-    { title: t('colStoreName'), dataIndex: 'storeName', key: 'storeName', width: 190, ellipsis: true },
-    { title: t('colBelongBrand'), dataIndex: 'brand', key: 'brand', width: 110 },
-    { title: t('colBizType'), dataIndex: 'bizType', key: 'bizType', width: 150 },
-    { title: t('colIssueType'), dataIndex: 'issueType', key: 'issueType', width: 120 },
-    { title: t('colIssueDesc'), dataIndex: 'description', key: 'description', width: 260, ellipsis: true },
-    { title: t('colLoginPort'), dataIndex: 'loginPort', key: 'loginPort', width: 120 },
-    { title: t('colAppVersion'), dataIndex: 'appVersion', key: 'appVersion', width: 100 },
-    { title: t('colContact'), dataIndex: 'contactName', key: 'contactName', width: 100 },
-    { title: t('colUserPhone'), dataIndex: 'userPhone', key: 'userPhone', width: 140 },
+  const columns: TableColumnsType<MerchantFeedbackItem> = [
+    {
+      title: t('colSeq'),
+      key: 'seq',
+      width: 70,
+      fixed: 'left',
+      render: (_: unknown, __: MerchantFeedbackItem, index: number) => (page - 1) * size + index + 1,
+    },
+    { title: t('colGroupId'), dataIndex: 'groupCode', key: 'groupCode', width: 130, render: (v: string) => v || '-' },
+    { title: t('colGroupName'), dataIndex: 'groupName', key: 'groupName', width: 160, render: (v: string) => v || '-' },
+    { title: t('colStoreId'), dataIndex: 'storeCode', key: 'storeCode', width: 130, render: (v: string) => v || '-' },
+    { title: t('colStoreName'), dataIndex: 'storeName', key: 'storeName', width: 190, ellipsis: true, render: (v: string) => v || '-' },
+    {
+      title: t('colBelongBrand'),
+      dataIndex: 'brand',
+      key: 'brand',
+      width: 120,
+      render: (val: string | undefined) => {
+        if (!val) return '-'
+        const brands = val.split(',').map(s => s.trim()).filter(Boolean)
+        return <Space size={4} wrap>{brands.map(b => <BrandTag key={b} value={b} />)}</Space>
+      },
+    },
+    { title: t('colBizType'), dataIndex: 'bizType', key: 'bizType', width: 150, render: (v: string) => v ? formatBizChannel(v) : '-' },
+    { title: t('colIssueType'), dataIndex: 'issueType', key: 'issueType', width: 120, render: (v: string) => v || '-' },
+    { title: t('colIssueDesc'), dataIndex: 'description', key: 'description', width: 260, ellipsis: true, render: (v: string) => v || '-' },
+    {
+      title: t('colLoginPort'),
+      dataIndex: 'loginPort',
+      key: 'loginPort',
+      width: 120,
+      render: (val: number) => (val ? t(FEEDBACK_LOGIN_PORT_LABEL_KEY[val] ?? '') || '-' : '-'),
+    },
+    { title: t('colAppVersion'), dataIndex: 'appVersion', key: 'appVersion', width: 100, render: (v: string) => v || '-' },
+    { title: t('colContact'), dataIndex: 'contactName', key: 'contactName', width: 100, render: (v: string) => v || '-' },
+    { title: t('colUserPhone'), dataIndex: 'userPhone', key: 'userPhone', width: 140, render: (v: string) => v || '-' },
     {
       title: t('colStatus'),
       dataIndex: 'status',
       key: 'status',
       width: 100,
-      render: (val: FeedbackMockItem['status']) => (
-        <Tag color={val === 'handled' ? 'green' : 'orange'}>{FEEDBACK_STATUS_TEXT[val]}</Tag>
+      render: (val: number) => (
+        <Tag color={val === FEEDBACK_STATUS.HANDLED ? 'green' : 'orange'}>{t(FEEDBACK_STATUS_LABEL_KEY[val] ?? '') || '-'}</Tag>
       ),
     },
-    { title: t('colFeedbackAt'), dataIndex: 'feedbackAt', key: 'feedbackAt', width: 170 },
+    { title: t('colFeedbackAt'), dataIndex: 'feedbackAt', key: 'feedbackAt', width: 170, render: (v: string) => v || '-' },
     {
       title: t('common:action'),
       key: 'action',
@@ -170,7 +202,7 @@ export default function MerchantFeedbackList() {
       render: (_, record) => (
         <Space size={0} split={<span className="action-split">|</span>}>
           <Button type="link" size="small" onClick={() => handleView(record)}>{t('viewDetail')}</Button>
-          {record.status === 'pending' && (
+          {record.status === FEEDBACK_STATUS.PENDING && (
             <Button type="link" size="small" onClick={() => handleMarkHandled(record)}>{t('markHandled')}</Button>
           )}
         </Space>
@@ -183,7 +215,7 @@ export default function MerchantFeedbackList() {
     { key: 'seq', visible: true, locked: 'head' as const },
     { key: 'action', visible: true, locked: 'tail' as const },
   ])
-  const appliedColumns = applyConfig(columns) as TableColumnsType<FeedbackRow>
+  const appliedColumns = applyConfig(columns) as TableColumnsType<MerchantFeedbackItem>
 
   return (
     <div className="content-area">
@@ -199,7 +231,7 @@ export default function MerchantFeedbackList() {
           <Form.Item label={t('colStoreName')} name="storeName">
             <Input placeholder={t('storeNameRequired')} allowClear />
           </Form.Item>
-          <Form.Item label={t('searchGroupName')} name="groupName">
+          <Form.Item label={t('searchGroupName')} name="groupKeyword">
             <Input placeholder={t('groupNamePlaceholder')} allowClear />
           </Form.Item>
           <Form.Item label={t('searchKeyword')} name="keyword">
@@ -230,12 +262,24 @@ export default function MerchantFeedbackList() {
       {/* 表格 */}
       <Table
         columns={appliedColumns}
-        dataSource={rows}
+        dataSource={dataSource}
         rowKey="id"
-        pagination={{ pageSize: 10, showSizeChanger: true, showTotal: (total) => t('common:total', { count: total }) }}
+        loading={loading}
+        pagination={{
+          current: page,
+          pageSize: size,
+          total,
+          showSizeChanger: true,
+          showQuickJumper: true,
+          showTotal: (count) => t('common:total', { count }),
+          onChange: (nextPage, nextSize) => {
+            setPage(nextPage)
+            setSize(nextSize)
+          },
+        }}
         scroll={{ x: sumColumnWidths(appliedColumns) }}
       />
-      <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-3)' }}>{t('demoNoteFeedback')}</div>
+      <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-3)' }}>{t('feedbackSourceNote')}</div>
     </div>
   )
 }

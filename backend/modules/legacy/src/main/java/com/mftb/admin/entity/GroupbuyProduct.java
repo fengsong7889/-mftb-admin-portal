@@ -76,8 +76,14 @@ public class GroupbuyProduct {
     /** 供货成本价(MOP) */
     private BigDecimal costPrice;
 
-    /** 积分抵扣配置 */
+    /** 积分抵扣配置（广告侧自由文本；团购侧优先挂模板，本列作为展示快照保留） */
     private String pointsConfig;
+
+    /** 積分抵扣模板（关联 biz_groupbuy_points_template.id；商家中台批次3） */
+    private Long pointsTemplateId;
+
+    /** 商品標籤ID（逗号分隔，关联 biz_groupbuy_tag.id；商家中台批次3） */
+    private String tagIds;
 
     /** 商品佣金配置 */
     private String commissionConfig;

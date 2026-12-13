@@ -7,16 +7,24 @@
  */
 /**
  * 商家意見詳情（商家中台系统 · 商戶集團管理）——只读视图
- * 模块划分：反饋信息 + 處理信息（自主提炼，非照搬源系统平铺布局）。第一阶段使用 Mock 数据。
+ * 模块划分：反饋信息 + 處理信息（自主提炼，非照搬源系统平铺布局）。
+ * 数据按 id 从 /api/merchant-feedbacks/{id} 取，处理人/处理时间由服务端在标记时写入。
  */
-import { useState } from 'react'
-import { Button, Tag, message } from 'antd'
+import { useCallback, useEffect, useState } from 'react'
+import { Alert, Button, Space, Spin, Tag, message } from 'antd'
 import { ArrowLeftOutlined, CommentOutlined, CheckCircleOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import dayjs from 'dayjs'
-import type { FeedbackMockItem } from './mockData'
-import { MOCK_FEEDBACKS, FEEDBACK_STATUS_TEXT } from './mockData'
 import { useTranslation } from 'react-i18next'
+import BrandTag from '@/components/BrandTag'
+import { formatBizChannel } from '@/constants/bizChannel'
+import type { MerchantFeedbackItem } from '@/api/merchantFeedback'
+import {
+  FEEDBACK_LOGIN_PORT_LABEL_KEY,
+  FEEDBACK_STATUS,
+  FEEDBACK_STATUS_LABEL_KEY,
+  fetchMerchantFeedback,
+  markMerchantFeedbackHandled,
+} from '@/api/merchantFeedback'
 
 /** 只读字段行 */
 function FieldRow({ label, value }: { label: string; value: React.ReactNode }) {
@@ -33,27 +41,50 @@ export default function MerchantFeedbackDetail() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const id = Number(searchParams.get('id'))
-  const record = (window.history.state?.usr?.record as FeedbackMockItem | undefined)
-    ?? MOCK_FEEDBACKS.find(item => item.id === id)
-    ?? MOCK_FEEDBACKS[0]
+  const [record, setRecord] = useState<MerchantFeedbackItem | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
 
-  const [status, setStatus] = useState<FeedbackMockItem['status']>(record.status)
-  const [handledBy, setHandledBy] = useState<string | undefined>(record.handledBy)
-  const [handledAt, setHandledAt] = useState<string | undefined>(record.handledAt)
+  const loadRecord = useCallback(async () => {
+    if (!id) {
+      setLoading(false)
+      setFailed(true)
+      return
+    }
+    setLoading(true)
+    try {
+      setRecord(await fetchMerchantFeedback(id))
+      setFailed(false)
+    } catch {
+      setFailed(true)
+    } finally {
+      setLoading(false)
+    }
+  }, [id])
+
+  useEffect(() => {
+    void loadRecord()
+  }, [loadRecord])
 
   const handleBack = () => navigate('/merchant-feedback-list')
 
-  const handleMarkHandled = () => {
-    setStatus('handled')
-    setHandledBy('當前運營')
-    setHandledAt(dayjs().format('YYYY-MM-DD HH:mm:ss'))
-    message.success(t('markedHandledMock'))
+  const handleMarkHandled = async () => {
+    if (!record) return
+    try {
+      setRecord(await markMerchantFeedbackHandled(record.id))
+      message.success(t('markedHandled'))
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : t('common:operateFailed'))
+    }
   }
 
   const cardStyle = {
     border: '1px solid var(--border-3)', borderRadius: 8, background: 'var(--surface-2)',
     padding: '20px 24px', marginBottom: 16, boxShadow: 'var(--shadow-card-soft)',
   }
+
+  const status = record?.status
+  const statusLabel = status ? t(FEEDBACK_STATUS_LABEL_KEY[status] ?? '') : ''
 
   return (
     <div className="content-area">
@@ -80,59 +111,94 @@ export default function MerchantFeedbackDetail() {
               }}>{t('common:back')}</Button>
             <div style={{ width: 1, height: 20, background: 'var(--border-3)' }} />
             <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--info)' }}>{t('feedbackDetailTitle')}</h2>
-            <Tag color={status === 'handled' ? 'green' : 'orange'}>{FEEDBACK_STATUS_TEXT[status]}</Tag>
+            {status ? <Tag color={status === FEEDBACK_STATUS.HANDLED ? 'green' : 'orange'}>{statusLabel}</Tag> : null}
           </div>
         </div>
       </div>
 
-      {/* 反饋信息 */}
-      <div style={cardStyle}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-          <div style={{
-            width: 28, height: 28, borderRadius: 6, background: 'var(--info-soft)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            <CommentOutlined style={{ fontSize: 14, color: 'var(--info)' }} />
-          </div>
-          <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)' }}>{t('cardFeedbackInfo')}</span>
-          <div style={{ flex: 1, height: 1, background: 'var(--border-3)', marginLeft: 8 }} />
-        </div>
-        <FieldRow label={t('colGroupId')} value={record.groupCode} />
-        <FieldRow label={t('colGroupName')} value={record.groupName} />
-        <FieldRow label={t('colStoreId')} value={record.storeCode} />
-        <FieldRow label={t('colStoreName')} value={record.storeName} />
-        <FieldRow label={t('colBelongBrand')} value={record.brand} />
-        <FieldRow label={t('colBizType')} value={record.bizType} />
-        <FieldRow label={t('colIssueType')} value={record.issueType} />
-        <FieldRow label={t('colIssueDesc')} value={record.description} />
-        <FieldRow label={t('colLoginPort')} value={record.loginPort} />
-        <FieldRow label={t('colAppVersion')} value={record.appVersion} />
-        <FieldRow label={t('colContact')} value={record.contactName} />
-        <FieldRow label={t('colUserPhone')} value={record.userPhone} />
-        <FieldRow label={t('colFeedbackAt')} value={record.feedbackAt} />
-      </div>
+      {failed && (
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={t('common:queryFailed')}
+          description={t('feedbackDetailNotFound')}
+          action={<Button size="small" onClick={handleBack}>{t('common:back')}</Button>}
+        />
+      )}
 
-      {/* 處理信息 */}
-      <div style={cardStyle}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-          <div style={{
-            width: 28, height: 28, borderRadius: 6, background: 'var(--success-soft)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            <CheckCircleOutlined style={{ fontSize: 14, color: 'var(--success)' }} />
-          </div>
-          <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)' }}>{t('cardHandleInfo')}</span>
-          <div style={{ flex: 1, height: 1, background: 'var(--border-3)', marginLeft: 8 }} />
+      {loading && !record && (
+        <div style={{ padding: '48px 0', textAlign: 'center' }}>
+          <Spin />
         </div>
-        <FieldRow label={t('colStatus')} value={FEEDBACK_STATUS_TEXT[status]} />
-        <FieldRow label={t('colHandledBy')} value={handledBy ?? '-'} />
-        <FieldRow label={t('colHandledAt')} value={handledAt ?? '-'} />
-      </div>
+      )}
+
+      {record && (
+        <>
+          {/* 反饋信息 */}
+          <div style={cardStyle}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
+              <div style={{
+                width: 28, height: 28, borderRadius: 6, background: 'var(--info-soft)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}>
+                <CommentOutlined style={{ fontSize: 14, color: 'var(--info)' }} />
+              </div>
+              <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)' }}>{t('cardFeedbackInfo')}</span>
+              <div style={{ flex: 1, height: 1, background: 'var(--border-3)', marginLeft: 8 }} />
+            </div>
+            <FieldRow label={t('colGroupId')} value={record.groupCode || '-'} />
+            <FieldRow label={t('colGroupName')} value={record.groupName || '-'} />
+            <FieldRow label={t('colStoreId')} value={record.storeCode || '-'} />
+            <FieldRow label={t('colStoreName')} value={record.storeName || '-'} />
+            <FieldRow
+              label={t('colBelongBrand')}
+              value={record.brand
+                ? (
+                    <Space size={4} wrap>
+                      {record.brand.split(',').map(s => s.trim()).filter(Boolean).map(b => <BrandTag key={b} value={b} />)}
+                    </Space>
+                  )
+                : '-'}
+            />
+            <FieldRow label={t('colBizType')} value={record.bizType ? formatBizChannel(record.bizType) : '-'} />
+            <FieldRow label={t('colIssueType')} value={record.issueType || '-'} />
+            <FieldRow label={t('colIssueDesc')} value={record.description || '-'} />
+            <FieldRow
+              label={t('colLoginPort')}
+              value={record.loginPort ? t(FEEDBACK_LOGIN_PORT_LABEL_KEY[record.loginPort] ?? '') || '-' : '-'}
+            />
+            <FieldRow label={t('colAppVersion')} value={record.appVersion || '-'} />
+            <FieldRow label={t('colContact')} value={record.contactName || '-'} />
+            <FieldRow label={t('colUserPhone')} value={record.userPhone || '-'} />
+            <FieldRow label={t('colFeedbackAt')} value={record.feedbackAt || '-'} />
+          </div>
+
+          {/* 處理信息 */}
+          <div style={cardStyle}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
+              <div style={{
+                width: 28, height: 28, borderRadius: 6, background: 'var(--success-soft)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}>
+                <CheckCircleOutlined style={{ fontSize: 14, color: 'var(--success)' }} />
+              </div>
+              <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)' }}>{t('cardHandleInfo')}</span>
+              <div style={{ flex: 1, height: 1, background: 'var(--border-3)', marginLeft: 8 }} />
+            </div>
+            <FieldRow label={t('colStatus')} value={statusLabel || '-'} />
+            <FieldRow label={t('colHandledBy')} value={record.handledBy || '-'} />
+            <FieldRow label={t('colHandledAt')} value={record.handledAt || '-'} />
+          </div>
+        </>
+      )}
 
       <div className="form-footer">
         <Button onClick={handleBack}>{t('common:back')}</Button>
-        {status === 'pending' && (
-          <Button type="primary" icon={<CheckCircleOutlined />} onClick={handleMarkHandled}>{t('markHandled')}</Button>
+        {record?.status === FEEDBACK_STATUS.PENDING && (
+          <Button type="primary" icon={<CheckCircleOutlined />} loading={loading} onClick={() => { void handleMarkHandled() }}>
+            {t('markHandled')}
+          </Button>
         )}
       </div>
     </div>

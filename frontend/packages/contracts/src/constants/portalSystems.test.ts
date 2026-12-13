@@ -14,6 +14,12 @@ import { getSystemDisplayName } from './portalSystems'
 const AUTHORITATIVE_NAMES: Record<string, string> = {
   ads: '廣告推薦系統',
   merchant: '商家中台系統',
+  // 商家中台批次2：外賣到家独立系统
+  delivery: '外賣到家系統',
+  // 商家中台批次3：團購到店独立系统
+  groupbuy: '團購到店系統',
+  // 商家中台批次4：超市百貨独立入口（数据复用到家域 biz_delivery_*，靠 channel=2 分流）
+  supermarket: '超市百貨系統',
   seller: '店鋪經營系統',
   search: '搜索運營系統',
   finance: '財務結算系統',

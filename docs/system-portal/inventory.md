@@ -7,7 +7,7 @@
 
 ---
 
-## 1. 系统清单（18 个业务系统 + 1 个公共入口）
+## 1. 系统清单（22 个业务系统 + 1 个公共入口）
 
 > **命名规范（2026-10 统一）**：中文显示名一律「4字域名 + 系統」= 6 字，全部以「系統」结尾。
 > 不再混用「中心 / 工作台 / 配置」——那类后缀属菜单级语义，会把独立系统降级成菜单。
@@ -18,6 +18,9 @@
 |---|---|---|---|---|---|
 | `ads` | 廣告推薦系統 | Advertising & Recommendations | `AimOutlined` | 10 | 广告销售 / 商家推广 / 团购秒杀（店铺随心推已迁出） |
 | `merchant` | 商家中台系統 | Merchant Middle Platform | `ShopOutlined` | 20 | 商户集团、门店、门店数据、地图规划（内部 BD/运营侧） |
+| `delivery` | 外賣到家系統 | Food Delivery | `ShoppingFilled` | 21 | 商家中台批次2：到家業務的商品域（分类/标签/参数/门店级 SKU）与订单、退款只读台账；与 merchant 分开授权，避免改价权随主数据一起发出 |
+| `groupbuy` | 團購到店系統 | Group Buy In-Store | `GiftFilled` | 22 | 商家中台批次3：到店業務的門店分類/自定義商圈/服務設施/退款原因与商品、核销、评价台账；行政商圈仍用 `biz_store.region`，自定義商圈独立成 `biz_groupbuy_district` |
+| `supermarket` | 超市百貨系統 | Supermarket | `ShoppingCartOutlined` | 23 | 商家中台批次4：**不建第二套商品与订单表**——复用到家域 `biz_delivery_category/product/order/refund_order`（都带 `channel`，1=美食外送 2=超市百货），只新增 `SupermarketController` 强制 channel=2 并按 id 拒绝跨频道读写；页面也复用 FoodDelivery 那套组件按 `channel` 入参分流，因此前端文件仍归 delivery 系统。菜单 `supermarket-store-list` / `supermarket-store-category` / `supermarket-product-category` / `supermarket-product-list` / `supermarket-order-list` / `supermarket-refund-order`，版本键 `biz:supermarket-menus-v1` + `biz:supermarket-demo-seed-v1` |
 | `seller` | 店鋪經營系統 | Store Operations | `ShopOutlined` | 25 | 店铺随心推购买入口与推广报表（商家自助侧，v199 从 ads 拆出） |
 | `search` | 搜索運營系統 | Search Operations | `SearchOutlined` | 30 | 搜索词库、引导、策略、校验、报表、配置发布（v46 新增 config-release 叶子） |
 | `finance` | 財務結算系統 | Finance & Settlement | `AccountBookOutlined` | 40 | 账户余额、批次、明细、对账、审批中心 |
@@ -72,6 +75,9 @@
 | `merchant-group-root` | 商戶集團管理 | `merchant` | 商家中台批次1 新增的**父级目录**（结构照搬源系统），下挂 7 个子菜单：`merchant-settle-list`（商家入駐）、`merchant-unsettled-list`（未入駐商家）、`merchant-feedback-list`（商家意見）、`merchant-group-list`（集團列表）、`store-info-list`（門店基礎信息管理）、`contract-list`（合同管理）、`brand-list`（集團門店品牌庫管理）；子菜单 system_code 继承父级 |
 | `merchant-role-list` | 集團權限(運營主管) | `iam` | 集团侧角色授权面，归**权限管理系统**（门店账号后续主要操作店铺经营系统菜单）；由商家中台迁出，顶级菜单 |
 | `store-list` | 門店管理 | `merchant` | 目录节点，子菜单 `store-delivery` / `store-groupbuy` |
+| `delivery-store-list` 等 9 个 | 外賣到家系統 | `delivery` | 商家中台批次 2。**2026-12-13 已扁平化**：原 `delivery-root`「外賣到家」一级目录已退役（与系统同名，信息冗余），9 个菜单直接为系统顶级且 `type=2=页面`：`delivery-store-list`（門店列表，复用到家主数据视图）、`delivery-store-category`（門店營業品類）、`delivery-product-list`（商品列表）、`delivery-product-category`（商品平台分類）、`delivery-product-tag`（商品標籤）、`delivery-product-param`（商品參數）、`delivery-order-list`（訂單列表）、`delivery-refund-order`（退款訂單）、`delivery-refund-reason`（退款理由）；`system_code` 由 `biz:business-vertical-menus-v1` 写入、由 `biz:vertical-menu-flatten-v1` 收敛层级，并在 `backfillTopLevelMenuSystem` 逐个键登记 |
+| `groupbuy-store-list` 等 14 个 | 團購到店系統 | `groupbuy` | 商家中台批次 3。同样已扁平化（原 `groupbuy-root` 退役）：門店管理域 `groupbuy-store-list` / `groupbuy-store-category` / `groupbuy-refund-reason` / `groupbuy-store-district` / `groupbuy-store-facility`，商品管理域 `groupbuy-product-list` / `groupbuy-product-category` / `groupbuy-points-template` / `groupbuy-product-tag`，订单中心 `groupbuy-order-list` / `groupbuy-verification` / `groupbuy-appointment` / `groupbuy-review` / `groupbuy-review-keyword`；版本键分别 `biz:groupbuy-store-menus-v1` / `biz:groupbuy-product-menus-v1` / `biz:groupbuy-order-menus-v1` / `biz:vertical-menu-flatten-v1` |
+| `groupbuy-root` | 團購到店 | `groupbuy` | （已退役）批次 3 原计划的一级目录，2026-12-13 扁平化迁移 `biz:vertical-menu-flatten-v1` 已将其子菜单升为系统顶级并将根置 `deleted=1`，同时清掉根上的 `sys_role_menu`/`sys_department_menu` 授权；归属见上行 |
 | `merchant_promotion` | 商家推廣工具 | `ads` |  |
 | `promotion_tool` | 推廣通 | `ads` | v199 拆分后成为空壳目录，启用子项迁完后由启动自愈置 `status=0`；店铺随心推实际归属见下行 |
 | `seller-center` | 商家工作台 | `seller` | v199 新增一级目录，承接 `promotion-sales-config`（購買入口）与 `promotion-report-group`（報表分析） |

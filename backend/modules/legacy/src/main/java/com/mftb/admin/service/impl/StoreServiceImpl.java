@@ -13,10 +13,16 @@ import com.mftb.admin.dto.StoreVO;
 import com.mftb.admin.entity.BizMerchantGroup;
 import com.mftb.admin.entity.BizStore;
 import com.mftb.admin.entity.BizStoreBd;
+import com.mftb.admin.entity.GroupbuyDistrict;
+import com.mftb.admin.entity.GroupbuyFacility;
+import com.mftb.admin.entity.GroupbuyStoreCategory;
 import com.mftb.admin.entity.SysUser;
 import com.mftb.admin.mapper.BizMerchantGroupMapper;
 import com.mftb.admin.mapper.BizStoreBdMapper;
 import com.mftb.admin.mapper.BizStoreMapper;
+import com.mftb.admin.mapper.GroupbuyDistrictMapper;
+import com.mftb.admin.mapper.GroupbuyFacilityMapper;
+import com.mftb.admin.mapper.GroupbuyStoreCategoryMapper;
 import com.mftb.admin.mapper.SysUserMapper;
 import com.mftb.admin.service.StoreService;
 import com.mftb.admin.util.BizSeqService;
@@ -29,8 +35,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -65,6 +73,21 @@ public class StoreServiceImpl implements StoreService {
     /** 门店币种白名单：MOP=澳門幣 / HKD=港幣 / CNY=人民幣 */
     private static final Set<String> CURRENCIES = Set.of("MOP", "HKD", "CNY");
 
+    /** 入驻状态白名单：1=已入驻 2=未入驻 */
+    private static final Set<Integer> SETTLE_STATUSES = Set.of(1, 2);
+    private static final int SETTLE_STATUS_UNSETTLED = 2;
+
+    /** 门店状态 / 营业状态白名单：两者语义不同（合作与否 vs 当天是否开门），各自 1/2 */
+    private static final Set<Integer> STORE_STATUSES = Set.of(1, 2);
+    private static final Set<Integer> BUSINESS_STATUSES = Set.of(1, 2);
+
+    /** 签约状态：1=已签约（存在生效中合同） 2=未签约 */
+    private static final int SIGN_STATUS_SIGNED = 1;
+    private static final int SIGN_STATUS_UNSIGNED = 2;
+
+    /** 近7天客单价的统计窗口（与源系统「近7天」口径一致，含今天共 7 天） */
+    private static final int AVG_TICKET_DAYS = 7;
+
     private static final BigDecimal LNG_MIN = new BigDecimal("-180");
     private static final BigDecimal LNG_MAX = new BigDecimal("180");
     private static final BigDecimal LAT_MIN = new BigDecimal("-90");
@@ -73,6 +96,9 @@ public class StoreServiceImpl implements StoreService {
     private final BizStoreMapper storeMapper;
     private final BizMerchantGroupMapper groupMapper;
     private final BizStoreBdMapper bdMapper;
+    private final GroupbuyDistrictMapper gbDistrictMapper;
+    private final GroupbuyFacilityMapper gbFacilityMapper;
+    private final GroupbuyStoreCategoryMapper gbCategoryMapper;
     private final SysUserMapper userMapper;
     private final OperatorResolver operatorResolver;
     private final JdbcTemplate jdbcTemplate;
@@ -102,6 +128,8 @@ public class StoreServiceImpl implements StoreService {
         if (StringUtils.hasText(query.getBrand())) {
             wrapper.like(BizStore::getBrand, query.getBrand());
         }
+        // 入驻状态精确分流（商家入駐 / 未入駐商家 两个视图）
+        wrapper.eq(query.getSettleStatus() != null, BizStore::getSettleStatus, query.getSettleStatus());
         if (StringUtils.hasText(query.getBizChannel())) {
             wrapper.like(BizStore::getBizChannel, query.getBizChannel());
         }
@@ -113,6 +141,10 @@ public class StoreServiceImpl implements StoreService {
                         .or().apply("FIND_IN_SET({0}, biz_channel) > 0", "2"));
             } else if ("groupBuy".equals(bizType)) {
                 wrapper.apply("FIND_IN_SET({0}, biz_channel) > 0", "3");
+            } else if ("superMarket".equals(bizType)) {
+                // 超市百货视图只取频道 2。delivery 视图刻意含 1|2，因为源系统「到家業務」本就管两条频道；
+                // 两个口径不同不能复用同一个值，否则超市列表会把纯外卖门店也算进来。
+                wrapper.apply("FIND_IN_SET({0}, biz_channel) > 0", "2");
             } else {
                 throw new BusinessException(422, "非法的業務類型: " + bizType);
             }
@@ -140,6 +172,7 @@ public class StoreServiceImpl implements StoreService {
                 .toList();
 
         attachBdList(records);
+        fillBusinessViewFields(records);
         return new PageResult<>(records, pageResult.getTotal());
     }
 
@@ -207,7 +240,7 @@ public class StoreServiceImpl implements StoreService {
     public StoreVO create(StoreRequest request) {
         requireGroupExists(request.getGroupId());
         BizMerchantGroup group = groupMapper.selectById(request.getGroupId());
-        Set<String> channels = validateBizChannels(request.getBizChannel());
+        Set<String> channels = resolveChannels(request);
         validatePeriods(channels, request.getMainPeriod(), request.getSecondaryPeriods());
 
         // 唯一键冲突时最多重试 3 次（序号表与实际表不一致时自动修复）
@@ -247,7 +280,7 @@ public class StoreServiceImpl implements StoreService {
     public StoreVO update(Long id, StoreRequest request) {
         BizStore store = requireStore(id);
         requireGroupExists(request.getGroupId());
-        Set<String> channels = validateBizChannels(request.getBizChannel());
+        Set<String> channels = resolveChannels(request);
         requireHomeChannelUnchanged(store.getBizChannel(), channels);
         validatePeriods(channels, request.getMainPeriod(), request.getSecondaryPeriods());
         // 门店ID 为系统自增编号, 编辑时不允许变更
@@ -266,6 +299,20 @@ public class StoreServiceImpl implements StoreService {
         storeMapper.updateById(store);
         BizMerchantGroup group = groupMapper.selectById(request.getGroupId());
         return StoreVO.from(store, group.getGroupCode(), group.getGroupName());
+    }
+
+    /**
+     * 业务频道解析 + 校验。
+     * <p>未入驻门店（settle_status=2）允许尚未开通任何频道：源系统「未入駐商家」就是没有业务归属的门店，
+     * 已入驻门店仍保持「至少一个频道」的强校验。一旦存量门店配过到家频道，仍由
+     * {@link #requireHomeChannelUnchanged} 拦住“改成未入驻”导致的频道静默丢失。
+     */
+    private Set<String> resolveChannels(StoreRequest request) {
+        boolean unsettled = request.getSettleStatus() != null && request.getSettleStatus() == SETTLE_STATUS_UNSETTLED;
+        if (unsettled && !StringUtils.hasText(request.getBizChannel())) {
+            return Set.of();
+        }
+        return validateBizChannels(request.getBizChannel());
     }
 
     /**
@@ -297,6 +344,179 @@ public class StoreServiceImpl implements StoreService {
         store.setHygieneNo(trimToNull(request.getHygieneNo()));
         store.setRegCertNo(trimToNull(request.getRegCertNo()));
         store.setTaxpayerNo(trimToNull(request.getTaxpayerNo()));
+        // 入驻派生字段：状态白名单 + 已入驻时补操作人与时间（未入驻不写，避免造出“谁入驻了未入驻门店”的脏数据）
+        Integer settleStatus = request.getSettleStatus();
+        if (settleStatus != null && !SETTLE_STATUSES.contains(settleStatus)) {
+            throw new BusinessException(422, "非法的入駐狀態: " + settleStatus);
+        }
+        store.setSettleContact(trimToNull(request.getSettleContact()));
+        store.setSettleRemark(trimToNull(request.getSettleRemark()));
+        // 门店状态与营业状态：不传保持原值（编辑表单未展示该字段时不得被重置回默认）
+        Integer storeStatus = request.getStoreStatus();
+        if (storeStatus != null && !STORE_STATUSES.contains(storeStatus)) {
+            throw new BusinessException(422, "非法的門店狀態: " + storeStatus);
+        }
+        Integer businessStatus = request.getBusinessStatus();
+        if (businessStatus != null && !BUSINESS_STATUSES.contains(businessStatus)) {
+            throw new BusinessException(422, "非法的營業狀態: " + businessStatus);
+        }
+        store.setStoreStatus(storeStatus);
+        store.setBusinessStatus(businessStatus);
+        // 團購到店视图字段：商圈/分类/设施都是外键，必须存得回去才能显示
+        Long customDistrictId = request.getCustomDistrictId();
+        if (customDistrictId != null) {
+            GroupbuyDistrict district = gbDistrictMapper.selectById(customDistrictId);
+            if (district == null) {
+                throw new BusinessException(422, "所選自定義商圈不存在");
+            }
+            if (district.getStatus() != null && district.getStatus() != 1) {
+                throw new BusinessException(422, "所選自定義商圈已停用，請重新選擇");
+            }
+        }
+        store.setCustomDistrictId(customDistrictId);
+        Long groupbuyCategoryId = request.getGroupbuyCategoryId();
+        if (groupbuyCategoryId != null) {
+            GroupbuyStoreCategory category = gbCategoryMapper.selectById(groupbuyCategoryId);
+            if (category == null) {
+                throw new BusinessException(422, "所選門店分類不存在");
+            }
+            Long children = gbCategoryMapper.selectCount(new LambdaQueryWrapper<GroupbuyStoreCategory>()
+                    .eq(GroupbuyStoreCategory::getParentId, groupbuyCategoryId));
+            // 只允许挂叶子：挂到有子级的节点上，列表展示的路径就不是商户真正的分类
+            if (children != null && children > 0) {
+                throw new BusinessException(422, "只能選擇末級門店分類");
+            }
+        }
+        store.setGroupbuyCategoryId(groupbuyCategoryId);
+        store.setStoreLevel(request.getStoreLevel());
+        store.setPackageExpireDays(request.getPackageExpireDays());
+        List<Long> facilityIds = request.getFacilityIds();
+        if (facilityIds != null && !facilityIds.isEmpty()) {
+            List<Long> distinct = facilityIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+            long found = gbFacilityMapper.selectCount(new LambdaQueryWrapper<GroupbuyFacility>()
+                    .in(GroupbuyFacility::getId, distinct)).longValue();
+            // 去重后数量与查到的数量都对不上，说明传了 null / 重复 / 不存在的 ID
+            if (distinct.size() != facilityIds.size() || found != distinct.size()) {
+                throw new BusinessException(422, "服務設施選項無效或重複");
+            }
+            store.setFacilityIds(distinct.stream().map(String::valueOf).collect(Collectors.joining(",")));
+        }
+        if (settleStatus != null) {
+            store.setSettleStatus(settleStatus);
+            store.setSettleOperator(operatorResolver.currentOperatorName());
+            store.setSettleAt(LocalDateTime.now());
+        }
+    }
+
+    /**
+     * 回填业务视图列：最新合同 / 近7天客单价（業務商圈直接用已有的 region 字段，不在此处）。
+     * <p>两项都是「一次分组查询」而不是逐行 count：门店列表每页 10~100 行，
+     * N+1 在共享实例上会直接打爆连接配额。无数据时保持 null，前端显示为“-”，
+     * 不把“没有订单”洗成 0 元客单价（那是两种不同的事实）。
+     */
+    private void fillBusinessViewFields(List<StoreVO> records) {
+        if (records.isEmpty()) {
+            return;
+        }
+        Set<Long> storeIds = records.stream().map(StoreVO::getId)
+                .filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        if (storeIds.isEmpty()) {
+            return;
+        }
+        // 1) 每店取最新一条合同（按 id 最大），并另判是否存在生效中合同推导入签约状态
+        Map<Long, String> contractNos = new HashMap<>();
+        Map<Long, String> contractPeriods = new HashMap<>();
+        Set<Long> signedStoreIds = new HashSet<>();
+        String placeholders = String.join(",", storeIds.stream().map(id -> "?").toList());
+        jdbcTemplate.query("SELECT c.store_id, c.contract_no, c.period_start, c.period_end, c.status "
+                        + "FROM biz_merchant_contract c "
+                        + "JOIN (SELECT store_id, MAX(id) AS max_id FROM biz_merchant_contract "
+                        + "      WHERE deleted = 0 AND store_id IN (" + placeholders + ") GROUP BY store_id) t "
+                        + "  ON t.max_id = c.id",
+                rs -> {
+                    long storeId = rs.getLong("store_id");
+                    contractNos.put(storeId, rs.getString("contract_no"));
+                    java.sql.Date start = rs.getDate("period_start");
+                    java.sql.Date end = rs.getDate("period_end");
+                    if (start != null && end != null) {
+                        contractPeriods.put(storeId, start.toLocalDate() + " ~ " + end.toLocalDate());
+                    }
+                    if (rs.getInt("status") == 1) {
+                        signedStoreIds.add(storeId);
+                    }
+                },
+                storeIds.toArray());
+        // 2) 近7天完单金额均值（排除已取消：取消单没产生实际交易，算进去会拉低客单价）
+        Map<Long, BigDecimal> avgTickets = new HashMap<>();
+        List<Object> ticketArgs = new ArrayList<>();
+        ticketArgs.add(LocalDateTime.now().minusDays(AVG_TICKET_DAYS - 1L).toLocalDate().atStartOfDay());
+        ticketArgs.addAll(storeIds);
+        jdbcTemplate.query("SELECT store_id, ROUND(AVG(amount), 2) AS avg_amount FROM biz_delivery_order "
+                        + "WHERE deleted = 0 AND order_status <> 4 AND ordered_at >= ? AND store_id IN (" + placeholders + ") "
+                        + "GROUP BY store_id",
+                rs -> {
+                    BigDecimal avg = rs.getBigDecimal("avg_amount");
+                    if (avg != null) {
+                        avgTickets.put(rs.getLong("store_id"), avg);
+                    }
+                },
+                ticketArgs.toArray());
+        for (StoreVO vo : records) {
+            vo.setContractNo(contractNos.get(vo.getId()));
+            vo.setContractPeriod(contractPeriods.get(vo.getId()));
+            vo.setSignStatus(signedStoreIds.contains(vo.getId()) ? SIGN_STATUS_SIGNED : SIGN_STATUS_UNSIGNED);
+            vo.setAvgTicket7d(avgTickets.get(vo.getId()));
+        }
+        fillGroupbuyViewFields(records);
+    }
+
+    /**
+     * 回填團購到店视图的字典名称：自定義商圈 / 門店分類路径 / 服務設施。
+     * <p>分类字典整张取回后在内存拼路径（最多几百行）：逐店向上回查父级会形成
+     * 「门店数 x 层级」的 N+1，而分类表本身就在同一连接配额里。
+     */
+    private void fillGroupbuyViewFields(List<StoreVO> records) {
+        Set<Long> districtIds = records.stream().map(StoreVO::getCustomDistrictId)
+                .filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        if (!districtIds.isEmpty()) {
+            Map<Long, String> names = new HashMap<>();
+            gbDistrictMapper.selectBatchIds(districtIds).forEach(district ->
+                    names.put(district.getId(), district.getNameZh()));
+            records.stream().filter(vo -> vo.getCustomDistrictId() != null)
+                    .forEach(vo -> vo.setCustomDistrictName(names.get(vo.getCustomDistrictId())));
+        }
+        Set<Long> categoryIds = records.stream().map(StoreVO::getGroupbuyCategoryId)
+                .filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        if (!categoryIds.isEmpty()) {
+            Map<Long, GroupbuyStoreCategory> index = gbCategoryMapper.selectList(null).stream()
+                    .collect(Collectors.toMap(GroupbuyStoreCategory::getId, Function.identity(), (a, b) -> a));
+            records.stream().filter(vo -> vo.getGroupbuyCategoryId() != null).forEach(vo -> {
+                List<String> path = new ArrayList<>();
+                Long cursor = vo.getGroupbuyCategoryId();
+                // 防脏数据构成环时无限循环：层级封顶三级，多走一步即停
+                for (int guard = 0; cursor != null && guard < 6; guard++) {
+                    GroupbuyStoreCategory node = index.get(cursor);
+                    if (node == null) {
+                        break;
+                    }
+                    path.add(0, node.getNameZh());
+                    cursor = node.getParentId();
+                }
+                vo.setGroupbuyCategoryName(path.isEmpty() ? null : String.join(" / ", path));
+            });
+        }
+        boolean anyFacility = records.stream().anyMatch(vo -> vo.getFacilityIds() != null && !vo.getFacilityIds().isEmpty());
+        if (anyFacility) {
+            Map<Long, String> facilityNames = new HashMap<>();
+            gbFacilityMapper.selectList(null).forEach(facility -> facilityNames.put(facility.getId(), facility.getNameZh()));
+            for (StoreVO vo : records) {
+                if (vo.getFacilityIds() == null || vo.getFacilityIds().isEmpty()) {
+                    continue;
+                }
+                vo.setFacilityNames(vo.getFacilityIds().stream().map(facilityNames::get)
+                        .filter(java.util.Objects::nonNull).toList());
+            }
+        }
     }
 
     /** 去空白后转大写；空串归一为 null（分组/币种为可空字段）。 */

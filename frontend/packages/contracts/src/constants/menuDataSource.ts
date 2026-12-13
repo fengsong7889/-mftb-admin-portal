@@ -31,6 +31,37 @@ export const keyToPath: Record<string, string> = {
   'store-list': '/store-list',
     'store-delivery': '/store-delivery',
     'store-groupbuy': '/store-groupbuy',
+    // 外賣到家系統（商家中台批次2）
+    'delivery-store-list': '/delivery-store-list',
+    'delivery-store-category': '/delivery-store-category',
+    'delivery-product-list': '/delivery-product-list',
+    'delivery-product-category': '/delivery-product-category',
+    'delivery-product-tag': '/delivery-product-tag',
+    'delivery-product-param': '/delivery-product-param',
+    'delivery-order-list': '/delivery-order-list',
+    'delivery-refund-order': '/delivery-refund-order',
+    'delivery-refund-reason': '/delivery-refund-reason',
+    // 團購到店系統（商家中台批次3）
+    'groupbuy-store-list': '/groupbuy-store-list',
+    'groupbuy-store-category': '/groupbuy-store-category',
+    'groupbuy-store-district': '/groupbuy-store-district',
+    'groupbuy-store-facility': '/groupbuy-store-facility',
+    'groupbuy-refund-reason': '/groupbuy-refund-reason',
+    'groupbuy-product-list': '/groupbuy-product-list',
+    'groupbuy-product-category': '/groupbuy-product-category',
+    'groupbuy-points-template': '/groupbuy-points-template',
+    'groupbuy-product-tag': '/groupbuy-product-tag',
+    'groupbuy-order-list': '/groupbuy-order-list',
+    'groupbuy-verification': '/groupbuy-verification',
+    'groupbuy-appointment': '/groupbuy-appointment',
+    'groupbuy-review': '/groupbuy-review',
+    'supermarket-store-list': '/supermarket-store-list',
+    'supermarket-store-category': '/supermarket-store-category',
+    'supermarket-product-category': '/supermarket-product-category',
+    'supermarket-product-list': '/supermarket-product-list',
+    'supermarket-order-list': '/supermarket-order-list',
+    'supermarket-refund-order': '/supermarket-refund-order',
+    'groupbuy-review-keyword': '/groupbuy-review-keyword',
   // 财务管理 - 推广金管理
   'account-balance': '/account-balance',
   'consume-risk': '/consume-risk',
@@ -663,8 +694,22 @@ export const BACKEND_CONNECTED_KEYS: Set<string> = new Set([
   // 商戶集團管理
   'merchant-group-list', 'store-list',
     'store-delivery', 'store-groupbuy',
-  // 商家中台 · 商戶集團管理（品牌庫/合同台账已接入真实接口）
-  'store-info-list', 'brand-list', 'contract-list',
+  // 商家中台 · 商戶集團管理（品牌庫/合同台账/入驻视图/商家意見/集團權限已接入真实接口）
+  'store-info-list', 'brand-list', 'contract-list', 'merchant-settle-list', 'merchant-unsettled-list', 'merchant-feedback-list',
+  'merchant-role-list',
+  // 外賣到家系統（批次2）：分类/标签/参数/商品/订单/退款 全部接真实接口
+  'delivery-store-list', 'delivery-store-category', 'delivery-product-list', 'delivery-product-category',
+  'delivery-product-tag', 'delivery-product-param', 'delivery-order-list', 'delivery-refund-order', 'delivery-refund-reason',
+  // 團購到店系統（批次3 第一段）：門店列表/分類/商圈/設施/退款原因 已接真实接口
+  'groupbuy-store-list', 'groupbuy-store-category', 'groupbuy-store-district',
+  'groupbuy-store-facility', 'groupbuy-refund-reason',
+  // 團購到店系統（批次3 第二段）：商品/分類/模板/標籤 已接真实接口
+  'groupbuy-product-list', 'groupbuy-product-category', 'groupbuy-points-template', 'groupbuy-product-tag',
+  // 團購到店系統（批次3 第三段）：訂單/核銷碼/預約單/評價/高頻詞 已接真实接口
+  'groupbuy-order-list', 'groupbuy-verification', 'groupbuy-appointment', 'groupbuy-review', 'groupbuy-review-keyword',
+  // 超市百貨系統（批次4）：复用到家域表与接口，按 channel=2 分流，已接真实接口
+  'supermarket-store-list', 'supermarket-store-category', 'supermarket-product-category',
+  'supermarket-product-list', 'supermarket-order-list', 'supermarket-refund-order',
   // 财务管理
   'account-balance', 'consume-risk', 'batch-query', 'detail-query',
   'writeoff-reconcile', 'debt-reconcile', 'approval-center',

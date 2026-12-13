@@ -7,11 +7,18 @@ import com.mftb.admin.util.BizSeqService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StreamUtils;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -52,6 +59,77 @@ public class BizDataInitializer implements CommandLineRunner {
     /** 商家中台批次1 品牌库与合同台账建表 */
     private static final String V_MERCHANT_BRAND_CONTRACT = "biz:merchant-brand-contract-v1.0";
 
+    /** 商家中台批次1 门店入驻字段（商家入駐 / 未入駐商家 两个视图的数据源） */
+    private static final String V_MERCHANT_SETTLE_FIELDS = "biz:merchant-settle-fields-v1.0";
+
+    /** 商家中台批次1 商家意见建表（商家端反馈台账，后台只读 + 标记处理） */
+    private static final String V_MERCHANT_FEEDBACK_TABLE = "biz:merchant-feedback-table-v1.0";
+
+    /** 商家中台批次2 外卖到家商品域建表（分类树 / 标签 / 参数 / 商品）+ 门店运营状态列 */
+    private static final String V_DELIVERY_CATALOG = "biz:delivery-catalog-v2.0";
+
+    /** 商家中台批次2 外卖到家订单域建表（订单/退款单台账 + 退款理由配置） */
+    private static final String V_DELIVERY_ORDER = "biz:delivery-order-v2.0";
+
+    /**
+     * 合同台账演示种子。合同管理页尚未接后端，不先给几条真实合同，
+     * 外賣門店列表的「合同編號 / 合同期 / 簽約狀態」三列会永远空着，看起来像缺陷而不是缺功能。
+     */
+    private static final String V_CONTRACT_DEMO_SEED = "biz:merchant-contract-demo-seed-v1.0";
+
+    /** 商家中台批次3 團購到店「門店管理域」建表（門店分類/自定義商圈/服務設施/退款原因 + 门店扩展列） */
+    private static final String V_GROUPBUY_STORE = "biz:groupbuy-store-domain-v2.0";
+
+    /** 商家中台批次3 團購到店「商品管理域」建表与扩列（商品標籤 / 積分抵扣模板） */
+    private static final String V_GROUPBUY_PRODUCT = "biz:groupbuy-product-domain-v2.0";
+
+    /** 商家中台批次3 團購到店「订单中心」建表（订单/核销码/预约单/评价 台账 + 高频词配置） */
+    private static final String V_GROUPBUY_ORDER = "biz:groupbuy-order-domain-v2.0";
+
+    /** 批次4：超市百貨频道演示数据（复用 biz_delivery_* 表，不建第二套商品/订单真值） */
+    private static final String V_SUPERMARKET_DEMO = "biz:supermarket-demo-seed-v1";
+
+    /** 演示数据时间字面量格式 */
+    private static final DateTimeFormatter DEMO_TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    /**
+     * 执行 classpath 参考脚本里的 CREATE TABLE 语句（脚本内 DDL 只存一份，避免 Java 与 SQL 双份漂移）。
+     * <p>只跑 CREATE TABLE（自带 IF NOT EXISTS），ALTER 类语句交给调用方走
+     * {@code addStoreColumnIfAbsent} 守卫——MySQL 不支持 ADD COLUMN IF NOT EXISTS，
+     * 重跑时直接执行会报错并把迁移卡在未就绪状态。
+     */
+    private int executeCreateTablesFromClasspath(String script) {
+        ClassPathResource resource = new ClassPathResource(script);
+        if (!resource.exists()) {
+            throw new IllegalStateException("找不到建表脚本 " + script + "，本批表无法创建");
+        }
+        String raw;
+        try (InputStream is = resource.getInputStream()) {
+            raw = StreamUtils.copyToString(is, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            // 不吞异常：读不到脚本等于迁移没做，交给 applyOnce 不记版本、下次启动重试
+            throw new IllegalStateException("读取建表脚本失败 " + script + ": " + e.getMessage(), e);
+        }
+        int executed = 0;
+        for (String stmt : raw.replaceAll("(?m)^\\s*--.*$", "").split(";")) {
+            String trimmed = stmt.trim();
+            if (trimmed.isEmpty() || !trimmed.toUpperCase().startsWith("CREATE TABLE")) {
+                continue;
+            }
+            java.util.regex.Matcher matcher = TABLE_NAME_PATTERN.matcher(trimmed);
+            if (matcher.find() && tableExists(matcher.group(1))) {
+                continue;
+            }
+            jdbcTemplate.execute(trimmed);
+            executed++;
+        }
+        return executed;
+    }
+
+    /** 从 CREATE TABLE 语句里取表名（兼容反引号与 IF NOT EXISTS 两种写法） */
+    private static final java.util.regex.Pattern TABLE_NAME_PATTERN = java.util.regex.Pattern
+            .compile("CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?[\\`]?(\\w+)", java.util.regex.Pattern.CASE_INSENSITIVE);
+
     @Override
     public void run(String... args) {
         // 一次性步骤按版本执行, 重启时已执行的直接跳过 (启动提速)
@@ -85,6 +163,42 @@ public class BizDataInitializer implements CommandLineRunner {
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce(V_MERCHANT_BRAND_CONTRACT, this::createMerchantBrandContractTables,
                         this::verifyMerchantBrandContractTables));
+        // 商家中台批次1 门店入驻字段：结构类迁移，持迁移锁 + 后置校验。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_MERCHANT_SETTLE_FIELDS, this::addMerchantSettleColumns,
+                        this::verifyMerchantSettleColumns));
+        // 商家中台批次1 商家意见建表：结构类迁移，持迁移锁 + 后置校验。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_MERCHANT_FEEDBACK_TABLE, this::createMerchantFeedbackTable,
+                        this::verifyMerchantFeedbackTable));
+        // 商家中台批次2 外卖到家商品域：结构类迁移，持迁移锁 + 后置校验。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_DELIVERY_CATALOG, this::createDeliveryCatalogTables,
+                        this::verifyDeliveryCatalogTables));
+        // 商家中台批次2 外卖到家订单域：同上。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_DELIVERY_ORDER, this::createDeliveryOrderTables,
+                        this::verifyDeliveryOrderTables));
+        // 合同台账演示种子：同上（数据种子，不改结构）。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_CONTRACT_DEMO_SEED, this::seedMerchantContractDemo,
+                        this::verifyMerchantContractDemo));
+        // 商家中台批次3 團購到店门店域：同上。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_GROUPBUY_STORE, this::createGroupbuyStoreTables,
+                        this::verifyGroupbuyStoreTables));
+        // 商家中台批次3 團購到店商品域：同上。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_GROUPBUY_PRODUCT, this::createGroupbuyProductTables,
+                        this::verifyGroupbuyProductTables));
+        // 商家中台批次3 團購到店订单中心：同上。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_GROUPBUY_ORDER, this::createGroupbuyOrderTables,
+                        this::verifyGroupbuyOrderTables));
+        // 商家中台批次4 超市百貨：依赖批次2 的到家表已建好，只补 channel=2 的演示行。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_SUPERMARKET_DEMO, this::seedSupermarketDemo,
+                        this::verifySupermarketDemo));
         versionTracker.applyOnce(V_LEGACY, () -> {
             migrateLegacyGroupCodes();
             migrateLegacyStoreCodes();
@@ -108,6 +222,29 @@ public class BizDataInitializer implements CommandLineRunner {
         seedStoreDataConfigs();
         // 门店编码序号兜底同步, 每次启动执行 (成本极低)
         syncStoreCodeSequence();
+        // 合同到期自愈, 每次启动执行：到期是随时间变化的事实，不是一次性迁移
+        sweepExpiredContracts();
+    }
+
+    /**
+     * 合同到期自愈：把已过期但仍挂「生效中」的合同改判为已過期。
+     * <p>为什么放在版本门控之外每次启动跑：合同台账的 status 是**存储列**，统计卡与門店
+     * 「簽約狀態」都直接按 status 取数；写成 applyOnce 只会在部署当天生效一次，
+     * 之后新到期的合同又会长期显示「生效中」，等于把缺陷推到下一个版本。
+     * <p>三条红线：只允许 1→2 单向收敛（不做 2→1 反向，那会掩盖人工改判）；
+     * 不碰 3=已終止（终止是人的决定，不能被日期覆盖）；必须带 period_end IS NOT NULL
+     * （无止期＝长期有效，不等于已过期）。操作人写 system 而不是留空：行确实被改了，
+     * 隐藏这条比标注它更糟。
+     */
+    private void sweepExpiredContracts() {
+        if (!tableExists("biz_merchant_contract")) {
+            return;
+        }
+        int flipped = jdbcTemplate.update("UPDATE biz_merchant_contract SET status = 2, updated_by = 'system', updated_at = NOW() "
+                + "WHERE deleted = 0 AND status = 1 AND period_end IS NOT NULL AND period_end < CURDATE()");
+        if (flipped > 0) {
+            log.info("已将 {} 份到期合同改判為已過期", flipped);
+        }
     }
 
     /** 清理重复种子门店: 同名门店保留 id 最小的一条，删除其余重复记录 (幂等: 无重复时不执行) */
@@ -294,6 +431,11 @@ public class BizDataInitializer implements CommandLineRunner {
                         + "hygiene_no VARCHAR(64) NULL COMMENT '衞生署編號', "
                         + "reg_cert_no VARCHAR(64) NULL COMMENT '登記證編號', "
                         + "taxpayer_no VARCHAR(64) NULL COMMENT '納税人編號', "
+                        + "settle_status TINYINT NOT NULL DEFAULT 1 COMMENT '入驻状态：1=已入驻 2=未入驻', "
+                        + "settle_contact VARCHAR(64) NULL COMMENT '入驻联系人', "
+                        + "settle_remark VARCHAR(255) NULL COMMENT '入驻备注/跟进记录', "
+                        + "settle_operator VARCHAR(64) NULL COMMENT '入驻/跟进操作人', "
+                        + "settle_at DATETIME NULL COMMENT '入驻/最近跟进时间', "
                         + "updated_by VARCHAR(64) NULL COMMENT '最后更新人', "
                         + "deleted TINYINT DEFAULT 0 COMMENT '逻辑删除', "
                         + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间', "
@@ -943,11 +1085,23 @@ public class BizDataInitializer implements CommandLineRunner {
 
     /** 门店表加列小工具：已存在则跳过（幂等），不存在则 ADD COLUMN。 */
     private void addStoreColumnIfAbsent(String column, String definition) {
-        if (columnExists("biz_store", column)) {
+        addColumnIfAbsent("biz_store", column, definition);
+    }
+
+    /**
+     * 通用加列守卫：已存在则跳过，不存在则 ADD COLUMN。
+     * <p>MySQL 不支持 {@code ADD COLUMN IF NOT EXISTS}，无守卫重跑会直接报错卡住启动。
+     */
+    private void addColumnIfAbsent(String table, String column, String definition) {
+        if (columnExists(table, column)) {
             return;
         }
-        jdbcTemplate.execute("ALTER TABLE biz_store ADD COLUMN " + column + " " + definition);
-        log.info("已为 biz_store 添加 {} 列", column);
+        if (!tableExists(table)) {
+            // 不吞异常：依赖的表由另一个初始化器建，抢跑时必须失败而不记版本，下次启动重试
+            throw new IllegalStateException("表 " + table + " 尚未就绪，无法加列 " + column);
+        }
+        jdbcTemplate.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+        log.info("已为 {} 添加 {} 列", table, column);
     }
 
     /** 后置校验：9 列全部就绪才允许记录迁移版本 */
@@ -1066,6 +1220,1110 @@ public class BizDataInitializer implements CommandLineRunner {
             }
         }
     }
+
+    /**
+     * 存量库兼容：商家入駐 / 未入駐商家 两个视图所需的门店入驻字段（新库已包含在 CREATE TABLE 中）。
+     * <p>「入驻由门店派生」：不建独立表，同一門店ID 按 settle_status 分流到两个菜单视图。
+     * 存量门店按「已入駐」处理（都是运营中的门店）；联系电话复用已有的 boss_phone，不另设重复列。
+     */
+    private void addMerchantSettleColumns() {
+        addStoreColumnIfAbsent("settle_status", "TINYINT NOT NULL DEFAULT 1 COMMENT '入驻状态：1=已入驻 2=未入驻' AFTER taxpayer_no");
+        addStoreColumnIfAbsent("settle_contact", "VARCHAR(64) NULL COMMENT '入驻联系人' AFTER settle_status");
+        addStoreColumnIfAbsent("settle_remark", "VARCHAR(255) NULL COMMENT '入驻备注/跟进记录' AFTER settle_contact");
+        addStoreColumnIfAbsent("settle_operator", "VARCHAR(64) NULL COMMENT '入驻/跟进操作人' AFTER settle_remark");
+        addStoreColumnIfAbsent("settle_at", "DATETIME NULL COMMENT '入驻/最近跟进时间' AFTER settle_operator");
+    }
+
+    /** 后置校验：5 列全部就绪才允许记录迁移版本 */
+    private void verifyMerchantSettleColumns() {
+        for (String column : List.of("settle_status", "settle_contact", "settle_remark", "settle_operator", "settle_at")) {
+            if (!columnExists("biz_store", column)) {
+                throw new IllegalStateException("biz_store." + column + " 列未就绪");
+            }
+        }
+    }
+
+    /**
+     * 商家意見表（商家端反馈台账）。
+     * <p>后台侧没有「新增」入口（源系统同），数据由商家端提交；本批只建表并写入少量演示数据，
+     * 否则菜单永久空表无法验收。演示数据只在表为空时按已存在的种子门店写入，不覆盖真实反馈。
+     */
+    private void createMerchantFeedbackTable() {
+        if (!tableExists("biz_merchant_feedback")) {
+            jdbcTemplate.execute(
+                    "CREATE TABLE biz_merchant_feedback ("
+                            + "id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '主键ID', "
+                            + "group_id BIGINT NOT NULL COMMENT '集团主键（关联 biz_merchant_group.id）', "
+                            + "store_id BIGINT NULL COMMENT '门店主键（关联 biz_store.id；集团级反馈可空）', "
+                            + "brand VARCHAR(64) NULL COMMENT '所属品牌（提交时快照，码值与 biz_store.brand 一致）', "
+                            + "biz_type VARCHAR(32) NULL COMMENT '业务类型（提交时快照，码值与 biz_store.biz_channel 一致）', "
+                            + "issue_type VARCHAR(64) NOT NULL COMMENT '问题类型', "
+                            + "description VARCHAR(500) NOT NULL COMMENT '问题描述', "
+                            + "login_port TINYINT NOT NULL DEFAULT 1 COMMENT '登录端口：1=商家端 App 2=商家端 Web', "
+                            + "app_version VARCHAR(32) NULL COMMENT 'App 版本号', "
+                            + "contact_name VARCHAR(64) NULL COMMENT '联系人', "
+                            + "user_phone VARCHAR(32) NULL COMMENT '用户电话', "
+                            + "status TINYINT NOT NULL DEFAULT 1 COMMENT '状态：1=待处理 2=已处理', "
+                            + "feedback_at DATETIME NOT NULL COMMENT '反馈时间', "
+                            + "handled_by VARCHAR(64) NULL COMMENT '处理人（服务端取当前操作人）', "
+                            + "handled_at DATETIME NULL COMMENT '处理时间', "
+                            + "deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0=未删除 1=已删除', "
+                            + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间', "
+                            + "updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间', "
+                            + "KEY idx_feedback_group (group_id), "
+                            + "KEY idx_feedback_store (store_id), "
+                            + "KEY idx_feedback_status (status), "
+                            + "KEY idx_feedback_at (feedback_at)"
+                            + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商家意見（商家端反饋）'");
+            log.info("已创建商家意见表 biz_merchant_feedback");
+        }
+        seedMerchantFeedbackDemo();
+    }
+
+    /**
+     * 商家意见演示数据（幂等：仅当表内一条记录都没有时才写入，真实反馈落库后不再触发）。
+     * <p>不写死 store_code：门店编码会被 migrateLegacyStoreCodes 重写，写死会让种子在存量库上全部落空。
+     * 改为取现有门店（按 id 升序最多 4 家）逐条套模板，业务类型取该门店自己的首个频道码值，
+     * 保证快照与门店真实归属一致。
+     */
+    private void seedMerchantFeedbackDemo() {
+        Integer existing = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_merchant_feedback", Integer.class);
+        if (existing != null && existing > 0) {
+            return;
+        }
+        List<Map<String, Object>> stores = jdbcTemplate.queryForList(
+                "SELECT id, group_id, brand, biz_channel FROM biz_store WHERE deleted = 0 ORDER BY id LIMIT 4");
+        if (stores.isEmpty()) {
+            log.warn("无可用门店，跳过商家意见演示数据写入");
+            return;
+        }
+        // {问题类型, 问题描述, 端口(1=App 2=Web), app版本, 联系人, 电话, 状态(1=待处理 2=已处理), 反馈时间, 处理人}
+        String[][] templates = {
+                {"結算對賬", "半月結賬單金額與訂單明細不一致，疑似漏計配送費", "1", "3.4.2", "陳志明", "853-6612 3388", "1", "2026-11-28 09:12:00", null},
+                {"商品上下架", "團購套餐上架後門店端看不到，提示審核中", "2", "3.4.0", "李嘉欣", "853-6620 9911", "1", "2026-11-30 14:35:00", null},
+                {"門店資料", "門店營業時間修改後未同步到消費者端", "1", "3.3.8", "黃偉強", "853-6633 7722", "2", "2026-11-20 16:20:00", "運營專員"},
+                {"核銷", "核銷碼掃描後提示已使用，但顧客未到店", "1", "3.4.2", "張美玲", "853-6688 5520", "2", "2026-11-25 11:48:00", "運營主管"},
+        };
+        int inserted = 0;
+        for (int i = 0; i < stores.size(); i++) {
+            Map<String, Object> store = stores.get(i);
+            String[] t = templates[i % templates.length];
+            int status = Integer.parseInt(t[6]);
+            LocalDateTime feedbackAt = LocalDateTime.parse(t[7], DEMO_TIMESTAMP);
+            boolean handled = status == 2;
+            inserted += jdbcTemplate.update(
+                    "INSERT INTO biz_merchant_feedback (group_id, store_id, brand, biz_type, issue_type, description, "
+                            + "login_port, app_version, contact_name, user_phone, status, feedback_at, handled_by, handled_at, deleted) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+                    store.get("group_id"), store.get("id"), store.get("brand"), firstChannel(store.get("biz_channel")),
+                    t[0], t[1], Integer.parseInt(t[2]), t[3], t[4], t[5], status, feedbackAt,
+                    handled ? t[8] : null, handled ? feedbackAt.plusDays(1) : null);
+        }
+        if (inserted > 0) {
+            log.info("已写入 {} 条商家意见演示数据", inserted);
+        }
+    }
+
+    /** 取门店业务频道的首个码值（空频道回退 1=美食外賣，与门店列表页默认口径一致） */
+    private static String firstChannel(Object bizChannel) {
+        String raw = bizChannel == null ? "" : bizChannel.toString().trim();
+        for (String part : raw.split(",")) {
+            if (!part.isBlank()) {
+                return part.trim();
+            }
+        }
+        return "1";
+    }
+
+    /** 后置校验：表就绪才允许记录迁移版本 */
+    private void verifyMerchantFeedbackTable() {
+        if (!tableExists("biz_merchant_feedback")) {
+            throw new IllegalStateException("biz_merchant_feedback 表未就绪");
+        }
+    }
+
+    /**
+     * 批次2 外卖到家商品域：门店运营状态两列 + 分类树/标签/参数/商品四张表。
+     * <p>到家域包含美食外送与超市百货两条频道（源系统「主業務類型=到家業務」+二级频道），
+     * 因此商品/分类表带 channel 列，批次4 超市直接复用同一套表而不是再建一套。
+     */
+    private void createDeliveryCatalogTables() {
+        addStoreColumnIfAbsent("store_status",
+                "TINYINT NOT NULL DEFAULT 1 COMMENT '门店状态：1=正常 2=已关闭' AFTER settle_at");
+        addStoreColumnIfAbsent("business_status",
+                "TINYINT NOT NULL DEFAULT 1 COMMENT '营业状态：1=营业中 2=休息中' AFTER store_status");
+        int created = executeCreateTablesFromClasspath("379_delivery_catalog_tables.sql");
+        if (created > 0) {
+            log.info("外卖到家商品域新建 {} 张表", created);
+        }
+        seedDeliveryCatalog();
+    }
+
+    /** 后置校验：4 张表 + 2 列全部就绪才记版本 */
+    private void verifyDeliveryCatalogTables() {
+        for (String table : List.of("biz_delivery_category", "biz_delivery_tag",
+                "biz_delivery_param", "biz_delivery_product")) {
+            if (!tableExists(table)) {
+                throw new IllegalStateException(table + " 表未就绪");
+            }
+        }
+        for (String column : List.of("store_status", "business_status")) {
+            if (!columnExists("biz_store", column)) {
+                throw new IllegalStateException("biz_store." + column + " 列未就绪");
+            }
+        }
+    }
+
+    /** 分类树/标签/参数/商品的规范种子（每张表仅在为空时写入，不覆盖运营真实维护的数据） */
+    private void seedDeliveryCatalog() {
+        if (countRows("biz_delivery_category") == 0) {
+            // {scope, channel, 一级名称, 一级英文, 二级名称列表}
+            Object[][] trees = {
+                    {1, 1, "快餐簡餐", "Fast Food", List.of("漢堡", "炸雞", "便當")},
+                    {1, 1, "日式料理", "Japanese", List.of("壽司", "拉麵", "丼飯")},
+                    {1, 1, "甜品飲品", "Desserts & Drinks", List.of("奶茶", "咖啡", "甜點")},
+                    {1, 2, "休閒零食", "Snacks", List.of("薯片糖果", "堅果肉乾")},
+                    {1, 2, "酒水飲料", "Beverages", List.of("汽水", "啤酒")},
+                    {2, 1, "中式餐飲", "Chinese Cuisine", List.of("粵菜", "茶餐廳", "麵食")},
+                    {2, 1, "異國美食", "International", List.of("東南亞", "西式快餐")},
+                    {2, 1, "烘焙甜品", "Bakery", List.of("面包", "蛋糕")},
+            };
+            int topSort = 1;
+            for (Object[] tree : trees) {
+                int scope = (Integer) tree[0];
+                int channel = (Integer) tree[1];
+                long parentId = insertCategory(scope, channel, null, 1, (String) tree[2], (String) tree[3], topSort++);
+                int sort = 1;
+                for (String child : (List<String>) tree[4]) {
+                    insertCategory(scope, channel, parentId, 2, child, null, sort++);
+                }
+            }
+            log.info("已种子化外卖到家分类树");
+        }
+        if (countRows("biz_delivery_tag") == 0) {
+            String[][] tags = {
+                    {"招牌推薦", "Signature", "#E8720C", "#E8720C"},
+                    {"辣度可選", "Spicy Option", "#D4380D", "#D4380D"},
+                    {"現做限量", "Made to Order", "#0958D9", "#0958D9"},
+                    {"冰飲", "Cold Drink", "#13C2C2", "#13C2C2"},
+            };
+            int sort = 1;
+            for (String[] tag : tags) {
+                jdbcTemplate.update("INSERT INTO biz_delivery_tag (name_zh, name_en, border_color, text_color, sort_order, status, updated_by, deleted) "
+                        + "VALUES (?, ?, ?, ?, ?, 1, 'system', 0)", tag[0], tag[1], tag[2], tag[3], sort++);
+            }
+            log.info("已种子化 {} 个商品标签", tags.length);
+        }
+        if (countRows("biz_delivery_param") == 0) {
+            // {参数名称, 候选值 JSON, 必填, 可搜索}
+            String[][] params = {
+                    {"辣度", "[\"不辣\",\"微辣\",\"中辣\",\"特辣\"]", "1", "1"},
+                    {"溫度", "[\"冷\",\"熱\",\"常溫\"]", "1", "0"},
+                    {"份量", "[\"小份\",\"中份\",\"大份\"]", "0", "0"},
+            };
+            int sort = 1;
+            for (String[] param : params) {
+                jdbcTemplate.update("INSERT INTO biz_delivery_param (name, options, sort_order, required, searchable, status, updated_by, deleted) "
+                        + "VALUES (?, ?, ?, ?, ?, 1, 'system', 0)",
+                        param[0], param[1], sort++, Integer.parseInt(param[2]), Integer.parseInt(param[3]));
+            }
+            log.info("已种子化 {} 个商品参数", params.length);
+        }
+        seedDeliveryProducts();
+    }
+
+    private long insertCategory(int scope, int channel, Long parentId, int level, String name, String nameEn, int sort) {
+        jdbcTemplate.update("INSERT INTO biz_delivery_category (scope, channel, parent_id, level, name, name_en, sort_order, status, updated_by, deleted) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'system', 0)",
+                scope, channel, parentId, level, name, nameEn, sort);
+        return jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+
+    /**
+     * 商品演示数据：按现有门店（channel=1 外卖 / channel=2 超市各挂不同菜品）写入，
+     * 不写死 store_code——存量库的门店编码会被 migrateLegacyStoreCodes 重写。
+     */
+    private void seedDeliveryProducts() {
+        if (countRows("biz_delivery_product") > 0) {
+            return;
+        }
+        List<Map<String, Object>> stores = jdbcTemplate.queryForList(
+                "SELECT id, group_id, brand FROM biz_store WHERE deleted = 0 ORDER BY id LIMIT 4");
+        if (stores.isEmpty()) {
+            log.warn("无可用门店，跳过外卖商品演示数据写入");
+            return;
+        }
+        String[][] templates = {
+                {"招牌滑蛋飯", "1", "48.00", "3.00", "30", "[{\"kind\":1,\"name\":\"份量\",\"values\":[\"小份\",\"大份\"]}]"},
+                {"凍檸茶(大杯)", "3", "22.00", "1.00", "60", "[{\"kind\":2,\"name\":\"溫度\",\"values\":[\"冷\",\"常溫\"]}]"},
+                {"豬腩飯套餐", "1", "58.00", "3.00", "18", "[{\"kind\":1,\"name\":\"辣度\",\"values\":[\"不辣\",\"微辣\"]}]"},
+        };
+        List<Long> categoryIds = jdbcTemplate.queryForList(
+                "SELECT id FROM biz_delivery_category WHERE scope = 1 AND channel = 1 AND level = 2 AND deleted = 0 ORDER BY id",
+                Long.class);
+        int inserted = 0;
+        for (Map<String, Object> store : stores) {
+            for (int i = 0; i < templates.length; i++) {
+                String[] template = templates[i];
+                Long categoryId = categoryIds.isEmpty() ? null : categoryIds.get((i + inserted) % categoryIds.size());
+                inserted += jdbcTemplate.update("INSERT INTO biz_delivery_product (store_id, group_id, channel, product_name, product_type, category_id, "
+                                + "price, meal_fee, stock, shelf_status, shelf_mode, audit_status, sale_start_time, sale_end_time, tag_ids, specs, updated_by, deleted) "
+                                + "VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, 1, 1, 2, '10:00:00', '22:00:00', ?, ?, 'system', 0)",
+                        store.get("id"), store.get("group_id"), template[0], Integer.parseInt(template[1]), categoryId,
+                        template[2], template[3], Integer.parseInt(template[4]), i == 0 ? "1" : null, template[5]);
+            }
+        }
+        if (inserted > 0) {
+            log.info("已写入 {} 条外卖商品演示数据", inserted);
+        }
+    }
+
+    private long countRows(String table) {
+        Long count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + table, Long.class);
+        return count == null ? 0L : count;
+    }
+
+    // 注：本批曾规划新建商圈字典表 biz_business_district，已推翻——平台已有商圈真值
+    // biz_store.region（枚举 Region + AREA_TO_REGIONS，盘活复苏按商圈售卖在用），
+    // 再造一份会让同一门店在两个页面归属不同商圈；外賣视图的「業務商圈」直接用 region。
+
+    /**
+     * 合同台账演示种子：取前三家门店，覆盖「生效中 + 已过期」两种状态，
+     * 使門店列表的簽約狀態两个分支都能被看到。只在表为空时写入，不覆盖用户自建的合同。
+     */
+    private void seedMerchantContractDemo() {
+        if (countRows("biz_merchant_contract") > 0) {
+            return;
+        }
+        java.util.List<java.util.Map<String, Object>> stores = jdbcTemplate.queryForList(
+                "SELECT id, group_id, brand, biz_channel FROM biz_store WHERE deleted = 0 ORDER BY id LIMIT 3");
+        // {合同开始, 合同结束, 状态}
+        String[][] periods = {
+                {"2026-01-01", "2026-12-31", "1"},
+                {"2026-03-01", "2027-02-28", "1"},
+                {"2025-01-01", "2025-12-31", "2"},
+        };
+        int seq = 1;
+        for (java.util.Map<String, Object> store : stores) {
+            int index = seq - 1;
+            if (index >= periods.length) {
+                break;
+            }
+            Object groupId = store.get("group_id");
+            if (groupId == null) {
+                continue;
+            }
+            // 品牌字段在门店上是逗号分隔的多值，合同只挂首个品牌
+            String brand = firstOf(store.get("brand"));
+            String bizType = firstOf(store.get("biz_channel"));
+            String start = periods[index][0];
+            String contractNo = "HT" + start.replace("-", "").substring(0, 6) + String.format("%04d", seq);
+            jdbcTemplate.update(
+                    "INSERT INTO biz_merchant_contract (contract_no, group_id, store_id, brand, biz_type, settlement, "
+                            + "currency, reconcile_cycle, use_template, status, period_start, period_end, updated_by, deleted) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, 'MOP', ?, 0, ?, ?, ?, 'system', 0)",
+                    contractNo, groupId, store.get("id"), brand, bizType,
+                    seq % 2 == 0 ? "現金結算" : "支票結算",
+                    seq % 2 == 0 ? "半月結" : "月結",
+                    Integer.valueOf(periods[index][2]), start, periods[index][1]);
+            seq++;
+        }
+        log.info("已种子化 {} 条商家合同演示数据", seq - 1);
+    }
+
+    /** 取多值字段的首个非空码值 */
+    private static String firstOf(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        for (String part : raw.toString().split(",")) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty()) {
+                return trimmed;
+            }
+        }
+        return null;
+    }
+
+    /** 后置校验：有门店就必须至少种子出一条合同（否则门店列表的合同列仍会全空） */
+    private void verifyMerchantContractDemo() {
+        if (countRows("biz_store") > 0 && countRows("biz_merchant_contract") == 0) {
+            throw new IllegalStateException("biz_merchant_contract 种子未写入");
+        }
+    }
+
+    /**
+     * 批次3 團購到店「門店管理域」建表 + 字典种子。
+     * <p>四张表都是团购侧独立的：門店分類按到店业态而非外賣菜系；
+     * 自定義商圈与平台既有行政商圈（biz_store.region）并存，不是一回事；
+     * 退款原因与外賣退款理由字段不同构，分表比共用一表再加一堆可空列干净。
+     */
+    private void createGroupbuyStoreTables() {
+        int created = executeCreateTablesFromClasspath("382_groupbuy_store_tables.sql");
+        if (created > 0) {
+            log.info("團購门店域新建 {} 张表", created);
+        }
+        addStoreColumnIfAbsent("custom_district_id", "BIGINT NULL COMMENT '自定義商圈（关联 biz_groupbuy_district.id）' AFTER business_status");
+        addStoreColumnIfAbsent("groupbuy_category_id", "BIGINT NULL COMMENT '團購門店分類（关联 biz_groupbuy_store_category.id）'");
+        addStoreColumnIfAbsent("store_level", "TINYINT NOT NULL DEFAULT 1 COMMENT '門店等級：1~5'");
+        addStoreColumnIfAbsent("facility_ids", "VARCHAR(255) NULL COMMENT '服務設施ID（逗号分隔）'");
+        addStoreColumnIfAbsent("package_expire_days", "INT NULL COMMENT '套餐默認有效期（天）'");
+        seedGroupbuyStoreCategories();
+        seedGroupbuyDistricts();
+        seedGroupbuyFacilities();
+        seedGroupbuyRefundReasons();
+    }
+
+    /** 門店分類：{中文, 英文, 地图Icon, 休息Icon}，三级样本验证层级约束 */
+    private void seedGroupbuyStoreCategories() {
+        if (countRows("biz_groupbuy_store_category") > 0) {
+            return;
+        }
+        // {顶级中文, 顶级英文, 子项中文...}
+        Object[][] tree = {
+                {"美食", "Dining", new String[][]{{"火鍋", "Hot Pot"}, {"日式料理", "Japanese"}, {"東南亞菜", "South-east Asian"}, {"甜品飲品", "Desserts & Drinks"}}},
+                {"休閒娛樂", "Leisure", new String[][]{{"KTV", "Karaoke"}, {"密室逃脫", "Escape Room"}, {"電影院", "Cinema"}}},
+                {"美體綜合", "Beauty & Wellness", new String[][]{{"美髮沙龍", "Hair Salon"}, {"美容SPA", "Spa"}, {"瑜伽健身", "Yoga & Fitness"}}},
+                {"生活服務", "Life Services", new String[][]{{"汽車養護", "Car Care"}, {"寵物服務", "Pet Care"}}},
+        };
+        int topSort = 1;
+        for (Object[] node : tree) {
+            long topId = insertStoreCategory(null, 1, (String) node[0], (String) node[1], topSort++);
+            String[][] children = (String[][]) node[2];
+            int childSort = 1;
+            for (String[] child : children) {
+                long childId = insertStoreCategory(topId, 2, child[0], child[1], childSort++);
+                if ("火鍋".equals(child[0])) {
+                    // 三级样本：源系统允许到三级，种子留一条以便页面能直接看到层级效果
+                    insertStoreCategory(childId, 3, "廣東打邊爐", "Cantonese Hot Pot", 1);
+                }
+            }
+        }
+        log.info("已种子化團購門店分類字典");
+    }
+
+    private long insertStoreCategory(Long parentId, int level, String nameZh, String nameEn, int sort) {
+        if (parentId != null && columnExists("biz_groupbuy_store_category", "parent_id")) {
+            Long exists = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM biz_groupbuy_store_category WHERE parent_id = ? AND name_zh = ? AND deleted = 0",
+                    Long.class, parentId, nameZh);
+            if (exists != null && exists > 0) {
+                return jdbcTemplate.queryForObject(
+                        "SELECT id FROM biz_groupbuy_store_category WHERE parent_id = ? AND name_zh = ? AND deleted = 0 LIMIT 1",
+                        Long.class, parentId, nameZh);
+            }
+        }
+        jdbcTemplate.update(
+                "INSERT INTO biz_groupbuy_store_category (parent_id, level, name_zh, name_en, sort_order, status, updated_by, deleted) "
+                        + "VALUES (?, ?, ?, ?, ?, 1, 'system', 0)",
+                parentId, level, nameZh, nameEn, sort);
+        return jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+
+    /** 自定義商圈：带樓層，讓門店推薦配置与地圖页有数据可读 */
+    private void seedGroupbuyDistricts() {
+        if (countRows("biz_groupbuy_district") > 0) {
+            return;
+        }
+        // {城市, 中文, 英文, 樓層}
+        String[][] rows = {
+                {"澳門", "新馬路舊城區", "S. Lourenço Downtown", "F1,F2,F3"},
+                {"澳門", "高士德區", "Garden City", "F1,F2"},
+                {"澳門", "黑沙環", "Areia Preta", "F1,F3,F5"},
+                {"氹仔", "官也街", "Cunha Street", "F1,F2"},
+                {"路環", "路環市區", "Coloane Village", "F1"},
+                {"珠海", "拱北口岸", "Gongbei Port", "B1,F1,F4"},
+        };
+        int sort = 1;
+        for (String[] row : rows) {
+            jdbcTemplate.update(
+                    "INSERT INTO biz_groupbuy_district (city, name_zh, name_en, floors, sort_order, status, updated_by, deleted) "
+                            + "VALUES (?, ?, ?, ?, ?, 1, 'system', 0)",
+                    row[0], row[1], row[2], row[3], sort++);
+        }
+        log.info("已种子化 {} 个自定義商圈", rows.length);
+    }
+
+    /** 服務設施 */
+    private void seedGroupbuyFacilities() {
+        if (countRows("biz_groupbuy_facility") > 0) {
+            return;
+        }
+        String[][] rows = {
+                {"無線上網", "Free Wi-Fi"},
+                {"停車設施", "Parking"},
+                {"獨立包間", "Private Room"},
+                {"無障礙通道", "Barrier-free Access"},
+                {"充電服務", "Charging Service"},
+                {"會員休息區", "Member Lounge"},
+        };
+        int sort = 1;
+        for (String[] row : rows) {
+            jdbcTemplate.update(
+                    "INSERT INTO biz_groupbuy_facility (name_zh, name_en, sort_order, status, updated_by, deleted) "
+                            + "VALUES (?, ?, ?, 1, 'system', 0)",
+                    row[0], row[1], sort++);
+        }
+        log.info("已种子化 {} 项門店服務設施", rows.length);
+    }
+
+    /** 團購退款原因 */
+    private void seedGroupbuyRefundReasons() {
+        if (countRows("biz_groupbuy_refund_reason") > 0) {
+            return;
+        }
+        String[][] rows = {
+                {"臨時有事無法前往", "Cannot Visit As Planned", null},
+                {"門店臨時歇業", "Store Temporarily Closed", null},
+                {"與描述不符", "Not As Described", "美食"},
+                {"重複下單", "Duplicate Order", null},
+                {"服務體驗欠佳", "Unsatisfactory Service", "美體綜合"},
+        };
+        int sort = 1;
+        for (String[] row : rows) {
+            jdbcTemplate.update(
+                    "INSERT INTO biz_groupbuy_refund_reason (name_zh, name_en, category, sort_order, updated_by, deleted) "
+                            + "VALUES (?, ?, ?, ?, 'system', 0)",
+                    row[0], row[1], row[2], sort++);
+        }
+        log.info("已种子化 {} 条團購退款原因", rows.length);
+    }
+
+    /** 后置校验：四表与四列都就绪才记版本 */
+    private void verifyGroupbuyStoreTables() {
+        for (String table : List.of("biz_groupbuy_store_category", "biz_groupbuy_district",
+                "biz_groupbuy_facility", "biz_groupbuy_refund_reason")) {
+            if (!tableExists(table)) {
+                throw new IllegalStateException(table + " 表未就绪");
+            }
+        }
+        for (String column : List.of("custom_district_id", "groupbuy_category_id", "store_level", "facility_ids", "package_expire_days")) {
+            if (!columnExists("biz_store", column)) {
+                throw new IllegalStateException("biz_store." + column + " 列未就绪");
+            }
+        }
+    }
+
+    /**
+     * 批次3 團購到店「商品管理域」建表与扩列。
+     * <p>商品池不新建表：biz_groupbuy_product / biz_groupbuy_category 已被廣告推薦系統在用，
+     * 且字段与采集档案重合，另建会让同一套餐的价格与库存两处不一致；本迁移只补团购侧缺的标签与積分模板。
+     */
+    private void createGroupbuyProductTables() {
+        int created = executeCreateTablesFromClasspath("383_groupbuy_product_tables.sql");
+        if (created > 0) {
+            log.info("團購商品域新建 {} 张表", created);
+        }
+        addColumnIfAbsent("biz_groupbuy_product", "tag_ids", "VARCHAR(255) NULL COMMENT '商品標籤ID（逗号分隔）'");
+        addColumnIfAbsent("biz_groupbuy_product", "points_template_id", "BIGINT NULL COMMENT '積分抵扣模板（关联 biz_groupbuy_points_template.id）'");
+        addColumnIfAbsent("biz_groupbuy_category", "image_zh", "VARCHAR(255) NULL COMMENT '分類圖片（中文）'");
+        addColumnIfAbsent("biz_groupbuy_category", "image_en", "VARCHAR(255) NULL COMMENT '分類圖片（英文）'");
+        seedGroupbuyTags();
+        seedGroupbuyPointsTemplates();
+    }
+
+    /** 商品標籤：{中文, 英文, 背景色, 文字色} */
+    private void seedGroupbuyTags() {
+        if (countRows("biz_groupbuy_tag") > 0) {
+            return;
+        }
+        String[][] rows = {
+                {"人氣推薦", "Popular", "#FFF1E6", "#E8720C"},
+                {"限時特惠", "Limited Offer", "#FFECE8", "#F54A45"},
+                {"新店開張", "New Store", "#E8F4FF", "#1677FF"},
+                {"買一送一", "Buy 1 Get 1", "#F0F9E8", "#52C41A"},
+        };
+        int sort = 1;
+        for (String[] row : rows) {
+            jdbcTemplate.update("INSERT INTO biz_groupbuy_tag (name_zh, name_en, bg_color, text_color, sort_order, status, updated_by, deleted) "
+                            + "VALUES (?, ?, ?, ?, ?, 1, 'system', 0)",
+                    row[0], row[1], row[2], row[3], sort++);
+        }
+        log.info("已种子化 {} 个團購商品標籤", rows.length);
+    }
+
+    /** 積分抵扣模板：{名稱, 抵扣比例, 每份補貼上限} */
+    private void seedGroupbuyPointsTemplates() {
+        if (countRows("biz_groupbuy_points_template") > 0) {
+            return;
+        }
+        String[][] rows = {
+                {"20% 積分抵扣（每份上限 MOP 30）", "20.00", "30.00"},
+                {"30% 積分抵扣（每份上限 MOP 50）", "30.00", "50.00"},
+                {"50% 積分抵扣（每份上限 MOP 120）", "50.00", "120.00"},
+        };
+        for (String[] row : rows) {
+            jdbcTemplate.update("INSERT INTO biz_groupbuy_points_template (template_name, deduct_ratio, subsidy_cap, status, updated_by, deleted) "
+                            + "VALUES (?, ?, ?, 1, 'system', 0)",
+                    row[0], new java.math.BigDecimal(row[1]), new java.math.BigDecimal(row[2]));
+        }
+        log.info("已种子化 {} 个積分抵扣模板", rows.length);
+    }
+
+    /** 后置校验：两张新表与四个扩列都就绪才记版本 */
+    private void verifyGroupbuyProductTables() {
+        for (String table : List.of("biz_groupbuy_tag", "biz_groupbuy_points_template")) {
+            if (!tableExists(table)) {
+                throw new IllegalStateException(table + " 表未就绪");
+            }
+        }
+        for (String column : List.of("tag_ids", "points_template_id")) {
+            if (!columnExists("biz_groupbuy_product", column)) {
+                throw new IllegalStateException("biz_groupbuy_product." + column + " 列未就绪");
+            }
+        }
+        for (String column : List.of("image_zh", "image_en")) {
+            if (!columnExists("biz_groupbuy_category", column)) {
+                throw new IllegalStateException("biz_groupbuy_category." + column + " 列未就绪");
+            }
+        }
+    }
+
+    /**
+     * 批次3 團購到店「订单中心」建表与台账种子。
+     * <p>四张台账均为只读口径：接口不开放状态流转，因此种子只需字段自洽（金额守恒、
+     * 时间与状态不矛盾），而不需模拟真实交易机。
+     */
+    private void createGroupbuyOrderTables() {
+        int created = executeCreateTablesFromClasspath("385_groupbuy_order_tables.sql");
+        if (created > 0) {
+            log.info("團購订单中心新建 {} 张表", created);
+        }
+        // 存量库可能已按旧 DDL 建好窄列：group_code/group_name 存的是多集团逗号快照，
+        // 32/128 装不下上游 biz_groupbuy_product 的 255/512，不改宽则种子直接报 Data too long。
+        for (String table : List.of("biz_groupbuy_order", "biz_groupbuy_verification",
+                "biz_groupbuy_appointment", "biz_groupbuy_review")) {
+            widenColumnIfNarrower(table, "group_code", 255, "VARCHAR(255) NULL COMMENT '集團編碼快照（多集團逗號分隔）'");
+            widenColumnIfNarrower(table, "group_name", 512, "VARCHAR(512) NULL COMMENT '集團名稱快照（多集團逗號分隔）'");
+        }
+        seedGroupbuyOrderLedgers();
+        seedGroupbuyReviewKeywords();
+        syncGroupbuyKeywordHits();
+    }
+
+    /**
+     * 列宽不足时改宽（幂等）。
+     * <p>只做放宽不做收窄：收窄会静默截断存量数据，属不可逆变更，不得在启动期自动执行。
+     */
+    private void widenColumnIfNarrower(String table, String column, int wanted, String definition) {
+        if (!tableExists(table) || !columnExists(table, column)) {
+            return;
+        }
+        Integer current = jdbcTemplate.queryForObject(
+                "SELECT CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS "
+                        + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+                Integer.class, table, column);
+        if (current != null && current < wanted) {
+            jdbcTemplate.execute("ALTER TABLE " + table + " MODIFY COLUMN " + column + " " + definition);
+            log.info("已放宽 {}.{}：{} → {}", table, column, current, wanted);
+        }
+    }
+
+    /**
+     * 订单/核销码/预约单/评价台账种子。
+     * <p>不写死商品编码与门店编码：存量编码会被 migrateLegacyStoreCodes 等一次性迁移重写，
+     * 写死会让种子在存量库全部落空（批次2 实测踩过），因此从现有商品与门店反推。
+     */
+    private void seedGroupbuyOrderLedgers() {
+        java.util.List<java.util.Map<String, Object>> products = jdbcTemplate.queryForList(
+                "SELECT id, product_code, product_name, product_type, category_name, group_code, group_name, brand, price "
+                        + "FROM biz_groupbuy_product WHERE deleted = 0 ORDER BY id LIMIT 8");
+        if (products.isEmpty()) {
+            log.warn("团购商品表为空，跳过订单台账种子");
+            return;
+        }
+        java.util.List<java.util.Map<String, Object>> stores = jdbcTemplate.queryForList(
+                "SELECT id, store_name FROM biz_store WHERE deleted = 0 ORDER BY id LIMIT 4");
+        // {訂單狀態, 活動類型, 交易渠道, 銷售平台}
+        Object[][] shapes = {
+                {3, 1, "MPay", "mFood"},
+                {3, 2, "支付寶", "mFood"},
+                {2, 1, "微信", "抖音"},
+                {3, 1, "MPay", "mFood"},
+                {5, 1, "银行卡", "美团"},
+                {3, 3, "支付寶", "mFood"},
+                {1, 1, "MPay", "抖音"},
+                {3, 2, "微信", "mFood"},
+                {6, 1, "银行卡", "美团"},
+                {2, 1, "MPay", "mFood"},
+                {3, 3, "微信", "抖音"},
+                {4, 1, "支付寶", "mFood"},
+        };
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        int seq = 1;
+        for (Object[] shape : shapes) {
+            java.util.Map<String, Object> product = products.get((seq - 1) % products.size());
+            int status = (Integer) shape[0];
+            java.math.BigDecimal price = product.get("price") == null
+                    ? new java.math.BigDecimal("88.00") : new java.math.BigDecimal(product.get("price").toString());
+            int qty = seq % 3 + 1;
+            java.math.BigDecimal goods = price.multiply(java.math.BigDecimal.valueOf(qty));
+            java.math.BigDecimal pointsAmount = goods.multiply(new java.math.BigDecimal("0.10")).setScale(2, java.math.RoundingMode.HALF_UP);
+            java.math.BigDecimal orderAmount = goods.subtract(pointsAmount);
+            java.math.BigDecimal subsidy = orderAmount.multiply(new java.math.BigDecimal("0.05")).setScale(2, java.math.RoundingMode.HALF_UP);
+            java.math.BigDecimal paid = orderAmount.subtract(subsidy);
+            java.time.LocalDateTime orderedAt = now.minusDays(seq);
+            java.time.LocalDateTime finishedAt = status == 3 ? orderedAt.plusDays(2) : null;
+            String orderNo = String.format("GB20261200%03d", seq);
+            // INSERT IGNORE + 唯一键：上一次失败留下的部分行不会被重复插入，也不会挡住本次重播
+            jdbcTemplate.update("INSERT IGNORE INTO biz_groupbuy_order (order_no, order_status, activity_type, group_code, group_name, brand, "
+                            + "product_id, product_code, product_name, product_type, category_name, sale_platform, pay_channel, "
+                            + "user_phone, user_nickname, goods_amount, order_amount, points_deduct, points_amount, platform_subsidy, "
+                            + "user_paid, ordered_at, finished_at, updated_by, deleted) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'system', 0)",
+                    orderNo, status, shape[1], product.get("group_code"), product.get("group_name"), product.get("brand"),
+                    product.get("id"), product.get("product_code"), product.get("product_name"), product.get("product_type"),
+                    product.get("category_name"), shape[3], shape[2],
+                    String.format("63%02d%04d", seq % 100, 1000 + seq), String.format("用戶%03d", seq),
+                    goods, orderAmount, pointsAmount.multiply(java.math.BigDecimal.valueOf(100)).intValue(), pointsAmount,
+                    subsidy, paid, orderedAt, finishedAt);
+            // 已支付/已完成的订单才产券码；一份商品可能多张，按 qty 逐张发码
+            if (status == 2 || status == 3) {
+                for (int index = 0; index < qty; index++) {
+                    int codeStatus = index == 0 ? 2 : 1;
+                    // 占位符个数必须与列序逐个对得上（上一版把 third_party 写成字面量后参数错位，直接拉挂启动）
+                    jdbcTemplate.update("INSERT IGNORE INTO biz_groupbuy_verification (verify_code, code_status, code_type, record_no, "
+                                    + "third_party, revoked, verify_count, order_no, group_code, group_name, brand, product_id, "
+                                    + "product_code, product_name, product_type, category_name, activity_type, sale_channel, pay_channel, "
+                                    + "user_phone, user_nickname, goods_amount, order_amount, points_amount, platform_subsidy, user_paid, "
+                                    + "valid_start, valid_end, verified_at, ordered_at, finished_at, updated_by, deleted) "
+                                    + "VALUES (?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'system', 0)",
+                            String.format("VC%08d%02d", seq, index), codeStatus, seq % 4 + 1,
+                            codeStatus == 2 ? String.format("VR%08d", seq * 10 + index) : null,
+                            codeStatus == 2 ? 1 : 0,
+                            orderNo, product.get("group_code"), product.get("group_name"), product.get("brand"),
+                            product.get("id"), product.get("product_code"), product.get("product_name"),
+                            product.get("product_type"), product.get("category_name"), shape[1], shape[3], shape[2],
+                            String.format("63%02d%04d", seq % 100, 1000 + seq), String.format("用戶%03d", seq),
+                            goods, orderAmount, pointsAmount, subsidy, paid,
+                            orderedAt, orderedAt.plusDays(90),
+                            codeStatus == 2 ? orderedAt.plusDays(1) : null,
+                            orderedAt, finishedAt);
+                }
+            }
+            seq++;
+        }
+        // 预约单：取前四家门店与商品，状态覆盖待确认/已确认/已拒单/已核销
+        if (countRows("biz_groupbuy_appointment") == 0) {
+            int appointIndex = 1;
+            int[] appointStatuses = {1, 2, 3, 4};
+            for (int statusValue : appointStatuses) {
+                java.util.Map<String, Object> product = products.get((appointIndex - 1) % products.size());
+                java.util.Map<String, Object> store = stores.isEmpty()
+                        ? null : stores.get((appointIndex - 1) % stores.size());
+                java.time.LocalDateTime orderedAt = now.minusDays(appointIndex);
+                jdbcTemplate.update("INSERT INTO biz_groupbuy_appointment (order_no, verify_code, appointment_status, store_id, store_name, "
+                                + "group_code, group_name, brand, product_id, product_code, product_name, spec_label, category_name, "
+                                + "activity_type, sale_channel, pay_channel, appoint_name, appoint_phone, notify_method, platform_remark, "
+                                + "user_remark, user_phone, user_nickname, goods_amount, order_amount, points_amount, platform_subsidy, "
+                                + "user_paid, appoint_at, ordered_at, finished_at, updated_by, deleted) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'system', 0)",
+                        String.format("GB20261200%03d", appointIndex), String.format("VC%08d00", appointIndex), statusValue,
+                        store == null ? null : store.get("id"), store == null ? null : store.get("store_name"),
+                        product.get("group_code"), product.get("group_name"), product.get("brand"),
+                        product.get("id"), product.get("product_code"), product.get("product_name"),
+                        appointIndex % 2 == 0 ? "雙人套餐" : "四人套餐", product.get("category_name"),
+                        1, "mFood", "MPay",
+                        String.format("陳先生%02d", appointIndex), String.format("28%06d", appointIndex),
+                        appointIndex % 3 + 1, statusValue == 2 ? "已電話確認" : null, "希望靠窗位置",
+                        String.format("63%02d%04d", appointIndex, 1000 + appointIndex), String.format("用戶%03d", appointIndex),
+                        new java.math.BigDecimal("188.00"), new java.math.BigDecimal("168.00"), new java.math.BigDecimal("20.00"),
+                        new java.math.BigDecimal("8.00"), new java.math.BigDecimal("160.00"),
+                        orderedAt.plusDays(3).withHour(18).withMinute(30), orderedAt,
+                        statusValue == 4 ? orderedAt.plusDays(3) : null);
+                appointIndex++;
+            }
+        }
+        // 订单评价：分值与优质/违规/回复/置顶标记组合出各分支，方便页面一眼看到差异
+        if (countRows("biz_groupbuy_review") == 0) {
+            String[][] reviewSeeds = {
+                    // {综合, 口味, 服务, 环境, 性价比, 描述, 图片数, 优质, 违规, 商家回覆, 置顶, 显示}
+                    {"5.0", "5.0", "5.0", "5.0", "4.5", "湯底鮮甜，服務員主動加水，回頭客還會再買", "6", "1", "0", "1", "1", "1"},
+                    {"4.5", "4.0", "5.0", "4.5", "4.5", "環境舒適，停車方便，份量充足，套餐對兩人剛好", "3", "1", "0", "1", "0", "1"},
+                    {"3.0", "3.0", "2.5", "3.5", "4.0", "尖峰等位二十分鐘，券碼核銷順利", "0", "0", "0", "0", "0", "1"},
+                    {"2.0", "2.0", "1.5", "3.0", "2.5", "菜品與描述不符，已申請退款", "2", "0", "1", "0", "0", "1"},
+                    {"5.0", "5.0", "5.0", "5.0", "5.0", "包間安靜，適合家庭聚會，服務熱情", "8", "1", "0", "1", "1", "1"},
+                    {"4.0", "4.5", "4.0", "3.5", "4.0", "性價比高，飲品任選有點限制", "1", "0", "0", "1", "0", "1"},
+                    {"1.0", "1.0", "1.0", "2.0", "1.0", "含违规内容的测试评价", "0", "0", "1", "0", "0", "2"},
+                    {"4.5", "4.0", "5.0", "5.0", "4.0", "自助餐品项丰富，补货及时", "4", "1", "0", "0", "0", "1"},
+            };
+            for (int index = 0; index < reviewSeeds.length; index++) {
+                String[] seed = reviewSeeds[index];
+                java.util.Map<String, Object> product = products.get(index % products.size());
+                java.util.Map<String, Object> store = stores.isEmpty()
+                        ? null : stores.get(index % stores.size());
+                java.time.LocalDateTime reviewedAt = now.minusDays(index + 1);
+                jdbcTemplate.update("INSERT INTO biz_groupbuy_review (order_no, store_id, store_name, group_code, group_name, user_phone, "
+                                + "user_nickname, review_source, reviewed_at, quality, score_total, score_taste, score_service, score_env, "
+                                + "score_price, content, image_count, violation, merchant_replied, is_top, top_at, visible, updated_by, deleted) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'system', 0)",
+                        String.format("GB20261200%03d", index + 1),
+                        store == null ? null : store.get("id"), store == null ? null : store.get("store_name"),
+                        product.get("group_code"), product.get("group_name"),
+                        String.format("63%02d%04d", index + 1, 2000 + index), String.format("用戶%03d", index + 1),
+                        index % 3 + 1, reviewedAt, seed[7],
+                        new java.math.BigDecimal(seed[0]), new java.math.BigDecimal(seed[1]), new java.math.BigDecimal(seed[2]),
+                        new java.math.BigDecimal(seed[3]), new java.math.BigDecimal(seed[4]), seed[5],
+                        Integer.valueOf(seed[6]), seed[8], seed[9], seed[10],
+                        "1".equals(seed[10]) ? reviewedAt.plusDays(1) : null, Integer.valueOf(seed[11]));
+            }
+        }
+        log.info("已种子化團購订单台账（訂單 {} / 核銷碼與預約與评价随单生成）", shapes.length);
+    }
+
+    /** 评价高频词配置种子 */
+    private void seedGroupbuyReviewKeywords() {
+        if (countRows("biz_groupbuy_review_keyword") > 0) {
+            return;
+        }
+        // 命中数一律先落 0，由 syncGroupbuyKeywordHits() 按评价正文实算回写。
+        // 采集档案里的 128/96/74 是源系统生产量级，本库只有几条样本评价；照抄会让
+        // 「命中 128 条」与评价列表里一个也找不到共存，正是服务层注释警告过的不一致。
+        Object[][] rows = {
+                {"環境舒適", 1},
+                {"服務熱情", 1},
+                {"性價比高", 1},
+                {"份量充足", 1},
+                {"停車方便", 2},
+        };
+        for (Object[] row : rows) {
+            jdbcTemplate.update("INSERT INTO biz_groupbuy_review_keyword (keyword, hit_count, status, updated_by, deleted) "
+                            + "VALUES (?, 0, ?, 'system', 0)",
+                    row[0], row[1]);
+        }
+        log.info("已种子化 {} 个评价高频词（命中数随后按正文实算）", rows.length);
+    }
+
+    /**
+     * 高频词命中数按评价正文重算。
+     * <p>为什么不在种子 SQL 里写死：数字是词面的统计结果，与评价语料必须同源；
+     * 而本方法与前端/服务层的列表列用同一个 contains 判据，不会出现两套口径。
+     * <p>只更新不一致的行，重跑不产生写操作；量级为词表数 × 评价数，启动期一次可接受。
+     */
+    private void syncGroupbuyKeywordHits() {
+        if (!tableExists("biz_groupbuy_review_keyword") || !tableExists("biz_groupbuy_review")) {
+            return;
+        }
+        List<String> contents = jdbcTemplate.queryForList(
+                "SELECT content FROM biz_groupbuy_review WHERE deleted = 0 AND content IS NOT NULL", String.class);
+        List<Map<String, Object>> keywords = jdbcTemplate.queryForList(
+                "SELECT id, keyword, hit_count FROM biz_groupbuy_review_keyword WHERE deleted = 0");
+        int fixed = 0;
+        for (Map<String, Object> keyword : keywords) {
+            String text = (String) keyword.get("keyword");
+            int hits = 0;
+            for (String content : contents) {
+                if (content != null && content.contains(text)) {
+                    hits++;
+                }
+            }
+            Number stored = (Number) keyword.get("hit_count");
+            if (stored == null || stored.intValue() != hits) {
+                fixed += jdbcTemplate.update("UPDATE biz_groupbuy_review_keyword SET hit_count = ?, updated_by = 'system' "
+                        + "WHERE id = ?", hits, keyword.get("id"));
+            }
+        }
+        if (fixed > 0) {
+            log.info("已按评价正文重算 {} 个高频词的命中数", fixed);
+        }
+    }
+
+    // ==================== 批次4：超市百貨频道演示数据 ====================
+
+    /**
+     * 给超市百貨频道（channel=2）补齐经营品类、商品与订单台账。
+     * <p>为什么不新建一套表：到家域本来就是一条域两条频道（源系统新增门店表单里
+     * 「主業務類型=到家」+二级频道美食外送/超市百货），再建一套商品与订单就是两份真值。
+     * <p>商品平台分類（scope=1/channel=2）批次2 已种，本处只补经营品类（scope=2）与业务行。
+     * <p>类目 ID 一律按「作用域+频道+名称」回查而不是写死：新库的自增 id 与现库不同，
+     * 写死会让商品挂到一个不存在的分类上，界面表现为「分类为空」但不报错。
+     */
+    private void seedSupermarketDemo() {
+        List<Map<String, Object>> stores = jdbcTemplate.queryForList(
+                "SELECT s.id AS store_id, s.store_code, s.store_name, s.brand, s.group_id, g.group_code, g.group_name "
+                        + "FROM biz_store s JOIN biz_merchant_group g ON g.id = s.group_id "
+                        + "WHERE s.deleted = 0 AND FIND_IN_SET('2', s.biz_channel) ORDER BY s.id LIMIT 2");
+        if (stores.isEmpty()) {
+            // fail-closed：没门店就造不出合法订单，与其静默跳过让门户空转，不如不记版本下次重试
+            throw new IllegalStateException("没有开通超市百貨频道的门店，无法种子化超市演示数据");
+        }
+        seedSupermarketStoreCategories();
+        seedSupermarketProducts(stores);
+        seedSupermarketOrders(stores);
+        // 退款单单独一个守卫：把它放在订单种子内部会在「订单已存在」时被提前 return 跳过，重播永远补不上
+        seedSupermarketRefunds();
+    }
+
+    /** 超市经营品类（scope=2/channel=2）：源系统未采超市界面，名称按零售业态常用分类命名 */
+    private void seedSupermarketStoreCategories() {
+        Long exists = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_delivery_category WHERE scope = 2 AND channel = 2 AND deleted = 0", Long.class);
+        if (exists != null && exists > 0) {
+            return;
+        }
+        long fresh = insertCategory(2, 2, null, 1, "生鮮果蔬", "Fresh Produce", 1);
+        insertCategory(2, 2, fresh, 2, "時蔬", "Vegetables", 1);
+        insertCategory(2, 2, fresh, 2, "水果", "Fruits", 2);
+        insertCategory(2, 2, null, 1, "飲品酒水", "Beverages", 2);
+        insertCategory(2, 2, null, 1, "日用百貨", "Household", 3);
+        log.info("已种子化超市经营品类（scope=2/channel=2）");
+    }
+
+    /** 超市商品：挂到已开通超市频道的门店，分类按超市的商品平台分类树回查 */
+    private void seedSupermarketProducts(List<Map<String, Object>> stores) {
+        Long exists = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_delivery_product WHERE channel = 2 AND deleted = 0", Long.class);
+        if (exists != null && exists > 0) {
+            return;
+        }
+        Map<String, Long> categoryIds = new LinkedHashMap<>();
+        jdbcTemplate.query(
+                "SELECT id, name FROM biz_delivery_category WHERE scope = 1 AND channel = 2 AND deleted = 0",
+                rs -> {
+                    categoryIds.put(rs.getString("name"), rs.getLong("id"));
+                });
+        if (categoryIds.isEmpty()) {
+            throw new IllegalStateException("超市商品平台分类（channel=2）为空，无法挂商品分类");
+        }
+        // {商品名, 英文名, 类型, 分类名, 价格, 餐盒费, 库存, 规格}
+        String[][] templates = {
+                {"進口馬鈴薯片", "Imported Potato Chips", "1", "薯片糖果", "25.00", "0.00", "180", "120g/包"},
+                {"每日堅果混装", "Daily Mixed Nuts", "1", "堅果肉乾", "68.00", "0.00", "90", "30包/盒"},
+                {"可樂汽水六罐装", "Cola 6-Pack", "1", "汽水", "36.00", "0.00", "240", "330ml×6"},
+                {"精釀啤酒", "Craft Beer", "1", "啤酒", "58.00", "0.00", "120", "500ml×4"},
+        };
+        int inserted = 0;
+        for (Map<String, Object> store : stores) {
+            for (String[] template : templates) {
+                Long categoryId = categoryIds.get(template[3]);
+                if (categoryId == null) {
+                    throw new IllegalStateException("找不到超市商品分类：" + template[3]);
+                }
+                inserted += insertDemoRow("biz_delivery_product",
+                        new String[]{"store_id", "group_id", "channel", "product_name", "product_name_en", "product_type",
+                                "category_id", "price", "meal_fee", "stock", "shelf_status", "shelf_mode", "audit_status",
+                                "sale_start_time", "sale_end_time", "specs", "updated_by", "deleted"},
+                        new Object[]{store.get("store_id"), store.get("group_id"), 2, template[0], template[1],
+                                Integer.parseInt(template[2]), categoryId, template[4], template[5],
+                                Integer.parseInt(template[6]), 1, 1, 2, "09:00:00", "23:00:00", template[7], "system", 0});
+            }
+        }
+        log.info("已种子化 {} 个超市商品（channel=2）", inserted);
+    }
+
+    /** 超市订单台账：单号前缀 SM，与外卖 DO 不互撞，金额保留两位小数字面量不用 float */
+    private void seedSupermarketOrders(List<Map<String, Object>> stores) {
+        Long exists = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_delivery_order WHERE channel = 2 AND deleted = 0", Long.class);
+        if (exists != null && exists > 0) {
+            return;
+        }
+        // {商品金额, 配送费, 订单状态(3=已完成 2=配送中), 售后状态(0=无 2=已退款), 下单时间}
+        String[][] shapes = {
+                {"132.00", "8.00", "3", "0", "2026-12-08 15:20:00"},
+                {"216.00", "0.00", "3", "2", "2026-12-09 20:05:00"},
+                {"86.00", "8.00", "2", "0", "2026-12-10 10:40:00"},
+        };
+        int seq = 0;
+        int inserted = 0;
+        for (Map<String, Object> store : stores) {
+            for (String[] shape : shapes) {
+                seq++;
+                String orderNo = String.format("SM202612%02d%04d", 8 + seq % 3, seq);
+                LocalDateTime orderedAt = LocalDateTime.parse(shape[4], DEMO_TIMESTAMP);
+                int orderStatus = Integer.parseInt(shape[2]);
+                boolean finished = orderStatus == 3;
+                inserted += insertDemoRow("biz_delivery_order",
+                        new String[]{"order_no", "order_seq", "group_id", "group_code", "group_name", "store_id",
+                                "store_code", "store_name", "channel", "brand", "pre_order", "user_phone",
+                                "ordered_at", "finished_at", "amount", "merchant_discount", "platform_discount",
+                                "delivery_fee", "free_delivery_fee", "delivery_mode", "delivery_type", "accepted_at",
+                                "ready_at", "ready_overtime_minutes", "finish_overtime_minutes", "order_status",
+                                "after_sale_status", "deleted"},
+                        new Object[]{orderNo, String.valueOf(500 + seq), store.get("group_id"), store.get("group_code"),
+                                store.get("group_name"), store.get("store_id"), store.get("store_code"),
+                                store.get("store_name"), 2, store.get("brand"), 0, "853-62008866",
+                                orderedAt, finished ? orderedAt.plusMinutes(46) : null,
+                                shape[0], "6.00", "4.00", shape[1], "0.00", 2, 1,
+                                orderedAt.plusMinutes(3), finished ? orderedAt.plusMinutes(25) : null,
+                                0, 0, orderStatus, Integer.parseInt(shape[3]), 0});
+            }
+        }
+        log.info("已种子化 {} 笔超市订单（channel=2）", inserted);
+    }
+
+    /** 退款单：只对已发生售后（after_sale_status=2）的超市订单生成，与台账口径一致 */
+    private void seedSupermarketRefunds() {
+        Long exists = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_delivery_refund_order WHERE channel = 2 AND deleted = 0", Long.class);
+        if (exists != null && exists > 0) {
+            return;
+        }
+        List<Map<String, Object>> refundable = jdbcTemplate.queryForList(
+                "SELECT id, order_no, group_id, group_code, group_name, store_id, store_code, store_name, ordered_at "
+                        + "FROM biz_delivery_order WHERE channel = 2 AND deleted = 0 AND after_sale_status = 2 ORDER BY id");
+        int inserted = 0;
+        for (Map<String, Object> order : refundable) {
+            LocalDateTime orderedAt = order.get("ordered_at") instanceof java.sql.Timestamp stamp
+                    ? stamp.toLocalDateTime() : LocalDateTime.now();
+            inserted += insertDemoRow("biz_delivery_refund_order",
+                    new String[]{"refund_no", "order_id", "order_no", "group_id", "group_code", "group_name", "store_id",
+                            "store_code", "store_name", "channel", "refund_type", "refund_reason", "refund_amount",
+                            "arrival_status", "applied_at", "finished_at", "deleted"},
+                    new Object[]{"RF" + order.get("order_no"), order.get("id"),
+                            order.get("order_no"), order.get("group_id"), order.get("group_code"), order.get("group_name"),
+                            order.get("store_id"), order.get("store_code"), order.get("store_name"),
+                            2, 2, "商品破損，已拍照上传", "60.00", 2, orderedAt.plusMinutes(40), orderedAt.plusHours(6), 0});
+        }
+        log.info("已种子化 {} 笔超市退款单", inserted);
+    }
+
+    /**
+     * 按列名与值同步生成占位符的演示行写入。
+     * <p>上一批手写 VALUES 子句时踩到「列数与参数数错位」（报 Parameter index out of range，
+     * 直接中断启动）。占位符由列名数组派生后，这类错在结构上就不可能出现；长度不等则抛错而非默默错位。
+     */
+    private int insertDemoRow(String table, String[] columns, Object[] values) {
+        if (columns.length != values.length) {
+            throw new IllegalStateException("演示数据列数与值数不一致 " + table + "："
+                    + columns.length + " != " + values.length);
+        }
+        String placeholders = String.join(", ", java.util.Collections.nCopies(columns.length, "?"));
+        return jdbcTemplate.update("INSERT IGNORE INTO " + table + " (" + String.join(", ", columns) + ") VALUES ("
+                + placeholders + ")", values);
+    }
+
+    /**
+     * 后置校验：超市频道四个面都有数据才记版本。
+     * <p>不这样校会出现“版本已记、门户点进去空列表”的静默半截态（批次3 踩过一次）。
+     * <p>退款单按守恒校而不是只校非空：写入用的 INSERT IGNORE，撞唯一键时不报错也不落行，
+     * 单看「>0」不够，必须跟「已发生售后的订单数」对上才算真写入。
+     */
+    private void verifySupermarketDemo() {
+        Map<String, String> required = new LinkedHashMap<>();
+        required.put("biz_delivery_category(scope=2,channel=2)",
+                "SELECT COUNT(*) FROM biz_delivery_category WHERE scope = 2 AND channel = 2 AND deleted = 0");
+        required.put("biz_delivery_product(channel=2)",
+                "SELECT COUNT(*) FROM biz_delivery_product WHERE channel = 2 AND deleted = 0");
+        required.put("biz_delivery_order(channel=2)",
+                "SELECT COUNT(*) FROM biz_delivery_order WHERE channel = 2 AND deleted = 0");
+        for (Map.Entry<String, String> entry : required.entrySet()) {
+            Long counted = jdbcTemplate.queryForObject(entry.getValue(), Long.class);
+            if (counted == null || counted == 0) {
+                throw new IllegalStateException("超市百貨演示数据缺失：" + entry.getKey());
+            }
+        }
+        // 守恒：每一笔已发生售后的超市订单都必须有对应退款单（INSERT IGNORE 撞键会默默少行）
+        Long expected = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_delivery_order WHERE channel = 2 AND deleted = 0 AND after_sale_status = 2", Long.class);
+        Long actual = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_delivery_refund_order WHERE channel = 2 AND deleted = 0", Long.class);
+        if (expected == null || expected == 0 || !expected.equals(actual)) {
+            throw new IllegalStateException("超市退款单与售后订单不守恒：期望 " + expected + " 实际 " + actual);
+        }
+    }
+
+    /** 后置校验：五表就绪才记版本 */
+    private void verifyGroupbuyOrderTables() {
+        for (String table : List.of("biz_groupbuy_order", "biz_groupbuy_verification", "biz_groupbuy_appointment",
+                "biz_groupbuy_review", "biz_groupbuy_review_keyword")) {
+            if (!tableExists(table)) {
+                throw new IllegalStateException(table + " 表未就绪");
+            }
+        }
+    }
+
+    /** 批次2 外卖到家订单域：订单/退款单台账 + 退款理由配置 */
+    private void createDeliveryOrderTables() {
+        int created = executeCreateTablesFromClasspath("380_delivery_order_tables.sql");
+        if (created > 0) {
+            log.info("外卖到家订单域新建 {} 张表", created);
+        }
+        seedDeliveryOrders();
+    }
+
+    /** 后置校验：3 张表全部就绪才记版本 */
+    private void verifyDeliveryOrderTables() {
+        for (String table : List.of("biz_delivery_order", "biz_delivery_refund_order", "biz_delivery_refund_reason")) {
+            if (!tableExists(table)) {
+                throw new IllegalStateException(table + " 表未就绪");
+            }
+        }
+    }
+
+    /** 退款理由配置种子（配置页有 CRUD，需要初始目录；台账数据只在表为空时造演示行） */
+    private void seedDeliveryOrders() {
+        if (countRows("biz_delivery_refund_reason") == 0) {
+            // {中文, 英文, 责任归属, 退款类型, 排序}
+            String[][] reasons = {
+                    {"餐品灑漏/包装破損", "Spillage or damaged packaging", "1", "1", "1"},
+                    {"送錯商品", "Wrong item delivered", "1", "1", "2"},
+                    {"未按時送達", "Delivered late", "2", "2", "3"},
+                    {"用戶臨時改變計劃", "User changed plan", "3", "2", "4"},
+            };
+            for (String[] reason : reasons) {
+                jdbcTemplate.update("INSERT INTO biz_delivery_refund_reason (reason_zh, reason_en, liability, refund_type, sort_order, status, updated_by, deleted) "
+                                + "VALUES (?, ?, ?, ?, ?, 1, 'system', 0)",
+                        reason[0], reason[1], Integer.parseInt(reason[2]), Integer.parseInt(reason[3]), Integer.parseInt(reason[4]));
+            }
+            log.info("已种子化 {} 条外卖退款理由", reasons.length);
+        }
+        if (countRows("biz_delivery_order") > 0) {
+            return;
+        }
+        List<Map<String, Object>> stores = jdbcTemplate.queryForList(
+                "SELECT s.id AS store_id, s.store_code, s.store_name, s.brand, s.group_id, g.group_code, g.group_name "
+                        + "FROM biz_store s JOIN biz_merchant_group g ON g.id = s.group_id "
+                        + "WHERE s.deleted = 0 ORDER BY s.id LIMIT 4");
+        if (stores.isEmpty()) {
+            log.warn("无可用门店，跳过外卖订单演示数据写入");
+            return;
+        }
+        // {订单金额, 配送费, 订单状态(3=已完成 2=配送中), 售后状态(0=无 2=已退款), 下单时间}
+        String[][] shapes = {
+                {"48.00", "12.00", "3", "0", "2026-12-08 12:10:00"},
+                {"96.00", "0.00", "3", "2", "2026-12-09 18:32:00"},
+                {"32.00", "6.00", "2", "0", "2026-12-10 11:05:00"},
+        };
+        int seq = 0;
+        int inserted = 0;
+        for (Map<String, Object> store : stores) {
+            for (String[] shape : shapes) {
+                seq++;
+                String orderNo = String.format("DO202612%02d%04d", 8 + seq % 3, seq);
+                LocalDateTime orderedAt = LocalDateTime.parse(shape[4], DEMO_TIMESTAMP);
+                int orderStatus = Integer.parseInt(shape[2]);
+                int afterSaleStatus = Integer.parseInt(shape[3]);
+                boolean finished = orderStatus == 3;
+                inserted += jdbcTemplate.update("INSERT INTO biz_delivery_order (order_no, order_seq, group_id, group_code, group_name, store_id, store_code, "
+                                + "store_name, channel, brand, pre_order, user_phone, ordered_at, finished_at, amount, merchant_discount, platform_discount, "
+                                + "delivery_fee, free_delivery_fee, delivery_mode, delivery_type, accepted_at, ready_at, ready_overtime_minutes, "
+                                + "finish_overtime_minutes, order_status, after_sale_status, deleted) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 0, ?, ?, ?, ?, 4.00, 3.00, ?, 2.00, 2, 1, ?, ?, ?, ?, ?, ?, 0)",
+                        orderNo, String.valueOf(100 + seq), store.get("group_id"), store.get("group_code"), store.get("group_name"),
+                        store.get("store_id"), store.get("store_code"), store.get("store_name"), store.get("brand"),
+                        "853-6" + (1_000_000 + (seq * 7919L) % 900_000), orderedAt,
+                        finished ? orderedAt.plusMinutes(42) : null, shape[0], shape[1],
+                        finished ? orderedAt.plusMinutes(3) : null, finished ? orderedAt.plusMinutes(18) : null,
+                        finished ? 0 : 6, finished ? 0 : 12, orderStatus, afterSaleStatus);
+                if (afterSaleStatus == 2) {
+                    // 售后状态=已退款的订单同步造一条退款单，保证台账两表可互相跳转
+                    Long orderId = jdbcTemplate.queryForObject("SELECT id FROM biz_delivery_order WHERE order_no = ?", Long.class, orderNo);
+                    jdbcTemplate.update("INSERT INTO biz_delivery_refund_order (refund_no, order_id, order_no, group_id, group_code, group_name, store_id, "
+                                    + "store_code, store_name, channel, refund_type, refund_reason, refund_amount, arrival_status, applied_at, finished_at, deleted) "
+                                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 2, ?, ?, 2, ?, ?, 0)",
+                            "RF" + orderNo.substring(2), orderId, orderNo, store.get("group_id"), store.get("group_code"), store.get("group_name"),
+                            store.get("store_id"), store.get("store_code"), store.get("store_name"),
+                            "餐品灑漏，已拍照上传", "20.00", orderedAt.plusMinutes(50), orderedAt.plusHours(6));
+                }
+            }
+        }
+        if (inserted > 0) {
+            log.info("已写入 {} 条外卖订单演示数据", inserted);
+        }
+    }
+
 
     /**
      * 存量违规业务频道收敛：同时含 1（美食外卖）与 2（超市百货）时按口径保留 1，并保留 3（团购到店）。

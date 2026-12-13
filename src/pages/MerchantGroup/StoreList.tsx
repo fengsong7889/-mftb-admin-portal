@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
-import { Button, DatePicker, Form, Select, Space, Table, message, Modal } from 'antd'
+import { Button, DatePicker, Form, Select, Space, Table, Tag, message, Modal } from 'antd'
 import dayjs from 'dayjs'
 import type { TableColumnsType } from 'antd'
 import { handleTableChangeFactory, renderTimestamp, renderValOrDash, SearchFormActions, ListActionSection, createPagination } from './components/shared'
@@ -44,13 +44,16 @@ interface StoreSearchValues {
 /** 列表查询条件（不含分页） */
 type StoreFilters = Omit<StoreQueryParams, 'page' | 'size'>
 
-export default function StoreList({ bizType }: { bizType?: 'delivery' | 'groupBuy' } = {}) {
+export default function StoreList({ bizType }: { bizType?: 'delivery' | 'groupBuy' | 'superMarket' } = {}) {
   const { t } = useTranslation('store')
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
 
   // /store-list 深链兼容：带 storeCode 时按该门店归属落到对应子菜单，否则默认外卖到家。
-  const [resolved, setResolved] = useState<'delivery' | 'groupBuy' | null>(bizType ?? null)
+  const [resolved, setResolved] = useState<'delivery' | 'groupBuy' | 'superMarket' | null>(bizType ?? null)
+  // 到家两条频道（美食外送 / 超市百货）共用一套列与筛选口径：它们本质是同一种门店，
+  // 差别只在 biz_channel 取数与列配置键，把列定义再抄一份只会两边漂移。
+  const homeView = resolved === 'delivery' || resolved === 'superMarket'
   useEffect(() => {
     if (bizType) {
       setResolved(bizType)
@@ -228,10 +231,18 @@ export default function StoreList({ bizType }: { bizType?: 'delivery' | 'groupBu
       { title: t('common:brand'), dataIndex: 'brand' },
       { title: t('colBizChannel'), dataIndex: 'bizChannel', render: (v: string) => formatBizChannel(v) },
       { title: t('colLoginAccount'), dataIndex: 'loginAccount' },
-      { title: t('colRegion'), dataIndex: 'region' },
+      { title: homeView ? t('colBusinessDistrict') : t('colRegion'), dataIndex: 'region' },
       { title: t('colCategory'), dataIndex: 'category', render: (v: string | null | undefined) => formatStoreCategory(v) },
       { title: t('colAddress'), dataIndex: 'address' },
       { title: t('colBindBd'), dataIndex: 'bdList', render: (v: unknown) => (Array.isArray(v) ? (v as StoreBdItem[]).map(b => `${b.bdName || b.bdEmpId}(${b.bdEmpId})`).join('、') : '') },
+      ...(homeView ? [
+        { title: t('colAvgTicket7d'), dataIndex: 'avgTicket7d' },
+        { title: t('colSignStatus'), dataIndex: 'signStatus', render: (v: number) => (v === 1 ? t('signStatusSigned') : t('signStatusUnsigned')) },
+        { title: t('colStoreStatus'), dataIndex: 'storeStatus', render: (v: number) => (v === 2 ? t('storeStatusClosed') : t('storeStatusNormal')) },
+        { title: t('colBusinessStatus'), dataIndex: 'businessStatus', render: (v: number) => (v === 2 ? t('businessStatusResting') : t('businessStatusOpen')) },
+        { title: t('colContractNo'), dataIndex: 'contractNo' },
+        { title: t('colContractPeriod'), dataIndex: 'contractPeriod' },
+      ] : []),
       { title: t('colUpdatedBy'), dataIndex: 'updatedBy' },
       { title: t('colUpdatedAt'), dataIndex: 'updatedAt' },
       { title: t('colCreatedAt'), dataIndex: 'createdAt' },
@@ -246,6 +257,152 @@ export default function StoreList({ bizType }: { bizType?: 'delivery' | 'groupBu
     setSelectedRowKeys(keys)
     setSelectedRows(rows)
   }
+
+  /**
+   * 外賣到家视图的补充列（对齐采集档案「到家業務-門店列表」）。
+   * <p>業務商圈就是平台已有的 region 商圈（盘活复苏按商圈售卖同一份真值），
+   * 因此只改列标题、不新增字段；再建一份商圈字典会让同一门店在两个页面归属不同商圈。
+   */
+  const businessColumns: TableColumnsType<StoreItem> = homeView ? [
+    {
+      title: t('colAvgTicket7d'),
+      dataIndex: 'avgTicket7d',
+      key: 'avgTicket7d',
+      width: 130,
+      align: 'right',
+      render: (val: number | null | undefined) => (val == null ? '-' : Number(val).toFixed(2)),
+    },
+    {
+      title: t('colSignStatus'),
+      dataIndex: 'signStatus',
+      key: 'signStatus',
+      width: 110,
+      render: (val: number | undefined) => (
+        <Tag color={val === 1 ? 'green' : 'default'}>{val === 1 ? t('signStatusSigned') : t('signStatusUnsigned')}</Tag>
+      ),
+    },
+    {
+      title: t('colStoreStatus'),
+      dataIndex: 'storeStatus',
+      key: 'storeStatus',
+      width: 110,
+      render: (val: number | undefined) => (
+        <Tag color={val === 2 ? 'red' : 'green'}>{val === 2 ? t('storeStatusClosed') : t('storeStatusNormal')}</Tag>
+      ),
+    },
+    {
+      title: t('colBusinessStatus'),
+      dataIndex: 'businessStatus',
+      key: 'businessStatus',
+      width: 110,
+      render: (val: number | undefined) => (
+        <Tag color={val === 2 ? 'orange' : 'blue'}>{val === 2 ? t('businessStatusResting') : t('businessStatusOpen')}</Tag>
+      ),
+    },
+    {
+      title: t('colContractNo'),
+      dataIndex: 'contractNo',
+      key: 'contractNo',
+      width: 190,
+      render: (val: string | null | undefined) => val || '-',
+    },
+    {
+      title: t('colContractPeriod'),
+      dataIndex: 'contractPeriod',
+      key: 'contractPeriod',
+      width: 210,
+      render: (val: string | null | undefined) => val || '-',
+    },
+  ] : []
+
+  /**
+   * 團購到店视图的补充列（对齐采集档案「到店業務-團購門店列表」）。
+   * <p>行政商圈用既有 region，自定義商圈是另一份字典（biz_groupbuy_district），
+   * 两列同时展示是源系统口径，不得合并。
+   */
+  const groupbuyColumns: TableColumnsType<StoreItem> = resolved === 'groupBuy' ? [
+    {
+      title: t('colCustomDistrict'),
+      dataIndex: 'customDistrictName',
+      key: 'customDistrictName',
+      width: 150,
+      render: (val: string | null | undefined) => val || '-',
+    },
+    {
+      title: t('colStoreCategoryGb'),
+      dataIndex: 'groupbuyCategoryName',
+      key: 'groupbuyCategoryName',
+      width: 200,
+      render: (val: string | null | undefined) => val || '-',
+    },
+    {
+      title: t('colStoreLevel'),
+      dataIndex: 'storeLevel',
+      key: 'storeLevel',
+      width: 110,
+      align: 'center',
+      render: (val: number | undefined) => (val ? `Lv.${val}` : '-'),
+    },
+    {
+      title: t('colPackageExpireDays'),
+      dataIndex: 'packageExpireDays',
+      key: 'packageExpireDays',
+      width: 130,
+      align: 'right',
+      render: (val: number | null | undefined) => (val == null ? '-' : t('daysUnit', { count: val })),
+    },
+    {
+      title: t('colFacilities'),
+      dataIndex: 'facilityNames',
+      key: 'facilityNames',
+      width: 220,
+      render: (val: string[] | undefined) =>
+        val && val.length > 0
+          ? <Space size={4} wrap>{val.map(name => <Tag key={name}>{name}</Tag>)}</Space>
+          : '-',
+    },
+    {
+      title: t('colSignStatus'),
+      dataIndex: 'signStatus',
+      key: 'signStatus',
+      width: 110,
+      render: (val: number | undefined) => (
+        <Tag color={val === 1 ? 'green' : 'default'}>{val === 1 ? t('signStatusSigned') : t('signStatusUnsigned')}</Tag>
+      ),
+    },
+    {
+      title: t('colStoreStatus'),
+      dataIndex: 'storeStatus',
+      key: 'storeStatus',
+      width: 110,
+      render: (val: number | undefined) => (
+        <Tag color={val === 2 ? 'red' : 'green'}>{val === 2 ? t('storeStatusClosed') : t('storeStatusNormal')}</Tag>
+      ),
+    },
+    {
+      title: t('colBusinessStatus'),
+      dataIndex: 'businessStatus',
+      key: 'businessStatus',
+      width: 110,
+      render: (val: number | undefined) => (
+        <Tag color={val === 2 ? 'orange' : 'blue'}>{val === 2 ? t('businessStatusResting') : t('businessStatusOpen')}</Tag>
+      ),
+    },
+    {
+      title: t('colContractNo'),
+      dataIndex: 'contractNo',
+      key: 'contractNo',
+      width: 190,
+      render: (val: string | null | undefined) => val || '-',
+    },
+    {
+      title: t('colContractPeriod'),
+      dataIndex: 'contractPeriod',
+      key: 'contractPeriod',
+      width: 210,
+      render: (val: string | null | undefined) => val || '-',
+    },
+  ] : []
 
   const columns: TableColumnsType<StoreItem> = [
     {
@@ -299,10 +456,10 @@ export default function StoreList({ bizType }: { bizType?: 'delivery' | 'groupBu
       render: (val: string) => val || '-',
     },
     {
-      title: t('colRegion'),
+      title: homeView ? t('colBusinessDistrict') : resolved === 'groupBuy' ? t('colAdminDistrict') : t('colRegion'),
       dataIndex: 'region',
       key: 'region',
-      width: 120,
+      width: homeView || resolved === 'groupBuy' ? 140 : 120,
       render: (val: number | null | undefined) =>
         val ? (REGION_LABEL_KEY[val] ? t(`translation:${REGION_LABEL_KEY[val]}`) : String(val)) : '-',
     },
@@ -352,6 +509,8 @@ export default function StoreList({ bizType }: { bizType?: 'delivery' | 'groupBu
       width: 180,
       render: renderTimestamp,
     },
+    ...businessColumns,
+    ...groupbuyColumns,
     {
       title: t('common:action'),
       key: 'action',
@@ -378,7 +537,9 @@ export default function StoreList({ bizType }: { bizType?: 'delivery' | 'groupBu
 
   /** 列字段配置 */
   const columnMeta = columns.map(col => ({ key: col.key as string, title: col.title as string }))
-  const { configComponent, applyConfig } = useColumnConfig('merchant-store-list', columnMeta, [
+  const { configComponent, applyConfig } = useColumnConfig(
+    resolved === 'delivery' ? 'delivery-store-list' : resolved === 'groupBuy' ? 'groupbuy-store-list'
+      : resolved === 'superMarket' ? 'supermarket-store-list' : 'merchant-store-list', columnMeta, [
     { key: 'action', visible: true, locked: 'tail' },
   ])
 
@@ -407,7 +568,7 @@ export default function StoreList({ bizType }: { bizType?: 'delivery' | 'groupBu
           <Form.Item label={t('common:brand')} name="brand">
             <Select placeholder={t('common:all')} allowClear options={BRAND_OPTIONS} />
           </Form.Item>
-          {resolved === 'delivery' && (
+          {homeView && (
             <Form.Item label={t('colBizChannel')} name="bizChannel">
               <Select placeholder={t('common:all')} allowClear options={BIZ_CHANNEL_OPTIONS.filter(option => option.value !== '3')} />
             </Form.Item>

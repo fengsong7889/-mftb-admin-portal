@@ -25,6 +25,9 @@ public interface GroupbuyProductAdminService {
                                                    String categoryCode, Integer listed, String saleStatus,
                                                    LocalDate saleDateFrom, LocalDate saleDateTo, long page, long size);
 
+    /** 编辑表单回显：按ID取单个商品（不靠列表翻页或路由 state 传记录，刷新与直链进页仍能加载） */
+    GroupbuyProductDTOs.ProductVO get(Long id);
+
     /** 新增商品：服务端发号 productCode，忽略前端任何编码/集团/品牌传值 */
     GroupbuyProductDTOs.ProductVO create(GroupbuyProductDTOs.ProductRequest request);
 
@@ -39,4 +42,14 @@ public interface GroupbuyProductAdminService {
 
     /** 启用中的类目树（扁平返回，前端按 parentId 建树；最多三级） */
     List<GroupbuyProductDTOs.GroupbuyCategoryVO> listCategories();
+
+    /**
+     * 上架/下架（商家中台批次3 团购到店菜单使用）。
+     * <p>单独开一个入口而不让前端走整量 update：上下架是高频动作，
+     * 拼完整商品体会把价格/库存意外写回，也会把并发编辑的字段拉回旧值。
+     */
+    GroupbuyProductDTOs.ProductVO setListed(Long id, Integer enabled);
+
+    /** 复制商品：沿用源商品内容，重发商品ID 且默认下架，避免复制品直接上线 */
+    GroupbuyProductDTOs.ProductVO copy(Long id);
 }

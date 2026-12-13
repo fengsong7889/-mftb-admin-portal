@@ -1,0 +1,361 @@
+/*
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」后端服务的组成部分，属专有代码。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+package com.mftb.admin.service;
+
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.dto.MerchantRoleGrantDTO;
+import com.mftb.admin.dto.MerchantRoleRequest;
+import com.mftb.admin.dto.MerchantRoleVO;
+import com.mftb.admin.entity.SysRole;
+import com.mftb.admin.entity.SysRoleMenu;
+import com.mftb.admin.entity.SysUser;
+import com.mftb.admin.mapper.SysRoleMapper;
+import com.mftb.admin.mapper.SysRoleMenuMapper;
+import com.mftb.admin.mapper.SysUserMapper;
+import com.mftb.admin.service.impl.MerchantRoleServiceImpl;
+import com.mftb.admin.util.OperatorResolver;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * 集團權限复用 sys_role 的作用域与提权边界（批次 1 切片 F）。
+ * <p>这些失败模式都是静默的：作用域判错会让商家侧管理员改到平台角色；菜单/动作白名单判错
+ * 会让一个商家中台入口发出跨系统能力。所以钉住：
+ * <ol>
+ *   <li>非 role_scope=2 的角色（含内置 admin）在本入口一律 404，不暴露存在性差异；</li>
+ *   <li>授权菜单必须属于商家侧可授系统白名单（merchant + seller），动作必须落在该菜单可授集合内；</li>
+ *   <li>新建角色写死「僅本人 + 不进自助目录 + 自动生成 code」，不接受前端指定平台治理项；</li>
+ *   <li>只覆盖本角色的商家中台区段授权，跨系统授权行不动；</li>
+ *   <li>列表的关联人数按 sys_user.function_roles 解析，授权按当前菜单表反查。</li>
+ * </ol>
+ */
+class MerchantRoleServiceTest {
+
+    private SysRoleMapper sysRoleMapper;
+    private SysRoleMenuMapper sysRoleMenuMapper;
+    private SysUserMapper sysUserMapper;
+    private JdbcTemplate jdbcTemplate;
+    private OperatorResolver operatorResolver;
+    private PermissionService permissionService;
+    private PermissionAuditService permissionAuditService;
+    private MerchantRoleServiceImpl service;
+
+    /** 商家側可授菜单白名单：menuKey → menuId */
+    private final Map<String, Long> merchantMenus = new LinkedHashMap<>();
+    /** menuKey → 可授动作 JSON（sys_menu.actions） */
+    private final Map<String, String> menuActions = new LinkedHashMap<>();
+    /** menuKey → 归属系统（merchant / seller），服务层据此只补实授到的系统准入 */
+    private final Map<String, String> menuSystems = new LinkedHashMap<>();
+
+    /** LambdaQueryWrapper.select()/列名解析会立即查 TableInfo，没有缓存会直接报错 */
+    @BeforeAll
+    static void initTableInfo() {
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        TableInfoHelper.initTableInfo(assistant, SysRole.class);
+        TableInfoHelper.initTableInfo(assistant, SysRoleMenu.class);
+        TableInfoHelper.initTableInfo(assistant, SysUser.class);
+    }
+
+    @BeforeEach
+    void setUp() {
+        sysRoleMapper = mock(SysRoleMapper.class);
+        sysRoleMenuMapper = mock(SysRoleMenuMapper.class);
+        sysUserMapper = mock(SysUserMapper.class);
+        jdbcTemplate = mock(JdbcTemplate.class);
+        operatorResolver = mock(OperatorResolver.class);
+        permissionService = mock(PermissionService.class);
+        permissionAuditService = mock(PermissionAuditService.class);
+        when(operatorResolver.currentOperatorName()).thenReturn("運營主管");
+        service = new MerchantRoleServiceImpl(sysRoleMapper, sysRoleMenuMapper, sysUserMapper,
+                jdbcTemplate, operatorResolver, permissionService, permissionAuditService);
+
+        merchantMenus.put("store-info-list", 11L);
+        merchantMenus.put("contract-list", 12L);
+        merchantMenus.put("merchant-feedback-list", 13L);
+        menuActions.put("store-info-list", "[\"view\",\"edit\",\"export\"]");
+        menuActions.put("contract-list", "[\"view\",\"create\",\"export\",\"terminate\"]");
+        menuActions.put("merchant-feedback-list", "[\"view\",\"handle\"]");
+        // 批次6：店鋪經營系统进入可授白名单，四个页面菜单有真实动作集（与迁移回填一致）
+        merchantMenus.put("promotion-sales-config", 21L);
+        merchantMenus.put("promotion-report-overview", 22L);
+        menuActions.put("promotion-sales-config", "[\"view\",\"create\",\"edit\",\"delete\",\"export\"]");
+        menuActions.put("promotion-report-overview", "[\"view\",\"export\"]");
+        merchantMenus.forEach((key, id) -> menuSystems.put(key, id >= 21L ? "seller" : "merchant"));
+        stubMerchantMenuQuery();
+    }
+
+    /** sys_menu 的菜单白名单查询走 RowCallbackHandler，需要自己把行喂进去 */
+    private void stubMerchantMenuQuery() {
+        doAnswer(invocation -> {
+            RowCallbackHandler handler = invocation.getArgument(1);
+            for (Map.Entry<String, Long> entry : merchantMenus.entrySet()) {
+                feedMenuRow(handler, entry.getValue(), entry.getKey(), entry.getKey() + "名",
+                        menuActions.get(entry.getKey()), menuSystems.get(entry.getKey()));
+            }
+            return null;
+        }).when(jdbcTemplate).query(anyString(), any(RowCallbackHandler.class), any(Object[].class));
+    }
+
+    private static void feedMenuRow(RowCallbackHandler handler, long id, String menuKey, String name, String actions,
+                                    String systemCode)
+            throws SQLException {
+        ResultSet rs = mock(ResultSet.class);
+        when(rs.getLong("id")).thenReturn(id);
+        when(rs.getString("menu_key")).thenReturn(menuKey);
+        when(rs.getString("name")).thenReturn(name);
+        when(rs.getString("actions")).thenReturn(actions);
+        when(rs.getString("system_code")).thenReturn(systemCode);
+        handler.processRow(rs);
+    }
+
+    private static SysRole scopedRole(long id, String code) {
+        SysRole role = new SysRole();
+        role.setId(id);
+        role.setName("集團運營主管");
+        role.setCode(code);
+        role.setRoleScope(2);
+        role.setStatus(1);
+        role.setCreatedAt(LocalDateTime.of(2026, 12, 1, 10, 0, 0));
+        return role;
+    }
+
+    private static MerchantRoleRequest request(String menuKey, List<String> actions) {
+        MerchantRoleRequest request = new MerchantRoleRequest();
+        request.setName("門店店长");
+        request.setDescription("僅維護門店基礎信息");
+        MerchantRoleGrantDTO grant = new MerchantRoleGrantDTO();
+        grant.setMenuKey(menuKey);
+        grant.setActions(actions);
+        request.setGrants(List.of(grant));
+        return request;
+    }
+
+    @Test
+    @DisplayName("新建角色写死集团作用域、仅本人数据范围、不进自助目录，并补商家中台准入")
+    void createPinsPlatformFieldsAndMerchantAccess() {
+        doAnswer(invocation -> {
+            SysRole role = invocation.getArgument(0);
+            role.setId(9L);
+            return 1;
+        }).when(sysRoleMapper).insert(any(SysRole.class));
+        when(sysRoleMapper.selectById(9L)).thenReturn(scopedRole(9L, "mg_role_1"));
+
+        service.create(request("store-info-list", List.of("view", "edit")));
+
+        ArgumentCaptor<SysRole> captor = ArgumentCaptor.forClass(SysRole.class);
+        verify(sysRoleMapper).insert(captor.capture());
+        SysRole inserted = captor.getValue();
+        assertEquals(2, inserted.getRoleScope());
+        assertEquals(1, inserted.getDataScope());
+        assertEquals(0, inserted.getSelfServiceRequestable());
+        assertTrue(inserted.getCode().startsWith("mg_role_"));
+        assertEquals("運營主管", inserted.getUpdatedBy());
+        verify(jdbcTemplate, atLeastOnce()).update(contains("INSERT IGNORE INTO sys_role_system"), any(), eq("merchant"));
+        verify(permissionService).evictAll();
+    }
+
+    @Test
+    @DisplayName("授权动作超出该菜单可授集合时拒绝，且不写任何授权行")
+    void createRejectsActionOutsideMenuScope() {
+        // contract-list 没有 edit（源系统合同只有新增/导出/终止）
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.create(request("contract-list", List.of("view", "edit"))));
+
+        assertEquals(422, error.getCode());
+        verify(sysRoleMapper, never()).insert(any(SysRole.class));
+        verify(sysRoleMenuMapper, never()).insert(any(SysRoleMenu.class));
+    }
+
+    @Test
+    @DisplayName("非白名单系统菜单仍拒（平台侧菜单不能从商家入口发出）")
+    void createRejectsMenuOutsideMerchantSystem() {
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.create(request("role-management", List.of("view"))));
+
+        assertEquals(422, error.getCode());
+        assertTrue(error.getMessage().contains("role-management"), error.getMessage());
+    }
+
+    /**
+     * 批次6 第一步：集团角色终于能授到店鋪經營菜单。
+     * <p>这一条钉的是“商家登录后能用”：可授面只到 merchant 时，本入口发出的授权
+     * 与商家实际要用的系统不相交，角色建完也用不了。
+     */
+    @Test
+    @DisplayName("店鋪經營菜单可授，并按实授系统只补 seller 准入")
+    void createAcceptsSellerMenuAndGrantsOnlySellerAccess() {
+        doAnswer(invocation -> {
+            SysRole role = invocation.getArgument(0);
+            role.setId(12L);
+            return 1;
+        }).when(sysRoleMapper).insert(any(SysRole.class));
+        when(sysRoleMapper.selectById(12L)).thenReturn(scopedRole(12L, "mg_role_2"));
+
+        service.create(request("promotion-sales-config", List.of("view", "create", "export")));
+
+        verify(sysRoleMenuMapper).insert(any(SysRoleMenu.class));
+        verify(jdbcTemplate, atLeastOnce()).update(contains("INSERT IGNORE INTO sys_role_system"), any(), eq("seller"));
+        // 只授了 seller 菜单就不应顺手拿到 merchant 系统准入（否则「能进哪个系统」与「被授了什么」解耦）
+        verify(jdbcTemplate, never()).update(contains("INSERT IGNORE INTO sys_role_system"), any(), eq("merchant"));
+    }
+
+    @Test
+    @DisplayName("seller 菜单动作越界同样拒绝")
+    void createRejectsSellerActionOutsideScope() {
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.create(request("promotion-report-overview", List.of("view", "delete"))));
+
+        assertEquals(422, error.getCode());
+        assertTrue(error.getMessage().contains("delete"), error.getMessage());
+        verify(sysRoleMapper, never()).insert(any(SysRole.class));
+    }
+
+    @Test
+    @DisplayName("重复勾选同一菜单直接拒绝，避免后写覆盖前写")
+    void createRejectsDuplicateMenuKey() {
+        MerchantRoleRequest request = new MerchantRoleRequest();
+        request.setName("重複角色");
+        MerchantRoleGrantDTO first = new MerchantRoleGrantDTO();
+        first.setMenuKey("store-info-list");
+        first.setActions(List.of("view"));
+        MerchantRoleGrantDTO second = new MerchantRoleGrantDTO();
+        second.setMenuKey("store-info-list");
+        second.setActions(List.of("edit"));
+        request.setGrants(List.of(first, second));
+
+        assertEquals(422, assertThrows(BusinessException.class, () -> service.create(request)).getCode());
+    }
+
+    @Test
+    @DisplayName("平台角色与不存在的角色都回 404：本入口不暴露平台角色的存在性")
+    void platformRoleIsInvisibleToThisEntry() {
+        SysRole platformRole = scopedRole(3L, "FIN_BIZ_APPROVER");
+        platformRole.setRoleScope(1);
+        when(sysRoleMapper.selectById(3L)).thenReturn(platformRole);
+        when(sysRoleMapper.selectById(404L)).thenReturn(null);
+
+        assertEquals(404, assertThrows(BusinessException.class, () -> service.get(3L)).getCode());
+        assertEquals(404, assertThrows(BusinessException.class, () -> service.updateStatus(3L, 0)).getCode());
+        assertEquals(404, assertThrows(BusinessException.class, () -> service.get(404L)).getCode());
+        verify(sysRoleMapper, never()).updateById(any(SysRole.class));
+    }
+
+    @Test
+    @DisplayName("编辑只覆盖商家中台区段授权，其它系统的 sys_role_menu 行不动")
+    void updateDeletesOnlyMerchantMenuRows() {
+        when(sysRoleMapper.selectById(9L)).thenReturn(scopedRole(9L, "mg_role_1"));
+
+        service.update(9L, request("store-info-list", List.of("view")));
+
+        ArgumentCaptor<LambdaQueryWrapper<SysRoleMenu>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(sysRoleMenuMapper).delete(captor.capture());
+        String sqlSegment = captor.getValue().getSqlSegment();
+        // 条件里必须带 menuId IN（限定商家中台菜单），否则就是跨系统全量清空
+        assertTrue(sqlSegment.contains("menu_id IN"), sqlSegment);
+        verify(sysRoleMenuMapper).insert(any(SysRoleMenu.class));
+    }
+
+    @Test
+    @DisplayName("停用写状态与操作人；重复停用不再更新，审计按 DELETE 记录")
+    void disableRecordsOperatorAndSkipsNoop() {
+        when(sysRoleMapper.selectById(9L)).thenReturn(scopedRole(9L, "mg_role_1"));
+
+        service.updateStatus(9L, 0);
+
+        ArgumentCaptor<SysRole> captor = ArgumentCaptor.forClass(SysRole.class);
+        verify(sysRoleMapper).updateById(captor.capture());
+        assertEquals(0, captor.getValue().getStatus());
+        assertEquals("運營主管", captor.getValue().getUpdatedBy());
+        verify(permissionAuditService).record(anyString(), any(), anyString(), anyString(),
+                org.mockito.ArgumentMatchers.eq(PermissionAuditService.CHANGE_DELETE), any(), any());
+
+        // 已停用再停一次：不再落库（总数仍为 1 次）
+        SysRole disabled = scopedRole(9L, "mg_role_1");
+        disabled.setStatus(0);
+        when(sysRoleMapper.selectById(9L)).thenReturn(disabled);
+        service.updateStatus(9L, 0);
+        verify(sysRoleMapper, times(1)).updateById(any(SysRole.class));
+    }
+
+    @Test
+    @DisplayName("非法状态值被拒绝，不会把 2 之类的值写进 sys_role.status")
+    void invalidStatusIsRejected() {
+        when(sysRoleMapper.selectById(9L)).thenReturn(scopedRole(9L, "mg_role_1"));
+
+        assertEquals(422, assertThrows(BusinessException.class, () -> service.updateStatus(9L, 2)).getCode());
+        verify(sysRoleMapper, never()).updateById(any(SysRole.class));
+    }
+
+    @Test
+    @DisplayName("列表解析关联人数与授权明细，且只回集團側角色")
+    void listResolvesUserCountAndAuthMenus() {
+        SysRole role = scopedRole(9L, "mg_role_1");
+        when(sysRoleMapper.selectList(any())).thenReturn(List.of(role));
+        SysUser bound = new SysUser();
+        bound.setFunctionRoles("[9,10]");
+        SysUser other = new SysUser();
+        other.setFunctionRoles("[10]");
+        when(sysUserMapper.selectList(any())).thenReturn(List.of(bound, other));
+        doAnswer(invocation -> {
+            RowCallbackHandler handler = invocation.getArgument(1);
+            feedAuthRow(handler, 9L, "store-info-list", "門店基礎信息管理", "[\"view\",\"edit\"]");
+            return null;
+        }).when(jdbcTemplate).query(anyString(), any(RowCallbackHandler.class), any(Object[].class));
+
+        List<MerchantRoleVO> result = service.list(null);
+
+        assertEquals(1, result.size());
+        MerchantRoleVO vo = result.get(0);
+        assertEquals(1L, vo.getUserCount());
+        assertEquals(1, vo.getAuthMenus().size());
+        assertEquals("store-info-list", vo.getAuthMenus().get(0).getMenuKey());
+        assertEquals(List.of("view", "edit"), vo.getAuthMenus().get(0).getActions());
+        assertEquals("2026-12-01 10:00:00", vo.getCreatedAt());
+    }
+
+    private static void feedAuthRow(RowCallbackHandler handler, long roleId, String menuKey, String name, String actions)
+            throws SQLException {
+        ResultSet rs = mock(ResultSet.class);
+        when(rs.getLong("role_id")).thenReturn(roleId);
+        when(rs.getString("menu_key")).thenReturn(menuKey);
+        when(rs.getString("name")).thenReturn(name);
+        when(rs.getString("actions")).thenReturn(actions);
+        handler.processRow(rs);
+    }
+}

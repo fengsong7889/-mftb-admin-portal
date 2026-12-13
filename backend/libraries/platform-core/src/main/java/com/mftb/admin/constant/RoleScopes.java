@@ -1,0 +1,51 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+package com.mftb.admin.constant;
+
+import java.util.Set;
+
+/**
+ * 角色作用域常量。
+ * <p>
+ * sys_role.role_scope 的唯一真值来源，落库为 TINYINT，严禁在业务代码里散落魔法数字。
+ * 参考 SQL: backend/sql/378_merchant_role_scope.sql。
+ * <p>
+ * 两条取向：
+ * ① 作用域<b>不是权限开关</b>，只决定哪个后台入口负责治理该角色（列表范围与可写范围），
+ *    鉴权链路仍统一走 sys_role_menu / sys_role_system；
+ * ② 缺省必须是 {@link #PLATFORM}——新列对存量角色一律按平台角色处理，
+ *    不得让商家中台入口凭空拿到平台角色的可写句柄。
+ */
+public final class RoleScopes {
+
+    private RoleScopes() {
+    }
+
+    /** 平台角色：由权限管理系统的角色管理/授权中心治理 */
+    public static final int PLATFORM = 1;
+    /** 商戶集團角色：由商家中台·集團權限入口治理（授权范围限 {@link #MERCHANT_GRANTABLE_SYSTEMS}） */
+    public static final int MERCHANT_GROUP = 2;
+
+    /** 全部合法取值 */
+    public static final Set<Integer> ALL_SCOPES = Set.of(PLATFORM, MERCHANT_GROUP);
+
+    /**
+     * 商家侧入口（集團權限）可授菜单所属的系统白名单。
+     * <p>为什么不只是 {@code merchant}：商家中台里的集团角色与门店账号，最终用途是控制商家
+     * 能否登录**店鋪經營系統**并看到对应功能菜单；把可授面限在商家中台，会让授权面与
+     * 实际使用面不相交（商家登录后在 seller 下一无所有）。
+     * <p>为什么仍是白名单而不是「除平台系统外全部」：ads/search/finance/iam 等系统含平台侧
+     * 运营与治理面，反向匹配一旦漏配就是提权面；新增商家可用系统必须显式登记在此。
+     */
+    public static final Set<String> MERCHANT_GRANTABLE_SYSTEMS = Set.of("merchant", "seller");
+
+    /** 缺省档位（未显式配置时按平台角色） */
+    public static int orDefault(Integer scope) {
+        return scope != null && ALL_SCOPES.contains(scope) ? scope : PLATFORM;
+    }
+}

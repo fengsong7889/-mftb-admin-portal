@@ -51,6 +51,21 @@ const PORTAL_SYSTEM_CATALOG: readonly PortalSystem[] = [
     code: 'merchant', name: '商家中台系統', nameEn: 'Merchant Middle Platform',
     description: '商戶集團、門店、門店數據、地圖規劃', icon: 'ShopOutlined',
   },
+  // 商家中台批次2：外賣到家（到家業務垂直系统）
+  {
+    code: 'delivery', name: '外賣到家系統', nameEn: 'Food Delivery',
+    description: '外賣門店、菜品、訂單與退款台账', icon: 'ShoppingFilled',
+  },
+  // 商家中台批次3：團購到店（到店業務垂直系统）
+  {
+    code: 'groupbuy', name: '團購到店系統', nameEn: 'Group Buy In-Store',
+    description: '團購套餐、門店設施與核銷台账', icon: 'GiftFilled',
+  },
+  // 商家中台批次4：超市百貨（到家業務第二条频道，数据复用到家域表，入口与权限面独立）
+  {
+    code: 'supermarket', name: '超市百貨系統', nameEn: 'Supermarket',
+    description: '超市門店、商品與訂單退款台账', icon: 'ShoppingCartOutlined',
+  },
   {
     code: 'seller', name: '店鋪經營系統',
   },
@@ -141,7 +156,19 @@ const PORTAL_DOMAINS: readonly PortalDomain[] = [
     key: 'growth', nameKey: 'portal.domain.growth', nameFallback: '營銷與商家增長',
     descKey: 'portal.domain.growthDesc', descFallback: '廣告投放、門店經營與搜索轉化',
     icon: <RiseOutlined />, tone: '#E8720C', toneBg: '#FFF7E6',
-    codes: ['ads', 'search', 'merchant', 'merchantWorkbench'],
+    codes: ['ads', 'search', 'merchant', 'delivery', 'groupbuy', 'supermarket'],
+  },
+  {
+    /*
+     * 商家自助经营：这两个系统的**使用者是商家本身**，而不是平台内部运营——
+     * 店铺经营系統（店鋪隨心推/推广报表）与商家工作台都由集团账号登录后自助操作。
+     * 把它们留在「營銷與商家增長」（平台侧投放与运营视角）或掉进「其他應用」，
+     * 会让运营侧与商家侧两套权限受众混在同一板块，门户也无法按受众裁剪卡片。
+     */
+    key: 'merchantOps', nameKey: 'portal.domain.merchantOps', nameFallback: '商家自助經營',
+    descKey: 'portal.domain.merchantOpsDesc', descFallback: '商家登录后的店铺运营与推广自助',
+    icon: <ShopOutlined />, tone: '#722ED1', toneBg: '#F9F0FF',
+    codes: ['seller', 'merchantWorkbench'],
   },
   {
     key: 'biz', nameKey: 'portal.domain.biz', nameFallback: '經營與資產支撐',

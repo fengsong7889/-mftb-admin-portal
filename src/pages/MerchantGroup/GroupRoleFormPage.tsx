@@ -6,33 +6,29 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 /**
- * 集團權限角色 新增 / 编辑独立表单页（商家中台系统 · 商戶集團管理）
+ * 集團權限角色 新增 / 编辑独立表单页（商家中台系统 · 已归入权限管理系统菜单）
  * 依 form-page-style 规范：页面头部 + 模块卡片（角色信息）+ .form-footer。
- * 第一阶段使用 Mock 数据，保存不落库。
+ * 角色落 sys_role（role_scope=2）+ sys_role_menu（限商家中台菜单）+ sys_role_system 准入，接口 /api/merchant-roles。
  */
 import { useEffect, useState } from 'react'
-import { Button, Form, Input, Select, Radio, message } from 'antd'
+import { Button, Form, Input, Radio, Select, message } from 'antd'
 import { ArrowLeftOutlined, SaveOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import type { RoleMockItem } from './mockData'
-import { MOCK_ROLES } from './mockData'
 import { useTranslation } from 'react-i18next'
-
-/** 默認授權可選範圍（集團側可授權的菜單） */
-const DEFAULT_AUTH_OPTIONS = [
-  { labelKey: 'authGroupList', value: '集團列表' },
-  { labelKey: 'authStoreInfo', value: '門店基礎信息管理' },
-  { labelKey: 'authContract', value: '合同管理' },
-  { labelKey: 'authBrand', value: '集團門店品牌庫管理' },
-  { labelKey: 'settleTitle', value: '商家入駐' },
-  { labelKey: 'unsettledTitle', value: '未入駐商家' },
-  { labelKey: 'authFeedback', value: '商家意見' },
-]
+import type { MerchantRoleGrant } from '@/api/merchantRole'
+import {
+  AUTH_OPTION_GROUPS,
+  MERCHANT_AUTH_OPTIONS,
+  MERCHANT_ROLE_STATUS,
+  createMerchantRole,
+  fetchMerchantRole,
+  updateMerchantRole,
+} from '@/api/merchantRole'
 
 interface RoleFormValues {
   roleName?: string
-  defaultAuth?: string[]
-  status?: RoleMockItem['status']
+  authMenus?: string[]
+  status?: number
   description?: string
 }
 
@@ -44,36 +40,73 @@ export default function GroupRoleFormPage() {
   const isEdit = !!editId
   const [form] = Form.useForm<RoleFormValues>()
   const [loading, setLoading] = useState(false)
+  /** 编辑时保留该菜单已有的动作集，只对本次新勾的菜单套默认动作（避免改一次名称就把细项授权刷回默认） */
+  const [existingActions, setExistingActions] = useState<Map<string, string[]>>(new Map())
 
   useEffect(() => {
-    const record = (window.history.state?.usr?.record ?? null) as RoleMockItem | null
-    const target = record ?? (editId ? MOCK_ROLES.find(item => item.id === Number(editId)) ?? null : null)
-    if (isEdit && target) {
-      form.setFieldsValue({
-        roleName: target.roleName,
-        defaultAuth: target.defaultAuth.split(' / ').map(s => s.trim()).filter(Boolean),
-        status: target.status,
-        description: target.description,
-      })
-    } else {
+    if (!isEdit) {
       form.resetFields()
+      setExistingActions(new Map())
+      return
     }
-  }, [isEdit, editId, form])
+    let cancelled = false
+    void (async () => {
+      try {
+        const record = await fetchMerchantRole(Number(editId))
+        if (cancelled) return
+        setExistingActions(new Map(record.authMenus.map(menu => [menu.menuKey, menu.actions])))
+        form.setFieldsValue({
+          roleName: record.name,
+          authMenus: record.authMenus.map(menu => menu.menuKey),
+          status: record.status,
+          description: record.description,
+        })
+      } catch {
+        if (!cancelled) message.error(t('common:queryFailed'))
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [isEdit, editId, form, t])
 
   const handleBack = () => navigate('/merchant-role-list')
 
+  const buildGrants = (menuKeys: string[]): MerchantRoleGrant[] => menuKeys.map(menuKey => ({
+    menuKey,
+    actions: existingActions.get(menuKey)
+      ?? MERCHANT_AUTH_OPTIONS.find(option => option.value === menuKey)?.actions
+      ?? ['view'],
+  }))
+
   const handleSubmit = async () => {
+    let values: RoleFormValues
     try {
-      await form.validateFields()
+      values = await form.validateFields()
     } catch (err: unknown) {
       if (err && typeof err === 'object' && 'errorFields' in err) return
       message.error(t('common:operationFailed'))
       return
     }
+    const menuKeys = values.authMenus ?? []
+    const payload = {
+      name: (values.roleName ?? '').trim(),
+      description: values.description?.trim(),
+      status: values.status ?? MERCHANT_ROLE_STATUS.ENABLED,
+      grants: buildGrants(menuKeys),
+    }
     setLoading(true)
     try {
-      message.success(isEdit ? t('editSuccessMock') : t('addSuccessMock'))
+      if (isEdit) {
+        await updateMerchantRole(Number(editId), payload)
+        message.success(t('roleUpdated'))
+      } else {
+        await createMerchantRole(payload)
+        message.success(t('roleCreated'))
+      }
       navigate('/merchant-role-list')
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : t('common:operationFailed'))
     } finally {
       setLoading(false)
     }
@@ -115,7 +148,7 @@ export default function GroupRoleFormPage() {
         </div>
       </div>
 
-      <Form form={form} layout="vertical" initialValues={{ status: 'enabled' }}>
+      <Form form={form} layout="vertical" initialValues={{ status: MERCHANT_ROLE_STATUS.ENABLED }}>
         {/* 角色信息 */}
         <div style={cardStyle}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 }}>
@@ -142,18 +175,27 @@ export default function GroupRoleFormPage() {
             </Form.Item>
             <Form.Item name="status" label={t('colStatus')} rules={[{ required: true, message: t('statusPlaceholder') }]}>
               <Radio.Group options={[
-                { label: t('statusEnabled'), value: 'enabled' },
-                { label: t('statusDisabled'), value: 'disabled' },
+                { label: t('statusEnabled'), value: MERCHANT_ROLE_STATUS.ENABLED },
+                { label: t('statusDisabled'), value: MERCHANT_ROLE_STATUS.DISABLED },
               ]} />
             </Form.Item>
           </div>
           <Form.Item
-            name="defaultAuth"
+            name="authMenus"
             label={t('colDefaultAuth')}
             rules={[{ required: true, message: t('defaultAuthRequired') }]}
             extra={t('defaultAuthExtra')}
           >
-            <Select mode="multiple" placeholder={t('defaultAuthPlaceholder')} options={DEFAULT_AUTH_OPTIONS.map(o => ({ ...o, label: t(o.labelKey) }))} />
+            <Select
+              mode="multiple"
+              placeholder={t('defaultAuthPlaceholder')}
+              options={AUTH_OPTION_GROUPS.map(group => ({
+                // 按系统分组：商家中台是“平台维护商家档案”，店铺经营是“商家自己登录用的”，
+                // 混排会让运营看不出自己实授到了哪个系统
+                label: t(group.labelKey),
+                options: group.options.map(option => ({ value: option.value, label: t(option.labelKey) })),
+              }))}
+            />
           </Form.Item>
           <Form.Item name="description" label={t('colDescription')} rules={[{ max: 200, message: t('descriptionMax') }]}>
             <Input.TextArea placeholder={t('roleDescPlaceholder')} rows={3} maxLength={200} showCount />

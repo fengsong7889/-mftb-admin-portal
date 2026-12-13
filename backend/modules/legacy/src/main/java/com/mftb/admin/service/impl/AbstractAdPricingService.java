@@ -6,6 +6,8 @@ import com.mftb.admin.util.OperatorResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 /**
  * 广告定价服务抽象基类
  * <p>
@@ -86,6 +88,17 @@ public abstract class AbstractAdPricingService<
         // default no-op
     }
 
+    /**
+     * 同一「算法 + 频道」下的其他启用中定价（不含自身）。
+     * <p>
+     * 2026-12-13 定版：一个算法在同一频道允许配多条定价（便于预备与切换、保留历史价格），
+     * 但**同时只能启用一条**——购买链路按 (algoId, channel) 取价，两条启用会让取价结果不确定。
+     * 默认空实现：没有频道维度的类型（如時段推薦，algoId 可空）不参与单活跃约束。
+     */
+    protected List<Entity> findActiveSiblings(Entity entity) {
+        return List.of();
+    }
+
     /* ==================== 模板方法 ==================== */
 
     /** 按 ID 查询实体，不存在抛 BusinessException */
@@ -110,6 +123,16 @@ public abstract class AbstractAdPricingService<
         }
         Entity entity = require(id);
         preStatusUpdate(entity, status);
+        String operator = operatorResolver.currentOperatorName();
+        if (status == 1) {
+            // 原子切换：同一事务内先停用同键其他启用中的记录，避免两条启用导致取价歧义；
+            // 与下方 setStatus 同事务，不会留下「零条启用」的中间态
+            for (Entity sibling : findActiveSiblings(entity)) {
+                setStatus(sibling, 2);
+                setUpdatedBy(sibling, operator);
+                pricingMapper.updateById(sibling);
+            }
+        }
         setStatus(entity, status);
         setUpdatedBy(entity, operatorResolver.currentOperatorName());
         pricingMapper.updateById(entity);
@@ -125,6 +148,15 @@ public abstract class AbstractAdPricingService<
         if (getStatus(entity) == null) {
             setStatus(entity, 1);
         }
+        // 同键已有启用中的定价时，新增的必须以停用入库（不得直接抢占启用位）
+        Integer requested = getStatus(entity);
+        if (requested == null) {
+            requested = 1;
+        }
+        if (requested == 1 && !findActiveSiblings(entity).isEmpty()) {
+            requested = 2;
+        }
+        setStatus(entity, requested);
         setUpdatedBy(entity, operatorResolver.currentOperatorName());
         setDeleted(entity, 0);
         pricingMapper.insert(entity);

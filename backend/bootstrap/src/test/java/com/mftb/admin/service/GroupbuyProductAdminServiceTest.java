@@ -59,6 +59,8 @@ class GroupbuyProductAdminServiceTest {
     private BizStoreMapper storeMapper;
     private BizMerchantGroupMapper groupMapper;
     private GroupbuyCategoryMapper categoryMapper;
+    private com.mftb.admin.mapper.GroupbuyTagMapper tagMapper;
+    private com.mftb.admin.mapper.GroupbuyPointsTemplateMapper pointsTemplateMapper;
     private BizSeqService bizSeqService;
     private OperatorResolver operatorResolver;
     private GroupbuyProductAdminService service;
@@ -70,11 +72,14 @@ class GroupbuyProductAdminServiceTest {
         storeMapper = mock(BizStoreMapper.class);
         groupMapper = mock(BizMerchantGroupMapper.class);
         categoryMapper = mock(GroupbuyCategoryMapper.class);
+        tagMapper = mock(com.mftb.admin.mapper.GroupbuyTagMapper.class);
+        pointsTemplateMapper = mock(com.mftb.admin.mapper.GroupbuyPointsTemplateMapper.class);
         bizSeqService = mock(BizSeqService.class);
         operatorResolver = mock(OperatorResolver.class);
         when(operatorResolver.currentOperatorName()).thenReturn("測試員");
         service = new GroupbuyProductAdminServiceImpl(
-                productMapper, storeBindMapper, storeMapper, groupMapper, categoryMapper, bizSeqService, operatorResolver);
+                productMapper, storeBindMapper, storeMapper, groupMapper, categoryMapper,
+                tagMapper, pointsTemplateMapper, bizSeqService, operatorResolver);
     }
 
     private GroupbuyProductDTOs.ProductRequest validRequest() {

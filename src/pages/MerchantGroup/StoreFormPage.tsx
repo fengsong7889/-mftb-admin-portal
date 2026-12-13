@@ -13,7 +13,8 @@
  * 第一阶段：既有字段走现有门店接口保存；门店分组/币种/电话/经纬度/证照为界面字段，第二阶段随迁移入库。
  */
 import { useEffect, useState } from 'react'
-import { Button, Form, Input, Select, Checkbox, Radio, TreeSelect, Upload, message } from 'antd'
+import { Button, Form, Input, InputNumber, Select, Checkbox, Radio, TreeSelect, Upload, message } from 'antd'
+import type { TreeSelectProps } from 'antd'
 import type { UploadFile } from 'antd'
 import {
   ArrowLeftOutlined, SaveOutlined, ShopOutlined, IdcardOutlined,
@@ -25,6 +26,8 @@ import { createStore, updateStore } from '@/api/store'
 import type { MerchantGroupItem } from '@/api/merchantGroup'
 import { fetchAllMerchantGroups } from '@/api/merchantGroup'
 import { STORE_CATEGORY_OPTIONS } from '@/constants/storeCategory'
+import { groupbuyCategoryApi, groupbuyDistrictApi, groupbuyFacilityApi } from '@/api/groupbuyStore'
+import type { GroupbuyCategoryItem, GroupbuyDistrictItem, GroupbuyFacilityItem } from '@/api/groupbuyStore'
 import { REGION_TREE_DATA } from '@mftb/contracts/recommendConstants'
 import { useTranslation } from 'react-i18next'
 
@@ -94,6 +97,11 @@ interface StoreFormValues extends Omit<StorePayload, 'bizChannel' | 'brand' | 's
   storeGroup?: string
   currency?: string
   bossPhone?: string
+  settleContact?: string
+  /** 门店状态：1=正常 2=已关闭 */
+  storeStatus?: number
+  /** 营业状态：1=营业中 2=休息中 */
+  businessStatus?: number
   longitude?: string
   latitude?: string
 }
@@ -107,6 +115,10 @@ export default function StoreFormPage() {
   const [form] = Form.useForm<StoreFormValues>()
   const [loading, setLoading] = useState(false)
   const [groups, setGroups] = useState<MerchantGroupItem[]>([])
+  // 團購到店侧字典（商圈/門店分類/設施）：与门店主数据同页维护，避免开两个入口写同一行
+  const [gbCategories, setGbCategories] = useState<GroupbuyCategoryItem[]>([])
+  const [gbDistricts, setGbDistricts] = useState<GroupbuyDistrictItem[]>([])
+  const [gbFacilities, setGbFacilities] = useState<GroupbuyFacilityItem[]>([])
   const [legacyConflict, setLegacyConflict] = useState(false)
   const [fileLists, setFileLists] = useState<Record<string, UploadFile[]>>({})
 
@@ -137,6 +149,24 @@ export default function StoreFormPage() {
     fetchAllMerchantGroups().then(setGroups).catch(() => message.error(t('loadGroupsFailed')))
   }, [])
 
+  // 加载團購到店侧字典：失败不拦门店表单（一家门店仍可只改基础信息），只提示
+  useEffect(() => {
+    void (async () => {
+      try {
+        const [categories, districts, facilities] = await Promise.all([
+          groupbuyCategoryApi.list(),
+          groupbuyDistrictApi.list({ status: 1 }),
+          groupbuyFacilityApi.list(),
+        ])
+        setGbCategories(categories)
+        setGbDistricts(districts)
+        setGbFacilities(facilities.filter(facility => facility.status === 1))
+      } catch {
+        message.warning(t('loadGroupbuyDictFailed'))
+      }
+    })()
+  }, [t])
+
   // 编辑模式：列表页跳转时通过 navigate state 带入记录（第一阶段不新增详情查询接口）
   useEffect(() => {
     const record = (window.history.state?.usr?.record ?? null) as StoreItem | null
@@ -156,6 +186,14 @@ export default function StoreFormPage() {
         storeGroup: record.storeGroup ?? undefined,
         currency: record.currency ?? undefined,
         bossPhone: record.bossPhone ?? undefined,
+        settleContact: record.settleContact ?? undefined,
+        storeStatus: record.storeStatus ?? 1,
+        businessStatus: record.businessStatus ?? 1,
+        customDistrictId: record.customDistrictId ?? undefined,
+        groupbuyCategoryId: record.groupbuyCategoryId ?? undefined,
+        storeLevel: record.storeLevel ?? 1,
+        facilityIds: record.facilityIds ?? [],
+        packageExpireDays: record.packageExpireDays ?? undefined,
         longitude: record.longitude != null ? String(record.longitude) : undefined,
         latitude: record.latitude != null ? String(record.latitude) : undefined,
         hygieneNo: record.hygieneNo ?? undefined,
@@ -206,6 +244,7 @@ export default function StoreFormPage() {
       const normalized = selectedChannels.filter(c => c !== '2' || !selectedChannels.includes('1'))
       const brandList = (brand ?? []).map(b => (b === 'other' ? (brandOther?.trim() || 'other') : b))
       // 门店分组/币种/老闆電話/經緯度/证照編號已随 374 迁移入库，随接口一并提交
+      // 入驻状态由「主業務類型」派生：选未入駐商家 → settle_status=2，否则 1（376 迁移）
       const payload: StorePayload = {
         ...rest,
         brand: brandList.join(','),
@@ -214,6 +253,7 @@ export default function StoreFormPage() {
         secondaryPeriods: showPeriods ? (secondaryPeriods ?? []) : [],
         longitude: lng,
         latitude: lat,
+        settleStatus: _mainBizType === 'unsettled' ? 2 : 1,
       }
       if (isEdit && editId) {
         await updateStore(Number(editId), payload)
@@ -254,6 +294,16 @@ export default function StoreFormPage() {
     border: '1px solid var(--border-3)', borderRadius: 8, background: 'var(--surface-2)',
     padding: '20px 24px', marginBottom: 16, boxShadow: 'var(--shadow-card-soft)',
   }
+
+  /** 到店字典下拉选项：分类只允末级，非末级置为不可选（服务端也会拒） */
+  const gbCategoryTreeData = (nodes: GroupbuyCategoryItem[]): NonNullable<TreeSelectProps['treeData']> =>
+    nodes.map(node => ({
+      title: node.nameZh,
+      value: node.id,
+      // 有子级即不可选：挂到中间层会让列表显示的分类路径不是商户真正的分类
+      selectable: !node.children?.length,
+      children: node.children?.length ? gbCategoryTreeData(node.children) : undefined,
+    }))
 
   return (
     <div className="content-area">
@@ -374,6 +424,9 @@ export default function StoreFormPage() {
             <Form.Item name="bossPhone" label={t('bossPhone')}>
               <Input placeholder={t('bossPhonePlaceholder')} />
             </Form.Item>
+            <Form.Item name="settleContact" label={t('colContact')} tooltip={t('settleContactTooltip')}>
+              <Input placeholder={t('contactPlaceholder')} maxLength={64} />
+            </Form.Item>
             <Form.Item
               name="address"
               label={t('address')}
@@ -443,6 +496,57 @@ export default function StoreFormPage() {
             </Form.Item>
             <Form.Item name="loginAccount" label={t('colLoginAccount')} rules={[{ max: 64, message: t('loginAccountMaxMsg') }]}>
               <Input placeholder={t('loginAccountPlaceholder')} />
+            </Form.Item>
+            <Form.Item name="storeStatus" label={t('colStoreStatus')} tooltip={t('storeStatusTooltip')}>
+              <Radio.Group options={[
+                { label: t('storeStatusNormal'), value: 1 },
+                { label: t('storeStatusClosed'), value: 2 },
+              ]} />
+            </Form.Item>
+            <Form.Item name="businessStatus" label={t('colBusinessStatus')} tooltip={t('businessStatusTooltip')}>
+              <Radio.Group options={[
+                { label: t('businessStatusOpen'), value: 1 },
+                { label: t('businessStatusResting'), value: 2 },
+              ]} />
+            </Form.Item>
+            <Form.Item name="customDistrictId" label={t('colCustomDistrict')} tooltip={t('customDistrictTooltip')}>
+              <Select
+                placeholder={t('customDistrictPlaceholder')}
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                options={gbDistricts.map(district => ({
+                  value: district.id,
+                  label: `${district.city} · ${district.nameZh}`,
+                }))}
+              />
+            </Form.Item>
+            <Form.Item name="groupbuyCategoryId" label={t('colStoreCategoryGb')} tooltip={t('groupbuyCategoryTooltip')}>
+              <TreeSelect
+                placeholder={t('groupbuyCategoryPlaceholder')}
+                allowClear
+                treeDefaultExpandAll
+                treeData={gbCategoryTreeData(gbCategories)}
+              />
+            </Form.Item>
+            <Form.Item name="storeLevel" label={t('colStoreLevel')} tooltip={t('storeLevelTooltip')}>
+              <Select
+                placeholder={t('storeLevelPlaceholder')}
+                allowClear
+                options={[1, 2, 3, 4, 5].map(level => ({ value: level, label: `Lv.${level}` }))}
+              />
+            </Form.Item>
+            <Form.Item name="packageExpireDays" label={t('colPackageExpireDays')} tooltip={t('packageExpireTooltip')}>
+              <InputNumber min={1} max={3650} style={{ width: '100%' }} placeholder={t('packageExpirePlaceholder')} addonAfter={t('dayUnit')} />
+            </Form.Item>
+            <Form.Item name="facilityIds" label={t('colFacilities')} tooltip={t('facilityTooltip')} style={{ gridColumn: 'span 2' }}>
+              <Select
+                mode="multiple"
+                placeholder={t('facilityPlaceholder')}
+                allowClear
+                optionFilterProp="label"
+                options={gbFacilities.map(facility => ({ value: facility.id, label: facility.nameZh }))}
+              />
             </Form.Item>
           </div>
         </div>

@@ -58,6 +58,12 @@ public final class GroupbuyProductDTOs {
         private String pointsConfig;
         private String commissionConfig;
         private String image;
+        /** 積分抵扣模板ID 与名称（名称由服务层批量回填，不在商品行存两份数值） */
+        private Long pointsTemplateId;
+        private String pointsTemplateName;
+        /** 商品標籤ID 与名称 */
+        private java.util.List<Long> tagIds;
+        private java.util.List<String> tagNames;
         private Integer monthlySales;
         /** 可售（适用）门店列表 */
         private List<StoreVO> stores;
@@ -105,6 +111,10 @@ public final class GroupbuyProductDTOs {
         private String pointsConfig;
         private String commissionConfig;
         private String image;
+        /** 積分抵扣模板ID（商家中台批次3；必须存在且启用） */
+        private Long pointsTemplateId;
+        /** 商品標籤ID（商家中台批次3；均必须存在于 biz_groupbuy_tag） */
+        private java.util.List<Long> tagIds;
     }
 
     /** 适用门店绑定请求（整批替换语义） */

@@ -69,6 +69,22 @@ public enum SystemCode {
      * （事實沉澱+持續反饋），通過 biz_cpm_recognition.sync_to_perf 預留取證接口，本期不打通。
      */
     CPM("cpm"),
+    /**
+     * 外賣到家系統（商家中台批次2）：到家業務的商品域与訂單台账。
+     * <p>不併入 merchant 的原因：merchant 是集团/门店主数据治理面（少量管理员维护），
+     * 而商品/订单是高频运营面（不同人、不同审核节奏）；复用准入会让改价权限随主数据一起发出去。
+     */
+    DELIVERY("delivery"),
+    /**
+     * 團購到店系統（商家中台批次3）：到店業務的商品池/核銷/預約/評價。
+     * <p>独立于 ads（廣告推薦系統里的「團購活動」是推广位售卖，不是到店套餐商品）。
+     */
+    GROUPBUY("groupbuy"),
+    /**
+     * 超市百貨系統（商家中台批次4）：与外卖同属「到家業務」但频道不同（biz_channel=2），
+     * 商品/订单复用批次2 的表按 channel 分流，菜单独立成系统便于分开授权。
+     */
+    SUPERMARKET("supermarket"),
     ;
 
     private final String code;

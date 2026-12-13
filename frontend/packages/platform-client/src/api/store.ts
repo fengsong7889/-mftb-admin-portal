@@ -57,6 +57,44 @@ export interface StoreItem {
   regCertNo?: string
   /** 納税人編號 */
   taxpayerNo?: string
+  /** 入驻状态：1=已入驻 2=未入驻 */
+  settleStatus?: number
+  /** 入驻联系人 */
+  settleContact?: string
+  /** 入驻备注 / 跟进记录 */
+  settleRemark?: string
+  /** 入驻或最近跟进操作人 */
+  settleOperator?: string
+  /** 入驻或最近跟进时间 */
+  settleAt?: string
+  /** 门店状态：1=正常 2=已关闭（是否仍在合作，与当天是否营业无关） */
+  storeStatus?: number
+  /** 营业状态：1=营业中 2=休息中 */
+  businessStatus?: number
+  /** 近7天客单价（到家订单金额均值；无单为 null，不按 0 展示） */
+  avgTicket7d?: number | null
+  /** 最新合同编号 */
+  contractNo?: string | null
+  /** 合同期（yyyy-MM-dd ~ yyyy-MM-dd） */
+  contractPeriod?: string | null
+  /** 签约状态：1=已签约（存在生效中合同） 2=未签约 */
+  signStatus?: number
+  /** 自定義商圈ID（團購到店视图；与 region 表示的行政商圈并存） */
+  customDistrictId?: number | null
+  /** 自定義商圈名称 */
+  customDistrictName?: string | null
+  /** 團購門店分類ID */
+  groupbuyCategoryId?: number | null
+  /** 團購門店分類路径（美食 / 火鍋 / 廣東打邊爐） */
+  groupbuyCategoryName?: string | null
+  /** 門店等級：1~5 */
+  storeLevel?: number
+  /** 服務設施ID */
+  facilityIds?: number[]
+  /** 服務設施名称 */
+  facilityNames?: string[]
+  /** 套餐默認有效期（天） */
+  packageExpireDays?: number | null
   /** 已绑定的BD列表（一家门店可绑定多个） */
   bdList?: StoreBdItem[]
   updatedBy?: string
@@ -104,6 +142,26 @@ export interface StorePayload {
   regCertNo?: string
   /** 納税人編號 */
   taxpayerNo?: string
+  /** 入驻状态：1=已入驻 2=未入驻；不传则不改状态也不写操作人/时间 */
+  settleStatus?: number
+  /** 入驻联系人 */
+  settleContact?: string
+  /** 入驻备注 / 跟进记录 */
+  settleRemark?: string
+  /** 门店状态：1=正常 2=已关闭；不传则保持原值 */
+  storeStatus?: number
+  /** 营业状态：1=营业中 2=休息中；不传则保持原值 */
+  businessStatus?: number
+  /** 自定義商圈（必须存在于 biz_groupbuy_district 且启用中） */
+  customDistrictId?: number | null
+  /** 團購門店分類（只能挂末级） */
+  groupbuyCategoryId?: number | null
+  /** 門店等級：1~5 */
+  storeLevel?: number
+  /** 服務設施ID（不得重复） */
+  facilityIds?: number[]
+  /** 套餐默認有效期（天） */
+  packageExpireDays?: number | null
 }
 
 /** 门店列表查询参数 */
@@ -118,10 +176,12 @@ export interface StoreQueryParams {
   keyword?: string
   /** 资产品牌 */
   brand?: string
+  /** 入驻状态：1=已入驻 2=未入驻 */
+  settleStatus?: number
   /** 业务频道（历史模糊匹配参数，保留兼容） */
   bizChannel?: string
-  /** 主营业务类型（精确）：delivery＝含到家业务；groupBuy＝含到店业务 */
-  bizType?: 'delivery' | 'groupBuy'
+  /** 主营业务类型（精确）：delivery＝含到家业务；groupBuy＝含到店业务；superMarket＝仅超市百貨频道 */
+  bizType?: 'delivery' | 'groupBuy' | 'superMarket'
   /** 最后更新人 */
   updatedBy?: string
   /** 最后更新时间-开始日期 YYYY-MM-DD */

@@ -24,6 +24,7 @@ import type { StoreItem, StoreQueryParams } from '@/api/store'
 import { fetchStores, fetchStoreOptions } from '@/api/store'
 import type { BrandItem } from '@/api/brand'
 import { fetchBrands } from '@/api/brand'
+import { SETTLE_STATUS, SETTLE_STATUS_TEXT } from '@/api/merchantSettlement'
 import { fetchMerchantGroupOptions } from '@/api/merchantGroup'
 import { formatBizChannel } from '@/constants/bizChannel'
 import { exportToCSV } from '@/utils/exportCSV'
@@ -213,7 +214,11 @@ export default function StoreInfoList() {
       dataIndex: 'settleStatus',
       key: 'settleStatus',
       width: 100,
-      render: (val: string | undefined) => (val ? <Tag color="green">{val}</Tag> : <Tag>{t('statusUnsettled')}</Tag>),
+      render: (val: number | undefined) => (
+        val === SETTLE_STATUS.SETTLED
+          ? <Tag color="green">{SETTLE_STATUS_TEXT[val]}</Tag>
+          : <Tag>{t('statusUnsettled')}</Tag>
+      ),
     },
     {
       title: t('colUpdateTime'),

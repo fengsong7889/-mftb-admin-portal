@@ -17,11 +17,15 @@ import com.mftb.admin.entity.BizStore;
 import com.mftb.admin.entity.GroupbuyCategory;
 import com.mftb.admin.entity.GroupbuyProduct;
 import com.mftb.admin.entity.GroupbuyProductStore;
+import com.mftb.admin.entity.GroupbuyPointsTemplate;
+import com.mftb.admin.entity.GroupbuyTag;
 import com.mftb.admin.mapper.BizMerchantGroupMapper;
 import com.mftb.admin.mapper.BizStoreMapper;
 import com.mftb.admin.mapper.GroupbuyCategoryMapper;
+import com.mftb.admin.mapper.GroupbuyPointsTemplateMapper;
 import com.mftb.admin.mapper.GroupbuyProductMapper;
 import com.mftb.admin.mapper.GroupbuyProductStoreMapper;
+import com.mftb.admin.mapper.GroupbuyTagMapper;
 import com.mftb.admin.service.GroupbuyProductAdminService;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
@@ -64,6 +68,8 @@ public class GroupbuyProductAdminServiceImpl implements GroupbuyProductAdminServ
     private final BizStoreMapper storeMapper;
     private final BizMerchantGroupMapper groupMapper;
     private final GroupbuyCategoryMapper categoryMapper;
+    private final GroupbuyTagMapper tagMapper;
+    private final GroupbuyPointsTemplateMapper pointsTemplateMapper;
     private final BizSeqService bizSeqService;
     private final OperatorResolver operatorResolver;
 
@@ -130,6 +136,12 @@ public class GroupbuyProductAdminServiceImpl implements GroupbuyProductAdminServ
                 .map(r -> toVO(r, storeMap.getOrDefault(r.getId(), List.of())))
                 .toList();
         return new PageResult<>(vos, p.getTotal());
+    }
+
+    @Override
+    public GroupbuyProductDTOs.ProductVO get(Long id) {
+        GroupbuyProduct entity = requireProduct(id);
+        return toVO(entity, loadStores(id));
     }
 
     @Override
@@ -352,6 +364,40 @@ public class GroupbuyProductAdminServiceImpl implements GroupbuyProductAdminServ
         entity.setPointsConfig(trimToNull(request.getPointsConfig()));
         entity.setCommissionConfig(trimToNull(request.getCommissionConfig()));
         entity.setImage(trimToNull(request.getImage()));
+        // 商家中台批次3：团购侧标签多选与積分模板。模板以 template_id 为真值，
+        // 同时把模板名刷进 pointsConfig 作为展示快照（广告侧读的是文本列，不能让它空着）。
+        entity.setTagIds(resolveTagIds(request.getTagIds()));
+        Long templateId = request.getPointsTemplateId();
+        if (templateId != null) {
+            GroupbuyPointsTemplate template = pointsTemplateMapper.selectById(templateId);
+            if (template == null) {
+                throw new BusinessException(422, "所選積分抵扣模板不存在");
+            }
+            if (template.getStatus() != null && template.getStatus() != 1) {
+                throw new BusinessException(422, "所選積分抵扣模板已停用，請重新選擇");
+            }
+            entity.setPointsTemplateId(template.getId());
+            entity.setPointsConfig(template.getTemplateName());
+        } else {
+            entity.setPointsTemplateId(null);
+        }
+    }
+
+    /** 标签去重后拼 CSV；传了不存在的 ID 直接拒，不让列表回填时静默丢项 */
+    private String resolveTagIds(java.util.List<Long> tagIds) {
+        if (tagIds == null || tagIds.isEmpty()) {
+            return null;
+        }
+        java.util.List<Long> distinct = tagIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (distinct.size() != tagIds.size()) {
+            throw new BusinessException(422, "商品標籤不能重複選擇");
+        }
+        long found = tagMapper.selectCount(new LambdaQueryWrapper<GroupbuyTag>()
+                .in(GroupbuyTag::getId, distinct)).longValue();
+        if (found != distinct.size()) {
+            throw new BusinessException(422, "存在無效的商品標籤選項");
+        }
+        return distinct.stream().map(String::valueOf).collect(Collectors.joining(","));
     }
 
     private void requireFlag(Integer value, String label) {
@@ -409,11 +455,81 @@ public class GroupbuyProductAdminServiceImpl implements GroupbuyProductAdminServ
         vo.setPointsConfig(entity.getPointsConfig());
         vo.setCommissionConfig(entity.getCommissionConfig());
         vo.setImage(entity.getImage());
+        vo.setPointsTemplateId(entity.getPointsTemplateId());
+        vo.setTagIds(parseTagIds(entity.getTagIds()));
         vo.setMonthlySales(entity.getMonthlySales());
         vo.setStores(stores);
         vo.setUpdatedBy(entity.getUpdatedBy());
         vo.setUpdatedAt(entity.getUpdatedAt());
         return vo;
+    }
+
+    /** 标签 CSV → 列表；脏值跳过，与类目多值列同一口径 */
+    static java.util.List<Long> parseTagIds(String csv) {
+        if (!StringUtils.hasText(csv)) {
+            return List.of();
+        }
+        java.util.List<Long> ids = new java.util.ArrayList<>();
+        for (String part : csv.split(",")) {
+            String trimmed = part.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            try {
+                ids.add(Long.parseLong(trimmed));
+            } catch (NumberFormatException ignored) {
+                // 脏值跳过，不让一行坏数据把整个列表打挂
+            }
+        }
+        return ids;
+    }
+
+    @Override
+    @Transactional
+    public GroupbuyProductDTOs.ProductVO setListed(Long id, Integer enabled) {
+        GroupbuyProduct entity = requireProduct(id);
+        requireFlag(enabled, "上架狀態");
+        if (enabled == null) {
+            throw new BusinessException(422, "上架狀態不能為空");
+        }
+        entity.setEnabled(enabled);
+        entity.setUpdatedBy(operatorResolver.currentOperatorName());
+        productMapper.updateById(entity);
+        return toVO(entity, loadStores(id));
+    }
+
+    /**
+     * 复制商品。
+     * <p>用 BeanUtils 整体拷贝而不用手写字段清单：手拼一旦漏列（如今批新加的 tag_ids）
+     * 会静默丢数据且很难发现。拷完逐个重置身份/时间/上下架位，并连可售门店绑定一并复制。
+     */
+    @Override
+    @Transactional
+    public GroupbuyProductDTOs.ProductVO copy(Long id) {
+        GroupbuyProduct source = requireProduct(id);
+        List<GroupbuyProductDTOs.StoreVO> stores =
+                loadStoresMap(List.of(source)).getOrDefault(id, List.of());
+        GroupbuyProduct clone = new GroupbuyProduct();
+        org.springframework.beans.BeanUtils.copyProperties(source, clone);
+        clone.setId(null);
+        clone.setProductCode(bizSeqService.next(BizSeqService.RULE_GROUPBUY_PRODUCT));
+        // 复制品默认下架：避免未核价未对库存的副本直接对用户开售
+        clone.setEnabled(0);
+        clone.setMonthlySales(0);
+        clone.setDeleted(0);
+        clone.setCreatedAt(null);
+        clone.setUpdatedAt(null);
+        clone.setUpdatedBy(operatorResolver.currentOperatorName());
+        clone.setProductName(source.getProductName() + "（副本）");
+        productMapper.insert(clone);
+        for (GroupbuyProductDTOs.StoreVO store : stores) {
+            GroupbuyProductStore bind = new GroupbuyProductStore();
+            bind.setProductId(clone.getId());
+            bind.setStoreId(store.getStoreId());
+            bind.setCreatedBy(operatorResolver.currentOperatorName());
+            storeBindMapper.insert(bind);
+        }
+        return toVO(clone, stores);
     }
 
     private List<GroupbuyProductDTOs.StoreVO> loadStores(Long productId) {

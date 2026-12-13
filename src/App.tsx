@@ -118,8 +118,50 @@ const GroupFormPage = lazy(() => import('@/pages/MerchantGroup/GroupFormPage'))
 const StoreList = lazy(() => import('@/pages/MerchantGroup/StoreList'))
 const StoreDataConfig = lazy(() => import('@/pages/MerchantGroup/StoreDataConfig'))
 const MerchantSettleList = lazy(() => import('@/pages/MerchantGroup/MerchantSettleList'))
+const MerchantSettleFollowPage = lazy(() => import('@/pages/MerchantGroup/MerchantSettleFollowPage'))
 const UnsettledMerchantList = lazy(() => import('@/pages/MerchantGroup/UnsettledMerchantList'))
 const MerchantFeedbackList = lazy(() => import('@/pages/MerchantGroup/MerchantFeedbackList'))
+// 外賣到家系統（商家中台批次2）
+const DeliveryCategoryTreeList = lazy(() => import('@/pages/FoodDelivery/CategoryTreeList'))
+const DeliveryCategoryFormPage = lazy(() => import('@/pages/FoodDelivery/CategoryFormPage'))
+const DeliveryProductList = lazy(() => import('@/pages/FoodDelivery/ProductList'))
+const DeliveryProductFormPage = lazy(() => import('@/pages/FoodDelivery/ProductFormPage'))
+const DeliveryProductTagList = lazy(() => import('@/pages/FoodDelivery/ProductTagList'))
+// 商家中台批次3：團購到店系統（門店管理域）
+const GroupbuyCategoryList = lazy(() => import('@/pages/GroupBuyAdmin/StoreCategoryList'))
+const GroupbuyCategoryFormPage = lazy(() => import('@/pages/GroupBuyAdmin/StoreCategoryFormPage'))
+const GroupbuyDistrictList = lazy(() => import('@/pages/GroupBuyAdmin/DistrictList'))
+const GroupbuyDistrictFormPage = lazy(() => import('@/pages/GroupBuyAdmin/DistrictFormPage'))
+const GroupbuyFacilityList = lazy(() => import('@/pages/GroupBuyAdmin/FacilityList'))
+const GroupbuyFacilityFormPage = lazy(() => import('@/pages/GroupBuyAdmin/FacilityFormPage'))
+const GroupbuyRefundReasonList = lazy(() => import('@/pages/GroupBuyAdmin/RefundReasonList'))
+const GroupbuyRefundReasonFormPage = lazy(() => import('@/pages/GroupBuyAdmin/RefundReasonFormPage'))
+// 商家中台批次3：團購到店系統（商品管理域）
+const GroupbuyProductList = lazy(() => import('@/pages/GroupBuyAdmin/ProductList'))
+const GroupbuyProductFormPage = lazy(() => import('@/pages/GroupBuyAdmin/ProductFormPage'))
+const GroupbuyProductCategoryList = lazy(() => import('@/pages/GroupBuyAdmin/ProductCategoryTreeList'))
+const GroupbuyProductCategoryFormPage = lazy(() => import('@/pages/GroupBuyAdmin/ProductCategoryFormPage'))
+const GroupbuyProductTagList = lazy(() => import('@/pages/GroupBuyAdmin/ProductTagList'))
+const GroupbuyProductTagFormPage = lazy(() => import('@/pages/GroupBuyAdmin/ProductTagFormPage'))
+const GroupbuyPointsTemplateList = lazy(() => import('@/pages/GroupBuyAdmin/PointsTemplateList'))
+const GroupbuyPointsTemplateFormPage = lazy(() => import('@/pages/GroupBuyAdmin/PointsTemplateFormPage'))
+// 團購到店·订单中心（批次3 第三段）
+const GroupbuyOrderList = lazy(() => import('@/pages/GroupBuyAdmin/OrderList'))
+const GroupbuyOrderDetailPage = lazy(() => import('@/pages/GroupBuyAdmin/OrderDetailPage'))
+const GroupbuyVerificationList = lazy(() => import('@/pages/GroupBuyAdmin/VerificationList'))
+const GroupbuyAppointmentList = lazy(() => import('@/pages/GroupBuyAdmin/AppointmentList'))
+const GroupbuyReviewList = lazy(() => import('@/pages/GroupBuyAdmin/ReviewList'))
+const GroupbuyReviewDetailPage = lazy(() => import('@/pages/GroupBuyAdmin/ReviewDetailPage'))
+const GroupbuyReviewKeywordList = lazy(() => import('@/pages/GroupBuyAdmin/ReviewKeywordList'))
+const GroupbuyReviewKeywordFormPage = lazy(() => import('@/pages/GroupBuyAdmin/ReviewKeywordFormPage'))
+const DeliveryProductTagFormPage = lazy(() => import('@/pages/FoodDelivery/ProductTagFormPage'))
+const DeliveryProductParamList = lazy(() => import('@/pages/FoodDelivery/ProductParamList'))
+const DeliveryProductParamFormPage = lazy(() => import('@/pages/FoodDelivery/ProductParamFormPage'))
+const DeliveryOrderList = lazy(() => import('@/pages/FoodDelivery/OrderList'))
+const DeliveryOrderDetailPage = lazy(() => import('@/pages/FoodDelivery/OrderDetailPage'))
+const DeliveryRefundOrderList = lazy(() => import('@/pages/FoodDelivery/RefundOrderList'))
+const DeliveryRefundReasonList = lazy(() => import('@/pages/FoodDelivery/RefundReasonList'))
+const DeliveryRefundReasonFormPage = lazy(() => import('@/pages/FoodDelivery/RefundReasonFormPage'))
 const MerchantFeedbackDetail = lazy(() => import('@/pages/MerchantGroup/MerchantFeedbackDetail'))
 const GroupRoleList = lazy(() => import('@/pages/MerchantGroup/GroupRoleList'))
 const GroupRoleFormPage = lazy(() => import('@/pages/MerchantGroup/GroupRoleFormPage'))
@@ -519,6 +561,7 @@ function AuthenticatedLayout() {
               <Route path="/merchant-group-list" element={<GroupList />} />
               <Route path="/merchant-group-form" element={<GroupFormPage />} />
               <Route path="/merchant-settle-list" element={<MerchantSettleList />} />
+              <Route path="/merchant-settle-follow" element={<MerchantSettleFollowPage />} />
               <Route path="/merchant-unsettled-list" element={<UnsettledMerchantList />} />
               <Route path="/merchant-feedback-list" element={<MerchantFeedbackList />} />
               <Route path="/merchant-feedback-detail" element={<MerchantFeedbackDetail />} />
@@ -528,6 +571,63 @@ function AuthenticatedLayout() {
                             <Route path="/store-delivery" element={<StoreList bizType="delivery" />} />
                             <Route path="/store-groupbuy" element={<StoreList bizType="groupBuy" />} />
               <Route path="/store-data-config" element={<StoreDataConfig />} />
+              {/* 外賣到家系統（商家中台批次2）：門店列表复用到家主数据视图，商品/订单独立菜单 */}
+              <Route path="/delivery-store-list" element={<StoreList bizType="delivery" />} />
+              <Route path="/delivery-store-category" element={<DeliveryCategoryTreeList scope={2} menuKey="delivery-store-category" titleKey="storeCategoryTitle" formPath="/delivery-store-category-form" />} />
+              <Route path="/delivery-store-category-form" element={<DeliveryCategoryFormPage defaultScope={2} listPath="/delivery-store-category" />} />
+              <Route path="/delivery-product-category" element={<DeliveryCategoryTreeList scope={1} menuKey="delivery-product-category" titleKey="productCategoryTitle" formPath="/delivery-product-category-form" />} />
+              <Route path="/delivery-product-category-form" element={<DeliveryCategoryFormPage defaultScope={1} listPath="/delivery-product-category" />} />
+              <Route path="/delivery-product-list" element={<DeliveryProductList />} />
+              <Route path="/delivery-product-form" element={<DeliveryProductFormPage />} />
+              <Route path="/delivery-product-tag" element={<DeliveryProductTagList />} />
+              <Route path="/delivery-tag-form" element={<DeliveryProductTagFormPage />} />
+              <Route path="/delivery-product-param" element={<DeliveryProductParamList />} />
+              <Route path="/delivery-param-form" element={<DeliveryProductParamFormPage />} />
+              <Route path="/delivery-order-list" element={<DeliveryOrderList />} />
+              <Route path="/delivery-order-detail" element={<DeliveryOrderDetailPage />} />
+              <Route path="/delivery-refund-order" element={<DeliveryRefundOrderList />} />
+              <Route path="/delivery-refund-detail" element={<DeliveryOrderDetailPage />} />
+              <Route path="/delivery-refund-reason" element={<DeliveryRefundReasonList />} />
+              <Route path="/delivery-refund-reason-form" element={<DeliveryRefundReasonFormPage />} />
+              {/* 商家中台批次4：超市百貨系統——复用到家域页面与表（biz_delivery_*），按 channel=2 分流 */}
+              <Route path="/supermarket-store-list" element={<StoreList bizType="superMarket" />} />
+              <Route path="/supermarket-store-category" element={<DeliveryCategoryTreeList scope={2} channel={2} menuKey="supermarket-store-category" titleKey="storeCategoryTitle" formPath="/supermarket-store-category-form" />} />
+              <Route path="/supermarket-store-category-form" element={<DeliveryCategoryFormPage defaultScope={2} listPath="/supermarket-store-category" />} />
+              <Route path="/supermarket-product-category" element={<DeliveryCategoryTreeList scope={1} channel={2} menuKey="supermarket-product-category" titleKey="productCategoryTitle" formPath="/supermarket-product-category-form" />} />
+              <Route path="/supermarket-product-category-form" element={<DeliveryCategoryFormPage defaultScope={1} listPath="/supermarket-product-category" />} />
+              <Route path="/supermarket-product-list" element={<DeliveryProductList channel={2} />} />
+              <Route path="/supermarket-product-form" element={<DeliveryProductFormPage />} />
+              <Route path="/supermarket-order-list" element={<DeliveryOrderList channel={2} />} />
+              <Route path="/supermarket-order-detail" element={<DeliveryOrderDetailPage channel={2} />} />
+              <Route path="/supermarket-refund-order" element={<DeliveryRefundOrderList channel={2} />} />
+              <Route path="/supermarket-refund-detail" element={<DeliveryOrderDetailPage channel={2} />} />
+              {/* 商家中台批次3：團購到店系統（門店管理域） */}
+              <Route path="/groupbuy-store-list" element={<StoreList bizType="groupBuy" />} />
+              <Route path="/groupbuy-store-category" element={<GroupbuyCategoryList />} />
+              <Route path="/groupbuy-store-category-form" element={<GroupbuyCategoryFormPage />} />
+              <Route path="/groupbuy-store-district" element={<GroupbuyDistrictList />} />
+              <Route path="/groupbuy-store-district-form" element={<GroupbuyDistrictFormPage />} />
+              <Route path="/groupbuy-store-facility" element={<GroupbuyFacilityList />} />
+              <Route path="/groupbuy-store-facility-form" element={<GroupbuyFacilityFormPage />} />
+              <Route path="/groupbuy-refund-reason" element={<GroupbuyRefundReasonList />} />
+              <Route path="/groupbuy-refund-reason-form" element={<GroupbuyRefundReasonFormPage />} />
+              {/* 商家中台批次3：團購到店系統（商品管理域） */}
+              <Route path="/groupbuy-product-list" element={<GroupbuyProductList />} />
+              <Route path="/groupbuy-product-form" element={<GroupbuyProductFormPage />} />
+              <Route path="/groupbuy-product-category" element={<GroupbuyProductCategoryList />} />
+              <Route path="/groupbuy-product-category-form" element={<GroupbuyProductCategoryFormPage />} />
+              <Route path="/groupbuy-product-tag" element={<GroupbuyProductTagList />} />
+              <Route path="/groupbuy-product-tag-form" element={<GroupbuyProductTagFormPage />} />
+              <Route path="/groupbuy-points-template" element={<GroupbuyPointsTemplateList />} />
+              <Route path="/groupbuy-points-template-form" element={<GroupbuyPointsTemplateFormPage />} />
+              <Route path="/groupbuy-order-list" element={<GroupbuyOrderList />} />
+              <Route path="/groupbuy-order-detail" element={<GroupbuyOrderDetailPage />} />
+              <Route path="/groupbuy-verification" element={<GroupbuyVerificationList />} />
+              <Route path="/groupbuy-appointment" element={<GroupbuyAppointmentList />} />
+              <Route path="/groupbuy-review" element={<GroupbuyReviewList />} />
+              <Route path="/groupbuy-review-detail" element={<GroupbuyReviewDetailPage />} />
+              <Route path="/groupbuy-review-keyword" element={<GroupbuyReviewKeywordList />} />
+              <Route path="/groupbuy-review-keyword-form" element={<GroupbuyReviewKeywordFormPage />} />
               <Route path="/store-info-list" element={<StoreInfoList />} />
               <Route path="/store-form" element={<StoreFormPage />} />
               <Route path="/brand-list" element={<BrandList />} />

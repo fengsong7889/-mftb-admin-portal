@@ -37,6 +37,7 @@ class DocApiSystemMapTest {
     void manualChineseNameWinsForExternalSystem() {
         assertEquals("外部系統", DocApiSystemMap.displayName("external", "外部系統"));
         assertEquals("人工智能系統", DocApiSystemMap.displayName("ai", "人工智能系統"));
-        assertEquals(16, DocApiSystemMap.codes().size());
+        // 19 = 原 16 + 商家中台批次2/3/4 新增的 delivery/groupbuy/supermarket 三个系统名
+        assertEquals(19, DocApiSystemMap.codes().size());
     }
 }

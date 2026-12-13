@@ -78,6 +78,12 @@ EXTRA_FRONTEND_DIRS = {
     'rdm': [('RdmDailyReportView', '日报免登看板'), ('PagePRDView', 'PRD 免登查看')],
     'i18n': [('TranslationManage', '翻译管理')],
     'merchant': [('MapPlanning', '地图规划，商户运营域')],
+    # 商家中台批次2：外賣到家独立系统（菜单 system_code=delivery，页面同一目录）
+    # 注：超市百貨（批次4）不新建页面目录，复用 FoodDelivery 这套组件按 channel=2 入参复用，
+    # 因此这些文件仍归 delivery；SupermarketController 作为超市独立权限锚点单独归属。
+    'delivery': [('FoodDelivery', '外卖到家系统的分类/标签/参数/商品/订单/退款页面（商家中台批次2，批次4 超市同构复用同一目录）')],
+    # 商家中台批次3：團購到店独立系统（菜单 system_code=groupbuy，页面同一目录）
+    'groupbuy': [('GroupBuyAdmin', '团购到店系统的门店分类/自定义商圈/服务设施/退款原因页面（商家中台批次3）')],
     'portal': [('Portal', '集团门户首页'), ('Login', '登录入口，属门户公共壳')],
     'ai': [('AiAssistantConfig', 'AI 助手提示词/能力配置，AI 管理域')],
 }
@@ -112,6 +118,16 @@ BACKEND_PREFIXES = {
                  # Brand* = 集团门店品牌库（BrandController/BrandService/BrandServiceImpl/
                  # BrandQuery/BrandRequest/BrandVO，商家中台 · 商戶集團管理，物理位置 legacy 模块）
                  'Brand'],
+    # Delivery* = 外卖到家域（DeliveryCategory/DeliveryProduct/DeliveryOrder/
+    # DeliveryRefundOrder/DeliveryRefundReason 及其 Mapper/Service/Controller/DTOs，
+    # 商家中台批次2，物理位置 modules/legacy），表前缀 biz_delivery_*
+    'delivery': ['Delivery'],
+    # Groupbuy* = 团购到店域（GroupbuyStoreCategory/GroupbuyDistrict/GroupbuyFacility/
+    # GroupbuyRefundReason 及其 Mapper/Service/Controller/DTOs，商家中台批次3），表前缀 biz_groupbuy_*
+    'groupbuy': ['Groupbuy'],
+    # Supermarket* = 超市百貨入口（SupermarketController，批次4）：强制 channel=2 后
+    # 委给 Delivery* 的 service，数据不另建一套，但权限锚点独立
+    'supermarket': ['Supermarket'],
     'iam': ['Role', 'Permission', 'Authorization', 'Data', 'Menu'],
     'platform': ['Sys', 'System', 'Notification', 'Translation', 'Version', 'Schema',
                  'Migration', 'Word', 'Ding', 'Api', 'Avatar', 'Batch', 'Date', 'Page'],
@@ -144,6 +160,9 @@ SYSTEM_NAMES = {
     'rdm': '产研交付系统', 'oa': '流程审批系统', 'meeting': '会议系统',
     'iam': '权限中心', 'platform': '平台支撑系统', 'i18n': '多语言系统', 'doc': '文档中心',
     'cpm': '持续绩效系统',
+    'delivery': '外卖到家系统',
+    'groupbuy': '团购到店系统',
+    'supermarket': '超市百货系统',
 }
 
 # 本期（分系统独立工程改造方案 §一）确认优先隔离的三个域
