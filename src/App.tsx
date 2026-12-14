@@ -4,6 +4,7 @@ import { createHashRouter, RouterProvider, Routes, Route, Navigate, useLocation 
 import { useTranslation } from 'react-i18next'
 import { ensureLanguageBundle, getSavedLanguage } from '@/i18n'
 import { AuthProvider, useAuth } from '@/contexts/AuthContext'
+import { isMerchantSession } from '@/api/merchantAuth'
 import { MenuProvider } from '@/contexts/MenuContext'
 import { CompanyBrandProvider } from '@/contexts/CompanyBrandContext'
 import { UnsavedChangesProvider, UnsavedNavigationGuard } from '@/contexts/UnsavedChangesContext'
@@ -26,6 +27,8 @@ import './App.css'
 const Home = lazy(() => import('@/pages/Home'))
 const Portal = lazy(() => import('@/pages/Portal'))
 const AppPreview = lazy(() => import('@/pages/AppPreview'))
+// 商家会话外壳：商家员工登录后只进店鋪經營，不套平台侧栏与菜单守卫
+const MerchantLayout = lazy(() => import('@/pages/MerchantSession/MerchantLayout'))
 // HCM 階段 B 界面預覽：十系統骨架，未接通後端，只能靠網址進入（不進菜單）
 const HcmBlueprint = lazy(() => import('@mftb/app-hr/pages/HcmBlueprint'))
 const AccountBalance = lazy(() => import('@/pages/AccountBalance'))
@@ -995,6 +998,13 @@ function AppRoutes() {
           } />
           <Route path="/rdm-daily-view" element={
             <Suspense fallback={<PageLoading />}><RdmDailyReportView /></Suspense>
+          } />
+        </>
+      ) : isMerchantSession() ? (
+        <>
+          <Route path="/login" element={<Login />} />
+          <Route path="/*" element={
+            <Suspense fallback={<PageLoading />}><MerchantLayout /></Suspense>
           } />
         </>
       ) : isAuthenticated ? (

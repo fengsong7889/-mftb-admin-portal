@@ -10,7 +10,10 @@
  * - 推广金明细 / 推广数据 → MerchantBalanceDetail / MerchantPromoData
  * 本文件只保留外壳（导航栏、屏幕分发、底部 Tab），不承载业务实现。
  */
+import { useState } from 'react'
 import { MerchantProvider } from './merchantContext'
+import MerchantLogin from './MerchantLogin'
+import { isMerchantSession, merchantLogout } from '@/api/merchantAuth'
 import { useMobileNav, MERCHANT_ROOT, type MerchantScreen } from './nav'
 import MerchantHome from './MerchantHome'
 import MerchantBalanceDetail from './MerchantBalanceDetail'
@@ -35,7 +38,7 @@ const NAV_TITLE: Record<MerchantScreen['key'], string> = {
 }
 
 /* ───────────────── 根：导航栏 + 屏幕 + Tab ───────────────── */
-function MerchantShell() {
+function MerchantShell({ onLogout }: { onLogout: () => void }) {
   const nav = useMobileNav<MerchantScreen>(MERCHANT_ROOT.home)
   const { current, canGoBack } = nav
   const isRoot = current.key === 'home' || current.key === 'orders'
@@ -73,6 +76,16 @@ function MerchantShell() {
           <button type="button" className="ap-navbar-back" onClick={nav.back}>‹ 返回</button>
         ) : <span style={{ width: 8 }} />}
         <span className="ap-navbar-title">{NAV_TITLE[current.key]}</span>
+        {isRoot && (
+          <button
+            type="button"
+            className="ap-navbar-back"
+            style={{ marginLeft: 'auto' }}
+            onClick={onLogout}
+          >
+            退出
+          </button>
+        )}
       </div>
       {renderScreen()}
       {isRoot && (
@@ -100,9 +113,21 @@ function MerchantShell() {
 }
 
 export default function MerchantApp() {
+  // 商家端必须先登录：未登录（或本标签页不是商家会话）先展示登录屏
+  const [authed, setAuthed] = useState(() => isMerchantSession())
+
+  if (!authed) {
+    return <MerchantLogin onSuccess={() => setAuthed(true)} />
+  }
+
   return (
     <MerchantProvider>
-      <MerchantShell />
+      <MerchantShell
+        onLogout={() => {
+          merchantLogout()
+          setAuthed(false)
+        }}
+      />
     </MerchantProvider>
   )
 }

@@ -104,7 +104,7 @@ public class BizStore {
     /** 團購門店分類（关联 biz_groupbuy_store_category.id；与外賣用的 category 列并存） */
     private Long groupbuyCategoryId;
 
-    /** 門店等級：1~5（團購到店视图） */
+    /** 門店等級：1=大KA 2=充值大戶 3=A級 4=B級 5=C級 6=D級 7=E級（与算法配置的門店等級同一口径） */
     private Integer storeLevel;
 
     /** 服務設施ID（逗号分隔，关联 biz_groupbuy_facility.id） */

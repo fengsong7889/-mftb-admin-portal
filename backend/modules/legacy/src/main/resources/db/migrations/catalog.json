@@ -5498,6 +5498,19 @@
       "intent": "商家可授面由外賣/團購/超市/店鋪經營四个系统收敛为店鋪經營一个（2026-12-14 用户定版：员工账号只登录店鋪經營）",
       "author": "fengsong7889",
       "comment": "只清外賣/團購/超市/商家中台四类授权与准入；平台各模块给所有角色补的基线授权（rdm/meeting/cpm 等）不动——它们每次启动都会被初始化器补回，删了留不住，而商家登录侧权限判定只认 seller 白名单，持有平台基线授权对商家令牌没有效果。三个演示角色按店鋪經營口径重授：集团运营可下单与看报表，店长可为本门店下单，财务只对账。后置校验 fail-closed：集團角色不得再持有这四类系统的授权与准入。"
+    },
+    {
+      "versionKey": "biz:store-level-reset-v1.0",
+      "module": "biz",
+      "phase": "DATA_MIGRATION",
+      "executionType": "JAVA",
+      "executor": "bizDataInitializer",
+      "dependencies": ["biz:groupbuy-store-domain-v2.0"],
+      "status": "ACTIVE",
+      "scriptFiles": ["390_store_level_reset.sql"],
+      "intent": "门店等级口径由 Lv.1~Lv.5 改为 7 档单选（大KA／充值大户／A~E，2026-12-14 用户定版）：列改可空无默认值，存量 1~5 作废清空",
+      "author": "fengsong7889",
+      "comment": "原 Lv.1~5 与算法配置侧的门店等级（KA/RECHARGE/A~E）不是一个口径，两套等级会让同一门店在不同页面归属不同层级；统一后沿用整型列，1=大KA 2=充值大户 3=A 4=B 5=C 6=D 7=E。存量 1~5 无法映射到新口径（Lv 与经营层级无对应关系），故清空由运营重选，不做猜测性换算。列必须同时改可空：界面允许清空，而原列是 NOT NULL DEFAULT 1。持迁移命名锁 + 后置校验（列可空且不再有 1~5 存量）才记版本。参考 SQL: sql/390_store_level_reset.sql"
     }
   ]
 }

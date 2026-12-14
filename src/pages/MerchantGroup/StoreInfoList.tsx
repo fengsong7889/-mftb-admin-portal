@@ -11,7 +11,7 @@
  * 与按业务类型筛选的门店视图同源（biz_store）：那两个视图菜单已下线，改由本页的「業務類型」筛选承担。
  */
 import { useState, useCallback, useEffect } from 'react'
-import { Button, Space, Form, Select, Table, message, Tag } from 'antd'
+import { Button, Space, Form, Input, Select, Table, message, Modal, Tag } from 'antd'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   handleTableChangeFactory, renderTimestamp, renderValOrDash,
@@ -21,11 +21,12 @@ import BrandTag from '@/components/BrandTag'
 import RemoteSearchSelect from '@/components/RemoteSearchSelect'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
 import type { StoreItem, StoreQueryParams } from '@/api/store'
-import { fetchStores, fetchStoreOptions } from '@/api/store'
+import { fetchStores, fetchStoreOptions, deleteStore } from '@/api/store'
 import type { BrandItem } from '@/api/brand'
 import { fetchBrands } from '@/api/brand'
 import { SETTLE_STATUS, SETTLE_STATUS_TEXT } from '@/api/merchantSettlement'
 import { fetchMerchantGroupOptions } from '@/api/merchantGroup'
+import StoreBindBdModal from './StoreBindBdModal'
 import { formatBizChannel } from '@/constants/bizChannel'
 import { exportToCSV } from '@/utils/exportCSV'
 import { useTranslation } from 'react-i18next'
@@ -54,9 +55,12 @@ export default function StoreInfoList() {
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(10)
-  // 品牌库「查看」带 ?brand= 进入时预置品牌条件
+  // 集团列表「查看门店」带 ?groupId= 进入时锁定该集团；品牌库「查看」带 ?brand= 预置品牌条件
+  const lockedGroupId = searchParams.get('groupId')
+  const lockedGroupName = searchParams.get('groupName')
   const [filters, setFilters] = useState<StoreInfoFilters>(() => ({
     brand: searchParams.get('brand') || undefined,
+    groupId: searchParams.get('groupId') ? Number(searchParams.get('groupId')) : undefined,
   }))
   const [searchForm] = Form.useForm<StoreInfoSearchValues>()
   const [brands, setBrands] = useState<BrandItem[]>([])
@@ -67,11 +71,19 @@ export default function StoreInfoList() {
       .catch(() => message.error(t('loadBrandsFailed')))
   }, [])
 
+  // 地址栏参数变化（从集团列表/品牌库跳入、点「查看全部门店」）时同步筛选条件
   useEffect(() => {
     const brand = searchParams.get('brand')
+    const groupId = searchParams.get('groupId')
     if (brand) {
       searchForm.setFieldValue('brand', brand)
     }
+    setFilters(prev => ({
+      ...prev,
+      brand: brand || undefined,
+      groupId: groupId ? Number(groupId) : undefined,
+    }))
+    setPage(1)
   }, [searchParams, searchForm])
 
   // 勾选
@@ -102,13 +114,15 @@ export default function StoreInfoList() {
       groupKeyword: values.groupKeyword || undefined,
       keyword: values.keyword || undefined,
       brand: values.brand || undefined,
+      // 锁定集团时以地址栏参数为准，不受表单影响
+      groupId: lockedGroupId ? Number(lockedGroupId) : undefined,
     })
     setPage(1)
   }
 
   const handleReset = () => {
     searchForm.resetFields()
-    setFilters({})
+    setFilters(lockedGroupId ? { groupId: Number(lockedGroupId) } : {})
     setPage(1)
   }
 
@@ -123,6 +137,50 @@ export default function StoreInfoList() {
   /** 修改记录（第二阶段接入变更留痕查询） */
   const handleModifyLog = () => {
     message.info(t('modifyLogLater'))
+  }
+
+  // 绑定 BD 弹窗（与门店管理页同一套）
+  const [bindBdOpen, setBindBdOpen] = useState(false)
+  const [bindBdRecord, setBindBdRecord] = useState<StoreItem | null>(null)
+
+  const handleBindBd = (record: StoreItem) => {
+    setBindBdRecord(record)
+    setBindBdOpen(true)
+  }
+
+  const handleBindBdSuccess = () => {
+    setBindBdOpen(false)
+    setBindBdRecord(null)
+    loadData()
+  }
+
+  /** 数据配置：沿用门店数据配置页 */
+  const handleDataConfig = (record: StoreItem) => {
+    navigate(`/store-data-config?storeId=${record.id}&storeCode=${record.storeCode}&storeName=${encodeURIComponent(record.storeName)}`)
+  }
+
+  const handleDelete = (record: StoreItem) => {
+    Modal.confirm({
+      className: 'custom-confirm-modal',
+      icon: <div className="confirm-icon-wrapper confirm-icon-wrapper--danger"><span className="confirm-icon-text">!</span></div>,
+      title: t('common:confirmDelete'),
+      content: t('store:confirmDeleteStore', { name: record.storeName }),
+      okText: t('common:confirm'),
+      cancelText: t('common:cancel'),
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          await deleteStore(record.id)
+          message.success(t('store:storeDeleted'))
+          setSelectedRowKeys([])
+          setSelectedRows([])
+          loadData()
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : t('common:deleteFailed')
+          message.error(msg)
+        }
+      },
+    })
   }
 
   const handleExport = () => {
@@ -230,11 +288,14 @@ export default function StoreInfoList() {
     {
       title: t('common:action'),
       key: 'action',
-      width: 150,
+      width: 320,
       fixed: 'right' as const,
       render: (_: unknown, record: StoreItem) => (
         <Space size={0} split={<span className="action-split">|</span>}>
           <Button type="link" size="small" onClick={() => handleEdit(record)}>{t('common:edit')}</Button>
+          <Button type="link" size="small" onClick={() => handleBindBd(record)}>{t('store:bindBd')}</Button>
+          <Button type="link" size="small" onClick={() => handleDataConfig(record)}>{t('store:dataConfig')}</Button>
+          <Button type="link" size="small" danger onClick={() => handleDelete(record)}>{t('common:delete')}</Button>
           <Button type="link" size="small" onClick={handleModifyLog}>{t('modifyLog')}</Button>
         </Space>
       ),
@@ -253,12 +314,24 @@ export default function StoreInfoList() {
       {/* 搜索區 */}
       <div className="search-section">
         <Form form={searchForm} layout="inline">
-          <Form.Item label={t('searchGroupKeyword')} name="groupKeyword">
-            <RemoteSearchSelect
-              placeholder={t('groupKeywordPlaceholder')}
-              fetchOptions={fetchMerchantGroupOptions}
-            />
-          </Form.Item>
+          {lockedGroupId ? (
+            /* 从集团列表「查看门店」进来：集团锁定为当前集团，只能看这一家 */
+            <Form.Item label={t('searchGroupKeyword')}>
+              <Space size={4}>
+                <Input value={lockedGroupName ?? ''} disabled style={{ width: 200 }} />
+                <Button type="link" size="small" onClick={() => navigate('/store-info-list')}>
+                  {t('viewAllStores')}
+                </Button>
+              </Space>
+            </Form.Item>
+          ) : (
+            <Form.Item label={t('searchGroupKeyword')} name="groupKeyword">
+              <RemoteSearchSelect
+                placeholder={t('groupKeywordPlaceholder')}
+                fetchOptions={fetchMerchantGroupOptions}
+              />
+            </Form.Item>
+          )}
           <Form.Item label={t('searchStoreKeyword')} name="keyword">
             <RemoteSearchSelect
               placeholder={t('storeKeywordPlaceholder')}
@@ -303,6 +376,14 @@ export default function StoreInfoList() {
         }}
         pagination={createPagination(t, page, size, total)}
         scroll={{ x: sumColumnWidths(appliedColumns, 40) }}
+      />
+
+      {/* 绑定 BD 弹窗 */}
+      <StoreBindBdModal
+        open={bindBdOpen}
+        record={bindBdRecord}
+        onClose={() => { setBindBdOpen(false); setBindBdRecord(null) }}
+        onSuccess={handleBindBdSuccess}
       />
     </div>
   )

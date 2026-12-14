@@ -101,9 +101,9 @@ public class StoreRequest {
     /** 團購門店分類（必须为 biz_groupbuy_store_category 的叶子级） */
     private Long groupbuyCategoryId;
 
-    /** 門店等級：1~5 */
+    /** 門店等級：1=大KA 2=充值大戶 3=A級 4=B級 5=C級 6=D級 7=E級 */
     @Min(value = 1, message = "門店等級最小為 1")
-    @Max(value = 5, message = "門店等級最大為 5")
+    @Max(value = 7, message = "門店等級最大為 7")
     private Integer storeLevel;
 
     /** 服務設施ID（均必须存在于 biz_groupbuy_facility） */

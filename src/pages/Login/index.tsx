@@ -12,6 +12,7 @@ import {
 } from '@ant-design/icons'
 import { useAuth } from '@/contexts/AuthContext'
 import { fetchCaptchaToken } from '@/api/auth'
+import { merchantLogin, setSessionType } from '@/api/merchantAuth'
 import { getBrandTitle } from '@/constants/portalSystems'
 import GroupLogo from '@/components/GroupLogo'
 import SliderCaptcha from '@/components/SliderCaptcha'
@@ -110,6 +111,15 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [showPwd, setShowPwd] = useState(false)
   const [loading, setLoading] = useState(false)
+
+  // 登录身份：平台员工走既有账号体系；商家员工走 /merchant-auth/login，成功后本标签页切成商家会话
+  const [loginTab, setLoginTab] = useState<'platform' | 'merchant'>('platform')
+  const [merchantAccount, setMerchantAccount] = useState('')
+  const [merchantPassword, setMerchantPassword] = useState('')
+  const [showMerchantPwd, setShowMerchantPwd] = useState(false)
+  const [merchantLoading, setMerchantLoading] = useState(false)
+  const [merchantAccountError, setMerchantAccountError] = useState('')
+  const [merchantPwdError, setMerchantPwdError] = useState('')
 
   // 登录页独立的国家/语言选择（与首页互不干扰，数据与多语言配置一致）
   const [loginCountry, setLoginCountry] = useState('usa')
@@ -219,6 +229,8 @@ export default function Login() {
         // 带 redirect（如钉钉日报链接）时优先回跳原页面：用户从通知点进来就是为了看那一页，
         // 把他丢到门户首页等于链接白发（回跳值已经白名单校验，防开放重定向）。
         const back = sanitizeRedirectPath(searchParams.get('redirect'))
+        // 本标签页此前若是商家会话，这里切回平台（两个令牌互不覆盖）
+        setSessionType('platform')
         navigate(resolveLoginLanding(back, result.redirectPath), { replace: true })
       } else if (result.accountDisabled) {
         // 账号被停用: 弹窗提醒（不显示 toast、不计入失败次数）
@@ -275,6 +287,32 @@ export default function Login() {
     if (e.key === 'Enter') handleLogin()
   }
 
+  /** 商家员工登录：成功后落地店鋪經營（店鋪隨心推） */
+  const handleMerchantLogin = async () => {
+    let hasError = false
+    if (!merchantAccount.trim()) { setMerchantAccountError(t('login.merchantAccountRequired')); hasError = true } else { setMerchantAccountError('') }
+    if (!merchantPassword.trim()) { setMerchantPwdError(t('login.pwdRequired')); hasError = true } else { setMerchantPwdError('') }
+    if (hasError) return
+
+    setMerchantLoading(true)
+    try {
+      await merchantLogin(merchantAccount.trim(), merchantPassword)
+      message.success(t('login.success'))
+      navigate('/promotion-sales-config', { replace: true })
+    } catch (err) {
+      const serverMessage = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+      message.error(serverMessage || t('login.failed'))
+    } finally {
+      setMerchantLoading(false)
+    }
+  }
+
+  const handleMerchantKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') void handleMerchantLogin()
+  }
+
+  const canMerchantLogin = merchantAccount.trim() && merchantPassword.trim()
+
   const canLogin = username.trim() && password.trim()
 
   // 按钮 tooltip 提示
@@ -290,43 +328,57 @@ export default function Login() {
       {/* 全屏视频背景 */}
       <VideoBackground />
 
+      {/* 整页右上角：登录身份 + 国家 & 语言（不占卡片空间） */}
+      <div className="login-topbar login-locale-corner">
+        <Select
+          value={loginTab}
+          onChange={value => setLoginTab(value as 'platform' | 'merchant')}
+          aria-label={t('login.tabLabel', '登入身份')}
+          size="small"
+          variant="borderless"
+          className="login-locale-select"
+          popupMatchSelectWidth={false}
+          options={[
+            { label: t('login.tabPlatform', '平台員工'), value: 'platform' },
+            { label: t('login.tabMerchant', '商家員工'), value: 'merchant' },
+          ]}
+        />
+        <Select
+          value={loginCountry}
+          onChange={handleLoginCountryChange}
+          aria-label={t('portal.country')}
+          size="small"
+          variant="borderless"
+          className="login-locale-select"
+          popupMatchSelectWidth={false}
+          showSearch
+          filterOption={(input, option) =>
+            (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+          }
+          options={countryOptions.map(opt => ({
+            value: opt.value,
+            label: `${opt.flag} ${opt.label}`,
+          }))}
+        />
+        <Select
+          value={loginLanguage}
+          onChange={handleLoginLanguageChange}
+          aria-label={t('portal.language')}
+          size="small"
+          variant="borderless"
+          className="login-locale-select"
+          popupMatchSelectWidth={false}
+          showSearch
+          filterOption={(input, option) =>
+            (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+          }
+          options={languageOptions}
+        />
+      </div>
+
       {/* 登录框 - 居中浮动 */}
       <div className="login-right">
         <div className="login-card-v2">
-          {/* 右上角国家 & 语言选择器 */}
-          <div className="login-locale-corner">
-            <Select
-              value={loginCountry}
-              onChange={handleLoginCountryChange}
-              aria-label={t('portal.country')}
-              size="small"
-              variant="borderless"
-              className="login-locale-select"
-              popupMatchSelectWidth={false}
-              showSearch
-              filterOption={(input, option) =>
-                (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-              }
-              options={countryOptions.map(opt => ({
-                value: opt.value,
-                label: `${opt.flag} ${opt.label}`,
-              }))}
-            />
-            <Select
-              value={loginLanguage}
-              onChange={handleLoginLanguageChange}
-              aria-label={t('portal.language')}
-              size="small"
-              variant="borderless"
-              className="login-locale-select"
-              popupMatchSelectWidth={false}
-              showSearch
-              filterOption={(input, option) =>
-                (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-              }
-              options={languageOptions}
-            />
-          </div>
 
           <div className="login-title-v2">
             {/* 品牌 Logo 徽章 */}
@@ -336,7 +388,10 @@ export default function Login() {
             <h2>{t('login.welcomeTitle')}</h2>
           </div>
 
-          {/* 账号密码登录表单 — 自定义原生 input，完全掌控样式 */}
+          {/* 账号密码登录表单 — 自定义原生 input，完全掌控样式。
+              只挂载当前身份的那套表单：用 display:none 隐藏会让浏览器在切回来时重新自动填充，
+              现有「延迟背景色过渡」的写法没有起点，自动填充的白底就露出来了 */}
+          {loginTab === 'platform' && (
           <div className="login-form-v2">
             {/* 账号输入 */}
             <div className="login-field-v2">
@@ -392,8 +447,70 @@ export default function Login() {
               </Button>
             </Tooltip>
           </div>
+          )}
+
+          {/* 商家员工登录表单 */}
+          {loginTab === 'merchant' && (
+          <div className="login-form-v2">
+            <div className="login-field-v2">
+              <label>{t('login.merchantAccountLabel', '商家帳號')}</label>
+              <div className={`login-input-wrap${merchantAccountError ? ' has-error' : ''}`}>
+                <UserOutlined className="login-input-icon" />
+                <input
+                  className="login-input"
+                  type="text"
+                  autoComplete="username"
+                  placeholder={t('login.merchantAccountPlaceholder', '請輸入商家登入帳號')}
+                  value={merchantAccount}
+                  onChange={e => { setMerchantAccount(e.target.value); setMerchantAccountError('') }}
+                  onKeyDown={handleMerchantKeyDown}
+                />
+              </div>
+              {merchantAccountError && <div className="field-error-tip">{merchantAccountError}</div>}
+            </div>
+
+            <div className="login-field-v2">
+              <label>{t('login.pwdLabel')}</label>
+              <div className={`login-input-wrap${merchantPwdError ? ' has-error' : ''}`}>
+                <LockOutlined className="login-input-icon" />
+                <input
+                  className="login-input"
+                  type={showMerchantPwd ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  placeholder={t('login.pwdPlaceholder')}
+                  value={merchantPassword}
+                  onChange={e => { setMerchantPassword(e.target.value); setMerchantPwdError('') }}
+                  onKeyDown={handleMerchantKeyDown}
+                />
+                <span className="pwd-toggle" onClick={() => setShowMerchantPwd(!showMerchantPwd)}>
+                  {showMerchantPwd ? <EyeOutlined /> : <EyeInvisibleOutlined />}
+                </span>
+              </div>
+              {merchantPwdError && <div className="field-error-tip">{merchantPwdError}</div>}
+            </div>
+
+            <Button
+              type="primary"
+              size="large"
+              block
+              loading={merchantLoading}
+              disabled={!canMerchantLogin}
+              onClick={() => { void handleMerchantLogin() }}
+              className="login-btn-v2"
+            >
+              {t('login.submit')}
+            </Button>
+            <div
+              className="login-merchant-hint"
+              style={{ marginTop: 12, fontSize: 12, textAlign: 'center', opacity: 0.65 }}
+            >
+              {t('login.merchantHint', '商家帳號僅可登入店鋪經營系統')}
+            </div>
+          </div>
+          )}
 
           {/* 快捷登录 */}
+          {loginTab === 'platform' && (
           <div className="quick-login">
             <div className="quick-login-btns">
               <button className="social-login-btn social-login-btn--wechat" title={t('login.wechat')}>
@@ -408,6 +525,7 @@ export default function Login() {
               </button>
             </div>
           </div>
+          )}
         </div>
       </div>
       {/* 账号被停用提醒弹窗 */}

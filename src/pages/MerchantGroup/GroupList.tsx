@@ -105,12 +105,12 @@ export default function GroupList() {
   }
 
   const handleViewStores = (record: MerchantGroupItem) => {
+    // 落到门店基础信息管理，并锁定当前集团（列表页据此只查该集团门店）
     const params = new URLSearchParams({
       groupId: String(record.id),
-      groupCode: record.groupCode,
       groupName: record.groupName,
     })
-    navigate(`/store-list?${params.toString()}`)
+    navigate(`/store-info-list?${params.toString()}`)
   }
 
   const handleDelete = (record: MerchantGroupItem) => {

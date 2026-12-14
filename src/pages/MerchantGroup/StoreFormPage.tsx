@@ -61,6 +61,21 @@ const toCoordinate = (value?: string): number | null => {
 /** 门店分组选项（源系统 A~F 六档） */
 const STORE_GROUP_OPTIONS = ['A', 'B', 'C', 'D', 'E', 'F'].map(v => ({ label: v, value: v }))
 
+/**
+ * 门店等级（单选）：大KA / 充值大户 / A~E 级，与算法配置的门店等级同一口径。
+ * 沿用后端整型列：1=大KA 2=充值大户 3=A级 4=B级 5=C级 6=D级 7=E级
+ * （原 Lv.1~Lv.5 的语义已作废，存量值在第二阶段随迁移清理）。
+ */
+const STORE_LEVEL_OPTIONS = [
+  { value: 1, labelKey: 'storeLevelKa' },
+  { value: 2, labelKey: 'storeLevelRecharge' },
+  { value: 3, labelKey: 'storeLevelA' },
+  { value: 4, labelKey: 'storeLevelB' },
+  { value: 5, labelKey: 'storeLevelC' },
+  { value: 6, labelKey: 'storeLevelD' },
+  { value: 7, labelKey: 'storeLevelE' },
+]
+
 /** 门店币种（多币种决策：澳門幣/港幣/人民幣） */
 const CURRENCY_OPTIONS = [
   { labelKey: 'currencyMOP', value: 'MOP' },
@@ -191,7 +206,7 @@ export default function StoreFormPage() {
         businessStatus: record.businessStatus ?? 1,
         customDistrictId: record.customDistrictId ?? undefined,
         groupbuyCategoryId: record.groupbuyCategoryId ?? undefined,
-        storeLevel: record.storeLevel ?? 1,
+        storeLevel: record.storeLevel ?? undefined,
         facilityIds: record.facilityIds ?? [],
         packageExpireDays: record.packageExpireDays ?? undefined,
         longitude: record.longitude != null ? String(record.longitude) : undefined,
@@ -421,6 +436,13 @@ export default function StoreFormPage() {
             <Form.Item name="storeGroup" label={t('colStoreGroup')} tooltip={t('storeGroupTooltip')}>
               <Select placeholder={t('storeGroupPlaceholder')} allowClear options={STORE_GROUP_OPTIONS} />
             </Form.Item>
+            <Form.Item name="storeLevel" label={t('colStoreLevel')} tooltip={t('storeLevelTooltip')}>
+              <Select
+                placeholder={t('storeLevelPlaceholder')}
+                allowClear
+                options={STORE_LEVEL_OPTIONS.map(opt => ({ value: opt.value, label: t(opt.labelKey) }))}
+              />
+            </Form.Item>
             <Form.Item name="bossPhone" label={t('bossPhone')}>
               <Input placeholder={t('bossPhonePlaceholder')} />
             </Form.Item>
@@ -527,13 +549,6 @@ export default function StoreFormPage() {
                 allowClear
                 treeDefaultExpandAll
                 treeData={gbCategoryTreeData(gbCategories)}
-              />
-            </Form.Item>
-            <Form.Item name="storeLevel" label={t('colStoreLevel')} tooltip={t('storeLevelTooltip')}>
-              <Select
-                placeholder={t('storeLevelPlaceholder')}
-                allowClear
-                options={[1, 2, 3, 4, 5].map(level => ({ value: level, label: `Lv.${level}` }))}
               />
             </Form.Item>
             <Form.Item name="packageExpireDays" label={t('colPackageExpireDays')} tooltip={t('packageExpireTooltip')}>

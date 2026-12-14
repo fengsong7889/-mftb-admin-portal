@@ -1727,7 +1727,7 @@ html:has(.login-page-video) {
   width: 430px;
   background: rgba(255, 255, 255, 0.15); /* 玻璃半透明 */
   border-radius: 18px;
-  padding: 68px 40px 36px; /* 顶部加高，避开右上角国家/语言选择器 */
+  padding: 36px 40px 36px; /* 右上角选择器已移出卡片，顶部留白收紧 */
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
   backdrop-filter: blur(20px) saturate(180%); /* 毛玻璃效果 */
   -webkit-backdrop-filter: blur(20px) saturate(180%);
@@ -1758,6 +1758,13 @@ html:has(.login-page-video) {
   align-items: center;
   gap: 10px;
   z-index: 10;
+}
+/* 整页右上角工具条（登录身份 + 国家/语言）：复用上面的玻璃态选择器样式，只改定位 */
+.login-topbar.login-locale-corner {
+  position: fixed;
+  top: 16px;
+  right: 24px;
+  z-index: 20;
 }
 .login-locale-corner .login-locale-select .ant-select-selector {
   /* 玻璃渐变底 + 顶部内高光，营造立体感 */
@@ -1977,9 +1984,11 @@ html:has(.login-page-video) {
 .login-input:-webkit-autofill,
 .login-input:-webkit-autofill:hover,
 .login-input:-webkit-autofill:focus,
-.login-input:-webkit-autofill:active {
+.login-input:-webkit-autofill:active,
+.login-input:autofill {
   -webkit-text-fill-color: #fff; /* 填充后文字保持白色（默认会被强制变黑） */
   caret-color: #fff;
+  background-color: transparent !important; /* 兜底：过渡延迟失效时也不露出浏览器自动填充的底色 */
   -webkit-box-shadow: 0 0 0 1000px transparent inset;
   transition: background-color 99999s ease-in-out 0s; /* 无限延迟自动填充背景色，视觉上永不生效 */
 }

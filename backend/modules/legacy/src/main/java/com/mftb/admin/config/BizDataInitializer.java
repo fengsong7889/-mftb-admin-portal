@@ -87,6 +87,9 @@ public class BizDataInitializer implements CommandLineRunner {
     private static final String V_GROUPBUY_ORDER = "biz:groupbuy-order-domain-v2.0";
     private static final String V_MERCHANT_ACCOUNT = "biz:merchant-account-v1.0";
 
+    /** 门店等级口径重置：Lv.1~5 → 7 档（大KA／充值大户／A~E），列改可空 + 存量作废 */
+    private static final String V_STORE_LEVEL_RESET = "biz:store-level-reset-v1.0";
+
     /** 批次4：超市百貨频道演示数据（复用 biz_delivery_* 表，不建第二套商品/订单真值） */
     private static final String V_SUPERMARKET_DEMO = "biz:supermarket-demo-seed-v1";
 
@@ -204,6 +207,9 @@ public class BizDataInitializer implements CommandLineRunner {
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce(V_SUPERMARKET_DEMO, this::seedSupermarketDemo,
                         this::verifySupermarketDemo));
+        // 门店等级口径重置：结构（列改可空）+ 数据（存量 Lv.1~5 作废）一起做，持迁移锁 + 后置校验。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_STORE_LEVEL_RESET, this::resetStoreLevel, this::verifyStoreLevelReset));
         versionTracker.applyOnce(V_LEGACY, () -> {
             migrateLegacyGroupCodes();
             migrateLegacyStoreCodes();
@@ -1707,6 +1713,34 @@ public class BizDataInitializer implements CommandLineRunner {
             if (!columnExists("biz_store", column)) {
                 throw new IllegalStateException("biz_store." + column + " 列未就绪");
             }
+        }
+    }
+
+    /**
+     * 门店等级口径重置：原 Lv.1~Lv.5 改为 7 档（1=大KA 2=充值大户 3=A 4=B 5=C 6=D 7=E）。
+     * <p>列由 NOT NULL DEFAULT 1 改为可空无默认值（界面允许清空）；存量 1~5 与新口径无对应关系，统一清空。
+     * 不吞异常：任何一步失败都交给 applyOnce 不记版本、下次启动重试。
+     */
+    private void resetStoreLevel() {
+        jdbcTemplate.execute("ALTER TABLE biz_store MODIFY COLUMN store_level TINYINT NULL DEFAULT NULL "
+                + "COMMENT '門店等級：1=大KA 2=充值大戶 3=A級 4=B級 5=C級 6=D級 7=E級'");
+        int cleared = jdbcTemplate.update("UPDATE biz_store SET store_level = NULL WHERE store_level BETWEEN 1 AND 5");
+        log.info("门店等级口径重置：存量 Lv.1~5 已清空 {} 条", cleared);
+    }
+
+    /** 后置校验：列已可空且不再有 Lv.1~5 存量值（校验只在迁移当时执行，迁移记版本后不再重跑） */
+    private void verifyStoreLevelReset() {
+        Integer nullable = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+                        + "AND TABLE_NAME = 'biz_store' AND COLUMN_NAME = 'store_level' AND IS_NULLABLE = 'YES'",
+                Integer.class);
+        if (nullable == null || nullable == 0) {
+            throw new IllegalStateException("biz_store.store_level 仍为非空列");
+        }
+        Integer legacy = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_store WHERE store_level BETWEEN 1 AND 5", Integer.class);
+        if (legacy != null && legacy > 0) {
+            throw new IllegalStateException("biz_store.store_level 仍有 " + legacy + " 条 Lv.1~5 存量值");
         }
     }
 

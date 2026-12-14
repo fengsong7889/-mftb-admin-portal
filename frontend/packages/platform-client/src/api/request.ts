@@ -15,6 +15,11 @@ export interface ApiResult<T = unknown> {
 /** 本地存储的 Token key */
 export const TOKEN_KEY = 'mftb_token'
 
+/** 商家侧令牌与会话类型（会话类型放 sessionStorage，按标签页隔离；见 api/merchantAuth.ts） */
+export const MERCHANT_TOKEN_KEY = 'mftb_merchant_token'
+export const SESSION_TYPE_KEY = 'mftb_session_type'
+export const MERCHANT_PROFILE_KEY = 'mftb_merchant_profile'
+
 /**
  * 自定义请求头：抑制全局错误提示
  * 当请求 config 中携带 { silent: true } 时，响应拦截器不会自动弹出错误 toast，
@@ -83,10 +88,11 @@ const request: AxiosInstance = axios.create({
   timeout: 15000,
 })
 
-/** 请求拦截器: 自动携带 JWT Token */
+/** 请求拦截器: 自动携带 JWT Token（按当前标签页的会话类型选平台令牌或商家令牌） */
 request.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    const token = localStorage.getItem(TOKEN_KEY)
+    const isMerchant = sessionStorage.getItem(SESSION_TYPE_KEY) === 'merchant'
+    const token = localStorage.getItem(isMerchant ? MERCHANT_TOKEN_KEY : TOKEN_KEY)
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
     }
@@ -238,6 +244,15 @@ async function friendlyNetworkMessage(error: unknown): Promise<string | null> {
 function handleUnauthorized(customMessage?: string) {
   if (unauthorizedHandled) return
   unauthorizedHandled = true
+  // 商家会话：只清商家令牌并回登录页，平台令牌原样保留（本标签页可以切回平台）
+  if (sessionStorage.getItem(SESSION_TYPE_KEY) === 'merchant') {
+    localStorage.removeItem(MERCHANT_TOKEN_KEY)
+    sessionStorage.removeItem(MERCHANT_PROFILE_KEY)
+    sessionStorage.removeItem(SESSION_TYPE_KEY)
+    message.error(customMessage || '登錄校驗已過期，請重新登錄')
+    window.location.hash = '#/login'
+    return
+  }
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem('is_authenticated')
   localStorage.removeItem('user_info')

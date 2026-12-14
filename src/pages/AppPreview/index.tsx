@@ -12,6 +12,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import PhoneFrame from './PhoneFrame'
 import MerchantApp from './MerchantApp'
+import { setSessionType } from '@/api/merchantAuth'
 import ConsumerApp from './ConsumerApp'
 import MfoodApp from './MfoodApp'
 import { HighlightProvider, useHighlightProvider } from './SpecHighlight'
@@ -197,7 +198,14 @@ export default function AppPreview() {
   if (appParam === 'merchant') {
     return (
       <div ref={stageRef} className="ap-stage">
-        <button type="button" className="ap-exit" onClick={() => navigate(`/portal?tab=${fromTab}`)}>‹ 返回企業門戶</button>
+        {/* 商家端登录会把本标签页切成商家会话，返回门户前切回平台（平台令牌仍在） */}
+        <button
+          type="button"
+          className="ap-exit"
+          onClick={() => { setSessionType('platform'); navigate(`/portal?tab=${fromTab}`) }}
+        >
+          ‹ 返回企業門戶
+        </button>
         <PhoneFrame><MerchantApp /></PhoneFrame>
       </div>
     )

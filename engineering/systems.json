@@ -114,8 +114,8 @@
     "Meal": 1
    },
    "testCounts": {
-    "frontend": 41,
-    "backend": 45
+    "frontend": 47,
+    "backend": 51
    }
   },
   "ai": {
@@ -309,7 +309,7 @@
    },
    "testCounts": {
     "frontend": 0,
-    "backend": 0
+    "backend": 3
    }
   },
   "doc": {
@@ -524,7 +524,7 @@
    },
    "testCounts": {
     "frontend": 0,
-    "backend": 1
+    "backend": 4
    }
   },
   "hr": {
@@ -637,7 +637,7 @@
    },
    "testCounts": {
     "frontend": 11,
-    "backend": 45
+    "backend": 46
    }
   },
   "i18n": {
@@ -715,7 +715,7 @@
    },
    "testCounts": {
     "frontend": 4,
-    "backend": 8
+    "backend": 9
    }
   },
   "meeting": {
@@ -793,14 +793,14 @@
     }
    },
    "backendPrefixes": {
-    "Biz": 52,
-    "Merchant": 30,
+    "Biz": 56,
+    "Merchant": 44,
     "Store": 12,
     "Brand": 6
    },
    "testCounts": {
     "frontend": 0,
-    "backend": 7
+    "backend": 15
    }
   },
   "oa": {
@@ -1183,7 +1183,7 @@
    },
    "testCounts": {
     "frontend": 0,
-    "backend": 0
+    "backend": 1
    }
   }
  },
@@ -1207,6 +1207,10 @@
    },
    {
     "dir": "HotSearchLibrary",
+    "reason": "未登记：新增页面目录必须先声明归属"
+   },
+   {
+    "dir": "MerchantSession",
     "reason": "未登记：新增页面目录必须先声明归属"
    },
    {
