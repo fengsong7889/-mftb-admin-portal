@@ -11,14 +11,11 @@
  * 角色落 sys_role（role_scope=2）+ sys_role_menu（限商家中台菜单）+ sys_role_system 准入，接口 /api/merchant-roles。
  */
 import { useEffect, useState } from 'react'
-import { Button, Form, Input, Radio, Select, message } from 'antd'
+import { Button, Form, Input, Radio, message } from 'antd'
 import { ArrowLeftOutlined, SaveOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import type { MerchantRoleGrant } from '@/api/merchantRole'
 import {
-  AUTH_OPTION_GROUPS,
-  MERCHANT_AUTH_OPTIONS,
   MERCHANT_ROLE_STATUS,
   createMerchantRole,
   fetchMerchantRole,
@@ -27,7 +24,6 @@ import {
 
 interface RoleFormValues {
   roleName?: string
-  authMenus?: string[]
   status?: number
   description?: string
 }
@@ -40,13 +36,10 @@ export default function GroupRoleFormPage() {
   const isEdit = !!editId
   const [form] = Form.useForm<RoleFormValues>()
   const [loading, setLoading] = useState(false)
-  /** 编辑时保留该菜单已有的动作集，只对本次新勾的菜单套默认动作（避免改一次名称就把细项授权刷回默认） */
-  const [existingActions, setExistingActions] = useState<Map<string, string[]>>(new Map())
 
   useEffect(() => {
     if (!isEdit) {
       form.resetFields()
-      setExistingActions(new Map())
       return
     }
     let cancelled = false
@@ -54,10 +47,8 @@ export default function GroupRoleFormPage() {
       try {
         const record = await fetchMerchantRole(Number(editId))
         if (cancelled) return
-        setExistingActions(new Map(record.authMenus.map(menu => [menu.menuKey, menu.actions])))
         form.setFieldsValue({
           roleName: record.name,
-          authMenus: record.authMenus.map(menu => menu.menuKey),
           status: record.status,
           description: record.description,
         })
@@ -70,14 +61,7 @@ export default function GroupRoleFormPage() {
     }
   }, [isEdit, editId, form, t])
 
-  const handleBack = () => navigate('/merchant-role-list')
-
-  const buildGrants = (menuKeys: string[]): MerchantRoleGrant[] => menuKeys.map(menuKey => ({
-    menuKey,
-    actions: existingActions.get(menuKey)
-      ?? MERCHANT_AUTH_OPTIONS.find(option => option.value === menuKey)?.actions
-      ?? ['view'],
-  }))
+  const handleBack = () => navigate('/merchant-role-manage')
 
   const handleSubmit = async () => {
     let values: RoleFormValues
@@ -88,12 +72,11 @@ export default function GroupRoleFormPage() {
       message.error(t('common:operationFailed'))
       return
     }
-    const menuKeys = values.authMenus ?? []
+    // 只提交角色基本信息：授权面（能进哪些系统、看哪些菜单）由「商家授权中心」单独保存
     const payload = {
       name: (values.roleName ?? '').trim(),
       description: values.description?.trim(),
       status: values.status ?? MERCHANT_ROLE_STATUS.ENABLED,
-      grants: buildGrants(menuKeys),
     }
     setLoading(true)
     try {
@@ -104,7 +87,7 @@ export default function GroupRoleFormPage() {
         await createMerchantRole(payload)
         message.success(t('roleCreated'))
       }
-      navigate('/merchant-role-list')
+      navigate('/merchant-role-manage')
     } catch (error) {
       message.error(error instanceof Error ? error.message : t('common:operationFailed'))
     } finally {
@@ -180,23 +163,6 @@ export default function GroupRoleFormPage() {
               ]} />
             </Form.Item>
           </div>
-          <Form.Item
-            name="authMenus"
-            label={t('colDefaultAuth')}
-            rules={[{ required: true, message: t('defaultAuthRequired') }]}
-            extra={t('defaultAuthExtra')}
-          >
-            <Select
-              mode="multiple"
-              placeholder={t('defaultAuthPlaceholder')}
-              options={AUTH_OPTION_GROUPS.map(group => ({
-                // 按系统分组：商家中台是“平台维护商家档案”，店铺经营是“商家自己登录用的”，
-                // 混排会让运营看不出自己实授到了哪个系统
-                label: t(group.labelKey),
-                options: group.options.map(option => ({ value: option.value, label: t(option.labelKey) })),
-              }))}
-            />
-          </Form.Item>
           <Form.Item name="description" label={t('colDescription')} rules={[{ max: 200, message: t('descriptionMax') }]}>
             <Input.TextArea placeholder={t('roleDescPlaceholder')} rows={3} maxLength={200} showCount />
           </Form.Item>

@@ -133,12 +133,12 @@ public class AdPricingSignboardServiceImpl extends
 
     @Override
     protected void preCreate(AdPricingSignboardRequest request) {
-        requireChannelUnique(request.getAlgoId(), request.getChannel(), null);
+        // 2026-12-13 起不再限制一个算法只能配一条定价，改为启用时保证单活跃
     }
 
     @Override
     protected void preUpdate(Long id, AdPricingSignboardRequest request) {
-        requireChannelUnique(request.getAlgoId(), request.getChannel(), id);
+        // 绑定算法与频道允许不变（历史上有换绑限制），定价条数不再限制
     }
 
     @Override
@@ -155,21 +155,19 @@ public class AdPricingSignboardServiceImpl extends
                 entity.getBrand());
     }
 
-    /** 同一算法同一業務頻道只允許一條定價配置（與投流廣告同口径） */
-    private void requireChannelUnique(Long algoId, Integer channel, Long excludeId) {
-        if (algoId == null || channel == null) {
-            return;
+    /**
+     * 同一「算法 + 频道」下的其他启用中定价（2026-12-13 改为可多条、单活跃）。
+     */
+    @Override
+    protected List<AdPricingSignboard> findActiveSiblings(AdPricingSignboard entity) {
+        if (entity.getAlgoId() == null || entity.getChannel() == null) {
+            return List.of();
         }
-        LambdaQueryWrapper<AdPricingSignboard> wrapper = new LambdaQueryWrapper<AdPricingSignboard>()
-                .eq(AdPricingSignboard::getAlgoId, algoId)
-                .eq(AdPricingSignboard::getChannel, channel);
-        if (excludeId != null) {
-            wrapper.ne(AdPricingSignboard::getId, excludeId);
-        }
-        Long duplicated = pricingMapper.selectCount(wrapper);
-        if (duplicated != null && duplicated > 0) {
-            throw new BusinessException("該算法在此業務頻道已存在定價配置，請直接編輯");
-        }
+        return pricingMapper.selectList(new LambdaQueryWrapper<AdPricingSignboard>()
+                .eq(AdPricingSignboard::getAlgoId, entity.getAlgoId())
+                .eq(AdPricingSignboard::getChannel, entity.getChannel())
+                .eq(AdPricingSignboard::getStatus, 1)
+                .ne(entity.getId() != null, AdPricingSignboard::getId, entity.getId()));
     }
 
     /* ==================== 抽象方法实现 ==================== */

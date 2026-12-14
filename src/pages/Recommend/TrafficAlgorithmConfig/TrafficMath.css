@@ -133,8 +133,12 @@
 .traffic-doc-formula__pending > .anticon {
   margin-right: 6px;
 }
+.traffic-doc-formula__pending > b {
+  margin-right: 6px;
+  font-weight: 600;
+}
 
-/* 规划中与「文档待修订」区分开：文档已定稿但实现未覆盖，用虚线描边而非告警底色。 */
+/* 规划中与「待确认口径」区分开：口径已定但实现未覆盖，用虚线描边而非告警底色。 */
 .traffic-doc-formula__planned {
   margin: 0;
   padding: 6px 8px;

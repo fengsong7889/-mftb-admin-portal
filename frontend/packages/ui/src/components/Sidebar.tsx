@@ -256,6 +256,8 @@ const _OLD_KEY_TO_PATH_REMOVED = {
   'gift-detail': '/gift-detail',
   // 消费明细（一级菜单「赠送管理」下）
   'gift-consume-detail': '/gift-consume-detail',
+  // 专属赠送（一级菜单「赠送管理」下）
+  'gift-exclusive': '/gift-exclusive',
   // 推广通 - 報表分析
   'promotion-report-overview': '/promotion-report-overview',
   'promotion-report-order': '/promotion-report-order',
@@ -446,6 +448,8 @@ const keyToIcon: Record<string, ReactNode> = {
   'merchant-feedback-list': <CommentOutlined />,
   'merchant-group-list': <ClusterOutlined />,
   'merchant-role-list': <TeamOutlined />,
+  'merchant-role-manage': <IdcardOutlined />,
+  'merchant-auth-center': <UserSwitchOutlined />,
   'store-info-list': <DatabaseOutlined />,
   'contract-list': <FileTextOutlined />,
   'brand-list': <TrademarkOutlined />,

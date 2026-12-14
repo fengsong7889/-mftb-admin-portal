@@ -72,9 +72,7 @@ EXTRA_FRONTEND_DIRS = {
     'search': [('HintCreate', '搜索提示新建'), ('HintPreview', '搜索提示预览'),
                ('HotSearchPreview', '热词预览'), ('SearchVerifyDetail', '效果校验详情')],
     'platform': [('NotificationChannelForm', '通知渠道配置表单'),
-                 ('PageDescriptionEditor', '页面说明/帮助文案编辑器'),
-                 ('PageRule', '页面级规则说明（小蜜蜂就地查看当前界面规则）；跨系统公共能力，'
-                              '权限锚点为平台级 page-rule-note，不归属任何业务系统')],
+                 ('PageDescriptionEditor', '页面说明/帮助文案编辑器')],
     'rdm': [('RdmDailyReportView', '日报免登看板'), ('PagePRDView', 'PRD 免登查看')],
     'i18n': [('TranslationManage', '翻译管理')],
     'merchant': [('MapPlanning', '地图规划，商户运营域')],
@@ -105,7 +103,11 @@ BACKEND_PREFIXES = {
            # 不再单列成「计划独立的系统」，否则同一批类被两处声称归属。
            'Payroll', 'Salary'],
     'attendance': ['Attendance', 'Att'],
-    'ads': ['Ad', 'Organic', 'Flash', 'Gift', 'Card', 'Activity', 'Groupbuy'],
+    'ads': ['Ad', 'Organic', 'Flash', 'Gift', 'Card', 'Activity', 'Groupbuy',
+            # Meal* = MealSlotWindow（餐段時段時間窗解析，讀規則中心》時段配置的 sys_config）：
+            # 配置入口在平台側規則中心，但當前消費方全在廣告链路（星星庫存開售線、訂單推廣狀態判定），
+            # 因此按主消費域歸 ads；後續商家主營時段接入時再評估是否改挂 platform。
+            'Meal'],
     'finance': ['Fin'],
     'ai': ['Ai', 'Agent', 'Llm', 'Mcp'],
     'meeting': ['Meeting', 'Mt'],
@@ -130,7 +132,7 @@ BACKEND_PREFIXES = {
     'supermarket': ['Supermarket'],
     'iam': ['Role', 'Permission', 'Authorization', 'Data', 'Menu'],
     'platform': ['Sys', 'System', 'Notification', 'Translation', 'Version', 'Schema',
-                 'Migration', 'Word', 'Ding', 'Api', 'Avatar', 'Batch', 'Date', 'Page'],
+                 'Migration', 'Word', 'Ding', 'Api', 'Avatar', 'Batch', 'Date'],
     'search': ['Search', 'Hint', 'HotSearch', 'StopWord', 'Synonym'],
     # 多语言系统（前端目录见 line 75 的 'i18n'）：`I18n*` 类（如 I18nLocaleMirror 语言包镜像视图）
     # 归本系统；`Translation*` 仍在 platform 下，那是平台侧的翻译服务与管理接口，不搬。

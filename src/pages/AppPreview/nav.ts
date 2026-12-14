@@ -21,8 +21,14 @@ export type MerchantScreen =
   | { key: 'cells' }
   | { key: 'cart' }
   | { key: 'success'; orderNo: string; amount: number }
-  | { key: 'orders' }
+  | { key: 'orders'; algoType?: number }
   | { key: 'orderDetail'; orderNo: string }
+  /** 推广金明细：集团由首页解析后传入，避免详情页重复取数 */
+  | { key: 'balanceDetail'; groupCode: string | null }
+  /** 非无敌星星类型的选购动线（第 3 批）：组件内部自管步骤，不占用导航栈 */
+  | { key: 'buy'; algoType: number; algoId: number; algoName: string; channel: number }
+  /** 订单推广数据（第 4 批）：真实回流链路未建，页面为结构占位 */
+  | { key: 'promoData'; orderNo: string; algoType: number }
 
 /** 底部主 Tab（决定首页/订单两个根屏之间切换时把栈重置到根） */
 export const MERCHANT_ROOT: Record<'home' | 'orders', MerchantScreen> = {

@@ -20,6 +20,9 @@ import type { Dayjs } from 'dayjs'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
 import { exportToCSV } from '@/utils/exportCSV'
 import BrandTag from '@/components/BrandTag'
+import RemoteSearchSelect from '@/components/RemoteSearchSelect'
+import { fetchMerchantGroupOptions } from '@/api/merchantGroup'
+import { fetchStoreOptions } from '@/api/store'
 import { sumColumnWidths } from './components/sumColumnWidths'
 import type { DeliveryOrderItem } from '@/api/delivery'
 import { AFTER_SALE_STATUS, DELIVERY_CHANNEL, ORDER_STATUS, fetchDeliveryOrders } from '@/api/delivery'
@@ -214,11 +217,19 @@ export default function OrderList({ channel = DELIVERY_CHANNEL.FOOD }: { channel
           <Form.Item label={t('colUserPhone')} name="userPhone">
             <Input placeholder={t('userPhonePlaceholder')} allowClear />
           </Form.Item>
-          <Form.Item label={t('colGroupName')} name="groupKeyword">
-            <Input placeholder={t('groupKeywordPlaceholder')} allowClear />
+          <Form.Item label={t('searchGroupIdName')} name="groupKeyword">
+            <RemoteSearchSelect
+              placeholder={t('groupKeywordPlaceholder')}
+              fetchOptions={fetchMerchantGroupOptions}
+              style={{ width: '100%' }}
+            />
           </Form.Item>
-          <Form.Item label={t('colStoreName')} name="storeKeyword">
-            <Input placeholder={t('storeKeywordPlaceholder')} allowClear />
+          <Form.Item label={t('searchStoreIdName')} name="storeKeyword">
+            <RemoteSearchSelect
+              placeholder={t('storeKeywordPlaceholder')}
+              fetchOptions={fetchStoreOptions}
+              style={{ width: '100%' }}
+            />
           </Form.Item>
           <Form.Item label={t('colOrderedAt')} name="orderedRange">
             <RangePicker format="YYYY-MM-DD" placeholder={[t('common:startDate'), t('common:endDate')]} allowClear />

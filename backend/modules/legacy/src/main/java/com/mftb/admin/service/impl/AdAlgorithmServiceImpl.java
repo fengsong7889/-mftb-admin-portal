@@ -27,6 +27,7 @@ import com.mftb.admin.service.AdAlgorithmService;
 import com.mftb.admin.service.support.AdSimilarAlgorithmParams;
 import com.mftb.admin.service.support.AdOrganicAlgorithmParams;
 import com.mftb.admin.service.support.AdStarAlgorithmParams;
+import com.mftb.admin.service.support.AdExclusiveAlgorithmParams;
 import com.mftb.admin.service.support.AdStarAlgorithmQuerySupport;
 import com.mftb.admin.service.AdPricingHotService;
 import com.mftb.admin.service.AdPricingReviveService;
@@ -267,7 +268,7 @@ public class AdAlgorithmServiceImpl implements AdAlgorithmService {
         }
     }
 
-    /** 参数校验按算法类型分派：type17 走独立协议，type1 继续星星协议，其余保持原透传。 */
+    /** 参数校验按算法类型分派：type17 走独立协议，type1 继续星星协议，type4/type11 裁决保障阈值，其余保持原透传。 */
     private Map<String, Object> prepareParams(AdAlgorithm current, AdAlgorithmRequest request) {
         if (AdSimilarAlgorithmParams.isSimilarType(request.getAlgoType())) {
             if (current != null && !AdSimilarAlgorithmParams.isSimilarType(current.getAlgoType())) {
@@ -284,6 +285,11 @@ public class AdAlgorithmServiceImpl implements AdAlgorithmService {
             return AdOrganicAlgorithmParams.prepare(current, request);
         }
         Map<String, Object> params = AdStarAlgorithmParams.prepare(current, request);
+        // 联盟商家（type4）与品牌商家 KA（type11）：params 历史上整体透传，保障阈值改由服务端裁决。
+        if (AdExclusiveAlgorithmParams.isExclusiveType(request.getAlgoType())
+                || (current != null && AdExclusiveAlgorithmParams.isExclusiveType(current.getAlgoType()))) {
+            return AdExclusiveAlgorithmParams.validate(request.getAlgoType(), params);
+        }
         // 新开关必须由服务端重验；不强制旧记录补键，也不把字符串或数字悄悄转换为布尔值。
         if (Integer.valueOf(TRAFFIC_ALGORITHM_TYPE).equals(request.getAlgoType())
                 && params != null && params.containsKey(TRAFFIC_TRUNCATION_EXEMPTION)

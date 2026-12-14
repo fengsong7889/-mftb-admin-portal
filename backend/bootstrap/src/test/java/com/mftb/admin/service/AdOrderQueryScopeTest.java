@@ -31,6 +31,7 @@ import com.mftb.admin.mapper.AdPricingSignboardMapper;
 import com.mftb.admin.mapper.AdPricingTrafficMapper;
 import com.mftb.admin.mapper.BizStoreMapper;
 import com.mftb.admin.mapper.FinDetailMapper;
+import com.mftb.admin.service.SysConfigService;
 import com.mftb.admin.service.impl.AdOrderServiceImpl;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
@@ -93,7 +94,8 @@ class AdOrderQueryScopeTest {
             mock(AdAlgorithmMapper.class), mock(AdPricingHotMapper.class), mock(AdPricingHotSkinMapper.class),
             mock(AdPricingSignboardMapper.class), mock(AdPricingTrafficMapper.class), mock(FinDetailMapper.class),
             mock(FinAccountService.class), mock(FinWriteChainService.class), mock(BizSeqService.class),
-            mock(OperatorResolver.class), dataScopeService, mock(BizStoreMapper.class), catalogService);
+            mock(OperatorResolver.class), dataScopeService, mock(BizStoreMapper.class), catalogService,
+            mock(SysConfigService.class));
 
     /** 执行一次列表查询，返回真正下发给 mapper 的 wrapper SQL 片段 */
     private String captureSql(List<Integer> channels, String storeCode, String productId) {

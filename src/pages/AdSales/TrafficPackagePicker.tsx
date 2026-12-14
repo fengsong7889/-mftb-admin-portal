@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
-import { Button, Card, Empty, Form, InputNumber, Modal, Radio, Select, Space, Tag, message } from 'antd'
+import dayjs, { type Dayjs } from 'dayjs'
+import { Button, Card, DatePicker, Empty, Form, InputNumber, Modal, Radio, Select, Space, Tag, message } from 'antd'
 import { ReloadOutlined, SearchOutlined, ShoppingCartOutlined, WalletOutlined } from '@ant-design/icons'
 import { BIZ_CHANNEL } from '@/constants/bizChannel'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
@@ -25,11 +26,29 @@ import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 const GIFT_AD_TYPE_TRAFFIC = 'traffic_ad'
 
 /**
+ * 開始推廣日期最遠可預約天數（相對今天）。
+ * <p>
+ * 預約過遠會讓定價、門店狀態與推廣金長期掛賬（且商家可能改主意），30 天足以覆蓋「幾天後開業」，
+ * 又不允許「明年才推」這種已經失去售賣意義的預約。改口徑只改這一個常量。
+ */
+const MAX_PROMO_START_OFFSET_DAYS = 30
+
+/**
  * 投流廣告購買頁（廣告銷售）
  * 佈局與金字招牌/人氣商家購買頁保持一致：
  * 查詢區（品牌/算法/門店/歸屬BD）→ 空狀態 → 左側選擇流量包 + 右側當前所選與訂單結算 → 確認訂單彈窗
  */
-export default function TrafficPackagePicker({ storeMode, viewOrdersUrl }: { storeMode?: boolean; viewOrdersUrl?: string }) {
+export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowedChannels }: {
+  storeMode?: boolean
+  viewOrdersUrl?: string
+  /**
+   * 本入口允許的業務頻道（業務頻道碼值域：1=美食外賣 2=超市百貨 3=團購到店）。
+   * <p>
+   * 頻道候選真值是「算法×頻道」定價表，不收窄就會把團購到店遞進外賣到家 Tab——
+   * 投流廣告不允許跨業務場景售賣。未傳時保持原行為（不收窄）。
+   */
+  allowedChannels?: number[]
+}) {
   const { t } = useTranslation('adSales')
   const navigate = useNavigate()
   // 僅展示啟用中的頻道定價（停用頻道停止售賣）：真值來自後端 biz_ad_pricing_traffic
@@ -62,6 +81,16 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl }: { sto
   const [customQty, setCustomQty] = useState<number | null>(null)           // 自定義數量已確認值（計入當前所選）
   // 投流時段：主營時段投流 / 全天投流（門店打烊不投流不消耗）
   const [deliverySlot, setDeliverySlot] = useState<'business' | 'allday'>('business')
+  /**
+   * 開始推廣日期：投流是預付流量包，購買即投會讓「剛買就退要扣手續費」與「開業當天才推」都無法表達。
+   * 默認當天（保持現有「購買即投」行為），商家可改成未來 30 天內的任一天。
+   */
+  const [promoStartDate, setPromoStartDate] = useState<Dayjs | null>(() => dayjs().startOf('day'))
+  /** 可選起投日：今天 ~ 今天 + MAX_PROMO_START_OFFSET_DAYS（當天起投＝付款後立即開始消耗） */
+  const disabledPromoStartDate = (d: Dayjs) => {
+    const today = dayjs().startOf('day')
+    return d.isBefore(today, 'day') || d.isAfter(today.add(MAX_PROMO_START_OFFSET_DAYS, 'day'), 'day')
+  }
   const [confirmOpen, setConfirmOpen] = useState(false)
   // Mock數據 - 商家推廣金餘額（同其它購買頁）
   // 商家推廣金餘額：本頁尚未接入門店/集團上下文, 未取到時一律顯示 '--', 不得用假餘額誤導下單判斷
@@ -110,16 +139,22 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl }: { sto
     return () => { cancelled = true }
   }, [searchBrand])
 
+  /** 本入口可選頻道：定價表候選 ∩ 入口允許集合（外賣到家 Tab 必須擋掉團購到店） */
+  const visibleChannels = useMemo(
+    () => (allowedChannels ? pricedChannels.filter(code => allowedChannels.includes(code)) : pricedChannels),
+    [pricedChannels, allowedChannels],
+  )
+
   const channelOptions = useMemo(
-    () => pricedChannels.map(code => ({ label: BIZ_CHANNEL_I18N_MAP[String(code)] ?? String(code), value: code })),
-    [pricedChannels, BIZ_CHANNEL_I18N_MAP],
+    () => visibleChannels.map(code => ({ label: BIZ_CHANNEL_I18N_MAP[String(code)] ?? String(code), value: code })),
+    [visibleChannels, BIZ_CHANNEL_I18N_MAP],
   )
 
   /* 頻道失效時重置；只剩唯一候選時自動帶出（与其它購買頁一致，多頻道時不默认） */
   useEffect(() => {
-    if (searchChannel != null && !pricedChannels.includes(searchChannel)) setSearchChannel(null)
-    if (searchChannel == null && pricedChannels.length === 1) setSearchChannel(pricedChannels[0])
-  }, [pricedChannels, searchChannel])
+    if (searchChannel != null && !visibleChannels.includes(searchChannel)) setSearchChannel(null)
+    if (searchChannel == null && visibleChannels.length === 1) setSearchChannel(visibleChannels[0])
+  }, [visibleChannels, searchChannel])
 
   /* 頻道變更後只保留在該頻道下有啟用定價的算法；已選算法不再可用時清空 */
   const channelAlgorithmOptions = useMemo(
@@ -218,6 +253,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl }: { sto
     setCustomQtyDraft(null)
     setCustomQty(null)
     setDeliverySlot('business')
+    setPromoStartDate(dayjs().startOf('day'))
     setHasSearched(false)
     setGiftExposureBalance(0)
     setGiftExposureUsed(0)
@@ -311,6 +347,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl }: { sto
       impressions: summary.impressions,
       amount: payableAmount,
       deliverySlot,
+      promoStartDate: promoStartDate ? promoStartDate.format('YYYY-MM-DD') : undefined,
       status: 'paid',
       createTime: new Date().toISOString(),
     }
@@ -530,6 +567,26 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl }: { sto
           <div style={{ width: 380, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
             {/* 當前所選 */}
             <Card size="small" title={<Space><WalletOutlined /><span>{t('currentSelection')}</span></Space>}>
+              {/* 開始推廣日期：下單參數，不隨檔位/自定義數量是否選中而隱藏 */}
+              <div style={{ paddingBottom: 10, marginBottom: 10, borderBottom: '1px dashed var(--border-2)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span style={{ color: 'var(--text-3)', fontSize: 13 }}>{t('trafficPromoDateLabel')}</span>
+                  <DatePicker
+                    size="small"
+                    allowClear={false}
+                    value={promoStartDate}
+                    onChange={v => setPromoStartDate(v ? v.startOf('day') : null)}
+                    disabledDate={disabledPromoStartDate}
+                    format="YYYY-MM-DD"
+                    style={{ width: 150 }}
+                  />
+                </div>
+                <div style={{ marginTop: 6, fontSize: 11, color: 'var(--warning)', lineHeight: '18px' }}>
+                  🕐 {promoStartDate && promoStartDate.isSame(dayjs(), 'day')
+                    ? t('trafficPromoDateTodayHint')
+                    : t('trafficPromoDateFutureHint', { date: promoStartDate ? promoStartDate.format('YYYY-MM-DD') : '—', max: MAX_PROMO_START_OFFSET_DAYS })}
+                </div>
+              </div>
               {summary ? (
                 <div style={{ fontSize: 13, color: '#595959', lineHeight: '26px' }}>
                   {!storeMode && searchStoreName && (
@@ -735,6 +792,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl }: { sto
             <div>{t('trafficPackageNameLabel')}：{summary.tierName ?? t('trafficCustomPackageName')}</div>
             <div>{t('trafficImpressions')}：{summary.impressions.toLocaleString()} {t('trafficImpressionsUnit')}</div>
             <div>{t('trafficDeliverySlot')}：{deliverySlot === 'allday' ? t('trafficSlotAllDay') : t('trafficSlotBusiness')}</div>
+            <div>{t('trafficPromoDateLabel')}：{promoStartDate ? promoStartDate.format('YYYY-MM-DD') : '—'}（{promoStartDate && promoStartDate.isSame(dayjs(), 'day') ? t('trafficPromoDateTodayTag') : t('trafficPromoDateFutureTag')}）</div>
             <div style={{ marginTop: 4, fontSize: 11, color: '#FA8C16' }}>🕐 {t('trafficClosedHint')}</div>
             {/* 結算區 */}
             <div style={{ background: '#fafafa', padding: 16, borderRadius: 8, marginTop: 12 }}>

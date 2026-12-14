@@ -174,6 +174,42 @@ public class MerchantRoleServiceImpl implements MerchantRoleService {
         return get(id);
     }
 
+    /**
+     * 保存角色的菜单授权（商家授权中心的唯一写入口）。
+     * <p>与 update() 分开：拆锚点后「改角色名字」与「改他能看哪些菜单」是两个不同权限，
+     * 合在一个接口里会让只该改名字的账号顺手改掉权限面。
+     */
+    @Override
+    @Transactional
+    public MerchantRoleVO saveGrants(Long id, List<MerchantRoleGrantDTO> grants) {
+        SysRole role = requireScopedRole(id);
+        List<MerchantRoleVO.AuthMenu> before =
+                loadMerchantAuth(Set.of(id)).getOrDefault(id, List.of());
+        List<MerchantRoleGrantDTO> normalized = validateGrants(grants);
+
+        replaceMerchantAuth(id, normalized);
+        grantScopedSystemAccess(id, normalized);
+        role.setUpdatedBy(operatorResolver.currentOperatorName());
+        sysRoleMapper.updateById(role);
+        permissionAuditService.record(PermissionAuditService.TARGET_ROLE, id, role.getName(),
+                "merchant", PermissionAuditService.CHANGE_GRANT, before, normalized);
+        permissionService.evictAll();
+        return get(id);
+    }
+
+    /**
+     * 授权中心的角色下拉：只取启用中的集團側角色基本信息，不含授权明细。
+     * <p>不复用 list()：list() 会连带算关联人数与授权行，授权中心只需要 id + 名称。
+     */
+    @Override
+    public List<MerchantRoleVO> options() {
+        return sysRoleMapper.selectList(new LambdaQueryWrapper<SysRole>()
+                        .eq(SysRole::getRoleScope, RoleScopes.MERCHANT_GROUP)
+                        .eq(SysRole::getStatus, STATUS_ENABLED)
+                        .orderByAsc(SysRole::getId))
+                .stream().map(MerchantRoleServiceImpl::toVO).collect(Collectors.toList());
+    }
+
     /** 作用域校验：不是集團側角色就当不存在，避免用 403/404 差异探测平台角色 ID */
     private SysRole requireScopedRole(Long id) {
         if (id == null) {
@@ -190,13 +226,16 @@ public class MerchantRoleServiceImpl implements MerchantRoleService {
     }
 
     /**
-     * 校验并归一化授权：菜单必须在商家中台系统内，动作必须在该菜单可授集合内。
+     * 校验并归一化授权：菜单必须在商家侧可授系统白名单内，动作必须在该菜单可授集合内。
      * <p>菜单 ID 一律从 sys_menu 实查，绝不复用平台侧「查不到就建占位菜单」的路径——
      * 那会让一个商家侧入口具备凭空造平台菜单的能力。
+     * <p>批次6 第二步拆锚点后，空授权不再是错误：角色管理页只建角色基本信息，
+     * 「能进哪些系统、看哪些菜单」到商家授权中心配。旧口径把两者绑在一起，
+     * 导致建一个角色必须先勾一堆菜单，与平台侧的角色管理/授权中心分工不一致。
      */
     private List<MerchantRoleGrantDTO> validateGrants(List<MerchantRoleGrantDTO> grants) {
         if (grants == null || grants.isEmpty()) {
-            throw new BusinessException(422, "默認授權不能為空");
+            return List.of();
         }
         Map<String, MerchantMenu> menuByKey = loadMerchantMenus();
         List<MerchantRoleGrantDTO> normalized = new ArrayList<>();
@@ -212,6 +251,12 @@ public class MerchantRoleServiceImpl implements MerchantRoleService {
             MerchantMenu menu = menuByKey.get(menuKey);
             if (menu == null) {
                 throw new BusinessException(422, "該菜單不在商家側可授系統範圍：" + menuKey);
+            }
+            // 白名单的第二道校验：SQL 已经按 system_code IN (...) 取数，但这条边界不能只靠 SQL——
+            // 一旦查询条件被改宽或换成别的取数路径，商家侧就能授到平台菜单。Java 侧再判一次，
+            // 宁报 422 也不放行。
+            if (menu.systemCode == null || !RoleScopes.MERCHANT_GRANTABLE_SYSTEMS.contains(menu.systemCode)) {
+                throw new BusinessException(422, "該菜單所屬系統不在商家側可授範圍：" + menuKey);
             }
             List<String> requested = grant.getActions() == null ? List.of() : grant.getActions();
             Set<String> allowed = menu.actions.isEmpty() ? FALLBACK_ACTIONS : menu.actions;

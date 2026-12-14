@@ -164,6 +164,7 @@ const DeliveryRefundReasonList = lazy(() => import('@/pages/FoodDelivery/RefundR
 const DeliveryRefundReasonFormPage = lazy(() => import('@/pages/FoodDelivery/RefundReasonFormPage'))
 const MerchantFeedbackDetail = lazy(() => import('@/pages/MerchantGroup/MerchantFeedbackDetail'))
 const GroupRoleList = lazy(() => import('@/pages/MerchantGroup/GroupRoleList'))
+const MerchantAuthCenter = lazy(() => import('@/pages/MerchantGroup/MerchantAuthCenter'))
 const GroupRoleFormPage = lazy(() => import('@/pages/MerchantGroup/GroupRoleFormPage'))
 const StoreInfoList = lazy(() => import('@/pages/MerchantGroup/StoreInfoList'))
 const StoreFormPage = lazy(() => import('@/pages/MerchantGroup/StoreFormPage'))
@@ -177,6 +178,8 @@ const GiftDetail = lazy(() => import('@/pages/GiftManage/GiftDetail'))
 const GiftAdd = lazy(() => import('@/pages/GiftManage/GiftAdd'))
 const GiftDetailView = lazy(() => import('@/pages/GiftManage/GiftDetailView'))
 const GiftConsumeDetail = lazy(() => import('@/pages/GiftManage/GiftConsumeDetail'))
+const ExclusiveGift = lazy(() => import('@/pages/GiftManage/ExclusiveGift'))
+const ExclusiveGiftDetail = lazy(() => import('@/pages/GiftManage/ExclusiveGiftDetail'))
 // 推广通 - 報表分析
 const PromotionReportOverview = lazy(() => import('@/pages/PromotionReport/Overview'))
 const PromotionReportOrder = lazy(() => import('@/pages/PromotionReport/OrderReport'))
@@ -565,8 +568,9 @@ function AuthenticatedLayout() {
               <Route path="/merchant-unsettled-list" element={<UnsettledMerchantList />} />
               <Route path="/merchant-feedback-list" element={<MerchantFeedbackList />} />
               <Route path="/merchant-feedback-detail" element={<MerchantFeedbackDetail />} />
-              <Route path="/merchant-role-list" element={<GroupRoleList />} />
+              <Route path="/merchant-role-manage" element={<GroupRoleList />} />
               <Route path="/merchant-role-form" element={<GroupRoleFormPage />} />
+              <Route path="/merchant-auth-center" element={<MerchantAuthCenter />} />
               <Route path="/store-list" element={<StoreList />} />
                             <Route path="/store-delivery" element={<StoreList bizType="delivery" />} />
                             <Route path="/store-groupbuy" element={<StoreList bizType="groupBuy" />} />
@@ -665,6 +669,8 @@ function AuthenticatedLayout() {
               <Route path="/gift-add" element={<GiftAdd />} />
               <Route path="/gift-detail-view" element={<GiftDetailView />} />
               <Route path="/gift-consume-detail" element={<GiftConsumeDetail />} />
+              <Route path="/gift-exclusive" element={<ExclusiveGift />} />
+              <Route path="/gift-exclusive-detail" element={<ExclusiveGiftDetail />} />
               {/* 推广通 - 報表分析 */}
               <Route path="/promotion-report-overview" element={<PromotionReportOverview />} />
               <Route path="/promotion-report-order" element={<PromotionReportOrder />} />
@@ -694,6 +700,7 @@ function AuthenticatedLayout() {
               <Route path="/rule-center/security" element={<RuleGroupPage menuKey="rule-security" />} />
               <Route path="/rule-center/algorithm" element={<RuleGroupPage menuKey="rule-algorithm" />} />
               <Route path="/rule-center/seq" element={<RuleGroupPage menuKey="rule-seq" />} />
+              <Route path="/rule-center/meal-slot" element={<RuleGroupPage menuKey="rule-meal-slot" />} />
               <Route path="/notification-config" element={<NotificationConfig />} />
               <Route path="/notification-channel-form" element={<NotificationChannelForm />} />
               <Route path="/notification-app-form" element={<NotificationAppForm />} />

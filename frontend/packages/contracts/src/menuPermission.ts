@@ -262,11 +262,17 @@ export const MENU_ACTIONS_MAP: Record<string, Array<{ key: string; label: string
     { key: 'disable', label: '失效' },
     { key: 'delete', label: '刪除' },
   ],
-  'merchant-role-list': [
+  // 商家权限配置（批次6 第二步）：角色管理与授权中心拆成两个锚点
+  'merchant-role-manage': [
     { key: 'view', label: '查看' },
     { key: 'create', label: '新增' },
     { key: 'edit', label: '編輯' },
     { key: 'disable', label: '停用' },
+    { key: 'delete', label: '刪除' },
+  ],
+  'merchant-auth-center': [
+    { key: 'view', label: '查看' },
+    { key: 'edit', label: '編輯' },
   ],
   'store-info-list': [
     { key: 'view', label: '查看' },
@@ -546,6 +552,11 @@ export const MENU_ACTIONS_MAP: Record<string, Array<{ key: string; label: string
     { key: 'view', label: '查看' },
     { key: 'export', label: '導出' },
   ],
+  // 专属赠送（商家推广工具-赠送管理）
+  'gift-exclusive': [
+    { key: 'view', label: '查看' },
+    { key: 'export', label: '導出' },
+  ],
   // 权限管理
   'permission': [
     { key: 'view', label: '查看' },
@@ -790,6 +801,10 @@ export const MENU_ACTIONS_MAP: Record<string, Array<{ key: string; label: string
     { key: 'edit', label: '編輯' },
   ],
   'rule-seq': [
+    { key: 'view', label: '查看' },
+    { key: 'edit', label: '編輯' },
+  ],
+  'rule-meal-slot': [
     { key: 'view', label: '查看' },
     { key: 'edit', label: '編輯' },
   ],
@@ -2030,7 +2045,7 @@ export const CONTROLLED_MENU_KEYS: string[] = [
   'merchant-settle-list',
   'merchant-unsettled-list',
   'merchant-feedback-list',
-  'merchant-role-list',
+  'merchant-role-manage', 'merchant-auth-center',
   'store-info-list',
   'brand-list',
   'contract-list',
@@ -2067,6 +2082,7 @@ export const CONTROLLED_MENU_KEYS: string[] = [
   // 商家推廣工具 - 贈送管理
   'gift-detail',
   'gift-consume-detail',
+  'gift-exclusive',
   // 推廣通
   'promotion-sales-config',
   'promotion-report-overview',
@@ -2150,6 +2166,7 @@ export const CONTROLLED_MENU_KEYS: string[] = [
   'rule-security',
   'rule-algorithm',
   'rule-seq',
+  'rule-meal-slot',
   // OA中心
   'oa-requests',
   'workflow-config',
@@ -2410,8 +2427,9 @@ export const ROUTE_MENU_KEY_MAP: Record<string, string> = {
   '/groupbuy-review-detail': 'groupbuy-review',
   '/groupbuy-review-keyword': 'groupbuy-review-keyword',
   '/groupbuy-review-keyword-form': 'groupbuy-review-keyword',
-  '/merchant-role-list': 'merchant-role-list',
-  '/merchant-role-form': 'merchant-role-list',
+  '/merchant-role-manage': 'merchant-role-manage',
+  '/merchant-role-form': 'merchant-role-manage',
+  '/merchant-auth-center': 'merchant-auth-center',
   '/store-info-list': 'store-info-list',
   '/store-form': 'store-info-list',
   '/brand-list': 'brand-list',
@@ -2442,6 +2460,8 @@ export const ROUTE_MENU_KEY_MAP: Record<string, string> = {
   '/gift-add': 'gift-detail',
   '/gift-detail-view': 'gift-detail',
   '/gift-consume-detail': 'gift-consume-detail',
+  '/gift-exclusive': 'gift-exclusive',
+  '/gift-exclusive-detail': 'gift-exclusive',
   // 推廣通
   '/promotion-sales-config': 'promotion-sales-config',
   '/promotion-order-manage': 'promotion-sales-config',
@@ -2558,6 +2578,7 @@ export const ROUTE_MENU_KEY_MAP: Record<string, string> = {
     '/rule-center/security': 'rule-security',
     '/rule-center/algorithm': 'rule-algorithm',
     '/rule-center/seq': 'rule-seq',
+    '/rule-center/meal-slot': 'rule-meal-slot',
   '/notification-config': 'notification-config',
   '/notification-channel-form': 'notification-config',
   '/notification-app-form': 'notification-config',

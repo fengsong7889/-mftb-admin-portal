@@ -16,6 +16,7 @@ import {
   RECOMMEND_TYPE_CONFIGS,
 } from './types'
 import { DELIVERY_CARD_TYPES, GROUP_BUY_CARD_TYPES } from '../_shared/ad-promotion/adPromotionConstants'
+import { DELIVERY_TRAFFIC_BIZ_CHANNELS, GROUP_BUY_TRAFFIC_BIZ_CHANNELS } from '../_shared/ad-promotion/gridConstants'
 import { AdPromotionCardList } from '../_shared/ad-promotion/AdPromotionCardList'
 import { AdPromotionPageHeader } from '../_shared/ad-promotion/AdPromotionPageHeader'
 
@@ -145,7 +146,11 @@ export default function PromotionSalesConfig() {
       {/* Step 2: 流量包選購 - 投流廣告 */}
       {currentStep === 1 && selectedAlgorithmType === AlgorithmType.TRAFFIC_AD && (
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 24px' }}>
-          <TrafficPackagePicker storeMode />
+          <TrafficPackagePicker
+            storeMode
+            /* 與廣告銷售同一口徑：投流廣告的業務頻道跟隨入口 Tab，外賣到家不得售賣團購到店 */
+            allowedChannels={selectedTab === 'groupBuy' ? GROUP_BUY_TRAFFIC_BIZ_CHANNELS : DELIVERY_TRAFFIC_BIZ_CHANNELS}
+          />
         </Card>
       )}
 

@@ -24,7 +24,8 @@ export const keyToPath: Record<string, string> = {
   'merchant-unsettled-list': '/merchant-unsettled-list',
   'merchant-feedback-list': '/merchant-feedback-list',
   'merchant-group-list': '/merchant-group-list',
-  'merchant-role-list': '/merchant-role-list',
+  'merchant-role-manage': '/merchant-role-manage',
+  'merchant-auth-center': '/merchant-auth-center',
   'store-info-list': '/store-info-list',
   'contract-list': '/contract-list',
   'brand-list': '/brand-list',
@@ -175,6 +176,7 @@ export const keyToPath: Record<string, string> = {
   'rule-security': '/rule-center/security',
   'rule-algorithm': '/rule-center/algorithm',
   'rule-seq': '/rule-center/seq',
+  'rule-meal-slot': '/rule-center/meal-slot',
   'notification-config': '/notification-config',
   'workflow-config': '/workflow-config',
   'version-history': '/version-history',
@@ -223,6 +225,8 @@ export const keyToPath: Record<string, string> = {
   // 赠送管理子页面
   'gift-add': '/gift-add',
   'gift-detail-view': '/gift-detail-view',
+  'gift-exclusive': '/gift-exclusive',
+  'gift-exclusive-detail': '/gift-exclusive-detail',
   // AI 子页面
   'ai-model-edit': '/ai-model-edit',
   'ai-model-detail': '/ai-model-detail',
@@ -696,7 +700,7 @@ export const BACKEND_CONNECTED_KEYS: Set<string> = new Set([
     'store-delivery', 'store-groupbuy',
   // 商家中台 · 商戶集團管理（品牌庫/合同台账/入驻视图/商家意見/集團權限已接入真实接口）
   'store-info-list', 'brand-list', 'contract-list', 'merchant-settle-list', 'merchant-unsettled-list', 'merchant-feedback-list',
-  'merchant-role-list',
+  'merchant-role-manage', 'merchant-auth-center',
   // 外賣到家系統（批次2）：分类/标签/参数/商品/订单/退款 全部接真实接口
   'delivery-store-list', 'delivery-store-category', 'delivery-product-list', 'delivery-product-category',
   'delivery-product-tag', 'delivery-product-param', 'delivery-order-list', 'delivery-refund-order', 'delivery-refund-reason',

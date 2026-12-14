@@ -38,9 +38,17 @@ import PopularSkinPricing from './PopularSkinPricing'
 import GoldenSignboardPricing from './GoldenSignboardPricing'
 import TrafficPackagePricing from './TrafficPackagePricing'
 import TimeSlotAdPricing from './TimeSlotAdPricing'
-import { fetchAdAlgorithms, fetchAdPricingDetail, createAdPricing, updateAdPricing, fetchAdRevivePricingDetail, createAdRevivePricing, updateAdRevivePricing, fetchAdPricingList, fetchAdRevivePricingList, appTypeToBrand, brandToAppType, type AdPricingStarRequest, type AdPricingReviveRequest } from '@/api/adPromotion'
+import { fetchAdAlgorithms, fetchAdPricingDetail, createAdPricing, updateAdPricing, fetchAdRevivePricingDetail, createAdRevivePricing, updateAdRevivePricing, appTypeToBrand, brandToAppType, type AdPricingStarRequest, type AdPricingReviveRequest } from '@/api/adPromotion'
 import { fetchStores } from '@/api/store'
 import { fetchAllMerchantGroups, type MerchantGroupItem } from '@/api/merchantGroup'
+
+/**
+ * 新增定价被后端存为停用时的提示。
+ * 2026-12-13 多版本规则：同一算法在同一频道允许多条定价，但同时只能一条启用；
+ * 已有启用中的定价时，新增的那条会被后端置为停用，必须明确告知操作人，
+ * 否则他会以为保存失败或以为已生效。
+ */
+const PENDING_PRICING_HINT = '已保存為停用狀態：該算法在此頻道已有一條啟用中的定價，啟用本條後才會生效'
 
 /** 解析 JSON 數組字符串（折扣/扣費梯度），失敗返回空數組 */
 function parseJsonList(json?: string): Record<string, unknown>[] {
@@ -819,14 +827,6 @@ function WaterfallAddGeneral() {
           message.error(t('recommend.selectAlgo'))
           return
         }
-        // 校驗：一個算法只能配置一個定價（新增時檢查）
-        if (!isEditMode) {
-          const existing = await fetchAdPricingList({ algoId, page: 1, size: 1 })
-          if (existing.total > 0) {
-            message.error('該算法已配置定價，一個算法只能配置一個定價')
-            return
-          }
-        }
         const payload: AdPricingStarRequest = {
           algoId,
           brand: appTypeToBrand(selectedApp),
@@ -872,10 +872,16 @@ function WaterfallAddGeneral() {
         }
         if (isEditMode) {
           await updateAdPricing(Number(urlId), payload)
+          message.success(t('recommend.pricingUpdated'))
         } else {
-          await createAdPricing(payload)
+          const created = await createAdPricing(payload)
+          // 同算法同频道已有一条启用中的定价时，后端会把新增的存为停用（多版本规则），必须明确告知
+          if (created?.status === 2) {
+            message.warning(PENDING_PRICING_HINT)
+          } else {
+            message.success(t('recommend.pricingSaved'))
+          }
         }
-        message.success(isEditMode ? t('recommend.pricingUpdated') : t('recommend.pricingSaved'))
         handleBack()
         return
       }
@@ -885,14 +891,6 @@ function WaterfallAddGeneral() {
         if (!algoId) {
           message.error(t('recommend.selectAlgo'))
           return
-        }
-        // 校驗：一個算法只能配置一個定價（新增時檢查）
-        if (!isEditMode) {
-          const existing = await fetchAdRevivePricingList({ algoId, page: 1, size: 1 })
-          if (existing.total > 0) {
-            message.error('該算法已配置定價，一個算法只能配置一個定價')
-            return
-          }
         }
         const payload: AdPricingReviveRequest = {
           algoId,
@@ -919,10 +917,15 @@ function WaterfallAddGeneral() {
         }
         if (isEditMode) {
           await updateAdRevivePricing(Number(urlId), payload)
+          message.success(t('recommend.pricingUpdated'))
         } else {
-          await createAdRevivePricing(payload)
+          const created = await createAdRevivePricing(payload)
+          if (created?.status === 2) {
+            message.warning(PENDING_PRICING_HINT)
+          } else {
+            message.success(t('recommend.pricingSaved'))
+          }
         }
-        message.success(isEditMode ? t('recommend.pricingUpdated') : t('recommend.pricingSaved'))
         navigate(`/promotion-waterfall?type=${AlgorithmType.HOT_REVIVE_AD}`)
         return
       }

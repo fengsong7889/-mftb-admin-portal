@@ -128,12 +128,6 @@ public class AdPricingReviveServiceImpl extends
     protected void preCreate(AdPricingReviveRequest request) {
         // 新建 = 新选算法：候选必须启用中且未删除；与"定价能不能卖"无关
         requireNewBinding(request.getAlgoId());
-        requireChannelUnique(request.getAlgoId(), request.getChannel(), null);
-    }
-
-    @Override
-    protected void preUpdate(Long id, AdPricingReviveRequest request) {
-        requireChannelUnique(request.getAlgoId(), request.getChannel(), id);
     }
 
     /** 开关切回启用才校算法状态：不允许把已停用的定价恢复成一个算法侧已下线的配置 */
@@ -148,21 +142,19 @@ public class AdPricingReviveServiceImpl extends
                 entity.getBrand());
     }
 
-    /** 同一算法同一業務頻道只允許一條定價配置（與投流廣告同口径） */
-    private void requireChannelUnique(Long algoId, Integer channel, Long excludeId) {
-        if (algoId == null || channel == null) {
-            return;
+    /**
+     * 同一「算法 + 频道」下的其他启用中定价（2026-12-13 改为可多条、单活跃）。
+     */
+    @Override
+    protected List<AdPricingRevive> findActiveSiblings(AdPricingRevive entity) {
+        if (entity.getAlgoId() == null || entity.getChannel() == null) {
+            return List.of();
         }
-        LambdaQueryWrapper<AdPricingRevive> wrapper = new LambdaQueryWrapper<AdPricingRevive>()
-                .eq(AdPricingRevive::getAlgoId, algoId)
-                .eq(AdPricingRevive::getChannel, channel);
-        if (excludeId != null) {
-            wrapper.ne(AdPricingRevive::getId, excludeId);
-        }
-        Long duplicated = pricingMapper.selectCount(wrapper);
-        if (duplicated != null && duplicated > 0) {
-            throw new BusinessException("該算法在此業務頻道已存在定價配置，請直接編輯");
-        }
+        return pricingMapper.selectList(new LambdaQueryWrapper<AdPricingRevive>()
+                .eq(AdPricingRevive::getAlgoId, entity.getAlgoId())
+                .eq(AdPricingRevive::getChannel, entity.getChannel())
+                .eq(AdPricingRevive::getStatus, 1)
+                .ne(entity.getId() != null, AdPricingRevive::getId, entity.getId()));
     }
 
     /* ==================== 抽象方法实现 ==================== */

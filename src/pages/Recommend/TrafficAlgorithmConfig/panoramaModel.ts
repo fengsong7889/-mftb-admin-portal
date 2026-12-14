@@ -9,7 +9,7 @@ import i18n from '@/i18n'
 import { TRAFFIC_FIELDS, type TrafficAlgorithmValues, type TrafficFieldName } from './config'
 
 /** 只组织规则视图，不计算候选、不模拟线上执行。依据：sections.tsx / trialCalcMath.ts。
- * 公式、符号表与标准算例统一由 trafficFormulaSpec.ts 提供，本文件不再保存公式文本，避免与文档漂移。
+ * 公式、符号表与算例统一由 trafficFormulaSpec.ts 提供，本文件不再保存公式文本，避免与口径真源漂移。
  * 标签来源、行为反馈与标签更新三层依据全局「标签计分策略」页面已保存的口径，不在算法内新增计分规则。
  * 文案统一走 i18n（recommend.trafficPanorama 命名空间）；key 一律写字面量，动态拼接的 key 不在
  * check:i18n 的引用解析射程内，会变成无人看守的缺口。 */

@@ -119,7 +119,7 @@ export default function HotSearchConfig() {
         if (!res) return
         const records = res.records.filter(a => a.updatedBy !== '系統')
         setAlgorithmOptions(
-          records.map(a => ({ label: a.algoName, value: String(a.id) }))
+          records.map(a => ({ label: `${a.algoCode} - ${a.algoName}`, value: String(a.id) }))
         )
       }).catch(() => {})
   }, [searchBrand])

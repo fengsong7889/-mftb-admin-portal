@@ -35,14 +35,15 @@ public final class RoleScopes {
     public static final Set<Integer> ALL_SCOPES = Set.of(PLATFORM, MERCHANT_GROUP);
 
     /**
-     * 商家侧入口（集團權限）可授菜单所属的系统白名单。
-     * <p>为什么不只是 {@code merchant}：商家中台里的集团角色与门店账号，最终用途是控制商家
-     * 能否登录**店鋪經營系統**并看到对应功能菜单；把可授面限在商家中台，会让授权面与
-     * 实际使用面不相交（商家登录后在 seller 下一无所有）。
-     * <p>为什么仍是白名单而不是「除平台系统外全部」：ads/search/finance/iam 等系统含平台侧
-     * 运营与治理面，反向匹配一旦漏配就是提权面；新增商家可用系统必须显式登记在此。
+     * 商家侧入口（商家权限配置）可授菜单所属的系统白名单。
+     * <p>2026-12-13 批次6 第二步定版：可授面为**外賣到家 / 團購到店 / 超市百貨 / 店鋪經營**四个系统，
+     * 商家中台（merchant）移出——它是平台维护商家档案的主数据治理面（集团/门店/合同/品牌），
+     * 授给商家员工等于把平台侧治理权发出去。
+     * <p>为什么仍必须是显式白名单而不是「除平台系统外全部」：ads/search/finance/iam 等含平台运营与
+     * 治理面，反向匹配一旦漏配就是提权面；新增商家可用系统必须显式登记在此。
      */
-    public static final Set<String> MERCHANT_GRANTABLE_SYSTEMS = Set.of("merchant", "seller");
+    public static final Set<String> MERCHANT_GRANTABLE_SYSTEMS =
+            Set.of("delivery", "groupbuy", "supermarket", "seller");
 
     /** 缺省档位（未显式配置时按平台角色） */
     public static int orDefault(Integer scope) {

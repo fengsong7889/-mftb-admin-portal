@@ -10,6 +10,7 @@ import {
   SafetyCertificateOutlined,
   OrderedListOutlined,
   ThunderboltOutlined,
+  ClockCircleOutlined,
 } from '@ant-design/icons'
 import type { ReactNode } from 'react'
 
@@ -136,6 +137,21 @@ function paymentModeRules(subGroup: string): RuleItem[] {
     },
   ]
 }
+
+/**
+ * 餐段時段時間窗（全系統公共配置，不屬於廣告域）。
+ * <p>
+ * 廣告購買與推廣狀態判定、商家主營時段等所有涉及時段的地方都讀這裡；
+ * 改這裡等於改全系統時段口徑，後端訂單狀態判定需同步（第二階段）。
+ * 值格式 HH:mm-HH:mm，跨零點寫成 21:00-05:00。
+ */
+const MEAL_SLOT_RULES: RuleItem[] = [
+  { key: 'meal_slot_breakfast_range', label: '早餐時段', description: '全系統時段顯示與推廣狀態判定都取此值；格式 HH:mm-HH:mm', type: 'text', value: '06:00-10:00', defaultValue: '06:00-10:00' },
+  { key: 'meal_slot_lunch_range', label: '午餐時段', description: '全系統時段顯示與推廣狀態判定都取此值；格式 HH:mm-HH:mm', type: 'text', value: '10:00-13:00', defaultValue: '10:00-13:00' },
+  { key: 'meal_slot_afternoon_range', label: '下午茶時段', description: '全系統時段顯示與推廣狀態判定都取此值；格式 HH:mm-HH:mm', type: 'text', value: '13:00-17:00', defaultValue: '13:00-17:00' },
+  { key: 'meal_slot_dinner_range', label: '晚餐時段', description: '全系統時段顯示與推廣狀態判定都取此值；格式 HH:mm-HH:mm', type: 'text', value: '17:00-21:00', defaultValue: '17:00-21:00' },
+  { key: 'meal_slot_supper_range', label: '宵夜時段', description: '全系統時段顯示與推廣狀態判定都取此值；格式 HH:mm-HH:mm（跨零點寫 21:00-05:00）', type: 'text', value: '21:00-24:00', defaultValue: '21:00-24:00' },
+]
 
 /** 廣告銷售規則（支付方式按廣告類型獨立配置） */
 const AD_SALES_RULES: RuleItem[] = [
@@ -373,6 +389,14 @@ export const DEFAULT_RULE_GROUPS: RuleGroup[] = [
     rules: ALGORITHM_CONFIG_RULES,
   },
   {
+    key: 'meal_slot',
+    title: '時段配置',
+    icon: <ClockCircleOutlined />,
+    color: '#13C2C2',
+    description: '全系統餐段時段的公共配置：廣告購買與推廣狀態判定、商家主營時段等所有涉及時段的地方都讀這裡',
+    rules: MEAL_SLOT_RULES,
+  },
+  {
     key: 'id_generation',
     title: '編號生成規則',
     icon: <OrderedListOutlined />,
@@ -503,6 +527,7 @@ export const RULE_MENU_TO_GROUP: Record<string, string> = {
   'rule-security': 'system_security',
   'rule-algorithm': 'algorithm_config',
   'rule-seq': 'id_generation',
+  'rule-meal-slot': 'meal_slot',
 }
 
 /** 規則中心子菜單（總覽頁按此順序展示，並據用戶權限過濾） */
@@ -512,6 +537,7 @@ export const RULE_CENTER_MENU_KEYS: string[] = [
   'rule-security',
   'rule-algorithm',
   'rule-seq',
+  'rule-meal-slot',
 ]
 
 /** 按子菜單 menuKey 取得對應的默認版塊定義（含默認值，未合併運行時值） */

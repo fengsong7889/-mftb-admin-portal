@@ -13,7 +13,7 @@ import { TRAFFIC_DEFAULTS, trafficFieldLabel, type TrafficAlgorithmValues } from
 import { buildPanoramaLayers, buildPanoramaModules, layerNumber, panoramaValue, type PanoramaLayer, type PanoramaModule, type PanoramaModuleId } from './panoramaModel'
 import { buildPanoramaLessons, type PanoramaLesson } from './panoramaLessons'
 import { DocFormulaBlock } from './TrafficMath'
-import { DOC_SOURCE } from './trafficFormulaSpec'
+import { RULES_REVISION } from './trafficFormulaSpec'
 import './TrafficPanorama.css'
 
 interface Props {
@@ -43,10 +43,10 @@ function RuleCard({ module, onDetails }: { module: PanoramaModule; onDetails: ()
   )
 }
 
-/** 文档公式直接复用共享公式块；文档没有对应公式的业务说明显式标为「扩展说明」，标签计分策略的口径标为「既有规则」，两者都不冒充文档公式。 */
+/** 口径公式直接复用共享公式块；本口径未单列公式的业务说明显式标为「扩展说明」，标签计分策略的口径标为「既有规则」，两者都不冒充算法公式。 */
 function LessonBlock({ lesson }: { lesson: PanoramaLesson }) {
   const { t } = useTranslation()
-  if (lesson.origin === 'doc') return <DocFormulaBlock specId={lesson.specId} />
+  if (lesson.origin === 'spec') return <DocFormulaBlock specId={lesson.specId} />
   const isPolicy = lesson.origin === 'tagPolicy'
   return (
     <section className={`traffic-formula__lesson ${isPolicy ? 'traffic-formula__lesson--policy' : 'traffic-formula__lesson--exploration'}`}>
@@ -71,11 +71,11 @@ function FormulaDetails({ module, lessons, values, sourceLabel }: {
   const { t } = useTranslation()
   return (
     <div className="traffic-formula">
-      <div className="traffic-formula__notice" role="note"><InfoCircleOutlined aria-hidden /><span>{t('recommend.trafficPanorama.ui.formulaNoticeLead', { title: DOC_SOURCE.title, version: DOC_SOURCE.version, status: DOC_SOURCE.status })}<strong>{t('recommend.trafficPanorama.ui.formulaNoticeStrong')}</strong>{t('recommend.trafficPanorama.ui.formulaNoticeTail')}</span></div>
+      <div className="traffic-formula__notice" role="note"><InfoCircleOutlined aria-hidden /><span>{t('recommend.trafficPanorama.ui.formulaNoticeLead', { revision: `${RULES_REVISION.version} · ${RULES_REVISION.updated}` })}<strong>{t('recommend.trafficPanorama.ui.formulaNoticeStrong')}</strong>{t('recommend.trafficPanorama.ui.formulaNoticeTail')}</span></div>
       {values.matchingIncludeSubthresholdTags === true && <div className="traffic-formula__notice" role="note">
         <InfoCircleOutlined /><span>{t('recommend.trafficCfg.truncation.baselineNote')} {t('recommend.trafficCfg.truncation.boundaryBody')}</span>
       </div>}
-      {lessons.map(lesson => <LessonBlock key={lesson.origin === 'doc' ? lesson.specId : lesson.title} lesson={lesson} />)}
+      {lessons.map(lesson => <LessonBlock key={lesson.origin === 'spec' ? lesson.specId : lesson.title} lesson={lesson} />)}
       {module.matrix && <section className="traffic-formula__matrix">
         <h3>{module.matrix.caption}</h3>
         <table>

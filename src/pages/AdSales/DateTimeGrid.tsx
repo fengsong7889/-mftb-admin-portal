@@ -23,6 +23,7 @@ import { AdBusinessType, StarTarget } from '@mftb/contracts/starAlgorithm'
 import GradientDiscountBanner from './GradientDiscountBanner'
 import NoRefundBadge from './NoRefundBadge'
 import { getSystemRuleValue } from '@/hooks/useSystemRules'
+import { MEAL_SLOT_KEYS, MEAL_SLOT_CELL_INDEXES, getMealSlotWindow } from '../_shared/ad-promotion/mealSlotWindows'
 import {
   fetchAdAlgorithms,
   fetchAdInventory,
@@ -158,14 +159,17 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
   // 从规则配置动态读取锁定时长
   const LOCK_DURATION_SECONDS = getSystemRuleValue<number>('ad_click_cart_lock_seconds') || DEFAULT_LOCK_SECONDS
   const LOCK_DURATION_MS = LOCK_DURATION_SECONDS * 1000
-  // 时段定义（含翻译）
-  const MEAL_TIME_SLOTS = useMemo(() => [
-    { key: 'breakfast', label: t('breakfast'), timeRange: '06:00-10:00', startHour: 6, slots: [14, 15, 16, 17, 18, 19] },
-    { key: 'lunch', label: t('lunch'), timeRange: '10:00-13:00', startHour: 10, slots: [22, 23, 24, 25, 26, 27] },
-    { key: 'afternoon', label: t('afternoon'), timeRange: '13:00-17:00', startHour: 13, slots: [28, 29, 30, 31, 32, 33] },
-    { key: 'dinner', label: t('dinner'), timeRange: '17:00-20:00', startHour: 17, slots: [34, 35, 36, 37, 38, 39, 40, 41] },
-    { key: 'supper', label: t('supper'), timeRange: '21:00-05:00', startHour: 21, slots: [42, 43, 44, 45, 46, 47, 0, 1, 2, 3] },
-  ], [t])
+  // 时段定义（含翻译）：时间窗取规则中心统一口径；格子索引是后端库存匹配键，不由时间窗推导
+  const MEAL_TIME_SLOTS = useMemo(() => MEAL_SLOT_KEYS.map(key => {
+    const w = getMealSlotWindow(key)
+    return {
+      key,
+      label: t(key),
+      timeRange: `${w.startLabel}-${w.endLabel}`,
+      startHour: Math.floor(w.startMin / 60),
+      slots: MEAL_SLOT_CELL_INDEXES[key],
+    }
+  }), [t])
 
   // 星期标签（含翻译）
   const WEEKDAY_LABELS = readWeekdayFull(t)

@@ -31,6 +31,7 @@ import com.mftb.admin.mapper.AdPricingSignboardMapper;
 import com.mftb.admin.mapper.AdPricingTrafficMapper;
 import com.mftb.admin.mapper.BizStoreMapper;
 import com.mftb.admin.mapper.FinDetailMapper;
+import com.mftb.admin.service.SysConfigService;
 import com.mftb.admin.service.impl.AdOrderServiceImpl;
 import com.mftb.admin.service.impl.AdPricingHotServiceImpl;
 import com.mftb.admin.service.impl.AdPricingSignboardServiceImpl;
@@ -92,7 +93,8 @@ class AdOrderPricingIdSemanticsTest {
             algorithmMapper, hotPricingMapper, mock(AdPricingHotSkinMapper.class),
             signboardPricingMapper, trafficPricingMapper, mock(FinDetailMapper.class),
             accountService, finWriteChainService, mock(BizSeqService.class), mock(OperatorResolver.class),
-            mock(DataScopeService.class), mock(BizStoreMapper.class), mock(GroupbuyCatalogService.class));
+            mock(DataScopeService.class), mock(BizStoreMapper.class), mock(GroupbuyCatalogService.class),
+            mock(SysConfigService.class));
 
     @Test
     @DisplayName("人气商家按成交快照扣费梯度退款，不再按 algo_id 回查定价配置")

@@ -117,27 +117,24 @@ public class AdPricingHotServiceImpl extends
                 .toList();
     }
 
-    /** 同一算法同一業務頻道只允許一條定價配置（與投流廣告同口径） */
-    private void requireChannelUnique(Long algoId, Integer channel, Long excludeId) {
-        if (algoId == null || channel == null) {
-            return;
+    /**
+     * 同一「算法 + 频道」下的其他启用中定价（2026-12-13 改为可多条、单活跃）。
+     */
+    @Override
+    protected List<AdPricingHot> findActiveSiblings(AdPricingHot entity) {
+        if (entity.getAlgoId() == null || entity.getChannel() == null) {
+            return List.of();
         }
-        LambdaQueryWrapper<AdPricingHot> wrapper = new LambdaQueryWrapper<AdPricingHot>()
-                .eq(AdPricingHot::getAlgoId, algoId)
-                .eq(AdPricingHot::getChannel, channel);
-        if (excludeId != null) {
-            wrapper.ne(AdPricingHot::getId, excludeId);
-        }
-        Long duplicated = pricingMapper.selectCount(wrapper);
-        if (duplicated != null && duplicated > 0) {
-            throw new BusinessException("該算法在此業務頻道已存在定價配置，請直接編輯");
-        }
+        return pricingMapper.selectList(new LambdaQueryWrapper<AdPricingHot>()
+                .eq(AdPricingHot::getAlgoId, entity.getAlgoId())
+                .eq(AdPricingHot::getChannel, entity.getChannel())
+                .eq(AdPricingHot::getStatus, 1)
+                .ne(entity.getId() != null, AdPricingHot::getId, entity.getId()));
     }
 
     @Override
     protected void preCreate(AdPricingHotRequest request) {
         validateRequest(request);
-        requireChannelUnique(request.getAlgoId(), request.getChannel(), null);
     }
 
     @Override
@@ -159,7 +156,6 @@ public class AdPricingHotServiceImpl extends
             }
         }
         validateRequest(request);
-        requireChannelUnique(request.getAlgoId(), request.getChannel(), id);
     }
 
     private void validateRequest(AdPricingHotRequest request) {

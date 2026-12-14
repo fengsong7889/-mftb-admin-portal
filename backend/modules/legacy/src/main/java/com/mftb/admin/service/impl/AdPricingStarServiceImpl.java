@@ -153,12 +153,6 @@ public class AdPricingStarServiceImpl extends
         // 新建就是"新选算法"：候选必须启用中且未删除，服务端拦住不能只靠下拉过滤；
         // 算法可用性与"定价能不能卖"无关，所以不参考定价自己的 status。
         requireNewBinding(request.getAlgoId(), request.getChannel());
-        requireChannelUnique(request.getAlgoId(), request.getChannel(), null);
-    }
-
-    @Override
-    protected void preUpdate(Long id, AdPricingStarRequest request) {
-        requireChannelUnique(request.getAlgoId(), request.getChannel(), id);
     }
 
     /**
@@ -176,21 +170,21 @@ public class AdPricingStarServiceImpl extends
                 entity.getBrand());
     }
 
-    /** 同一算法同一業務頻道只允許一條定價配置（與投流廣告同口径，避免購買页取价歧義） */
-    private void requireChannelUnique(Long algoId, Integer channel, Long excludeId) {
-        if (algoId == null || channel == null) {
-            return;
+    /**
+     * 同一「算法 + 频道」下的其他启用中定价。
+     * 2026-12-13 起不再限制一个算法只能配一条定价，改为「可多条、单活跃」：
+     * 校验点从创建时硬拦改到启用时切换（见 AbstractAdPricingService.updateStatus）。
+     */
+    @Override
+    protected List<AdPricingStar> findActiveSiblings(AdPricingStar entity) {
+        if (entity.getAlgoId() == null || entity.getChannel() == null) {
+            return List.of();
         }
-        LambdaQueryWrapper<AdPricingStar> wrapper = new LambdaQueryWrapper<AdPricingStar>()
-                .eq(AdPricingStar::getAlgoId, algoId)
-                .eq(AdPricingStar::getChannel, channel);
-        if (excludeId != null) {
-            wrapper.ne(AdPricingStar::getId, excludeId);
-        }
-        Long duplicated = pricingMapper.selectCount(wrapper);
-        if (duplicated != null && duplicated > 0) {
-            throw new BusinessException("該算法在此業務頻道已存在定價配置，請直接編輯");
-        }
+        return pricingMapper.selectList(new LambdaQueryWrapper<AdPricingStar>()
+                .eq(AdPricingStar::getAlgoId, entity.getAlgoId())
+                .eq(AdPricingStar::getChannel, entity.getChannel())
+                .eq(AdPricingStar::getStatus, 1)
+                .ne(entity.getId() != null, AdPricingStar::getId, entity.getId()));
     }
 
     /* ==================== 抽象方法实现 ==================== */

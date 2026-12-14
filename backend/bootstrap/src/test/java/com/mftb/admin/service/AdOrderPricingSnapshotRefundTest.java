@@ -26,6 +26,7 @@ import com.mftb.admin.mapper.AdPricingSignboardMapper;
 import com.mftb.admin.mapper.AdPricingTrafficMapper;
 import com.mftb.admin.mapper.BizStoreMapper;
 import com.mftb.admin.mapper.FinDetailMapper;
+import com.mftb.admin.service.SysConfigService;
 import com.mftb.admin.service.impl.AdOrderServiceImpl;
 import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.util.BizSeqService;
@@ -79,6 +80,8 @@ class AdOrderPricingSnapshotRefundTest {
     private final FinAccountService accountService = mock(FinAccountService.class);
     private final FinWriteChainService finWriteChainService = mock(FinWriteChainService.class);
     private final OperatorResolver operatorResolver = mock(OperatorResolver.class);
+    /** 餐段時間窗配置源：未 stub 时返回 null，MealSlotWindow 按内置默認值處理 */
+    private final SysConfigService sysConfigService = mock(SysConfigService.class);
 
     private final AdOrderServiceImpl service = new AdOrderServiceImpl(
             orderMapper, itemMapper, cellQuotaService,
@@ -88,7 +91,8 @@ class AdOrderPricingSnapshotRefundTest {
             mock(AdAlgorithmMapper.class), hotPricingMapper, mock(AdPricingHotSkinMapper.class),
             signboardPricingMapper, trafficPricingMapper, mock(FinDetailMapper.class),
             accountService, finWriteChainService, mock(BizSeqService.class), operatorResolver,
-            mock(DataScopeService.class), mock(BizStoreMapper.class), mock(GroupbuyCatalogService.class));
+            mock(DataScopeService.class), mock(BizStoreMapper.class), mock(GroupbuyCatalogService.class),
+            sysConfigService);
 
     /** 构造一笔星星门店订单：明细实付 100，投放日在 2 天后 */
     private AdOrder starOrder(String cancelFeeTiers, Integer refundEnabled, Integer snapshotSource) {

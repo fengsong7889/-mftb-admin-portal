@@ -6,11 +6,21 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 
-/** 投流广告公式、符号表与标准算例的单一展示源。
- * 真源：正式环境《投流广告产品需求文档（PRD）》V1.0.0（草稿）SECTION 08–13。
+/** 投流广告公式、符号表与算例的单一展示源，也是这些口径的唯一权威来源。
  * 这里只提供展示数据，不参与任何计算：界面试算仍由 trialCalcMath.ts 负责。
- * 文档自身尚未闭合的口径统一登记在 pending，由界面原样透出，不在此处替文档下结论。 */
+ * 口径修订版本见 RULES_REVISION；仅在公式、符号、条件或算例的口径内容变更时递增。
+ * 尚未闭合的口径登记在 pending，尚未实现的规则登记在 planned，由界面原样透出，不在此处替其下结论。
+ * DOC_SOURCE 与各条的 section 只记录编写时参考过的需求文档快照，仅供溯源：界面不展示，
+ * 文档后续变更也不回流到本文件；需要同步文档时走人工审阅后的单向导出。 */
 
+/** 口径修订版本：界面出处标识的唯一来源。
+ * 仅在口径内容（公式／符号／条件／算例）变更时递增并同步 updated；纯文案、标识或排版调整不递增。 */
+export const RULES_REVISION = {
+  version: 'R4',
+  updated: '2026-12-13',
+} as const
+
+/** 编写时参考过的需求文档快照，仅供溯源：界面不展示、不参与任何判定，文档后续变更不回流。 */
 export const DOC_SOURCE = {
   title: '投流广告产品需求文档（PRD）',
   version: 'V1.0.0',
@@ -32,17 +42,20 @@ export type FormulaId =
 
 export interface FormulaSpec {
   id: FormulaId
-  /** 文档章节编号，用于在界面上标明出处。 */
+  /** 编写时参考的需求文档章节，仅供溯源；界面不展示，文档后续变更不回流。 */
   section: string
   title: string
-  /** 文档原始 LaTeX，渲染层统一交给 KaTeX，不再转成 Unicode 文本。 */
+  /** 公式 LaTeX 源码，渲染层统一交给 KaTeX，不再转成 Unicode 文本。 */
   latex: string
   symbols: FormulaSymbol[]
   conditions: string[]
   example?: FormulaExample
-  /** 文档待修订或与现有实现不一致之处；界面只展示，不据此改计算。 */
+  /** 与门槛无关的固定教学向量算例：商家×商家、用户×用户等两侧同口径场景使用。
+   * 与 example 的区别是 example 按本条公式的默认两侧门槛（商家／用户）给出，pairExample 不绑定门槛。 */
+  pairExample?: FormulaExample
+  /** 尚未闭合的口径（待确认）；界面只展示，不据此改计算。 */
   pending?: string[]
-  /** 文档已标注「规划中」、当前实现尚未覆盖的规则；界面只展示，不据此改计算。 */
+  /** 规划中、当前实现尚未覆盖的规则；界面只展示，不据此改计算。 */
   planned?: string[]
 }
 
@@ -106,6 +119,8 @@ export const FORMULA_SPECS: Record<FormulaId, FormulaSpec> = {
     conditions: [
       '维度取两侧达标集合的并集 A ∪ B，已被门槛过滤的标签不进入维度；单侧不存在或不达标的维度补 0。',
       '分母保留单侧标签，不能只保留共同标签计算模长。',
+      '以完整向量的 L2 模长归一，等价于先将两侧各自除以其模长再做点积；比较的是分布方向。',
+      '整侧同比放大不改变余弦结果。',
     ],
     example: {
       input: '沿用达标集合示例，按并集 A ∪ B = {汉堡, 炸鸡, 甜品}（n = 3）构造向量：a = (120, 80, 0)，b = (40, 15, 25)。',
@@ -116,6 +131,16 @@ export const FORMULA_SPECS: Record<FormulaId, FormulaSpec> = {
         'sim_cos = 6000 ÷ 7138.63 ≈ 0.8405。',
       ],
       result: 'sim_cos ≈ 0.8405，即 84.05%。',
+    },
+    pairExample: {
+      input: '固定教学向量（与门槛无关，两侧同口径场景通用）：a = (60, 80, 0)，b = (60, 80, 100)，n = 3（汉堡 60/60、炸鸡 80/80、甜品 0/100）。',
+      steps: [
+        '点积 = 60×60 + 80×80 + 0×100 = 10,000。',
+        '左侧平方和 = 60² + 80² = 10,000；右侧平方和 = 60² + 80² + 100² = 20,000。',
+        '分母 = √10,000 × √20,000 = 10,000√2。',
+        'sim_cos = 10,000 ÷ 10,000√2 = 1/√2 ≈ 0.7071。',
+      ],
+      result: 'sim_cos ≈ 0.7071，即 70.71%。',
     },
   },
   jaccard: {
@@ -129,6 +154,7 @@ export const FORMULA_SPECS: Record<FormulaId, FormulaSpec> = {
     ],
     conditions: [
       '按有效分加权的重叠比例，不是只按标签个数计算的集合 Jaccard，也不是覆盖率。',
+      '直接使用有效分的最小值之和除以最大值之和，不先将两侧分数各自归一为总和 1；对绝对量级敏感。',
       '与余弦的得分分布不同，门槛不能直接互换。',
     ],
     example: {
@@ -139,6 +165,15 @@ export const FORMULA_SPECS: Record<FormulaId, FormulaSpec> = {
         'sim_wJ = 55 ÷ 225 ≈ 0.2444。',
       ],
       result: 'sim_wJ ≈ 0.2444，即 24.44%；同一组数据的 sim_cos 为 84.05%。',
+    },
+    pairExample: {
+      input: '沿用同一组固定教学向量（与门槛无关）：a = (60, 80, 0)，b = (60, 80, 100)，n = 3。',
+      steps: [
+        'Σ min(a_i, b_i) = 60 + 80 + 0 = 140。',
+        'Σ max(a_i, b_i) = 60 + 80 + 100 = 240。',
+        'sim_wJ = 140 ÷ 240 = 7/12 ≈ 0.5833。',
+      ],
+      result: 'sim_wJ ≈ 0.5833，即 58.33%；同一组输入的 sim_cos 为 70.71%。',
     },
   },
   thresholdFilter: {
@@ -406,11 +441,11 @@ export const FORMULA_SPECS: Record<FormulaId, FormulaSpec> = {
       'm 只计参与平均的维度；仅勾选质量维度时 m = 0，不产生综合分，分层后层内保持候选顺序。',
     ],
     example: {
-      input: '勾选 距离 + 剩余流量包（m = 2），剩余多优先，d_max = 5 公里，本轮合格候选 R_max = 1000。甲：d = 1.0 公里、R = 600；乙：d = 3.0 公里、R = 900。',
+      input: '勾选 距离 + 剩余流量包（m = 2），剩余多优先，d_max = 5 公里，本轮合格候选 R_max = 900（甲、乙中的最大剩余次数）。甲：d = 1.0 公里、R = 600；乙：d = 3.0 公里、R = 900。',
       steps: [
-        '甲：ĉ_distance = 1 − min(1, 1.0 ÷ 5) = 0.8000；ĉ_traffic = 600 ÷ 1000 = 0.6000；S = 0.7000。',
-        '乙：ĉ_distance = 1 − min(1, 3.0 ÷ 5) = 0.4000；ĉ_traffic = 900 ÷ 1000 = 0.9000；S = 0.6500。',
-        '0.7000 > 0.6500，甲先；若同时勾选质量维度且甲 q = 4.6 ≥ 3.5、乙 q = 3.0 < 3.5，分组优先于综合分，甲仍然先。',
+        '甲：ĉ_distance = 1 − min(1, 1.0 ÷ 5) = 0.8000；ĉ_traffic = 600 ÷ 900 ≈ 0.6667；S = (0.8000 + 0.6667) ÷ 2 ≈ 0.7333。',
+        '乙：ĉ_distance = 1 − min(1, 3.0 ÷ 5) = 0.4000；ĉ_traffic = 900 ÷ 900 = 1.0000；S = (0.4000 + 1.0000) ÷ 2 = 0.7000。',
+        '0.7333 > 0.7000，甲先；若同时勾选质量维度且甲 q = 4.6 ≥ 3.5、乙 q = 3.0 < 3.5，分组优先于综合分，甲仍然先。',
       ],
       result: '甲排在乙之前。',
     },
@@ -512,6 +547,7 @@ export const FORMULA_SPECS: Record<FormulaId, FormulaSpec> = {
       result: '协同 1 家 + 直接匹配 4 家，填满 5 个坑位。',
     },
   },
+  /** 配置入口已上移瀑布流侧，投流新增/编辑页不挂载；本条公式不在投流全景展示，仅供对照。 */
   clickLimit: {
     id: 'clickLimit', section: 'SECTION 13', title: '点击后回插数量',
     latex: 'L = \\min\\left(2,\\ N_{\\text{req}},\\ N_{\\text{slot}}\\right)',
@@ -533,7 +569,6 @@ export const FORMULA_SPECS: Record<FormulaId, FormulaSpec> = {
       ],
       result: '回插 X 与 Z，填满 2 个坑位。',
     },
-    pending: ['归属：配置入口已上移瀑布流侧，投流新增/编辑页不挂载；本条公式不在投流全景展示，仅供对照。'],
     planned: ['同类目来源按所选层级（一级/二级）判定；当前实现按锚点类目精确匹配。'],
   },
 }

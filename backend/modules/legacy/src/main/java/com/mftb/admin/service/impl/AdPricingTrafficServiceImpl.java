@@ -135,13 +135,23 @@ public class AdPricingTrafficServiceImpl extends
     @Override
     protected void preCreate(AdPricingTrafficRequest request) {
         validateBizChannel(request.getBizChannel());
-        // 同一算法同一业务频道仅允许一条配置（前端按频道分开配置）
-        Long exists = pricingMapper.selectCount(new LambdaQueryWrapper<AdPricingTraffic>()
-                .eq(AdPricingTraffic::getAlgoId, request.getAlgoId())
-                .eq(AdPricingTraffic::getBizChannel, request.getBizChannel()));
-        if (exists != null && exists > 0) {
-            throw new BusinessException("該算法在此業務頻道已存在定價配置，請直接編輯");
+        // 2026-12-13 起不再限制一个算法在同一频道只能配一条定价，改为启用时保证单活跃
+    }
+
+    /**
+     * 同一「算法 + 业务频道」下的其他启用中定价（投流用 bizChannel 而非 channel）。
+     * 2026-12-13 改为可多条、单活跃。
+     */
+    @Override
+    protected List<AdPricingTraffic> findActiveSiblings(AdPricingTraffic entity) {
+        if (entity.getAlgoId() == null || entity.getBizChannel() == null) {
+            return List.of();
         }
+        return pricingMapper.selectList(new LambdaQueryWrapper<AdPricingTraffic>()
+                .eq(AdPricingTraffic::getAlgoId, entity.getAlgoId())
+                .eq(AdPricingTraffic::getBizChannel, entity.getBizChannel())
+                .eq(AdPricingTraffic::getStatus, 1)
+                .ne(entity.getId() != null, AdPricingTraffic::getId, entity.getId()));
     }
 
     @Override

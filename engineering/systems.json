@@ -104,17 +104,18 @@
     }
    },
    "backendPrefixes": {
-    "Ad": 166,
+    "Ad": 167,
     "Groupbuy": 48,
     "Organic": 13,
     "Gift": 7,
     "Activity": 5,
     "Flash": 4,
-    "Card": 4
+    "Card": 4,
+    "Meal": 1
    },
    "testCounts": {
     "frontend": 41,
-    "backend": 48
+    "backend": 45
    }
   },
   "ai": {
@@ -308,7 +309,7 @@
    },
    "testCounts": {
     "frontend": 0,
-    "backend": 3
+    "backend": 0
    }
   },
   "doc": {
@@ -523,7 +524,7 @@
    },
    "testCounts": {
     "frontend": 0,
-    "backend": 4
+    "backend": 1
    }
   },
   "hr": {
@@ -636,7 +637,7 @@
    },
    "testCounts": {
     "frontend": 11,
-    "backend": 46
+    "backend": 45
    }
   },
   "i18n": {
@@ -799,7 +800,7 @@
    },
    "testCounts": {
     "frontend": 0,
-    "backend": 11
+    "backend": 7
    }
   },
   "oa": {
@@ -910,10 +911,6 @@
      "evidence": "naming",
      "reason": "页面说明/帮助文案编辑器"
     },
-    "PageRule": {
-     "evidence": "naming",
-     "reason": "页面级规则说明（小蜜蜂就地查看当前界面规则）；跨系统公共能力，权限锚点为平台级 page-rule-note，不归属任何业务系统"
-    },
     "RuleConfig": {
      "evidence": "menu-route",
      "menuKeys": [
@@ -936,7 +933,6 @@
     "Sys": 43,
     "System": 20,
     "Notification": 9,
-    "Page": 8,
     "Translation": 7,
     "Word": 6,
     "Version": 5,
@@ -1187,7 +1183,7 @@
    },
    "testCounts": {
     "frontend": 0,
-    "backend": 1
+    "backend": 0
    }
   }
  },
@@ -1214,6 +1210,10 @@
     "reason": "未登记：新增页面目录必须先声明归属"
    },
    {
+    "dir": "PageRule",
+    "reason": "未登记：新增页面目录必须先声明归属"
+   },
+   {
     "dir": "SearchVerify",
     "reason": "未登记：新增页面目录必须先声明归属"
    },
@@ -1235,6 +1235,7 @@
    }
   ],
   "backendPrefixes": {
+   "Page": 8,
    "Login": 6,
    "Minutes": 6,
    "Auth": 3,

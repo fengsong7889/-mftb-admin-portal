@@ -105,18 +105,22 @@ class MerchantRoleServiceTest {
         service = new MerchantRoleServiceImpl(sysRoleMapper, sysRoleMenuMapper, sysUserMapper,
                 jdbcTemplate, operatorResolver, permissionService, permissionAuditService);
 
-        merchantMenus.put("store-info-list", 11L);
-        merchantMenus.put("contract-list", 12L);
-        merchantMenus.put("merchant-feedback-list", 13L);
+        // 可授面（批次6 第二步）：外賣到家 + 店鋪經營
+        merchantMenus.put("delivery-store-list", 11L);
+        merchantMenus.put("delivery-order-list", 12L);
+        merchantMenus.put("delivery-product-list", 13L);
+        menuActions.put("delivery-store-list", "[\"view\",\"export\"]");
+        menuActions.put("delivery-order-list", "[\"view\",\"export\"]");
+        menuActions.put("delivery-product-list", "[\"view\",\"create\",\"edit\",\"shelf\",\"delete\"]");
+        // 商家中台已移出可授面：故意喂进来，证明 Java 侧第二道校验会拒（而不是只靠 SQL 过滤）
+        merchantMenus.put("store-info-list", 31L);
         menuActions.put("store-info-list", "[\"view\",\"edit\",\"export\"]");
-        menuActions.put("contract-list", "[\"view\",\"create\",\"export\",\"terminate\"]");
-        menuActions.put("merchant-feedback-list", "[\"view\",\"handle\"]");
         // 批次6：店鋪經營系统进入可授白名单，四个页面菜单有真实动作集（与迁移回填一致）
         merchantMenus.put("promotion-sales-config", 21L);
         merchantMenus.put("promotion-report-overview", 22L);
         menuActions.put("promotion-sales-config", "[\"view\",\"create\",\"edit\",\"delete\",\"export\"]");
         menuActions.put("promotion-report-overview", "[\"view\",\"export\"]");
-        merchantMenus.forEach((key, id) -> menuSystems.put(key, id >= 21L ? "seller" : "merchant"));
+        merchantMenus.forEach((key, id) -> menuSystems.put(key, id >= 31L ? "merchant" : (id >= 21L ? "seller" : "delivery")));
         stubMerchantMenuQuery();
     }
 
@@ -155,6 +159,13 @@ class MerchantRoleServiceTest {
         return role;
     }
 
+    private static MerchantRoleGrantDTO grant(String menuKey, List<String> actions) {
+        MerchantRoleGrantDTO item = new MerchantRoleGrantDTO();
+        item.setMenuKey(menuKey);
+        item.setActions(actions);
+        return item;
+    }
+
     private static MerchantRoleRequest request(String menuKey, List<String> actions) {
         MerchantRoleRequest request = new MerchantRoleRequest();
         request.setName("門店店长");
@@ -176,7 +187,7 @@ class MerchantRoleServiceTest {
         }).when(sysRoleMapper).insert(any(SysRole.class));
         when(sysRoleMapper.selectById(9L)).thenReturn(scopedRole(9L, "mg_role_1"));
 
-        service.create(request("store-info-list", List.of("view", "edit")));
+        service.create(request("delivery-store-list", List.of("view", "export")));
 
         ArgumentCaptor<SysRole> captor = ArgumentCaptor.forClass(SysRole.class);
         verify(sysRoleMapper).insert(captor.capture());
@@ -186,16 +197,16 @@ class MerchantRoleServiceTest {
         assertEquals(0, inserted.getSelfServiceRequestable());
         assertTrue(inserted.getCode().startsWith("mg_role_"));
         assertEquals("運營主管", inserted.getUpdatedBy());
-        verify(jdbcTemplate, atLeastOnce()).update(contains("INSERT IGNORE INTO sys_role_system"), any(), eq("merchant"));
+        verify(jdbcTemplate, atLeastOnce()).update(contains("INSERT IGNORE INTO sys_role_system"), any(), eq("delivery"));
         verify(permissionService).evictAll();
     }
 
     @Test
     @DisplayName("授权动作超出该菜单可授集合时拒绝，且不写任何授权行")
     void createRejectsActionOutsideMenuScope() {
-        // contract-list 没有 edit（源系统合同只有新增/导出/终止）
+        // delivery-order-list 只有 view/export
         BusinessException error = assertThrows(BusinessException.class,
-                () -> service.create(request("contract-list", List.of("view", "edit"))));
+                () -> service.create(request("delivery-order-list", List.of("view", "edit"))));
 
         assertEquals(422, error.getCode());
         verify(sysRoleMapper, never()).insert(any(SysRole.class));
@@ -232,7 +243,7 @@ class MerchantRoleServiceTest {
         verify(sysRoleMenuMapper).insert(any(SysRoleMenu.class));
         verify(jdbcTemplate, atLeastOnce()).update(contains("INSERT IGNORE INTO sys_role_system"), any(), eq("seller"));
         // 只授了 seller 菜单就不应顺手拿到 merchant 系统准入（否则「能进哪个系统」与「被授了什么」解耦）
-        verify(jdbcTemplate, never()).update(contains("INSERT IGNORE INTO sys_role_system"), any(), eq("merchant"));
+        verify(jdbcTemplate, never()).update(contains("INSERT IGNORE INTO sys_role_system"), any(), eq("delivery"));
     }
 
     @Test
@@ -246,16 +257,86 @@ class MerchantRoleServiceTest {
         verify(sysRoleMapper, never()).insert(any(SysRole.class));
     }
 
+    /**
+     * 批次6 第二步：商家中台移出可授面。
+     * <p>这条用例的价值在于：夹具**故意**把 merchant 菜单喂了进来（模拟 SQL 条件被改宽），
+     * 服务层仍必须拒——白名单不能只靠 SQL 的 system_code IN (...) 兜底。
+     */
+    @Test
+    @DisplayName("商家中台菜单即使被查询带出也必须拒（白名单的 Java 侧第二道校验）")
+    void createRejectsMerchantSystemMenuEvenIfQueryReturnsIt() {
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.create(request("store-info-list", List.of("view", "edit"))));
+
+        assertEquals(422, error.getCode());
+        assertTrue(error.getMessage().contains("store-info-list"), error.getMessage());
+        verify(sysRoleMapper, never()).insert(any(SysRole.class));
+        verify(sysRoleMenuMapper, never()).insert(any(SysRoleMenu.class));
+    }
+
+    /**
+     * S2 拆锚点后的两条新语义。
+     * <p>拆分的唯一目的就是让「改角色名字」与「改能看哪些菜单」是两个不同权限，
+     * 所以必须钉住：空授权不再报错（角色管理建角色时不该强制勾菜单），
+     * 而 saveGrants 会写授权、按实授系统补准入、记审计并清权限缓存。
+     */
+    @Test
+    @DisplayName("角色管理建角色可以不勾授权，不再报「默認授權不能為空」")
+    void createAllowsEmptyGrants() {
+        doAnswer(invocation -> {
+            SysRole role = invocation.getArgument(0);
+            role.setId(15L);
+            return 1;
+        }).when(sysRoleMapper).insert(any(SysRole.class));
+        when(sysRoleMapper.selectById(15L)).thenReturn(scopedRole(15L, "mg_role_3"));
+        MerchantRoleRequest request = new MerchantRoleRequest();
+        request.setName("暫未授權角色");
+        request.setGrants(List.of());
+
+        service.create(request);
+
+        verify(sysRoleMapper).insert(any(SysRole.class));
+        // 没勾授权就不该写任何授权行，也不该凭空补系统准入
+        verify(sysRoleMenuMapper, never()).insert(any(SysRoleMenu.class));
+        verify(jdbcTemplate, never()).update(contains("INSERT IGNORE INTO sys_role_system"), any(), any());
+    }
+
+    @Test
+    @DisplayName("授权中心保存授权：写菜单、按实授系统补准入、记审计并清权限缓存")
+    void saveGrantsWritesScopedGrantsAndAudits() {
+        when(sysRoleMapper.selectById(9L)).thenReturn(scopedRole(9L, "mg_role_1"));
+
+        service.saveGrants(9L, List.of(grant("delivery-order-list", List.of("view", "export"))));
+
+        verify(sysRoleMenuMapper).insert(any(SysRoleMenu.class));
+        verify(jdbcTemplate, atLeastOnce()).update(contains("INSERT IGNORE INTO sys_role_system"), any(), eq("delivery"));
+        verify(permissionAuditService).record(eq(PermissionAuditService.TARGET_ROLE), eq(9L), any(), eq("merchant"),
+                eq(PermissionAuditService.CHANGE_GRANT), any(), any());
+        verify(permissionService).evictAll();
+    }
+
+    @Test
+    @DisplayName("授权中心也碰不到平台角色：非集團側角色一律 404")
+    void saveGrantsRejectsPlatformRole() {
+        SysRole platformRole = scopedRole(3L, "ops_manager");
+        platformRole.setRoleScope(1);
+        when(sysRoleMapper.selectById(3L)).thenReturn(platformRole);
+
+        assertEquals(404, assertThrows(BusinessException.class,
+                () -> service.saveGrants(3L, List.of(grant("delivery-order-list", List.of("view"))))).getCode());
+        verify(sysRoleMenuMapper, never()).insert(any(SysRoleMenu.class));
+    }
+
     @Test
     @DisplayName("重复勾选同一菜单直接拒绝，避免后写覆盖前写")
     void createRejectsDuplicateMenuKey() {
         MerchantRoleRequest request = new MerchantRoleRequest();
         request.setName("重複角色");
         MerchantRoleGrantDTO first = new MerchantRoleGrantDTO();
-        first.setMenuKey("store-info-list");
+        first.setMenuKey("delivery-store-list");
         first.setActions(List.of("view"));
         MerchantRoleGrantDTO second = new MerchantRoleGrantDTO();
-        second.setMenuKey("store-info-list");
+        second.setMenuKey("delivery-store-list");
         second.setActions(List.of("edit"));
         request.setGrants(List.of(first, second));
 
@@ -281,7 +362,7 @@ class MerchantRoleServiceTest {
     void updateDeletesOnlyMerchantMenuRows() {
         when(sysRoleMapper.selectById(9L)).thenReturn(scopedRole(9L, "mg_role_1"));
 
-        service.update(9L, request("store-info-list", List.of("view")));
+        service.update(9L, request("delivery-store-list", List.of("view")));
 
         ArgumentCaptor<LambdaQueryWrapper<SysRoleMenu>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
         verify(sysRoleMenuMapper).delete(captor.capture());

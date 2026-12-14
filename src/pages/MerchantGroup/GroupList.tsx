@@ -1,6 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
-import { Button, Space, Form, DatePicker, Table, message, Modal, Dropdown } from 'antd'
-import { MoreOutlined } from '@ant-design/icons'
+import { Button, Space, Form, DatePicker, Table, message, Modal } from 'antd'
 import dayjs from 'dayjs'
 import type { TableColumnsType } from 'antd'
 import { handleTableChangeFactory, renderTimestamp, renderValOrDash, SearchFormActions, ListActionSection, createPagination, sumColumnWidths } from './components/shared'
@@ -112,11 +111,6 @@ export default function GroupList() {
       groupName: record.groupName,
     })
     navigate(`/store-list?${params.toString()}`)
-  }
-
-  /** 集团角色管理（源系统行操作「角色管理」，落到集團權限(運營主管)页） */
-  const handleRoleManage = () => {
-    navigate('/merchant-role-list')
   }
 
   /** 集团员工账号管理（第二阶段接入） */
@@ -252,22 +246,11 @@ export default function GroupList() {
           <Button type="link" size="small" onClick={() => handleViewStores(record)}>
             {t('viewStores')}
           </Button>
-          <Button type="link" size="small" onClick={handleRoleManage}>{t('roleManage')}</Button>
+          {/* 批次6 第二步：编辑/删除从「更多」里放出来（藏在下拉里时运营找不到入口），
+              角色管理整块移除——它已是权限管理系统下的独立菜单「商家角色管理」，不该再挂在集团行上。 */}
           <Button type="link" size="small" onClick={handleStaffManage}>{t('staffManage')}</Button>
-          <Dropdown
-            menu={{
-              items: [
-                { key: 'edit', label: t('common:edit') },
-                { key: 'delete', label: t('common:delete'), danger: true },
-              ],
-              onClick: ({ key }) => {
-                if (key === 'edit') handleEdit(record)
-                if (key === 'delete') handleDelete(record)
-              },
-            }}
-          >
-            <Button type="link" size="small" icon={<MoreOutlined />} />
-          </Dropdown>
+          <Button type="link" size="small" onClick={() => handleEdit(record)}>{t('common:edit')}</Button>
+          <Button type="link" size="small" danger onClick={() => handleDelete(record)}>{t('common:delete')}</Button>
         </Space>
       ),
     },

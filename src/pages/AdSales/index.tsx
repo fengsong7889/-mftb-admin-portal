@@ -18,7 +18,7 @@ import {
   generateMockInventory,
 } from './types'
 import { DELIVERY_CARD_TYPES, GROUP_BUY_CARD_TYPES } from '../_shared/ad-promotion/adPromotionConstants'
-import { DELIVERY_TAB_CHANNELS, GROUP_BUY_TAB_CHANNELS, DELIVERY_STAR_CHANNELS, buildAdSalesOrderUrl, type AdSalesTab } from '../_shared/ad-promotion/gridConstants'
+import { DELIVERY_TAB_CHANNELS, GROUP_BUY_TAB_CHANNELS, DELIVERY_STAR_CHANNELS, DELIVERY_TRAFFIC_BIZ_CHANNELS, GROUP_BUY_TRAFFIC_BIZ_CHANNELS, buildAdSalesOrderUrl, type AdSalesTab } from '../_shared/ad-promotion/gridConstants'
 import { AdPromotionCardList } from '../_shared/ad-promotion/AdPromotionCardList'
 import { AdPromotionPageHeader } from '../_shared/ad-promotion/AdPromotionPageHeader'
 import { TIME_SLOT_AD_LABEL_KEY } from '../_shared/ad-promotion/types'
@@ -210,7 +210,11 @@ export default function AdSales() {
       {/* Step 2: 流量包選購 - 投流廣告 */}
       {currentStep === 1 && selectedAlgorithmType === AlgorithmType.TRAFFIC_AD && (
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 24px' }}>
-          <TrafficPackagePicker viewOrdersUrl={viewOrdersUrl} />
+          <TrafficPackagePicker
+            viewOrdersUrl={viewOrdersUrl}
+            /* 投流廣告的業務頻道必須跟隨入口 Tab：外賣到家 Tab 不得售賣團購到店 */
+            allowedChannels={selectedTab === 'groupBuy' ? GROUP_BUY_TRAFFIC_BIZ_CHANNELS : DELIVERY_TRAFFIC_BIZ_CHANNELS}
+          />
         </Card>
       )}
 

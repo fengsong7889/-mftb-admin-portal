@@ -232,6 +232,15 @@ public class DataInitializer implements CommandLineRunner {
         // 存量集团角色上的 merchant 授权与准入必须清掉，否则商家员工能进平台侧主数据页。
         versionTracker.applyOnce("iam:merchant-role-grant-scope-v2", this::migrateMerchantGrantScopeV2,
                 this::verifyMerchantGrantScopeV2);
+        // 批次6 第二步 S2：「集團權限(運營主管)」降为目录「商家權限配置」，拆出授权中心与角色管理两个页面。
+        // 平台侧已有「角色管理/授權中心/數據授權」，商家侧同名会被误认为重复功能，因此统一加「商家」前缀。
+        versionTracker.applyOnce("iam:merchant-perm-menus-v1", this::seedMerchantPermMenus,
+                this::verifyMerchantPermMenus);
+        // 規則中心新增「時段配置」獨立版塊：餐段時段是全系統公共口徑（廣告購買、訂單推廣狀態、
+        // 後續商家主營時段都讀它），不掛在「廣告銷售規則」下。存量庫 V_MENU_SEED 已記賬不會重跑，
+        // 故掛獨立版本鍵一次性落菜單，並把存量規則授權複製過來避免上線瞬間只有 admin 能進。
+        versionTracker.applyOnce("core:rule-meal-slot-menu-v1", this::seedRuleMealSlotMenu,
+                this::verifyRuleMealSlotMenu);
         // 机翻引擎配置表 + 种子数据（每次启动幂等检查, 不受 V_SCHEMA 版本门控）
         migrateMtEngineTable();
         // 迁移旧表数据到统一 OA 表
@@ -244,6 +253,9 @@ public class DataInitializer implements CommandLineRunner {
             seedSystemMenus();
             adjustAiCenterMenus();
         });
+        // 專屬贈送（品牌商家 KA / 聯盟商家）菜單：與頁面同批落地，存量庫掛獨立版本鍵一次性落庫
+        versionTracker.applyOnce("adpromo:gift-exclusive-menu-v1.0",
+                this::seedGiftExclusiveMenu, this::verifyGiftExclusiveMenu);
         // 商家中台 · 商戶集團管理域：存量库 V_MENU_SEED 已记账、种子不会重跑，按 325/326 同款机制用独立版本键
         // 一次性收敛「父级目录 + 8 个子菜单」结构（补 4 个新菜单，既有 4 个改父级/改名/改序/改图标）；
         // 新库由 seedSystemMenus 的 menus.put 直接写入，两条路径收敛到同一状态。
@@ -2316,6 +2328,56 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
     }
 
     /**
+     * 商家权限配置菜单（批次6 第二步 S2）。
+     * <p>父级由页面降级为目录：它不再对应任何路由，能力拆给两个子菜单。
+     * 拆分的实际意义是权限面：旧口径里「改角色名字」与「改角色能看哪些菜单」共用一个
+     * merchant-role-list 锚点，只能改名字的运营顺手就能改权限面。
+     * <p>「商家数据授权」本次不种：它的授权表与查询层过滤属 S4，先种菜单会留下
+     * 「能配但不生效」的假功能（本仓铁律：菜单不得先于接口与页面）。
+     */
+    private void seedMerchantPermMenus() {
+        Long parentId = queryMenuIdByKey("merchant-role-list");
+        if (parentId == null) {
+            throw new IllegalStateException("商家權限配置父菜單 merchant-role-list 不存在，无法挂子菜單");
+        }
+        jdbcTemplate.update("UPDATE sys_menu SET name = '商家權限配置', type = 1, actions = NULL, updated_by = 'system' "
+                + "WHERE id = ?", parentId);
+        // {menuKey, 名称, 父级, 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
+        Object[][] menus = {
+                {"merchant-auth-center", "商家授權中心", "merchant-role-list", "1", "UserSwitchOutlined", "iam", "view,edit", "2"},
+                {"merchant-role-manage", "商家角色管理", "merchant-role-list", "2", "IdcardOutlined", "iam", "view,create,edit,disable,delete", "2"},
+        };
+        Map<String, String[]> grantKeys = new LinkedHashMap<>();
+        seedVerticalMenus(menus, grantKeys, "商家權限配置子菜單");
+    }
+
+    /**
+     * 后置校验：两个子菜单必须存在、挂在父下且为可进入的页面（type=2）。
+     * <p>type 必须是 2：门户入口与侧栏可达性只认 type=2 且带路由的节点，误成目录会留下点不动的菜单。
+     */
+    private void verifyMerchantPermMenus() {
+        Long bad = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu c JOIN sys_menu p ON c.parent_id = p.id "
+                        + "WHERE p.menu_key = 'merchant-role-list' AND c.deleted = 0 AND c.type <> 2", Long.class);
+        if (bad != null && bad > 0) {
+            throw new IllegalStateException("商家權限配置下有 " + bad + " 个子菜单不是页面类型");
+        }
+        for (String key : List.of("merchant-auth-center", "merchant-role-manage")) {
+            Long count = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM sys_menu WHERE menu_key = ? AND deleted = 0 AND type = 2", Long.class, key);
+            if (count == null || count == 0) {
+                throw new IllegalStateException("商家權限子菜单未就绪：" + key);
+            }
+        }
+        Long parentStillPage = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu WHERE menu_key = 'merchant-role-list' AND deleted = 0 AND type <> 1",
+                Long.class);
+        if (parentStillPage != null && parentStillPage > 0) {
+            throw new IllegalStateException("商家權限配置父级未降级为目录，会与子菜单路由重复");
+        }
+    }
+
+    /**
      * 三个演示集团角色按新白名单重授（只覆盖白名单四个系统内的授权行，scoped delete + insert）。
      * <p>动作一律取「想要的动作 ∩ sys_menu.actions」，交集为空则回落到 view：宁少授一个动作，
      * 也不写出一条后端不认的授权行。
@@ -2676,6 +2738,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
                 Map.entry("gift-manage", "Gift Management"),
                 Map.entry("gift-detail", "Promotion Gifts"),
                 Map.entry("gift-consume-detail", "Consumption Details"),
+                Map.entry("gift-exclusive", "Exclusive Gifts"),
                 Map.entry("ad-sales", "Ad Sales"),
                 Map.entry("promotion-word-library", MENU_ALGO_WORD_LIBRARY_NAME_EN),
                 Map.entry("traffic-sandbox", "Experiment Sandbox"),
@@ -2773,6 +2836,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
                 Map.entry("rule-security", "Security Rules"),
                 Map.entry("rule-algorithm", "Algorithm Rules"),
                 Map.entry("rule-seq", "ID Sequence Rules"),
+                Map.entry("rule-meal-slot", "Meal Period Rules"),
                 Map.entry("workflow-config", "Workflow Config"),
                 Map.entry("version-history", "Version History"),
                                 Map.entry("notification-config", "Notification Channels"),
@@ -3425,6 +3489,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         // ── 商家推广工具 > 赠送管理 ──
         menus.put("gift-detail",         new String[]{"推廣贈送",         "gift-manage",        "1"});
         menus.put("gift-consume-detail", new String[]{"消費明細",         "gift-manage",        "2"});
+        menus.put("gift-exclusive",      new String[]{"專屬贈送",         "gift-manage",        "3"});
         // ── 商家工作台（原 promotion_tool / seller-center 壳均已退役，直接一级）──
         menus.put("promotion-sales-config", new String[]{"店鋪隨心推",     null,     "1"});
         menus.put("promotion-report-group", new String[]{"報表分析",     null,     "2"});
@@ -3559,7 +3624,10 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         menus.put("function-permission", new String[]{"功能授權",         null,         "2"});
         menus.put("data-permission",     new String[]{"數據授權",         null,         "3"});
         // 集團權限(運營主管)：集团侧角色授权面，归权限管理系统（门店登录主要操作店铺经营系统菜单）
-        menus.put("merchant-role-list",  new String[]{"集團權限(運營主管)", null,       "5"});
+        menus.put("merchant-role-list",  new String[]{"商家權限配置", null,       "5"});
+        // 商家权限配置下挂两个页面（批次6 第二步拆锚点）；平台侧同名菜单不加前缀，靠这里区分受众
+        menus.put("merchant-auth-center", new String[]{"商家授權中心", "merchant-role-list", "1"});
+        menus.put("merchant-role-manage", new String[]{"商家角色管理", "merchant-role-list", "2"});
         // ── 平台配置 / 權限中心（原 system-config 壳已退役；菜單配置属 iam 治理面）──
         menus.put("menu-config",         new String[]{"菜單配置",         null,      "6"});
         menus.put("translation-manage",  new String[]{"翻譯工作台",         null,        "1"});
@@ -3576,6 +3644,8 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         menus.put("rule-security",       new String[]{"系統安全規則",     "rule-center",        "3"});
         menus.put("rule-algorithm",      new String[]{"算法配置規則",     "rule-center",        "4"});
         menus.put("rule-seq",            new String[]{"編號生成規則",     "rule-center",        "5"});
+        // 時段配置：餐段時段的全系統公共口徑（規則中心獨立版塊），與前端 DEFAULT_RULE_GROUPS.meal_slot 對齊
+        menus.put("rule-meal-slot",      new String[]{"時段配置",         "rule-center",        "6"});
         menus.put("version-history",    new String[]{"版本管理",         null,      "4"});
         menus.put("notification-config", new String[]{"通知渠道配置",     null,      "5"});
 
@@ -3710,7 +3780,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
                 {"merchant-unsettled-list", "未入駐商家", "2", "ClockCircleOutlined"},
                 {"merchant-feedback-list", "商家意見", "3", "CommentOutlined"},
                 {"merchant-group-list", "集團列表", "4", "ClusterOutlined"},
-                {"merchant-role-list", "集團權限(運營主管)", "5", "SafetyCertificateOutlined"},
+                {"merchant-role-list", "商家權限配置", "5", "SafetyCertificateOutlined"},
                 {"store-info-list", "門店基礎信息管理", "6", "DatabaseOutlined"},
                 {"contract-list", "合同管理", "7", "FileTextOutlined"},
                 {"brand-list", "集團門店品牌庫管理", "8", "TrademarkOutlined"},
@@ -3751,11 +3821,11 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
             return;
         }
         jdbcTemplate.update(
-                "UPDATE sys_menu SET parent_id = NULL, name = '集團權限(運營主管)', icon = 'TeamOutlined', "
-                        + "type = 2, sort_order = 5, system_code = 'iam' WHERE id = ?",
+                "UPDATE sys_menu SET parent_id = NULL, name = '商家權限配置', icon = 'TeamOutlined', "
+                        + "type = 1, sort_order = 5, system_code = 'iam' WHERE id = ?",
                 menuId);
         Map<String, String[]> grantKeys = new LinkedHashMap<>();
-        grantKeys.put("merchant-role-list", new String[]{"集團權限(運營主管)", null, "5"});
+        grantKeys.put("merchant-role-list", new String[]{"商家權限配置", null, "5"});
         ensureAdminMenuGrants(grantKeys);
         log.info("集團權限(運營主管) 已从商家中台迁至权限管理系统（iam）");
     }
@@ -3952,6 +4022,41 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         return "[\"" + String.join("\",\"", actions.split(",")) + "\"]";
     }
 
+    /**
+     * 專屬贈送菜單（贈送管理下第 3 個葉子）一次性落庫（冪等）。
+     * <p>存量庫的 {@code V_MENU_SEED} 已記賬、seedSystemMenus 不會重跑，故掛獨立版本鍵；
+     * 新庫由 seedSystemMenus 的 menus.put 直接寫入，兩條路徑收斂到同一狀態。
+     * <p>system_code 顯式寫入 ads（不依賴父級級聯的舊版本門控），actions 與前端
+     * MENU_ACTIONS_MAP 逐字一致（view,export），否則授權中心勾不到、接口又真認這個動作。
+     * <p>菜單必須與頁面同批落地：先種菜單會讓 check:menu / check:routes 當場變紅並留下空入口。
+     */
+    private void seedGiftExclusiveMenu() {
+        // {menuKey, 名称, 父级, 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
+        Object[][] menus = {
+                {"gift-exclusive", "專屬贈送", "gift-manage", "3", "StarOutlined", "ads", "view,export", "2"},
+        };
+        Map<String, String[]> grantKeys = new LinkedHashMap<>();
+        seedVerticalMenus(menus, grantKeys, "專屬贈送");
+        jdbcTemplate.update("UPDATE sys_menu SET name_en = 'Exclusive Gifts' WHERE menu_key = 'gift-exclusive' "
+                + "AND deleted = 0 AND (name_en IS NULL OR name_en = '')");
+        // 菜單結構變化會改變權限判定結果，必須全局失效權限緩存（含 revision 遞增，多副本下次讀自動重載）
+        permissionService.evictAll();
+    }
+
+    /** 后置校验：菜单必须存在且挂在赠送管理下，否则不记版本、下次启动重试 */
+    private void verifyGiftExclusiveMenu() {
+        Long menuId = queryMenuIdByKey("gift-exclusive");
+        Long parentId = queryMenuIdByKey("gift-manage");
+        if (menuId == null || parentId == null) {
+            throw new IllegalStateException("專屬贈送菜單或贈送管理父菜單不存在");
+        }
+        Integer aligned = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu WHERE id = ? AND parent_id = ? AND deleted = 0",
+                Integer.class, menuId, parentId);
+        if (aligned == null || aligned == 0) {
+            throw new IllegalStateException("專屬贈送菜單未掛在贈送管理下");
+        }
+    }
 
     /**
      * v47: 门店管理拆分为「外賣到家／團購到店」两个二级菜单的一次性收敛（幂等）。
@@ -4041,6 +4146,55 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         jdbcTemplate.update(
                 "UPDATE sys_menu SET name = '規則總覽' WHERE menu_key = 'rule-config' AND deleted = 0 AND name = '規則配置'");
         log.info("规则菜单拆分收敛完成：已复制存量 rule-config 授权至新子菜单与 asset-basic，回填 system_code，重命名总览");
+    }
+
+    /**
+     * 規則中心「時段配置」子菜單一次性落庫（冪等）。
+     * <p>時段是全系統公共口徑：廣告購買的時段顯示、訂單推廣狀態判定、後續商家主營時段都讀同一份
+     * sys_config（meal_slot_*_range），因此獨立成規則中心版塊，不掛在廣告銷售規則下。
+     * <p>actions 與前端 MENU_ACTIONS_MAP 逐字一致（view,edit），否則授權中心勾不到、接口又不認這個動作。
+     * <p>菜單與頁面同批落地（規則中心版塊與路由已在前端就緒），不會留下空入口。
+     */
+    private void seedRuleMealSlotMenu() {
+        // {menuKey, 名称, 父级, 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
+        Object[][] menus = {
+                {"rule-meal-slot", "時段配置", "rule-center", "6", "ClockCircleOutlined", "platform", "view,edit", "2"},
+        };
+        Map<String, String[]> grantKeys = new LinkedHashMap<>();
+        seedVerticalMenus(menus, grantKeys, "規則中心時段配置");
+        jdbcTemplate.update("UPDATE sys_menu SET name_en = 'Meal Period Rules' WHERE menu_key = 'rule-meal-slot' "
+                + "AND deleted = 0 AND (name_en IS NULL OR name_en = '')");
+        // 規則總覽按菜單權限過濾版塊：已持有其它規則子菜單的角色/部門必須同時拿到本菜單，
+        // 否則新板塊上線瞬間只有 admin 能進（INSERT IGNORE 冪等，不覆蓋已自定義的 actions）。
+        Long targetId = queryMenuIdByKey("rule-meal-slot");
+        if (targetId != null) {
+            for (String siblingKey : List.of("rule-ad-sales", "rule-gift", "rule-security", "rule-algorithm", "rule-seq")) {
+                Long siblingId = queryMenuIdByKey(siblingKey);
+                if (siblingId == null) {
+                    continue;
+                }
+                jdbcTemplate.update("INSERT IGNORE INTO sys_role_menu (role_id, menu_id, actions) "
+                                + "SELECT rm.role_id, ?, rm.actions FROM sys_role_menu rm WHERE rm.menu_id = ?",
+                        targetId, siblingId);
+                jdbcTemplate.update("INSERT IGNORE INTO sys_department_menu (dept_id, menu_id, actions) "
+                                + "SELECT dm.dept_id, ?, dm.actions FROM sys_department_menu dm WHERE dm.menu_id = ?",
+                        targetId, siblingId);
+            }
+        }
+        // 菜單結構變化會改變權限判定結果，必須全局失效權限緩存（含 revision 遞增，多副本下次讀自動重載）
+        permissionService.evictAll();
+    }
+
+    /** 后置校驗：菜單必須存在、挂在規則中心下、是可進入的頁面（type=2）且已歸屬 platform */
+    private void verifyRuleMealSlotMenu() {
+        Long ready = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu c JOIN sys_menu p ON c.parent_id = p.id "
+                        + "WHERE c.menu_key = 'rule-meal-slot' AND c.deleted = 0 AND c.type = 2 "
+                        + "AND c.system_code = 'platform' AND p.menu_key = 'rule-center' AND p.deleted = 0",
+                Long.class);
+        if (ready == null || ready == 0) {
+            throw new IllegalStateException("規則中心「時段配置」菜單未就緒（層級/類型/歸屬任一不符）");
+        }
     }
 
     /** 修复转账/合并流程批次号唯一约束：从 (batch_no) 改为 (batch_no, group_code) */
@@ -4638,6 +4792,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
             Map.entry("flash-sale-stats", "BarChartOutlined"),
             Map.entry("function-permission", "AppstoreOutlined"),
             Map.entry("gift-consume-detail", "FileTextOutlined"),
+            Map.entry("gift-exclusive", "StarOutlined"),
             Map.entry("gift-detail", "RedEnvelopeOutlined"),
             Map.entry("gift-manage", "GiftOutlined"),
             Map.entry("global-config", "GlobalOutlined"),
@@ -4721,6 +4876,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
             Map.entry("rule-security", "SafetyCertificateOutlined"),
             Map.entry("rule-algorithm", "ControlOutlined"),
             Map.entry("rule-seq", "OrderedListOutlined"),
+            Map.entry("rule-meal-slot", "ClockCircleOutlined"),
             Map.entry("search", "SearchOutlined"),
             Map.entry("search-config-new", "SettingOutlined"),
             Map.entry("search-guide", "AimOutlined"),

@@ -17,6 +17,7 @@ const MENU_ROUTE: Record<string, string> = {
   'rule-security': '/rule-center/security',
   'rule-algorithm': '/rule-center/algorithm',
   'rule-seq': '/rule-center/seq',
+  'rule-meal-slot': '/rule-center/meal-slot',
 }
 
 export default function RuleConfig() {

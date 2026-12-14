@@ -167,7 +167,7 @@ export default function GroupRoleList() {
   ]
 
   const columnMeta = columns.map(col => ({ key: col.key as string, title: col.title as string }))
-  const { configComponent, applyConfig } = useColumnConfig('merchant-role-list', columnMeta, [
+  const { configComponent, applyConfig } = useColumnConfig('merchant-role-manage', columnMeta, [
     { key: 'seq', visible: true, locked: 'head' as const },
     { key: 'action', visible: true, locked: 'tail' as const },
   ])

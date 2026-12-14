@@ -6,6 +6,10 @@
  * 移动端渲染出的语义与桌面端一致（下单请求体可直接被后端接受）。
  *
  * 界面文案第一阶段临时硬编码繁中（与后台默认语言一致），待 i18n 解耦后统一替换为 t() 调用。
+ *
+ * 2026-12-13：原硬编码的 MOBILE_PRODUCTS 首页广告入口表已删除——首页改由真实算法驱动
+ * （见 MerchantHome.tsx：status=1 + hasPricing）。旧表还把投流广告误标为 algoType=6
+ * （6 是猜你喜欢，投流真值为 15）、图标与后台 AD_TYPE_ICON 不一致，保留会继续误导下单。
  */
 import { REGION_LIST } from '../_shared/ad-promotion/gridConstants'
 import { MEAL_SLOT_TIME_LABEL } from '@/api/adPromotion'
@@ -65,24 +69,3 @@ export const ORDER_STATUS_COLOR: Record<number, { fg: string; bg: string }> = {
   4: { fg: '#FF4D4F', bg: '#FFEBEE' },
   5: { fg: '#8C8C8C', bg: '#FAFAFA' },
 }
-
-/** 首页广告商品入口配置：available=true 的才接真实下单闭环，其余展示「敬請期待」 */
-export interface MobileProduct {
-  key: string
-  name: string
-  /** 算法类型编号（仅无敌星星在 Phase 0 接通） */
-  algoType: number | null
-  desc: string
-  emoji: string
-  tone: string
-  available: boolean
-}
-
-export const MOBILE_PRODUCTS: MobileProduct[] = [
-  { key: 'star', name: '無敵星星', algoType: 1, desc: '商圈 × 日期 × 餐段 黃金時段曝光', emoji: '⭐', tone: '#E8720C', available: true },
-  { key: 'revive', name: '盤活復蘇', algoType: 3, desc: '按天售賣，激活沉睡門店', emoji: '🔥', tone: '#FF4D4F', available: false },
-  { key: 'signboard', name: '金字招牌', algoType: 13, desc: '標籤位曝光，強化品牌記憶', emoji: '🏆', tone: '#FAAD14', available: false },
-  { key: 'popular', name: '人氣商家', algoType: 5, desc: '皮膚套裝，提升店鋪人氣', emoji: '💛', tone: '#EB2F96', available: false },
-  { key: 'newstore', name: '新店廣告', algoType: 2, desc: '新店冷啟動流量扶持', emoji: '🌱', tone: '#52C41A', available: false },
-  { key: 'traffic', name: '投流廣告', algoType: 6, desc: '流量包按曝光計費', emoji: '📈', tone: '#1890FF', available: false },
-]

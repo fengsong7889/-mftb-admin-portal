@@ -65,7 +65,7 @@ public class StoreController {
 
     /** 门店ID/名称搜索下拉选项 */
     @GetMapping("/options")
-    @RequirePermission(menu = "store-delivery", anyOf = "store-groupbuy")
+    @RequirePermission(menu = "store-delivery", anyOf = {"store-groupbuy", "delivery-order-list"})
     public Result<List<OptionVO>> options(@RequestParam(required = false) String keyword) {
         return Result.success(storeService.searchOptions(keyword));
     }

@@ -42,6 +42,7 @@ import {
   type AdPricingTimeSlotRequest,
 } from '@/api/adPromotion'
 import { cardShellStyle, cardTitle, type CancelFeeRule } from './components/shared'
+import { MEAL_SLOT_KEYS, MEAL_SLOT_LABELS, getMealSlotWindow, normalizeHmForPicker } from '../../_shared/ad-promotion/mealSlotWindows'
 
 /* ──────────────── 類型 ──────────────── */
 
@@ -89,14 +90,12 @@ const DATE_FMT = 'YYYY-MM-DD'
 const toPeriodValue = (start?: string, end?: string) =>
   (start && end ? [dayjs(start, DATE_FMT), dayjs(end, DATE_FMT)] : null) as [Dayjs, Dayjs] | null
 
-/** 預設時段（名稱 + 默認售卖時間段） */
-const PRESET_SLOTS: { key: string; name: string; range: [string, string] }[] = [
-  { key: 'breakfast', name: '早餐', range: ['06:30', '10:30'] },
-  { key: 'lunch', name: '午餐', range: ['10:30', '14:00'] },
-  { key: 'afternoon', name: '下午茶', range: ['14:00', '17:00'] },
-  { key: 'dinner', name: '晚餐', range: ['17:00', '21:00'] },
-  { key: 'night', name: '宵夜', range: ['21:00', '02:00'] },
-]
+/** 預設時段（名稱 + 默認售卖時間段）：時間窗取規則中心統一口徑；key 保持與後端映射一致（宵夜前端用 night） */
+const PRESET_SLOTS: { key: string; name: string; range: [string, string] }[] = MEAL_SLOT_KEYS.map(key => {
+  const w = getMealSlotWindow(key)
+  // 24:00 不是合法時刻，餵給 TimePicker 前轉 00:00（跨零點語義不變）
+  return { key: key === 'supper' ? 'night' : key, name: MEAL_SLOT_LABELS[key], range: [normalizeHmForPicker(w.startLabel), normalizeHmForPicker(w.endLabel)] as [string, string] }
+})
 
 /** 商家範圍模式選項 */
 const SCOPE_OPTIONS: { label: string; value: MerchantScope }[] = [

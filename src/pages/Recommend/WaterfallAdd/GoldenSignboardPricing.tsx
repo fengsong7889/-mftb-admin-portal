@@ -39,7 +39,6 @@ import {
   fetchAdSignboardPricingDetail,
   createAdSignboardPricing,
   updateAdSignboardPricing,
-  fetchAdSignboardPricingList,
 } from '@/api/adPromotion'
 import { svgDataUrl, cardShellStyle, cardTitle, type CancelFeeRule } from './components/shared'
 
@@ -442,15 +441,6 @@ export default function GoldenSignboardPricing() {
         return
       }
 
-      // 校驗：一個算法只能配置一個定價（新增時檢查）
-      if (!isEditMode) {
-        const existing = await fetchAdSignboardPricingList({ algoId: selectedAlgorithmInfo.id, page: 1, size: 1 })
-        if (existing.total > 0) {
-          message.error('該算法已配置定價，一個算法只能配置一個定價')
-          return
-        }
-      }
-
       // 校驗：至少一個標籤設置了價格
       const allKeys = configuredLabels.flatMap(l =>
         isComparisonLabel(l) ? (labelScenarios[l] ?? []).map(s => `${l}:${s}`) : [l]
@@ -539,10 +529,16 @@ export default function GoldenSignboardPricing() {
 
       if (isEditMode) {
         await updateAdSignboardPricing(Number(urlId), payload)
+        message.success('編輯成功')
       } else {
-        await createAdSignboardPricing(payload)
+        const created = await createAdSignboardPricing(payload)
+        // 同算法同频道已有一条启用中的定价时，后端会把新增的存为停用（多版本规则）
+        if (created?.status === 2) {
+          message.warning('已保存為停用狀態：該算法在此頻道已有一條啟用中的定價，啟用本條後才會生效')
+        } else {
+          message.success('新增成功')
+        }
       }
-      message.success(isEditMode ? '編輯成功' : '新增成功')
       navigate(`/promotion-waterfall?type=${AlgorithmType.GOLDEN_SIGNBOARD}`)
     } catch (err: unknown) {
       // 表單校驗失敗（antd 自動提示）不處理，API 錯誤需提示用戶

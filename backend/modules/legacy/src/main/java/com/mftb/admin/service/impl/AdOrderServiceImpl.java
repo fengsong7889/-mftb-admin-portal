@@ -42,7 +42,9 @@ import com.mftb.admin.mapper.FinDetailMapper;
 import com.mftb.admin.service.AdCellQuotaService;
 import com.mftb.admin.service.AdOrderService;
 import com.mftb.admin.service.GroupbuyCatalogService;
+import com.mftb.admin.service.SysConfigService;
 import com.mftb.admin.service.support.AdOrderPricingSnapshot;
+import com.mftb.admin.service.support.MealSlotWindow;
 import com.mftb.admin.service.DataScopeService;
 import com.mftb.admin.service.FinAccountService;
 import com.mftb.admin.service.FinWriteChainService;
@@ -132,6 +134,8 @@ public class AdOrderServiceImpl implements AdOrderService {
     private final BizStoreMapper storeMapper;
     /** 商品适用门店真源（团购商品-门店绑定表），订单详情的推广商品核销范围依赖它 */
     private final GroupbuyCatalogService groupbuyCatalogService;
+    /** 餐段時段時間窗真源（規則中心》時段配置），订单状态判定与购买页共用同一份配置 */
+    private final SysConfigService sysConfigService;
 
     @Override
     public PageResult<AdOrderVO> page(long page, long size, String orderNo, Integer algoType,
@@ -893,42 +897,40 @@ public class AdOrderServiceImpl implements AdOrderService {
      * - 当前时间 < 最早时段开始时间 → 待推广(1)
      * - 当前时间 > 最晚时段结束时间 → 已推广(3)
      * - 否则 → 推广中(2)
+     * <p>时段时间窗读规则中心》时段配置（sys_config），与前端订单详情的逐格判定同口径；
+     * 之前这里硬编码整点小时，运营改时段后会造成购买页显示与订单状态各算一套。
      */
-    private static int computeStarEffectiveStatus(List<AdOrderItemStar> items, LocalDate today, LocalDateTime now, int currentStatus) {
+    private int computeStarEffectiveStatus(List<AdOrderItemStar> items, LocalDate today, LocalDateTime now, int currentStatus) {
         if (items.isEmpty()) return currentStatus;
 
-        // 时段开始小时映射
-        Map<String, Integer> slotStartHours = Map.of(
-                "breakfast", 6, "lunch", 10, "afternoon", 13, "dinner", 17, "supper", 21);
-        // 时段结束小时(下一时段开始): supper结束=24:00
-        Map<String, Integer> slotEndHours = Map.of(
-                "breakfast", 10, "lunch", 13, "afternoon", 17, "dinner", 21, "supper", 24);
-
-        // 找最早的推广开始时间和最晚的推广结束时间
+        // 找最早的推广开始时间和最晚的推广结束时间（分钟口径，支持 06:30 这类非整点配置）
         LocalDate minDate = items.stream().map(AdOrderItemStar::getBizDate).min(LocalDate::compareTo).orElse(null);
         LocalDate maxDate = items.stream().map(AdOrderItemStar::getBizDate).max(LocalDate::compareTo).orElse(null);
         if (minDate == null || maxDate == null) return currentStatus;
 
         // 最早日期上的最早时段
-        String earliestSlot = items.stream()
+        int earliestStart = items.stream()
                 .filter(i -> i.getBizDate().equals(minDate))
-                .map(AdOrderItemStar::getMealSlot)
-                .min(Comparator.comparingInt(s -> slotStartHours.getOrDefault(s, 0)))
-                .orElse("breakfast");
+                .mapToInt(i -> slotRange(i.getMealSlot())[0])
+                .min().orElse(6 * 60);
         // 最晚日期上的最晚时段
-        String latestSlot = items.stream()
+        int latestEnd = items.stream()
                 .filter(i -> i.getBizDate().equals(maxDate))
-                .map(AdOrderItemStar::getMealSlot)
-                .max(Comparator.comparingInt(s -> slotEndHours.getOrDefault(s, 0)))
-                .orElse("supper");
+                .mapToInt(i -> slotRange(i.getMealSlot())[1])
+                .max().orElse(24 * 60);
 
-        LocalDateTime promoStart = minDate.atTime(slotStartHours.getOrDefault(earliestSlot, 6), 0);
-        int endHour = slotEndHours.getOrDefault(latestSlot, 24);
-        LocalDateTime promoEnd = maxDate.atTime(endHour == 24 ? 23 : endHour, endHour == 24 ? 59 : 0, 59);
+        LocalDateTime promoStart = minDate.atStartOfDay().plusMinutes(earliestStart);
+        LocalDateTime promoEnd = maxDate.atStartOfDay().plusMinutes(latestEnd);
 
         if (now.isBefore(promoStart)) return 1; // 待推广
         if (now.isAfter(promoEnd)) return 3;    // 已推广
         return 2;                                // 推广中
+    }
+
+    /** 餐段时间窗（规则中心优先）；识别不了的时段（如存量 fullDay 格）按全天处理 */
+    private int[] slotRange(String slotKey) {
+        int[] range = MealSlotWindow.resolve(sysConfigService::getConfigValueCached, slotKey);
+        return range != null ? range : new int[]{0, 24 * 60};
     }
 
     /**

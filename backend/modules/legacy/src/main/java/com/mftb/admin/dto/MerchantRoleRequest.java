@@ -9,7 +9,6 @@ package com.mftb.admin.dto;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
@@ -36,8 +35,11 @@ public class MerchantRoleRequest {
     /** 狀態：1=啓用 0=停用（缺省按啓用创建） */
     private Integer status;
 
-    /** 默認授權：商家中台系统内的菜单 + 动作 */
-    @NotEmpty(message = "默認授權不能為空")
+    /**
+     * 默认授权（可选）。
+     * <p>批次6 第二步拆锚点后不再强制非空：商家角色管理只建角色基本信息，
+     * 「能看哪些菜单」由商家授权中心配。旧约束会把两件事绑回一个表单。
+     */
     @Valid
     private List<MerchantRoleGrantDTO> grants;
 }

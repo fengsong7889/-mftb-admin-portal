@@ -215,7 +215,13 @@ describe('投流配置交互与保存', () => {
     fireEvent.click(screen.getByRole('button', { name: '公式與算例：相似度算法' }))
     const formulaDialog = within(await screen.findByRole('dialog'))
     expect(formulaDialog.getByText('① 計算對象與符號表')).toBeInTheDocument()
-    expect(formulaDialog.getByText(/余弦 70\.71%/)).toBeInTheDocument()
+    // 算例统一改由 trafficFormulaSpec 提供：用户×商家口径下为 84.05% / 24.44%；
+    // 商家×商家场景的 70.71% / 58.33% 收敛为 spec 的 pairExample，不再在组件里另存一份。
+    expect(formulaDialog.getAllByText(/84\.05%/).length).toBeGreaterThan(0)
+    expect(formulaDialog.getAllByText(/24\.44%/).length).toBeGreaterThan(0)
+    expect(formulaDialog.getByText(/③ 標籤截斷豁免 · 相似度輸入範圍/)).toBeInTheDocument()
+    // 出处标识改为代码侧口径版本，不再声称来自需求文档章节
+    expect(formulaDialog.getAllByText(/R4 · 2026-12-13/).length).toBeGreaterThan(0)
     expect(formulaDialog.queryByRole('spinbutton')).toBeNull()
     expect(mocks.create).not.toHaveBeenCalled()
     expect(mocks.update).not.toHaveBeenCalled()

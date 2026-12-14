@@ -9,6 +9,9 @@ import {
   ExportOutlined,
 } from '@ant-design/icons'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
+import RemoteSearchSelect from '@/components/RemoteSearchSelect'
+import type { OptionItem } from '@/api/types'
+import { fetchAdAlgorithms } from '@/api/adPromotion'
 import { useAuth } from '@/contexts/AuthContext'
 import type { GiftConsumeItem } from '@/api/gift'
 import { fetchGiftConsume } from '@/api/gift'
@@ -72,6 +75,12 @@ export default function GiftConsumeDetail() {
     searchStoreId, setSearchStoreId,
     groups, stores,
   } = useGroupStoreSearch()
+
+  /** 算法下拉搜索：走后端 keyword 模糊搜索，选项展示「编码 - 名称」（全系统统一口径） */
+  const fetchAlgorithmOptions = useCallback(async (keyword: string): Promise<OptionItem[]> => {
+    const res = await fetchAdAlgorithms({ page: 1, size: 50, keyword: keyword.trim() || undefined })
+    return (res.records ?? []).map(algo => ({ value: algo.algoCode, label: `${algo.algoCode} - ${algo.algoName}` }))
+  }, [])
 
   /** 从贈送明細頁點擊「查看明細」進入時，自動帶入贈送ID */
   useEffect(() => {
@@ -297,11 +306,11 @@ export default function GiftConsumeDetail() {
             />
           </Form.Item>
           <Form.Item name="algorithmInfo" label={t('searchAlgorithmInfo')}>
-            <Input
+            <RemoteSearchSelect
               placeholder={t('searchAlgorithmPlaceholder')}
-              allowClear
-              value={searchAlgorithmId}
-              onChange={(e) => setSearchAlgorithmId(e.target.value)}
+              value={searchAlgorithmId || undefined}
+              onChange={value => setSearchAlgorithmId(value || '')}
+              fetchOptions={fetchAlgorithmOptions}
               style={{ width: '100%' }}
             />
           </Form.Item>

@@ -2,6 +2,7 @@ package com.mftb.admin.service.impl;
 
 import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.service.support.AdStarAlgorithmParams;
+import com.mftb.admin.service.support.MealSlotWindow;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mftb.admin.common.BusinessException;
@@ -77,12 +78,19 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
     /** 团购到店业务频道：商品星星唯一开放频道（RecommendChannel.GROUP_BUY=4） */
     private static final int GROUP_BUY_CHANNEL = 4;
 
-    /** 各时段开始小时: 早餐6/午餐10/下午茶13/晚餐17/宵夜21（到达开始时间后当天该时段不可售） */
-    private static final Map<String, Integer> SLOT_START_HOURS = Map.of(
-            "breakfast", 6, "lunch", 10, "afternoon", 13, "dinner", 17, "supper", 21);
-
     /** 加购锁定时长（秒）: 商家加购后锁定格子，其它商家看到已售罄，到期自动释放；
      *  实际时长从 sys_config（ad_click_cart_lock_seconds）读取，规则配置页可修改 */
+
+    /**
+     * 餐段开始分钟（规则中心》时段配置优先，缺失回落默认）。
+     * <p>不再在本类硬编码整点小时：时段是全系统公共口径，订单状态判定与购买页都读同一份配置。
+     *
+     * @return 识别不了的时段（如存量 fullDay）回 null，表示不做开售线限制
+     */
+    private Integer slotStartMinute(String slotKey) {
+        int[] range = MealSlotWindow.resolve(sysConfigService::getConfigValueCached, slotKey);
+        return range == null ? null : range[0];
+    }
 
     private final AdAlgorithmMapper algorithmMapper;
     private final AdCellLockMapper lockMapper;
@@ -171,8 +179,8 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         if (!sellSlots.contains(slot)) {
             return "unavailable";
         }
-        Integer startHour = SLOT_START_HOURS.get(slot);
-        if (date.isEqual(today) && startHour != null && now.getHour() >= startHour) {
+        Integer startMinute = slotStartMinute(slot);
+        if (date.isEqual(today) && startMinute != null && now.getHour() * 60 + now.getMinute() >= startMinute) {
             return "unavailable";
         }
         return "available";
@@ -242,8 +250,9 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
                 throw new BusinessException("該時段不在可售時段範圍內");
             }
             // 规则5: 当天已过时段开始时间不可购买
-            Integer startHour = SLOT_START_HOURS.get(cell.getMealSlot());
-            if (cell.getBizDate().isEqual(today) && startHour != null && now.getHour() >= startHour) {
+            Integer startMinute = slotStartMinute(cell.getMealSlot());
+            if (cell.getBizDate().isEqual(today) && startMinute != null
+                    && now.getHour() * 60 + now.getMinute() >= startMinute) {
                 throw new BusinessException("該時段已開始，無法購買");
             }
             if (!requestKeys.add(cellKey(cell.getBizDate(), cell.getRegion(), cell.getMealSlot()))) {
@@ -461,8 +470,9 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
             if (!sellSlots.contains(cell.getMealSlot())) {
                 throw new BusinessException("該時段不在可售時段範圍內");
             }
-            Integer startHour = SLOT_START_HOURS.get(cell.getMealSlot());
-            if (cell.getBizDate().isEqual(today) && startHour != null && now.getHour() >= startHour) {
+            Integer startMinute = slotStartMinute(cell.getMealSlot());
+            if (cell.getBizDate().isEqual(today) && startMinute != null
+                    && now.getHour() * 60 + now.getMinute() >= startMinute) {
                 throw new BusinessException("該時段已開始，無法加購");
             }
             String key = cellKey(cell.getBizDate(), cell.getRegion(), cell.getMealSlot());

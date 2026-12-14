@@ -40,6 +40,8 @@ export interface TrafficPackageOrder {
   amount: number                // 訂單金額 (MOP)
   validityDays?: number         // 有效期 — 已停用（消耗完畢即退出）
   deliverySlot?: 'business' | 'allday'  // 投流時段：主營時段投流 / 全天投流
+  /** 開始推廣日期 YYYY-MM-DD（預約起投；當天＝購買後立即投放） */
+  promoStartDate?: string
   status: 'paid'                // Mock：提交即已支付
   createTime: string
 }

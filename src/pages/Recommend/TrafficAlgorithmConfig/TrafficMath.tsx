@@ -8,7 +8,7 @@
 import { useEffect, useRef } from 'react'
 import katex from 'katex'
 import { ClockCircleOutlined, InfoCircleOutlined } from '@ant-design/icons'
-import { DOC_SOURCE, FORMULA_SPECS, type FormulaId } from './trafficFormulaSpec'
+import { RULES_REVISION, FORMULA_SPECS, type FormulaId, type FormulaSpec } from './trafficFormulaSpec'
 import 'katex/dist/katex.min.css'
 import './TrafficMath.css'
 
@@ -35,37 +35,46 @@ export function TrafficMath({ latex, display = true, className }: { latex: strin
     : <span ref={setRef} className={cls} />
 }
 
-/** 文档公式块：公式 + 符号表 + 条件 + 文档标准算例 + 文档待修订项。
- * 全景、配置页问号说明、试算弹窗共用同一份内容，避免三处各自抄写漂移。 */
-export function DocFormulaBlock({ specId, showExample = true, showPending = true }: {
+/** 口径算例块：输入 + 分步 + 输出。example 与 pairExample 共用同一套版式。 */
+function ExampleBlock({ title, example }: { title: string; example: NonNullable<FormulaSpec['example']> }) {
+  return (
+    <div className="traffic-doc-formula__example">
+      <h5>{title}</h5>
+      <p><b>输入</b>{example.input}</p>
+      <ol>{example.steps.map(step => <li key={step}>{step}</li>)}</ol>
+      <p className="traffic-doc-formula__result"><b>输出</b>{example.result}</p>
+    </div>
+  )
+}
+
+/** 口径公式块：公式 + 符号表 + 条件 + 口径算例 + 待确认口径 + 规划中项。
+ * 全景、配置页问号说明、试算弹窗共用同一份内容，避免三处各自抄写漂移。
+ * showSymbols：两侧同口径场景（商家×商家）由调用方自备 pair 适配的符号表时关掉。 */
+export function DocFormulaBlock({ specId, showExample = true, showPairExample = false, showPending = true, showSymbols = true }: {
   specId: FormulaId
   showExample?: boolean
+  showPairExample?: boolean
   showPending?: boolean
+  showSymbols?: boolean
 }) {
   const spec = FORMULA_SPECS[specId]
   return (
     <div className="traffic-doc-formula">
       <div className="traffic-doc-formula__head">
-        <span className="traffic-doc-formula__origin">{DOC_SOURCE.version} · {spec.section}</span>
+        <span className="traffic-doc-formula__origin">{RULES_REVISION.version} · {RULES_REVISION.updated}</span>
         <strong>{spec.title}</strong>
       </div>
       <TrafficMath latex={spec.latex} />
-      <dl className="traffic-doc-formula__symbols">
+      {showSymbols && <dl className="traffic-doc-formula__symbols">
         {spec.symbols.map(item => <div key={item.symbol}><dt>{item.symbol}</dt><dd>{item.meaning}</dd></div>)}
-      </dl>
+      </dl>}
       {spec.conditions.length > 0 && (
         <ul className="traffic-doc-formula__conditions">{spec.conditions.map(item => <li key={item}>{item}</li>)}</ul>
       )}
-      {showExample && spec.example && (
-        <div className="traffic-doc-formula__example">
-          <h5>文档标准算例</h5>
-          <p><b>输入</b>{spec.example.input}</p>
-          <ol>{spec.example.steps.map(step => <li key={step}>{step}</li>)}</ol>
-          <p className="traffic-doc-formula__result"><b>输出</b>{spec.example.result}</p>
-        </div>
-      )}
+      {showExample && spec.example && <ExampleBlock title="口径算例" example={spec.example} />}
+      {showPairExample && spec.pairExample && <ExampleBlock title="口径算例 · 固定教学向量" example={spec.pairExample} />}
       {showPending && spec.pending?.map(item => (
-        <p key={item} className="traffic-doc-formula__pending"><InfoCircleOutlined aria-hidden />{item}</p>
+        <p key={item} className="traffic-doc-formula__pending"><InfoCircleOutlined aria-hidden /><b>待确认口径</b>{item}</p>
       ))}
       {showPending && spec.planned?.map(item => (
         <p key={item} className="traffic-doc-formula__planned"><ClockCircleOutlined aria-hidden />规划中（未实现）：{item}</p>

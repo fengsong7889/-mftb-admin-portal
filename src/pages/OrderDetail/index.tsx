@@ -2,7 +2,7 @@ import { useEffect, useState, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Tag, Descriptions, Card, Empty, Modal, message, Space, Tabs, Spin, Result } from 'antd'
 import {
-  CheckOutlined, ClockCircleOutlined, CloseOutlined,
+  ClockCircleOutlined,
   ShopOutlined, FileTextOutlined, DollarOutlined,
   ExclamationCircleOutlined, RollbackOutlined, DownOutlined, RightOutlined,
   BarChartOutlined, EyeOutlined, AimOutlined, FireOutlined, HourglassOutlined,
@@ -26,9 +26,11 @@ import { summarizeStoreGroups } from '../AdSales/productStoreGroups'
 import { loadTrafficChannelPricing } from '../_shared/ad-promotion/trafficPricing'
 import { useCountUp } from '@/hooks/useCountUp'
 import AnimatedNumber from '@/components/AnimatedNumber'
-import { OrderStatus, AppType, RecommendChannel, RecommendType, MEAL_SLOT_LABEL, RECOMMEND_TYPE_ICON, ORDER_CHANNEL_TO_TRAFFIC_BIZ, getStageIndex, getStageTime, parseCancelFeeTiers, parseDiscountTiers, parseDayDiscountTiers, groupSlotRowsByRegion, groupPromoRowsByRegion, productInfoOf } from './orderUtils'
+import { OrderStatus, AppType, RecommendChannel, RecommendType, MEAL_SLOT_LABEL, RECOMMEND_TYPE_ICON, ORDER_CHANNEL_TO_TRAFFIC_BIZ, parseCancelFeeTiers, parseDiscountTiers, parseDayDiscountTiers, groupSlotRowsByRegion, groupPromoRowsByRegion, productInfoOf } from './orderUtils'
 import type { OrderItem, SlotPriceItem, PromoRecord } from './orderUtils'
-import { toDetailOrder, REFUNDED_BEFORE_PROMO_IDS, TERMINAL_STATUSES } from './mockOrderData'
+import { toDetailOrder, TERMINAL_STATUSES } from './mockOrderData'
+import { resolveCellStatus } from './promoCellStatus'
+import { slotWindowOf, windowFromTimes, type SlotWindow } from '../_shared/ad-promotion/mealSlotWindows'
 import PromotionPathsDrawer, { type PromotionPathScope } from './PromotionPathsDrawer'
 
 /* ---- 动画百分比组件 ---- */
@@ -176,6 +178,8 @@ export default function OrderDetail() {
   const [rawDetail, setRawDetail] = useState<AdOrderDetail | null>(null)
   /** 当前点开详情的商品編號（格子表與推廣數據表的商品列共用一个弹窗） */
   const [productInfoPid, setProductInfoPid] = useState<string | null>(null)
+  /** 時段推薦：定價配置裡各時段的起止時間（明細只帶時段名，推廣狀態要按時段開始時間判定） */
+  const [timeSlotWindows, setTimeSlotWindows] = useState<Record<string, SlotWindow>>({})
   /** 曝光路径下钻的统计范围（null=未打开）；阶段1 仅界面，路径数据为按范围总量拆分 */
   const [pathScope, setPathScope] = useState<PromotionPathScope | null>(null)
 
@@ -232,6 +236,13 @@ export default function OrderDetail() {
             } catch { /* 配置解析失敗降級 */ }
           }
           timeSlotPricing = { slots: p.slots ?? [], daysTiers }
+          // 推廣狀態判定要用定價裡每個時段的起止時間；取不到就按天兜底
+          const windows: Record<string, SlotWindow> = {}
+          ;(p.slots ?? []).forEach(s => {
+            const w = windowFromTimes(s.startTime, s.endTime)
+            if (s.slotName && w) windows[s.slotName] = w
+          })
+          setTimeSlotWindows(windows)
         }
       } else {
         const p = await fetchAdPricingActive(detail.algoId).catch(() => null)
@@ -255,6 +266,7 @@ export default function OrderDetail() {
     let cancelled = false
     setApiLoading(true)
     setLoadError(null)
+    setTimeSlotWindows({})
     loadApiOrder(orderId)
       .then(o => { if (!cancelled) setOrder(o) })
       .catch((err: unknown) => {
@@ -349,6 +361,11 @@ export default function OrderDetail() {
   }
 
   const statusInfo = statusLabel(order.status)
+  /** 終態發起方（商家/業務人員）+ 動作（退款/取消/中止）：原頂部進度條終態節點的文案 */
+  const terminalActionWord = order.status === OrderStatus.REFUNDED ? t('orderDetail.actionRefund')
+    : order.status === OrderStatus.CANCELLED ? t('orderDetail.actionCancel')
+    : order.status === OrderStatus.ABORTED ? t('orderDetail.actionAbort') : ''
+  const terminalActorLabel = (order.terminalActor === 'merchant' ? t('orderDetail.actorMerchant') : t('orderDetail.actorStaff')) + terminalActionWord
   const isRefunded = order.status === OrderStatus.REFUNDED
   const isNewStore = order.recommendType === RecommendType.NEW_STORE_AD
   const isPopular = order.recommendType === RecommendType.POPULAR_MERCHANT_KA
@@ -415,61 +432,24 @@ export default function OrderDetail() {
     return '—'
   }
 
-  // 新店廣告已取消：保留「待推廣 / 推廣中」節點展示，但因未推廣即取消，兩節點以另色標記並打叉
-  const isCancelledBeforePromo = isNewStore && order.status === OrderStatus.CANCELLED
-  const progressStagesBase = [
-    { key: 'ordered', label: t('orderDetail.stageOrdered') },
-    { key: 'pending', label: t('orderDetail.stagePending') },
-    { key: 'promoting', label: t('orderDetail.stagePromoting') },
-    { key: 'done', label: t('orderDetail.stageDone') },
-  ]
-  const progressStages = isCancelledBeforePromo
-    ? [
-        { key: 'ordered', label: t('orderDetail.stageOrdered') },
-        { key: 'pending', label: t('orderDetail.stagePending') },
-        { key: 'promoting', label: t('orderDetail.stagePromoting') },
-        { key: 'cancelled', label: t('orderDetail.stageCancelled') },
-      ]
-    : progressStagesBase
-  const lastStageIdx = progressStages.length - 1
-  const currentStage = isCancelledBeforePromo ? lastStageIdx : getStageIndex(order.status)
-  // 無敵星星 / 盤活復蘇：部分已退款訂單為「未推廣即退款」，待推廣 + 推廣中節點需打叉
-  const isRefundedBeforePromo = isRefunded && REFUNDED_BEFORE_PROMO_IDS.has(order.id)
-  // 未推廣即結束（已取消 / 未推廣即退款）：待推廣(1)、推廣中(2) 兩節點以叉號 + 另色標記
-  const skipStageIdxs: number[] = (isCancelledBeforePromo || isRefundedBeforePromo) ? [1, 2] : []
 
-  // 最後一個節點（終態）的主題色：已完成維持橙色，已退款/已取消/已中止分別區分
-  const terminalTheme = (() => {
-    switch (order.status) {
-      case OrderStatus.REFUNDED:  // 已退款（無敵星星、盤活復蘇）→ 紅色
-        return { grad: 'linear-gradient(135deg, #FF4D4F, #FF7875)', main: '#FF4D4F', shadow: 'rgba(255,77,79,', ripple: 'rgba(255,77,79,' }
-      case OrderStatus.CANCELLED: // 已取消（新店廣告）→ 灰色
-        return { grad: 'linear-gradient(135deg, #8C8C8C, #BFBFBF)', main: '#8C8C8C', shadow: 'rgba(140,140,140,', ripple: 'rgba(140,140,140,' }
-      case OrderStatus.ABORTED:   // 已中止（新店廣告）→ 紅色
-        return { grad: 'linear-gradient(135deg, #FF4D4F, #FF7875)', main: '#FF4D4F', shadow: 'rgba(255,77,79,', ripple: 'rgba(255,77,79,' }
-      default:                    // 已完成（維持橙色）
-        return { grad: 'linear-gradient(135deg, #E8720C, #F59432)', main: '#E8720C', shadow: 'rgba(232,114,12,', ripple: 'rgba(232,114,12,' }
-    }
-  })()
+  /**
+   * 按天推廣（新店 / 人氣商家 / 盤活復蘇 / 金字招牌 / 時段推薦）的單日狀態：當天 00:00 起即推廣中。
+   * 不再跟隨訂單總狀態推導：總狀態由後端按整單計算、可能落後於單格時間，格子狀態以時間為準。
+   */
+  const getDayStatus = (day: string): OrderStatus =>
+    resolveCellStatus({ orderStatus: order.status, date: day })
 
-  // 新店廣告：計算每推廣日的狀態
-  const getDayStatus = (day: string): OrderStatus => {
-    const today = new Date().toISOString().split('T')[0]
-    if (order.status === OrderStatus.PROMOTED) return OrderStatus.PROMOTED
-    if (order.status === OrderStatus.CANCELLED) {
-      return day < today ? OrderStatus.PROMOTED : OrderStatus.CANCELLED
-    }
-    if (order.status === OrderStatus.ABORTED) {
-      return day < today ? OrderStatus.PROMOTED : OrderStatus.ABORTED
-    }
-    if (order.status === OrderStatus.PROMOTING) {
-      if (day < today) return OrderStatus.PROMOTED
-      if (day === today) return OrderStatus.PROMOTING
-      return OrderStatus.PENDING_PROMOTION
-    }
-    // PENDING_PROMOTION
-    return day < today ? OrderStatus.PROMOTED : OrderStatus.PENDING_PROMOTION
-  }
+  /**
+   * 按時段推廣的單格狀態：開始日期 + 時段開始時間各自判定。
+   * 時段推薦優先用定價配置裡該時段的起止時間；無敵星星與其餘情況用規則中心的 5 個餐段時段。
+   */
+  const getSlotStatus = (date: string, slot?: string): OrderStatus =>
+    resolveCellStatus({
+      orderStatus: order.status,
+      date,
+      window: (isTimeSlotAd && slot ? timeSlotWindows[slot] : undefined) ?? slotWindowOf(slot),
+    })
 
   // 按日期分组时段（普通计算，不用 useMemo，因为已在条件返回之后）
   const slotsByDateMap = new Map<string, SlotPriceItem[]>()
@@ -568,207 +548,6 @@ export default function OrderDetail() {
         }
         onBack={() => navigate(backToListPath)}
       />
-
-      {/* 订单状态流程 */}
-      <div style={{
-        position: 'relative', background: 'var(--surface-2)', marginBottom: 16,
-        borderRadius: 12, boxShadow: '0 2px 12px rgba(0,0,0,0.06)',
-        overflow: 'hidden',
-      }}>
-        <div style={{ padding: '24px 32px 20px', animation: 'headerFadeSlideIn 0.5s ease' }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>
-            {progressStages.map((stage, idx) => {
-              const isPast = idx < currentStage
-              const isCurrent = idx === currentStage
-              const isFuture = idx > currentStage
-              const isSkip = skipStageIdxs.includes(idx)
-              const stageTime = isSkip ? '' : getStageTime(order.status, idx, order)
-              // 終態節點（已退款/已取消/已中止）：展示發起方信息（業務人員：姓名+工號；商家：門店名稱+ID）
-              const isTerminalNode = idx === lastStageIdx && TERMINAL_STATUSES.includes(order.status)
-              const isMerchantActor = order.terminalActor === 'merchant'
-              const showActor = isTerminalNode && (isMerchantActor ? !!order.storeName : !!order.operatorName)
-              const terminalActionWord = order.status === OrderStatus.REFUNDED ? t('orderDetail.actionRefund')
-                : order.status === OrderStatus.CANCELLED ? t('orderDetail.actionCancel')
-                : order.status === OrderStatus.ABORTED ? t('orderDetail.actionAbort') : ''
-              const terminalActorTypeLabel = (isMerchantActor ? t('orderDetail.actorMerchant') : t('orderDetail.actorStaff')) + terminalActionWord
-
-              /** 阶段图标 */
-              const stageIcon = () => {
-                if (isSkip) return <CloseOutlined style={{ fontSize: 15, color: '#fff' }} />
-                if (isRefunded && idx === lastStageIdx) return <RollbackOutlined style={{ fontSize: 15, color: '#fff' }} />
-                if (isPast) return <CheckOutlined style={{ fontSize: 15, color: '#fff' }} />
-                if (isCurrent) return (
-                  <div style={{
-                    width: 10, height: 10, borderRadius: '50%', background: 'var(--surface-2)',
-                    animation: 'nodeBreath 1.5s ease-in-out infinite',
-                  }} />
-                )
-                return <ClockCircleOutlined style={{ fontSize: 14, color: 'var(--text-4)' }} />
-              }
-
-              /** 阶段背景渐变 */
-              const nodeBg = isSkip
-                ? 'linear-gradient(135deg, #FF7875, #FFA39E)'
-                : isPast
-                  ? 'linear-gradient(135deg, #52C41A, #73D13D)'
-                  : isCurrent
-                    ? terminalTheme.grad
-                    : '#fff'
-
-              return (
-                <div key={stage.key} style={{
-                  display: 'flex', alignItems: 'flex-start',
-                  flex: idx < lastStageIdx ? 1 : 'none',
-                }}>
-                  {/* 阶段节点 + 标签 */}
-                  <div style={{
-                    display: 'flex', flexDirection: 'column', alignItems: 'center',
-                    minWidth: 90, position: 'relative',
-                  }}>
-                    {/* 圆形节点 */}
-                    <div style={{
-                      width: 38, height: 38, borderRadius: '50%',
-                      background: nodeBg,
-                      border: isFuture ? '2px solid #E8E8E8' : 'none',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      boxShadow: isCurrent
-                        ? `0 0 0 4px ${terminalTheme.shadow}0.12), 0 2px 8px ${terminalTheme.shadow}0.25)`
-                        : isSkip
-                          ? '0 2px 6px rgba(255,77,79,0.25)'
-                          : isPast
-                            ? '0 2px 6px rgba(82,196,26,0.25)'
-                            : '0 1px 3px rgba(0,0,0,0.06)',
-                      transition: 'all 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
-                      zIndex: 2,
-                      animation: isCurrent
-                        ? 'nodeBreath 2s ease-in-out infinite'
-                        : (idx === currentStage + 1 ? 'nextNodeReact 2s ease-in-out infinite' : 'none'),
-                    }}>
-                      {stageIcon()}
-                    </div>
-                    {/* 阶段标签 */}
-                    <div style={{
-                      marginTop: 10, fontSize: 13,
-                      fontWeight: isCurrent ? 700 : (isSkip || isPast) ? 600 : 400,
-                      color: isSkip ? 'var(--danger)' : isPast ? 'var(--success)' : isCurrent ? terminalTheme.main : 'var(--text-3)',
-                      whiteSpace: 'nowrap', transition: 'color 0.3s',
-                      animation: isCurrent ? 'nodeBreath 2s ease-in-out infinite' : 'none',
-                      textShadow: isCurrent ? `0 0 8px ${terminalTheme.ripple}0.3)` : 'none',
-                    }}>
-                      {idx === lastStageIdx
-                        ? (isRefunded ? t('promotionOrderManage.statusRefunded')
-                          : order.status === OrderStatus.CANCELLED ? t('promotionOrderManage.statusCancelled')
-                          : order.status === OrderStatus.ABORTED ? t('promotionOrderManage.statusAborted')
-                          : stage.label)
-                        : stage.label}
-                    </div>
-                    {/* 时间信息 */}
-                    {stageTime && (
-                      <div style={{
-                        fontSize: 11, color: 'var(--text-3)',
-                        whiteSpace: 'nowrap', textAlign: 'center',
-                        padding: '2px 8px', background: 'var(--surface-3)',
-                        borderRadius: 4, marginTop: 6,
-                      }}>
-                        {stageTime}
-                      </div>
-                    )}
-                    {/* 發起方信息（終態節點：已退款/已取消/已中止） */}
-                    {showActor && (
-                      <div style={{
-                        marginTop: 6, textAlign: 'center', whiteSpace: 'nowrap',
-                        padding: '3px 10px', background: 'var(--danger-soft)',
-                        border: '1px solid var(--danger-border)', borderRadius: 4,
-                      }}>
-                        <div style={{ fontSize: 11, fontWeight: 600, color: '#cf1322', marginBottom: 2 }}>
-                          {terminalActorTypeLabel}
-                        </div>
-                        {isMerchantActor ? (
-                          <>
-                            <div style={{ fontSize: 11, color: 'var(--text-2)' }}>
-                              {t('orderDetail.storeLabel', { name: order.storeName })}
-                            </div>
-                            <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
-                              {t('orderDetail.storeIdLabel', { id: order.storeId })}
-                            </div>
-                          </>
-                        ) : (
-                          <>
-                            <div style={{ fontSize: 11, color: 'var(--text-2)' }}>
-                              {t('orderDetail.operatorLabel', { name: order.operatorName })}
-                            </div>
-                            <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
-                              {t('orderDetail.empIdLabel', { id: order.operatorId })}
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    )}
-                    {/* 当前阶段波纹动效 */}
-                    {isCurrent && (
-                      <>
-                        {/* 波纹 1 - 从节点边缘向外扩散 */}
-                        <div style={{
-                          position: 'absolute', top: -4, left: '50%',
-                          width: 46, height: 46, borderRadius: '50%',
-                          border: `2px solid ${terminalTheme.ripple}0.35)`,
-                          marginLeft: -23,
-                          animation: 'rippleExpand 2s ease-out infinite',
-                          pointerEvents: 'none',
-                        }} />
-                        {/* 波纹 2（延迟） */}
-                        <div style={{
-                          position: 'absolute', top: -4, left: '50%',
-                          width: 46, height: 46, borderRadius: '50%',
-                          border: `2px solid ${terminalTheme.ripple}0.25)`,
-                          marginLeft: -23,
-                          animation: 'rippleExpand 2s ease-out infinite 0.8s',
-                          pointerEvents: 'none',
-                        }} />
-                      </>
-                    )}
-                  </div>
-                  {/* 连接线 */}
-                  {idx < lastStageIdx && (
-                    <div style={{
-                      flex: 1, height: 3, marginTop: 18, minWidth: 32,
-                      background: skipStageIdxs.length > 0
-                        ? '#F0F0F0'
-                        : idx < currentStage
-                          ? 'linear-gradient(90deg, #52C41A, #73D13D)'
-                          : idx === currentStage
-                            ? 'linear-gradient(90deg, #E8720C, #F59432)'
-                            : '#F0F0F0',
-                      borderRadius: 2,
-                      position: 'relative',
-                      overflow: 'hidden',
-                    }}>
-                      {/* 当前阶段前进动画线条 */}
-                      {idx === currentStage && (
-                        <div style={{
-                          position: 'absolute', top: 0, left: 0, height: '100%',
-                          width: '40%', borderRadius: 2,
-                          background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.6), transparent)',
-                          animation: 'progressShimmer 2s ease-in-out infinite',
-                        }} />
-                      )}
-                      {/* 下一阶段连接线渐变流动 */}
-                      {idx === currentStage && (
-                        <div style={{
-                          position: 'absolute', top: 0, left: 0, height: '100%',
-                          width: '50%', borderRadius: 2,
-                          background: 'linear-gradient(90deg, transparent, rgba(232,114,12,0.5), rgba(245,148,50,0.3), transparent)',
-                          animation: 'lineGlow 2s ease-in-out infinite',
-                        }} />
-                      )}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      </div>
 
       {/* Tab 切换区域 */}
       <div style={{
@@ -885,6 +664,19 @@ export default function OrderDetail() {
               <Tag color="geekblue">{order.skinName}</Tag>
             </Descriptions.Item>
           )}
+          {/* 終態發起方與時間：原在頂部進度條節點裡，進度條移除後挪到訂單信息，避免信息丟失 */}
+          {TERMINAL_STATUSES.includes(order.status) && (
+            <>
+              <Descriptions.Item label={t('orderDetail.terminalTimeLabel')}>{order.terminalTime || '—'}</Descriptions.Item>
+              <Descriptions.Item label={terminalActorLabel}>
+                {order.terminalActor === 'merchant'
+                  ? `${t('orderDetail.storeLabel', { name: order.storeName })} · ${t('orderDetail.storeIdLabel', { id: order.storeId })}`
+                  : order.operatorName
+                    ? `${t('orderDetail.operatorLabel', { name: order.operatorName })} · ${t('orderDetail.empIdLabel', { id: order.operatorId })}`
+                    : '—'}
+              </Descriptions.Item>
+            </>
+          )}
         </Descriptions>
                   </Card>
 
@@ -938,13 +730,14 @@ export default function OrderDetail() {
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, tableLayout: 'fixed' }}>
               <colgroup>
-                {/* 商圈列宽度与门店单一致；商品列占 24%，其余三列从门店单口径里等比腾让 */}
-                <col style={{ width: '18%' }} />
-                {isProductOrder && <col style={{ width: '24%' }} />}
-                <col style={{ width: isProductOrder ? '14%' : '18%' }} />
-                <col style={{ width: isProductOrder ? '14%' : '20%' }} />
-                <col style={{ width: isProductOrder ? '14%' : '16%' }} />
-                <col style={{ width: isProductOrder ? '16%' : '28%' }} />
+                {/* 商圈列宽度与门店单一致；新增「推廣狀態」列后各列等比腾让，总宽仍为 100% */}
+                <col style={{ width: '16%' }} />
+                {isProductOrder && <col style={{ width: '22%' }} />}
+                <col style={{ width: isProductOrder ? '12%' : '16%' }} />
+                <col style={{ width: isProductOrder ? '12%' : '16%' }} />
+                <col style={{ width: isProductOrder ? '12%' : '14%' }} />
+                <col style={{ width: isProductOrder ? '14%' : '22%' }} />
+                <col style={{ width: isProductOrder ? '12%' : '16%' }} />
               </colgroup>
               <thead>
                 <tr style={{ background: 'var(--surface-3)' }}>
@@ -957,6 +750,7 @@ export default function OrderDetail() {
                   <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colOriginalPrice')}</th>
                   <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colDiscount')}</th>
                   <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colFinalPrice')}</th>
+                  <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.promoStatus')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -994,6 +788,12 @@ export default function OrderDetail() {
                             {sp.discount < 10 ? <Tag color="green">{t('orderDetail.discountFold', { n: sp.discount })}</Tag> : <span style={{ color: 'var(--text-3)' }}>{t('orderDetail.noDiscount')}</span>}
                           </td>
                           <td style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 500, color: 'var(--brand)' }}>{sp.actualPrice}</td>
+                          {/* 推廣狀態：按「開始日期 + 餐段時段」逐格判定（1 號早餐已完成 / 2 號晚餐推廣中 / 3 號早餐待推廣） */}
+                          <td style={{ padding: '8px 16px', textAlign: 'center' }}>
+                            <Tag color={statusLabel(getSlotStatus(date, sp.slot)).color} style={{ margin: 0 }}>
+                              {statusLabel(getSlotStatus(date, sp.slot)).label}
+                            </Tag>
+                          </td>
                         </tr>
                       )
                     }))
@@ -1018,10 +818,11 @@ export default function OrderDetail() {
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, tableLayout: 'fixed' }}>
               <colgroup>
-                <col style={{ width: '25%' }} />
-                <col style={{ width: '25%' }} />
-                <col style={{ width: '25%' }} />
-                <col style={{ width: '25%' }} />
+                <col style={{ width: '20%' }} />
+                <col style={{ width: '20%' }} />
+                <col style={{ width: '20%' }} />
+                <col style={{ width: '20%' }} />
+                <col style={{ width: '20%' }} />
               </colgroup>
               <thead>
                 <tr style={{ background: 'var(--surface-3)' }}>
@@ -1029,6 +830,8 @@ export default function OrderDetail() {
                   <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colOriginalPrice')}</th>
                   <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colDiscount')}</th>
                   <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colFinalPrice')}</th>
+                  {/* 時段推薦的時段名由運營自命名，無固定時間窗，按「當天 00:00 起推廣中」的按天口徑 */}
+                  <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.promoStatus')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1040,6 +843,11 @@ export default function OrderDetail() {
                       {sp.discount < 10 ? <Tag color="green">{t('orderDetail.discountFold', { n: sp.discount })}</Tag> : <span style={{ color: 'var(--text-3)' }}>{t('orderDetail.noDiscount')}</span>}
                     </td>
                     <td style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 500, color: 'var(--brand)' }}>{sp.actualPrice}</td>
+                    <td style={{ padding: '8px 16px', textAlign: 'center' }}>
+                      <Tag color={statusLabel(getDayStatus(date)).color} style={{ margin: 0 }}>
+                        {statusLabel(getDayStatus(date)).label}
+                      </Tag>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1081,10 +889,11 @@ export default function OrderDetail() {
                     </>
                   ) : (
                     <>
-                      <col style={{ width: '25%' }} />
-                      <col style={{ width: '25%' }} />
+                      <col style={{ width: '22%' }} />
                       <col style={{ width: '20%' }} />
-                      <col style={{ width: '30%' }} />
+                      <col style={{ width: '18%' }} />
+                      <col style={{ width: '22%' }} />
+                      <col style={{ width: '18%' }} />
                     </>
                   )}
                 </colgroup>
@@ -1095,6 +904,7 @@ export default function OrderDetail() {
                     {!isPopular && <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colDiscount')}</th>}
                     {!isPopular && <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.colFinalPrice')}</th>}
                     {isPopular && <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.promoStatus')}</th>}
+                    {isRevive && <th style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 600, color: 'var(--text-1)', fontSize: 12, background: 'var(--info-hover-tint)', borderBottom: '1px solid var(--info-hover-border)' }}>{t('orderDetail.promoStatus')}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -1106,7 +916,7 @@ export default function OrderDetail() {
                         {sp.discount < 10 ? <Tag color="green">{t('orderDetail.discountFold', { n: sp.discount })}</Tag> : <span style={{ color: 'var(--text-3)' }}>{t('orderDetail.noDiscount')}</span>}
                       </td>}
                       {!isPopular && <td style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 500, color: 'var(--brand)' }}>{sp.actualPrice}</td>}
-                      {isPopular && (() => {
+                      {(isPopular || isRevive) && (() => {
                         const dayStatus = getDayStatus(sp.date)
                         return (
                           <td style={{ padding: '8px 16px', textAlign: 'center' }}>

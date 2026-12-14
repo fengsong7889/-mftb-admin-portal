@@ -5,6 +5,7 @@
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 import { Region, AlgorithmType, RecommendChannel } from '@mftb/contracts/recommendConstants'
+import { BIZ_CHANNEL } from '@/constants/bizChannel'
 
 // ─── 商圈 ────────────────────────────────────────────────────────────────────
 
@@ -52,6 +53,16 @@ export const GROUP_BUY_TAB_CHANNELS: number[] = [RecommendChannel.HOME, Recommen
  */
 export const DELIVERY_STAR_CHANNELS: number[] = [RecommendChannel.DELIVERY, RecommendChannel.SUPERMARKET]
 export const GROUP_BUY_STAR_CHANNELS: number[] = [RecommendChannel.GROUP_BUY]
+
+/**
+ * 投流廣告「業務頻道」下拉的 Tab 歸屬集合（用戶口徑 2026-12-13：外賣到家 Tab 堅決不允許選團購到店）。
+ * <p>
+ * 碼值域與無敵星星不同：投流定價表 biz_ad_pricing_traffic.bizChannel 用業務頻道碼
+ * （1=美食外賣 2=超市百貨 3=團購到店），購買頁的頻道候選也來自這張表，
+ * 因此不能沿用 DELIVERY_STAR_CHANNELS（那是推薦頻道碼值域 2/3/4）。
+ */
+export const DELIVERY_TRAFFIC_BIZ_CHANNELS: number[] = [Number(BIZ_CHANNEL.FOOD_DELIVERY), Number(BIZ_CHANNEL.SUPERMARKET)]
+export const GROUP_BUY_TRAFFIC_BIZ_CHANNELS: number[] = [Number(BIZ_CHANNEL.GROUP_BUY)]
 
 /** 广告销售入口的两个业务 Tab */
 export type AdSalesTab = 'delivery' | 'groupBuy'

@@ -190,6 +190,7 @@ const SUB_PAGE_FULL_TITLE: Record<string, SubPageTitle> = {
     add: 'i18n:giftAdd.addGift',
   },
   '/gift-detail-view': { fixed: 'i18n:giftDetailView.pageTitle' },
+  '/gift-exclusive-detail': { fixed: 'i18n:giftExclusive.detail.title' },
   // AI 智能中心（页面标题硬编码）
   '/ai-model-edit': { fixed: '編輯模型' },
   '/ai-model-detail': { fixed: '模型詳情' },

@@ -11,6 +11,7 @@ import { AlgorithmType, AppType, APP_OPTIONS } from '@mftb/contracts/recommendCo
 import dayjs from 'dayjs'
 import { fetchAdAlgorithmDetail, createAdAlgorithm, updateAdAlgorithm, appTypeToBrand, brandToAppType, type AdAlgorithmRequest } from '@/api/adPromotion'
 import OrganicTrafficScoreConfig from './OrganicTrafficScoreConfig'
+import GroupBuyOrganicScoreConfig from './GroupBuyOrganicScoreConfig'
 import TrafficAlgorithmConfig from './TrafficAlgorithmConfig'
 import GroupBuyStarConfig from './GroupBuyStarConfig'
 import GroupBuyStarStoreConfig from './GroupBuyStarConfig/StoreConfig'
@@ -69,6 +70,18 @@ const STORE_LEVEL_BLOCK_OPTIONS = [
   { level: 'D', labelKey: 'recommend.storeLevelD', color: '#722ED1', defaultOrders: 8 },
   { level: 'E', labelKey: 'recommend.storeLevelE', color: '#13C2C2', defaultOrders: 5 },
 ]
+
+/** 保障閾值清洗：只保留已登記的店鋪等級鍵、值取正整數，避免髒值隨 params 落庫 */
+function normalizeLevelMap(raw: unknown): Record<string, number> {
+  const normalized: Record<string, number> = {}
+  if (!raw || typeof raw !== 'object') return normalized
+  const source = raw as Record<string, unknown>
+  for (const { level } of STORE_LEVEL_BLOCK_OPTIONS) {
+    const value = Number(source[level])
+    if (Number.isFinite(value) && value >= 1) normalized[level] = Math.floor(value)
+  }
+  return normalized
+}
 
 export default function AlgorithmAdd() {
   const [searchParams] = useSearchParams()
@@ -538,6 +551,13 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
             if (p.statusOverwhelmed !== undefined) form.setFieldsValue({ statusOverwhelmed: p.statusOverwhelmed })
             if (p.statusClosed !== undefined) form.setFieldsValue({ statusClosed: p.statusClosed })
                         if (p.statusClosedReservation !== undefined) form.setFieldsValue({ statusClosedReservation: p.statusClosedReservation })
+            // 保障閾值回填（聯盟商家保障單量 / 品牌商家保障流量）
+            if (p.levelBlockOrders && typeof p.levelBlockOrders === 'object') {
+              form.setFieldsValue({ levelBlockOrders: normalizeLevelMap(p.levelBlockOrders) })
+            }
+            if (p.brandLevelTraffic && typeof p.brandLevelTraffic === 'object') {
+              form.setFieldsValue({ brandLevelTraffic: normalizeLevelMap(p.brandLevelTraffic) })
+            }
             // 金字招牌：回填招牌標籤條件配置（新結構 scenarios；舊結構 conditions 按範圍拆入場景）
             if (Array.isArray(p.signboardItems) && p.signboardItems.length > 0) {
               const restoredEnabled: Record<string, boolean> = {}
@@ -759,6 +779,12 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
             statusOverwhelmed: values.statusOverwhelmed ?? false,
             statusClosed: false,
             statusClosedReservation: values.statusClosedReservation ?? false,
+            // 聯盟商家保障單量 / 品牌商家(KA)保障流量隨 params 落庫；後端對這兩類型為透傳，不得混入星星協議鍵
+            ...(selectedAlgorithmType === AlgorithmType.EXCLUSIVE_MERCHANT
+              ? { levelBlockOrders: normalizeLevelMap(values.levelBlockOrders) }
+              : selectedAlgorithmType === AlgorithmType.BRAND_MERCHANT
+                ? { brandLevelTraffic: normalizeLevelMap(values.brandLevelTraffic) }
+                : {}),
           }),
         },
       }
@@ -904,9 +930,14 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
         /* 外卖自然流量沿用全局 4 维度评分；团购自然流量使用本算法独立计分（编辑器分步接入，本步先落维度与业务范围） */
         isGroupBuyOrganic ? (
           <AlgorithmSection title={t('algorithm.organicScoringSection')} icon={<AppstoreOutlined />} tone="strategy" readOnly={isDetailMode}>
-            <Alert type="info" showIcon
-              message={t('recommend.organicScoringPendingTitle', { target: t(organicTarget === 2 ? 'algorithm.organicScoringProduct' : 'algorithm.organicScoringStore') })}
-              description={t('recommend.organicScoringPendingDesc')} />
+            {/* 門店計分已接入獨立計分編輯器（草稿落 params.scoring）；商品計分仍待口徑確認 */}
+            {organicTarget === 2 ? (
+              <Alert type="info" showIcon
+                message={t('recommend.organicScoringPendingTitle', { target: t('algorithm.organicScoringProduct') })}
+                description={t('recommend.organicScoringPendingDesc')} />
+            ) : (
+              <GroupBuyOrganicScoreConfig readOnly={isDetailMode} value={organicScoring} onChange={setOrganicScoring} />
+            )}
           </AlgorithmSection>
         ) : (
           <OrganicTrafficScoreConfig readOnly={isDetailMode} brand={selectedBrand} />

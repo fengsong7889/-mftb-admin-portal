@@ -9,13 +9,13 @@ import i18n from '@/i18n'
 import type { FormulaId } from './trafficFormulaSpec'
 import type { PanoramaModuleId } from './panoramaModel'
 
-/** 文档公式直接引用 trafficFormulaSpec，界面不再各自抄写公式与算例；
- * 文档没有对应公式的业务说明保留为「扩展说明」，并显式标注不是文档公式；
- * 全局「标签计分策略」已保存的口径标为 tagPolicy，同样不冒充投流文档公式。 */
+/** 口径公式直接引用 trafficFormulaSpec，界面不再各自抄写公式与算例；
+ * 本口径没有单列公式的业务说明保留为「扩展说明」，并显式标注不是公式条目；
+ * 全局「标签计分策略」已保存的口径标为 tagPolicy，同样不冒充投流算法公式。 */
 export type PanoramaLesson =
-  | { origin: 'doc'; specId: FormulaId }
+  | { origin: 'spec'; specId: FormulaId }
   | {
-    /** exploration：投流文档未覆盖、按配置页口径补充的说明；tagPolicy：全局「标签计分策略」页面已保存的既有规则。 */
+    /** exploration：投流口径未单列公式、按配置页口径补充的说明；tagPolicy：全局「标签计分策略」页面已保存的既有规则。 */
     origin: 'exploration' | 'tagPolicy'
     title: string
     summary: string
@@ -109,7 +109,7 @@ export function buildPanoramaLessons(_language?: string): Record<PanoramaModuleI
       },
       note: '配送范围是上游召回边界；候选池实际最大直线距离只是后续距离归一化的分母，不是人工配置的配送上限。',
     }],
-    tags: [{ origin: 'doc', specId: 'tagSets' }],
+    tags: [{ origin: 'spec', specId: 'tagSets' }],
     vector: [
       {
         origin: 'exploration',
@@ -132,19 +132,19 @@ export function buildPanoramaLessons(_language?: string): Record<PanoramaModuleI
         note: i18n.t('recommend.trafficPanorama.lessons.vector.unionAlign.note'),
       },
     ],
-    coverage: [{ origin: 'doc', specId: 'coverage' }],
-    cosine: [{ origin: 'doc', specId: 'cosine' }],
-    jaccard: [{ origin: 'doc', specId: 'jaccard' }],
+    coverage: [{ origin: 'spec', specId: 'coverage' }],
+    cosine: [{ origin: 'spec', specId: 'cosine' }],
+    jaccard: [{ origin: 'spec', specId: 'jaccard' }],
     ranking: [
-      { origin: 'doc', specId: 'rankMatch' },
-      { origin: 'doc', specId: 'rankTrafficQuality' },
-      { origin: 'doc', specId: 'rankDistanceHeat' },
-      { origin: 'doc', specId: 'rankTagHeat' },
-      { origin: 'doc', specId: 'scoreMatchFirst' },
-      { origin: 'doc', specId: 'scoreConsumeFirst' },
-      { origin: 'doc', specId: 'scoreCustom' },
+      { origin: 'spec', specId: 'rankMatch' },
+      { origin: 'spec', specId: 'rankTrafficQuality' },
+      { origin: 'spec', specId: 'rankDistanceHeat' },
+      { origin: 'spec', specId: 'rankTagHeat' },
+      { origin: 'spec', specId: 'scoreMatchFirst' },
+      { origin: 'spec', specId: 'scoreConsumeFirst' },
+      { origin: 'spec', specId: 'scoreCustom' },
     ],
-    output: [{ origin: 'doc', specId: 'quota' }],
+    output: [{ origin: 'spec', specId: 'quota' }],
     frequency: [{
       origin: 'exploration',
       title: i18n.t('recommend.trafficPanorama.lessons.frequency.rollingWindow.title'),
@@ -185,18 +185,18 @@ export function buildPanoramaLessons(_language?: string): Record<PanoramaModuleI
       },
     }],
     cold: [
-      { origin: 'doc', specId: 'coldScore' },
-      { origin: 'doc', specId: 'coldDistance' },
-      { origin: 'doc', specId: 'coldTraffic' },
+      { origin: 'spec', specId: 'coldScore' },
+      { origin: 'spec', specId: 'coldDistance' },
+      { origin: 'spec', specId: 'coldTraffic' },
     ],
     // 供给两独立分支：0 标签冷启动用维度综合分（cold 公式）；准空用标签名重合度 quasiJaccard。
     merchantCold: [
-      { origin: 'doc', specId: 'coldScore' },
-      { origin: 'doc', specId: 'coldDistance' },
-      { origin: 'doc', specId: 'coldTraffic' },
+      { origin: 'spec', specId: 'coldScore' },
+      { origin: 'spec', specId: 'coldDistance' },
+      { origin: 'spec', specId: 'coldTraffic' },
     ],
-    quasiEmpty: [{ origin: 'doc', specId: 'quasiJaccard' }],
-    collaborative: [{ origin: 'doc', specId: 'cf' }],
+    quasiEmpty: [{ origin: 'spec', specId: 'quasiJaccard' }],
+    collaborative: [{ origin: 'spec', specId: 'cf' }],
     fallback: [{
       origin: 'exploration',
       title: i18n.t('recommend.trafficPanorama.lessons.fallback.layeredFill.title'),
@@ -291,9 +291,9 @@ export function buildPanoramaLessons(_language?: string): Record<PanoramaModuleI
       note: i18n.t('recommend.trafficPanorama.lessons.lifecycleAdd.continuousCase.note'),
     }],
     lifecycleDecay: [
-      { origin: 'doc', specId: 'decaySteps' },
-      { origin: 'doc', specId: 'decayScore' },
-      { origin: 'doc', specId: 'decayFinal' },
+      { origin: 'spec', specId: 'decaySteps' },
+      { origin: 'spec', specId: 'decayScore' },
+      { origin: 'spec', specId: 'decayFinal' },
       {
         origin: 'tagPolicy',
         title: i18n.t('recommend.trafficPanorama.lessons.lifecycleDecay.settlementAndCap.title'),

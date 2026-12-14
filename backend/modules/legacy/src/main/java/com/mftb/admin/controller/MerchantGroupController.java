@@ -48,7 +48,7 @@ public class MerchantGroupController {
 
     /** 集团ID/名称搜索下拉选项 */
     @GetMapping("/options")
-    @RequirePermission(menu = "merchant-group-list")
+    @RequirePermission(menu = "merchant-group-list", anyOf = "delivery-order-list")
     public Result<List<OptionVO>> options(@RequestParam(required = false) String keyword) {
         return Result.success(merchantGroupService.searchOptions(keyword));
     }
