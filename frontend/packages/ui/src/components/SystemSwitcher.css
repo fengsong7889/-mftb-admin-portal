@@ -56,3 +56,17 @@
 .system-switcher-dropdown .ant-dropdown-menu-item-selected .anticon {
   color: var(--brand);
 }
+
+/*
+ * 小屏适配：面板限高 + 内部滚动（否则底部系统永远点不到）。
+ * antd 默认只给 .ant-dropdown-menu-vertical 限高 100vh，而面板是从顶栏（.header-bar min-height 64px）
+ * 下方展开的，底边 = 顶栏高 + 100vh，必然溢出视口；本项目 html/body 又是 overflow:hidden（页面不可滚动），
+ * 溢出部分既滑不到也点不到——表现为「永远选不到底部的系统 / 返回集团门户」。
+ * 这里把限高收紧到「视口 - 顶栏与留白」，让面板整体落在视口内，超出部分在面板内部滚动。
+ * 选择器带 overlayClassName 前缀，特异性高于 antd 的 .ant-dropdown-menu-vertical，不会被覆盖。
+ */
+.system-switcher-dropdown .ant-dropdown-menu {
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
