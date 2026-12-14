@@ -1400,6 +1400,8 @@
     "domain": {
       "growth": "Marketing & Merchant Growth",
       "growthDesc": "Ad delivery, store operations and search conversion",
+      "merchantOps": "Merchant Self-Service",
+      "merchantOpsDesc": "Store operations and promotions managed by merchants themselves",
       "biz": "Finance & Asset Support",
       "bizDesc": "Accounts, reconciliation, assets and consumables",
       "org": "People & Organization",
@@ -1409,9 +1411,7 @@
       "govern": "AI & Platform Governance",
       "governDesc": "AI capabilities, authorization and platform settings",
       "other": "Other Systems",
-      "otherDesc": "Systems not categorized yet",
-      "merchantOps": "Merchant Self-Service",
-      "merchantOpsDesc": "Store operations and promotions managed by merchants themselves"
+      "otherDesc": "Systems not categorized yet"
     },
     "guideAccess": "Access",
     "guideApply": "How to Request",
@@ -1487,6 +1487,18 @@
     "backToWorkbench": "Back to workspace",
     "logout": "Sign out",
     "systems": {
+      "delivery": {
+        "name": "Food Delivery",
+        "description": "Delivery stores, menu items and order ledgers for the on-demand channel."
+      },
+      "groupbuy": {
+        "name": "Group Buy In-Store",
+        "description": "Group-buy deals, store facilities and verification ledgers for in-store fulfilment."
+      },
+      "supermarket": {
+        "name": "Supermarket",
+        "description": "Supermarket stores, products, orders and refund ledgers on the on-demand channel"
+      },
       "meeting": {
         "name": "Meeting Management",
         "description": "Reserve meeting rooms from a live availability board and keep every invitation traceable."
@@ -1562,18 +1574,6 @@
       "payroll": {
         "name": "Payroll & Benefits",
         "description": "Pay components, salary standards, payroll runs and payslips, with rules kept separate for each region"
-      },
-      "delivery": {
-        "name": "Food Delivery",
-        "description": "Delivery stores, menu items and order ledgers for the on-demand channel."
-      },
-      "groupbuy": {
-        "name": "Group Buy In-Store",
-        "description": "Group-buy deals, store facilities and verification ledgers for in-store fulfilment."
-      },
-      "supermarket": {
-        "name": "Supermarket",
-        "description": "Supermarket stores, products, orders and refund ledgers on the on-demand channel"
       }
     }
   },
@@ -5102,8 +5102,8 @@
     "searchPromotionType": "Promotion Type",
     "searchEntry": "Search Entry",
     "searchBrand": "Brand",
-    "searchAlgorithm": "Algorithm",
-    "searchStore": "Store",
+    "searchAlgorithm": "Algorithm ID/Name",
+    "searchStore": "Store ID/Name",
     "searchRegion": "Region",
     "searchStatus": "Status",
     "addWord": "Add Hot Word",
@@ -5974,9 +5974,9 @@
     "orderListTitle": "Order List",
     "buyAd": "Buy Ad",
     "colOrderNo": "Order No.",
-    "colGroupInfo": "Group ID / Group Name",
-    "colStoreInfo": "Store ID / Store Name",
-    "colAlgoName": "Algorithm Name",
+    "colGroupInfo": "Group ID / Name",
+    "colStoreInfo": "Store ID / Name",
+    "colAlgoName": "Algorithm ID/Name",
     "colRegion": "Promotion Region",
     "colOrderAmount": "Order Amount",
     "colDiscount": "Discount Amount",
@@ -6105,6 +6105,7 @@
     "dailyPrice": "Daily Price (MOP)",
     "dayPrice": "Day Price (MOP)",
     "promoStatus": "Promotion Status",
+    "terminalTimeLabel": "Ended At",
     "deductDays": "Deducted Days",
     "unknown": "Unknown",
     "feeDetail": "Cost Details",
@@ -8182,7 +8183,7 @@
     "searchChangeDate": "Change Time",
     "searchGroupIdPlaceholder": "Search by ID or name",
     "searchStoreIdPlaceholder": "Search by ID or name",
-    "searchAlgorithmPlaceholder": "Enter algorithm ID or name",
+    "searchAlgorithmPlaceholder": "Search algorithm ID/name",
     "searchGiftIdPlaceholder": "Enter gift ID",
     "searchOrderNoPlaceholder": "Enter order number"
   },
@@ -8509,11 +8510,11 @@
     "copy": "Copy",
     "followUp": "Follow Up",
     "copiedStoreInfo": "Store info copied",
-    "addSuccessMock": "Created (demo data)",
-    "editSuccessMock": "Updated (demo data)",
-    "deleteSuccessMock": "Deleted (demo data)",
-    "disabledMock": "Disabled (demo data)",
-    "markedHandledMock": "Marked as handled (demo data)",
+    "roleCreated": "Role created",
+    "roleUpdated": "Role updated",
+    "roleEnabled": "Role enabled",
+    "roleDisabled": "Role disabled",
+    "markedHandled": "Marked as handled",
     "unsettledTitle": "Unsettled Merchants",
     "searchGroupNameFull": "Group Name",
     "feedbackDetailTitle": "Feedback Detail",
@@ -8565,14 +8566,21 @@
     "currencyCNY": "CNY (￥)",
     "storeCategoryTooltip": "The 'Golden Signboard' copy takes this value",
     "legacyChannelConflict": "This store's existing channels contain both food delivery and supermarket (invalid combination); saving will converge to food delivery.",
-    "demoNoteRole": "Demo data · group-side roles and permissions will be wired to the backend in the next phase",
-    "demoNoteFeedback": "Demo data · merchant feedback will be wired to the backend in the next phase",
+    "roleSourceNote": "Group-side roles share the platform role table (sys_role); this page only governs merchant-platform menu grants. Use the Authorization Center for cross-system details.",
+    "roleTitle": "Group Permissions",
+    "confirmEnable": "Confirm Enable",
+    "confirmEnableRole": "Re-enable role \"{{name}}\"? Linked members will regain its permissions.",
+    "feedbackSourceNote": "Feedback is submitted from the merchant app; the back office can only view it and mark it handled. Handler and handling time are recorded automatically.",
     "demoNoteSettle": "Demo data · onboarding records and follow-ups will be wired to the backend in the next phase",
     "demoNoteUnsettled": "Demo data · unsettled merchant records will be wired to the backend in the next phase",
     "confirmDeleteBrand": "Delete brand \"{{name}}\"? The backend rejects deletion when {{count}} stores are linked.",
     "confirmTerminateContract": "Terminate contract \"{{no}}\"? This cannot be undone.",
     "confirmDisableRole": "Disable role \"{{name}}\"? {{count}} members will lose its permissions.",
     "confirmMarkHandledStore": "Mark the feedback of \"{{name}}\" as handled?",
+    "feedbackTitle": "Merchant Feedback",
+    "statusPending": "Pending",
+    "statusHandled": "Handled",
+    "feedbackDetailNotFound": "This feedback record was not found. It may have been deleted or you lack view permission.",
     "followUpLater": "Follow-up records for \"{{name}}\" will be wired in the next phase",
     "copyContent": "Copied content: {{text}}",
     "unsettledEditLater": "\"{{name}}\" is an unsettled record; store editing will be wired in the next phase",
@@ -8580,20 +8588,6 @@
     "brandFlashBee": "FlashBee",
     "brandMFood": "mFood",
     "licenseNoPlaceholder": "Please enter {{label}}",
-    "roleCreated": "Role created",
-    "roleUpdated": "Role updated",
-    "roleEnabled": "Role enabled",
-    "roleDisabled": "Role disabled",
-    "markedHandled": "Marked as handled",
-    "roleSourceNote": "Group-side roles share the platform role table (sys_role); this page only governs merchant-platform menu grants. Use the Authorization Center for cross-system details.",
-    "roleTitle": "Group Permissions",
-    "confirmEnable": "Confirm Enable",
-    "confirmEnableRole": "Re-enable role \"{{name}}\"? Linked members will regain its permissions.",
-    "feedbackSourceNote": "Feedback is submitted from the merchant app; the back office can only view it and mark it handled. Handler and handling time are recorded automatically.",
-    "feedbackTitle": "Merchant Feedback",
-    "statusPending": "Pending",
-    "statusHandled": "Handled",
-    "feedbackDetailNotFound": "This feedback record was not found. It may have been deleted or you lack view permission.",
     "settleDerivedNote": "Derived from store records (onboarded); shares one store master with Store Basic Info.",
     "unsettledDerivedNote": "Derived from store records (not onboarded); after marking onboarded it appears in the onboarding list.",
     "markSettled": "Mark as Onboarded",
@@ -8641,7 +8635,25 @@
     "authReportOrder": "Order Performance",
     "authReportCompare": "Recommendation Compare",
     "authGroupMerchant": "Merchant Middle Platform",
-    "authGroupSeller": "Store Operations"
+    "authGroupSeller": "Store Operations",
+    "authCenterTitle": "Merchant Permission Center",
+    "authCenterHint": "Configure which systems and menus a group-side role can reach; the merchant middle platform is out of scope",
+    "authCenterPickRole": "Select role",
+    "authCenterRolePlaceholder": "Choose the role to configure",
+    "authCenterRoleRequired": "Please choose a role first",
+    "authCenterSaved": "Grants saved",
+    "authCenterClearConfirm": "No menu is selected, which clears every menu grant of this role. Continue?",
+    "authCenterGroupCount": "{granted} of {total} granted",
+    "authCenterViewOnly": "View only",
+    "authCenterGrantedCount": "{count} menu(s) granted",
+    "actionView": "View",
+    "actionCreate": "Create",
+    "actionEdit": "Edit",
+    "actionDelete": "Delete",
+    "actionExport": "Export",
+    "actionShelf": "Shelve",
+    "actionDisable": "Disable",
+    "authCenterClearTitle": "Clear all menu grants of this role?"
   },
   "store": {
     "colGroupId": "Group ID",
@@ -9283,6 +9295,11 @@
     "trafficDeliverySlot": "Delivery Time Slot",
     "trafficSlotBusiness": "Business Hours",
     "trafficSlotAllDay": "All Day",
+    "trafficPromoDateLabel": "Promotion Start Date",
+    "trafficPromoDateTodayHint": "Starts today: impressions begin consuming right after payment",
+    "trafficPromoDateFutureHint": "Scheduled start: delivery begins at {{date}} 00:00 (up to {{max}} days ahead)",
+    "trafficPromoDateTodayTag": "starts today",
+    "trafficPromoDateFutureTag": "scheduled",
     "trafficClosedHint": "Note: no delivery or impression consumption after the store closes",
     "trafficCustomPackageName": "Custom Impressions",
     "trafficEnjoyDiscount": "Discount",
@@ -9451,7 +9468,7 @@
         "detailFormulaAria": "View formula details for {{module}}",
         "detailRules": "View rules and examples",
         "detailRulesAria": "View rules and examples for {{module}}",
-        "originExploration": "Extended note · not a document formula",
+        "originExploration": "Extended note · not a formula entry",
         "originPolicy": "Existing tag scoring policy rule",
         "stepsTitle": "Steps",
         "exampleTitle": "Example",
@@ -9460,9 +9477,9 @@
         "inputLabel": "Input",
         "calcLabel": "Substitution",
         "resultLabel": "Result",
-        "formulaNoticeLead": "Formulas, symbol tables and standard examples come from \"{{title}}\" {{version}} ({{status}}), ",
+        "formulaNoticeLead": "Formulas, symbol tables and examples follow the rules on this page ({{revision}}), ",
         "formulaNoticeStrong": "and do not represent real delivery results",
-        "formulaNoticeTail": "; items marked \"Extended note\" are not document formulas, and items marked \"Existing tag scoring policy rule\" come from the saved global tag scoring policy rather than the traffic ad document. Pending document revisions are surfaced as-is in yellow, and the UI draws no conclusions for the document.",
+        "formulaNoticeTail": "; items marked \"Extended note\" are not formula entries, and items marked \"Existing tag scoring policy rule\" come from the saved global tag scoring policy rather than the rules on this page. Unconfirmed rules are surfaced as-is in yellow, and the UI draws no conclusions for them.",
         "configTitle": "Configuration parameters · read-only",
         "configSource": "Parameter source: {{source}}",
         "noFields": "This module has no editable parameters of its own and follows upstream or common rules; values in teaching examples are not current configuration.",
@@ -9616,7 +9633,7 @@
             },
             "d4": {
               "title": "Planned (not implemented)",
-              "text": "The document marks this as planned: under the less-remaining-first direction the tie-break reverses to fewer remaining impressions first, and a still-equal tie falls back deterministically by merchant ID. The current implementation always prefers more remaining and explores randomly when still tied."
+              "text": "The rules mark this as planned: under the less-remaining-first direction the tie-break reverses to fewer remaining impressions first, and a still-equal tie falls back deterministically by merchant ID. The current implementation always prefers more remaining and explores randomly when still tied."
             }
           }
         },
@@ -10056,7 +10073,7 @@
         "recall": {
           "candidatePool": {
             "title": "Set intersection determines the candidate pool",
-            "summary": "The document gives no recall-scope formula; this note explains the candidate pool boundary per the configuration page.",
+            "summary": "These rules give no recall-scope formula; this note explains the candidate pool boundary per the configuration page.",
             "steps": {
               "s1": "Check purchase eligibility and remaining impressions first.",
               "s2": "Among eligible merchants, keep those matching the area and delivery conditions.",
@@ -10077,7 +10094,7 @@
         "vector": {
           "unionAlign": {
             "title": "Union alignment and filling gaps with 0",
-            "summary": "SECTION 09 states that similarity uses the union dimension of both sides and fills 0 for a missing or unqualified side, but gives no separate formula.",
+            "summary": "Similarity uses the union dimension of both sides and fills 0 for a missing or unqualified side, but no separate formula is listed.",
             "steps": {
               "s1": "List the qualified tag sets of both sides and compute the intersection and union.",
               "s2": "Fix the union tag order and fill in each side effective score.",
@@ -10092,13 +10109,13 @@
               },
               "result": "Coverage counting uses 2 while similarity uses the union dimensions."
             },
-            "note": "The document already closes the dimension rule: n = |A ∪ B|, and tags filtered out by the threshold do not enter the dimensions, so the drinks tag in the example is no longer kept as a zero dimension."
+            "note": "Dimension rule: n = |A ∪ B|, and tags filtered out by the threshold do not enter the dimensions, so the drinks tag in the example is no longer kept as a zero dimension."
           }
         },
         "frequency": {
           "rollingWindow": {
             "title": "Rolling window and per-merchant impression cap",
-            "summary": "The document only defines the window and cap fields without a formula or counting dimension; this note follows the configuration page.",
+            "summary": "These rules only define the window and cap fields without a formula or counting dimension; this note follows the configuration page.",
             "steps": {
               "s1": "Look back over the window from the current request and count impressions for the same user, algorithm instance and merchant.",
               "s2": "A candidate keeps eligibility only while its impression count is below the cap, and passing does not guarantee winning a slot.",
@@ -10113,13 +10130,13 @@
               },
               "result": "A is excluded by the cap while B keeps candidate eligibility and can be shown at most once more."
             },
-            "note": "Counts are shared across sessions for this algorithm instance and are not shared with other ad instances. A short candidate list must not relax the cap. The frequency formula is pending in the document."
+            "note": "Counts are shared across sessions for this algorithm instance and are not shared with other ad instances. A short candidate list must not relax the cap. The frequency formula is still to be added."
           }
         },
         "rejected": {
           "twoFailures": {
             "title": "Tell common elimination from single-source failure",
-            "summary": "The document gives no separate formula; this note explains why the two kinds of failure must not be confused.",
+            "summary": "These rules give no separate formula; this note explains why the two kinds of failure must not be confused.",
             "steps": {
               "s1": "Check common eligibility first, and failures leave this traffic pool.",
               "s2": "Those passing common eligibility are then checked for direct matching.",
@@ -10139,7 +10156,7 @@
         "fallback": {
           "layeredFill": {
             "title": "Fill tier by tier and keep the real gap",
-            "summary": "The document gives no separate formula; this note explains meal-period tiered filling and the gap hand-off per the configuration page.",
+            "summary": "These rules give no separate formula; this note explains meal-period tiered filling and the gap hand-off per the configuration page.",
             "steps": {
               "s1": "Subtract the selected, eligible and deduplicated merchants from the available slots to get the current gap.",
               "s2": "Take candidates tier by tier under the enabled meal-period filling rule, and each tier re-runs eligibility and ranking and deduplicates.",
@@ -21031,6 +21048,8 @@
     }
   },
   "foodDelivery": {
+    "searchStoreIdName": "Store ID/Name",
+    "searchGroupIdName": "Group ID/Name",
     "deliverySystemName": "Food Delivery",
     "storeCategoryTitle": "Store Operating Categories",
     "productCategoryTitle": "Product Platform Categories",
@@ -21220,7 +21239,7 @@
     "productNameEnPlaceholder": "Enter English product name",
     "specNamePlaceholder": "e.g. Spiciness, Portion",
     "specValuesPlaceholder": "Type and press Enter to add values",
-    "storeKeywordPlaceholder": "Store name / store ID",
+    "storeKeywordPlaceholder": "Search store ID/name",
     "storeSelectPlaceholder": "Select a store",
     "storeRequired": "Please select a store",
     "tagsPlaceholder": "Select product tags",
@@ -21248,7 +21267,7 @@
     "orderNoPlaceholder": "Enter order number",
     "orderSeqPlaceholder": "Enter order sequence",
     "userPhonePlaceholder": "Partial numbers are supported",
-    "groupKeywordPlaceholder": "Group name / group ID",
+    "groupKeywordPlaceholder": "Search group ID/name",
     "refundKeywordPlaceholder": "Order no. / refund no. / store / reason",
     "reasonPlaceholder": "Enter refund reason",
     "reasonEnPlaceholder": "Enter English refund reason",
@@ -21694,5 +21713,152 @@
     "confirmInvalidateContent": "\"{name}\" stops participating in future statistics; its historical hit count is kept.",
     "confirmActivate": "Enable this frequent word?",
     "confirmActivateContent": "\"{name}\" joins hit counting again and its hit count is recomputed at once."
+  },
+  "giftExclusive": {
+    "algoType": {
+      "ka": "Brand Merchant (KA)",
+      "alliance": "Alliance Merchant"
+    },
+    "unit": {
+      "exposure": "impressions",
+      "order": "orders",
+      "refs": "refs"
+    },
+    "status": {
+      "promoting": "Promoting",
+      "completed": "Completed",
+      "disabled": "Disabled"
+    },
+    "waterfallStatus": {
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "deleted": "Deleted"
+    },
+    "orderStatus": {
+      "completed": "Completed",
+      "delivering": "Delivering",
+      "cancelled": "Cancelled"
+    },
+    "demoTag": "Demo data",
+    "search": {
+      "group": "Group ID/Name",
+      "store": "Store ID/Name",
+      "algo": "Algorithm ID/Name",
+      "groupPh": "Search group ID/name",
+      "storePh": "Search store ID/name",
+      "algoPh": "Search algorithm ID/name",
+      "brand": "Brand",
+      "level": "Store level",
+      "status": "Status",
+      "all": "All"
+    },
+    "col": {
+      "group": "Group ID/Name",
+      "store": "Store ID/Name",
+      "algo": "Algorithm ID/Name",
+      "brand": "Brand",
+      "level": "Store level",
+      "quotaTotal": "Granted impressions",
+      "quotaUsed": "Consumed impressions",
+      "remaining": "Remaining impressions",
+      "quotaTotalOrder": "Granted orders",
+      "quotaUsedOrder": "Orders gained",
+      "remainingOrder": "Remaining orders",
+      "progress": "Progress",
+      "impressions": "Impressions",
+      "clicks": "Clicks",
+      "ctr": "CTR",
+      "status": "Status",
+      "activeRef": "Active references",
+      "action": "Actions",
+      "detail": "Detail"
+    },
+    "field": {
+      "group": "Group",
+      "store": "Store",
+      "brand": "Brand",
+      "level": "Store level",
+      "algo": "Algorithm name",
+      "guarantee": "Guarantee",
+      "activeRef": "Active references",
+      "progress": "Progress"
+    },
+    "guarantee": {
+      "exposure": "Guaranteed impressions by store level",
+      "order": "Guaranteed orders by store level"
+    },
+    "module": {
+      "groupStore": "Group & Store Info",
+      "grant": "Exclusive Gift",
+      "waterfall": "Waterfall Exposure"
+    },
+    "detail": {
+      "title": "Exclusive Gift Detail",
+      "notFound": "Exclusive gift record not found",
+      "notFoundSub": "Open it from the Exclusive Gift list"
+    },
+    "progress": {
+      "remainingLabel": "Remaining",
+      "disabledText": "No active waterfall reference; exposure stopped (historical data kept)",
+      "completedText": "Quota used up; exposure stopped on all waterfalls referencing this algorithm",
+      "distance": "{{remaining}} {{unit}} left before exposure stops ({{percent}}% remaining)"
+    },
+    "path": {
+      "title": "Exposure path (waterfall)",
+      "status": "Status",
+      "share": "Share",
+      "orderCount": "Orders",
+      "conversion": "Conversion",
+      "unattributed": "Unattributed",
+      "empty": "No waterfall exposure yet"
+    },
+    "orders": {
+      "modalTitle": "Orders · {{name}}",
+      "orderNo": "Order No.",
+      "orderTime": "Order time",
+      "orderStatus": "Order status"
+    },
+    "activeRefs": {
+      "popoverTitle": "Active waterfall references",
+      "empty": "No active reference (waterfall disabled/deleted, slot removed, or algorithm disabled/deleted); exposure stopped. Historical exposure is shown below"
+    },
+    "empty": {
+      "noRows": "No matching exclusive gift"
+    },
+    "export": {
+      "name": "ExclusiveGift",
+      "dataNature": "Demo data"
+    },
+    "help": {
+      "listTitle": "Exclusive gift list rules",
+      "rowLabel": "Row granularity",
+      "rowBody": "One row = store × algorithm. Only grants with actual impression/order data are listed; stores whose algorithm never went live are excluded to avoid noise.",
+      "quotaLabel": "Quota ownership",
+      "quotaBody": "Quota belongs to store × algorithm: all waterfalls referencing the algorithm share one quota, and consumed = sum across waterfalls. Once the quota is used up, every referencing waterfall stops supporting the store.",
+      "statusLabel": "Status rules",
+      "statusBody": "Promoting / Completed (quota used up) / Disabled (has historical data but no active reference: disabling or deleting a waterfall, removing a slot, or disabling or deleting the algorithm clears references).",
+      "allianceLabel": "Alliance order rules",
+      "allianceBody": "Alliance quota is counted in orders (configured as guaranteed orders by store level). The list hides order columns; see the detail page for the quota fields and the clickable Orders column in the waterfall exposure table.",
+      "refLabel": "Active references",
+      "refBody": "Counts distinct waterfalls whose enabled slots reference the algorithm; natural fallback and similar-recommendation bindings are excluded.",
+      "tabsLabel": "Why two tabs",
+      "tabsBody": "Brand merchants (KA) are guaranteed impressions while alliance merchants are guaranteed orders, so units and column names differ; mixing them would leave many empty cells.",
+      "dataLabel": "Data nature",
+      "dataBody": "Currently demo data (stable hash, reproducible); it will be replaced once real impression/order feedback is integrated.",
+      "refTitle": "Active references",
+      "refDefineLabel": "Definition",
+      "refDefineBody": "Number of distinct waterfalls whose enabled slots reference the algorithm.",
+      "refExcludeLabel": "Excluded",
+      "refExcludeBody": "Natural fallback and similar-recommendation bindings; disabled waterfalls, disabled or removed slots, deleted waterfalls, and disabled or deleted algorithms (slots are cascade-deleted).",
+      "refBoundaryLabel": "Boundary",
+      "refBoundaryBody": "This is the admin-side configuration view and does not prove the app is serving it; click the number to see the referenced waterfall IDs and names.",
+      "convTitle": "Conversion rate rules",
+      "convDefineLabel": "Definition",
+      "convDefineBody": "Conversion = orders ÷ clicks within the same path (raw counts divided, never an average of row percentages).",
+      "convZeroLabel": "Zero denominator",
+      "convZeroBody": "Shows \"-\" instead of 0% when clicks are zero.",
+      "convBoundaryLabel": "Boundary",
+      "convBoundaryBody": "It is an order/click ratio within the same path, not a proven attributed conversion; real attribution requires the deliveryId-to-order chain."
+    }
   }
 }

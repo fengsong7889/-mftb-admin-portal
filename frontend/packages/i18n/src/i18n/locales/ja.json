@@ -102,6 +102,8 @@
     "domain": {
       "growth": "マーケティングと店舗成長",
       "growthDesc": "広告出稿、店舗運営、検索コンバージョン",
+      "merchantOps": "店舗セルフサービス",
+      "merchantOpsDesc": "加盟店自身が運営する店舗管理とプロモーション。",
       "biz": "経営・資産サポート",
       "bizDesc": "資金口座、財務照合、物資資産管理",
       "org": "人事・組織",
@@ -111,9 +113,7 @@
       "govern": "AIとプラットフォーム管理",
       "governDesc": "AI機能、権限付与、プラットフォーム設定",
       "other": "その他のシステム",
-      "otherDesc": "未分類のシステム",
-      "merchantOps": "店舗セルフサービス",
-      "merchantOpsDesc": "加盟店自身が運営する店舗管理とプロモーション。"
+      "otherDesc": "未分類のシステム"
     },
     "guideAccess": "権限について",
     "guideApply": "申請方法",
@@ -189,6 +189,18 @@
     "backToWorkbench": "ワークスペースに戻る",
     "logout": "ログアウト",
     "systems": {
+      "delivery": {
+        "name": "デリバリーシステム",
+        "description": "デリバリー店舗、メニュー、注文台帳を一元管理。"
+      },
+      "groupbuy": {
+        "name": "共同購入システム",
+        "description": "共同購入プラン、店舗設備、消込台帳を一元管理。"
+      },
+      "supermarket": {
+        "name": "スーパー百貨システム",
+        "description": "スーパー店舗、商品、注文と返金台帳を到家チャネルで一元管理"
+      },
       "meeting": {
         "name": "会議・会議室システム",
         "description": "会議室台帳、空き状況からの予約と招待の追跡まで一括管理。"
@@ -264,18 +276,6 @@
       "payroll": {
         "name": "給与福利システム",
         "description": "給与項目、給与改定、計算バッチ、給与明細を地域別ルールで管理"
-      },
-      "delivery": {
-        "name": "デリバリーシステム",
-        "description": "デリバリー店舗、メニュー、注文台帳を一元管理。"
-      },
-      "groupbuy": {
-        "name": "共同購入システム",
-        "description": "共同購入プラン、店舗設備、消込台帳を一元管理。"
-      },
-      "supermarket": {
-        "name": "スーパー百貨システム",
-        "description": "スーパー店舗、商品、注文と返金台帳を到家チャネルで一元管理"
       }
     }
   },

@@ -1400,6 +1400,8 @@
     "domain": {
       "growth": "營銷與商家增長",
       "growthDesc": "廣告投放、門店經營與搜索轉化",
+      "merchantOps": "商家自助經營",
+      "merchantOpsDesc": "商家登入後的店鋪經營與推廣自助",
       "biz": "經營與資產支撐",
       "bizDesc": "資金賬戶、財務對賬與物資資產管理",
       "org": "組織與人事",
@@ -1409,9 +1411,7 @@
       "govern": "智能與平台治理",
       "governDesc": "AI 能力、權限授權與平台配置",
       "other": "其他應用",
-      "otherDesc": "尚未歸類的業務系統",
-      "merchantOps": "商家自助經營",
-      "merchantOpsDesc": "商家登入後的店鋪經營與推廣自助"
+      "otherDesc": "尚未歸類的業務系統"
     },
     "guideAccess": "權限說明",
     "guideApply": "申請指引",
@@ -1487,6 +1487,18 @@
     "backToWorkbench": "返回個人工作台",
     "logout": "退出登錄",
     "systems": {
+      "delivery": {
+        "name": "外賣到家系統",
+        "description": "外賣門店、菜品與訂單台账，支撐到家用戶的履約全程"
+      },
+      "groupbuy": {
+        "name": "團購到店系統",
+        "description": "團購套餐、門店設施與核銷台账，覆蓋到店履約全程"
+      },
+      "supermarket": {
+        "name": "超市百貨系統",
+        "description": "超市門店、商品與訂單退款台账，復用到家履約鏈路"
+      },
       "meeting": {
         "name": "會議管理系統",
         "description": "會議室檔案、忙閒選房與預約邀約，掌握每一間房的實際使用"
@@ -1562,18 +1574,6 @@
       "payroll": {
         "name": "薪酬福利系統",
         "description": "薪酬項目、定調薪、核算批次與工資單，三地規則分開維護"
-      },
-      "delivery": {
-        "name": "外賣到家系統",
-        "description": "外賣門店、菜品與訂單台账，支撐到家用戶的履約全程"
-      },
-      "groupbuy": {
-        "name": "團購到店系統",
-        "description": "團購套餐、門店設施與核銷台账，覆蓋到店履約全程"
-      },
-      "supermarket": {
-        "name": "超市百貨系統",
-        "description": "超市門店、商品與訂單退款台账，復用到家履約鏈路"
       }
     }
   },
@@ -4982,8 +4982,8 @@
     "searchPromotionType": "推廣類型",
     "searchEntry": "搜索入口",
     "searchBrand": "資產品牌",
-    "searchAlgorithm": "算法名稱",
-    "searchStore": "門店",
+    "searchAlgorithm": "算法ID/名稱",
+    "searchStore": "門店ID/名稱",
     "searchRegion": "展示區域",
     "searchStatus": "狀態",
     "addWord": "新增熱搜詞",
@@ -5854,9 +5854,9 @@
     "orderListTitle": "訂單列表",
     "buyAd": "購買廣告",
     "colOrderNo": "訂單編號",
-    "colGroupInfo": "集團ID/集團名稱",
-    "colStoreInfo": "門店ID/門店名稱",
-    "colAlgoName": "算法名稱",
+    "colGroupInfo": "集團ID/名稱",
+    "colStoreInfo": "門店ID/名稱",
+    "colAlgoName": "算法ID/名稱",
     "colRegion": "推廣商圈",
     "colOrderAmount": "訂單金額",
     "colDiscount": "優惠金額",
@@ -5906,7 +5906,7 @@
     "statusAborted": "已中止",
     "recTypePopular": "人氣商家",
     "recTypeGoldenSignboard": "金字招牌",
-    "colAlgorithmInfo": "算法ID/算法名稱",
+    "colAlgorithmInfo": "算法ID/名稱",
     "colPromoDays": "推廣天數",
     "colSkinDays": "皮膚套件/推廣天數",
     "colSkinTier": "皮膚等級",
@@ -5985,6 +5985,7 @@
     "dailyPrice": "每日單價（MOP）",
     "dayPrice": "日單價（MOP）",
     "promoStatus": "推廣狀態",
+    "terminalTimeLabel": "終態時間",
     "deductDays": "抵扣天數",
     "unknown": "未知",
     "feeDetail": "費用明細",
@@ -8041,13 +8042,13 @@
     "tradeTypeRefund": "廣告退款",
     "tradeTypeDeduct": "手動扣除",
     "tradeTypeExpire": "自動過期",
-    "colGroupInfo": "集團ID/集團名稱",
-    "colStoreInfo": "門店ID/門店名稱",
+    "colGroupInfo": "集團ID/名稱",
+    "colStoreInfo": "門店ID/名稱",
     "colAdType": "廣告類型",
     "colTradeType": "交易類型",
     "colBalanceChange": "余額變動",
     "colChangeDate": "變動時間",
-    "colAlgorithmInfo": "廣告算法ID/算法名稱",
+    "colAlgorithmInfo": "算法ID/名稱",
     "colGiftId": "關聯贈送ID",
     "colOrderNo": "關聯訂單號",
     "colRemainingDays": "剩餘天數",
@@ -8057,12 +8058,12 @@
     "exportDev": "導出功能開發中...",
     "searchGroupIdName": "集團ID/名稱",
     "searchStoreIdName": "門店ID/名稱",
-    "searchAlgorithmInfo": "廣告算法ID/名稱",
+    "searchAlgorithmInfo": "算法ID/名稱",
     "searchGiftId": "贈送ID",
     "searchChangeDate": "變動時間",
     "searchGroupIdPlaceholder": "支持ID和名稱搜索查詢",
     "searchStoreIdPlaceholder": "支持ID和名稱搜索查詢",
-    "searchAlgorithmPlaceholder": "輸入算法ID或名稱搜索",
+    "searchAlgorithmPlaceholder": "搜索算法ID/名稱",
     "searchGiftIdPlaceholder": "請輸入贈送ID",
     "searchOrderNoPlaceholder": "請輸入訂單號"
   },
@@ -8075,8 +8076,8 @@
     "adTypePopularMerchant": "人氣商家",
     "adTypeGoldenSignboard": "金字招牌",
     "adTypeTrafficAd": "投流廣告",
-    "colGroupInfo": "集團ID/集團名稱",
-    "colStoreInfo": "門店ID/門店名稱",
+    "colGroupInfo": "集團ID/名稱",
+    "colStoreInfo": "門店ID/名稱",
     "colAdType": "廣告類型",
     "colRemainingDays": "剩餘天數",
     "giftCountTip": "共 {{count}} 筆贈送記錄",
@@ -8389,11 +8390,11 @@
     "copy": "複製",
     "followUp": "跟進",
     "copiedStoreInfo": "已複製門店信息",
-    "addSuccessMock": "新增成功（演示數據）",
-    "editSuccessMock": "編輯成功（演示數據）",
-    "deleteSuccessMock": "刪除成功（演示數據）",
-    "disabledMock": "已停用（演示數據）",
-    "markedHandledMock": "已標記為已處理（演示數據）",
+    "roleCreated": "角色創建成功",
+    "roleUpdated": "角色信息已更新",
+    "roleEnabled": "角色已啓用",
+    "roleDisabled": "角色已停用",
+    "markedHandled": "已標記為已處理",
     "unsettledTitle": "未入駐商家",
     "searchGroupNameFull": "所屬集團名稱",
     "feedbackDetailTitle": "商家意見詳情",
@@ -8445,14 +8446,21 @@
     "currencyCNY": "人民幣(￥)",
     "storeCategoryTooltip": "金字招牌「{品類}」文案取此值",
     "legacyChannelConflict": "該門店存量業務頻道同時包含美食外賣與超市百貨（違規組合），保存時將按口徑收斂為美食外賣。",
-    "demoNoteRole": "演示數據 · 集團側角色與授權將在第二階段接入後端",
-    "demoNoteFeedback": "演示數據 · 商家意見將在第二階段接入後端",
+    "roleSourceNote": "集團側角色與平台共用同一份角色資料（sys_role），本頁只治理商家中台菜單授權；跨系統細項請到「授權中心」。",
+    "roleTitle": "集團權限",
+    "confirmEnable": "確認啓用",
+    "confirmEnableRole": "確認重新啓用角色「{{name}}」？啓用後關聯人員將恢復該角色權限。",
+    "feedbackSourceNote": "反饋内容由商家端提交，後台僅可查看與標記已處理；處理人與處理時間由系統自動記錄。",
     "demoNoteSettle": "演示數據 · 商家入駐記錄與跟進將在第二階段接入後端",
     "demoNoteUnsettled": "演示數據 · 未入駐商家記錄將在第二階段接入後端",
     "confirmDeleteBrand": "確認刪除品牌「{{name}}」？關聯門店 {{count}} 家時後端會拒絕刪除。",
     "confirmTerminateContract": "確認終止合同「{{no}}」？終止後不可恢復。",
     "confirmDisableRole": "確認停用角色「{{name}}」？停用後關聯人數 {{count}} 人將失去該角色權限。",
     "confirmMarkHandledStore": "確認將「{{name}}」的反饋標記為已處理？",
+    "feedbackTitle": "商家意見",
+    "statusPending": "待處理",
+    "statusHandled": "已處理",
+    "feedbackDetailNotFound": "未找到該商家意見記錄，可能已被刪除或無查看權限。",
     "followUpLater": "「{{name}}」跟進記錄將在第二階段接入",
     "copyContent": "複製內容：{{text}}",
     "unsettledEditLater": "「{{name}}」為未入駐記錄，門店編輯將在第二階段接入",
@@ -8460,20 +8468,6 @@
     "brandFlashBee": "閃蜂",
     "brandMFood": "mFood",
     "licenseNoPlaceholder": "請輸入{{label}}",
-    "roleCreated": "角色創建成功",
-    "roleUpdated": "角色信息已更新",
-    "roleEnabled": "角色已啓用",
-    "roleDisabled": "角色已停用",
-    "markedHandled": "已標記為已處理",
-    "roleSourceNote": "集團側角色與平台共用同一份角色資料（sys_role），本頁只治理商家中台菜單授權；跨系統細項請到「授權中心」。",
-    "roleTitle": "集團權限",
-    "confirmEnable": "確認啓用",
-    "confirmEnableRole": "確認重新啓用角色「{{name}}」？啓用後關聯人員將恢復該角色權限。",
-    "feedbackSourceNote": "反饋内容由商家端提交，後台僅可查看與標記已處理；處理人與處理時間由系統自動記錄。",
-    "feedbackTitle": "商家意見",
-    "statusPending": "待處理",
-    "statusHandled": "已處理",
-    "feedbackDetailNotFound": "未找到該商家意見記錄，可能已被刪除或無查看權限。",
     "settleDerivedNote": "數據由門店派生（入駐狀態=已入駐），與「門店基礎信息管理」共用同一份門店主數據。",
     "unsettledDerivedNote": "數據由門店派生（入駐狀態=未入駐），標記已入駐後會出現在「商家入駐」列表。",
     "markSettled": "標記已入駐",
@@ -8521,7 +8515,25 @@
     "authReportOrder": "訂單效果報表",
     "authReportCompare": "推薦類型對比",
     "authGroupMerchant": "商家中台系統",
-    "authGroupSeller": "店鋪經營系統"
+    "authGroupSeller": "店鋪經營系統",
+    "authCenterTitle": "商家授權中心",
+    "authCenterHint": "為集團側角色配置可進入的系統與可見菜單；商家中台不在此範圍內",
+    "authCenterPickRole": "選擇角色",
+    "authCenterRolePlaceholder": "請選擇要配置權限的角色",
+    "authCenterRoleRequired": "請先選擇角色",
+    "authCenterSaved": "授權已保存",
+    "authCenterClearConfirm": "未勾選任何菜單將清除該角色的全部菜單授權，確定繼續？",
+    "authCenterGroupCount": "已授 {granted} / 共 {total}",
+    "authCenterViewOnly": "僅查看",
+    "authCenterGrantedCount": "當前已授 {count} 個菜單",
+    "actionView": "查看",
+    "actionCreate": "新增",
+    "actionEdit": "編輯",
+    "actionDelete": "刪除",
+    "actionExport": "導出",
+    "actionShelf": "上下架",
+    "actionDisable": "停用",
+    "authCenterClearTitle": "確認清空該角色的菜單授權？"
   },
   "store": {
     "colGroupId": "所屬集團ID",
@@ -9163,6 +9175,11 @@
     "trafficDeliverySlot": "投流時段",
     "trafficSlotBusiness": "主營時段投流",
     "trafficSlotAllDay": "全天投流",
+    "trafficPromoDateLabel": "開始推廣日期",
+    "trafficPromoDateTodayHint": "當天起投：付款後立即開始投放並消耗曝光",
+    "trafficPromoDateFutureHint": "預約起投：{{date}} 00:00 才開始投放（最多可預約 {{max}} 天內）",
+    "trafficPromoDateTodayTag": "當天起投",
+    "trafficPromoDateFutureTag": "預約起投",
     "trafficClosedHint": "温馨提示：門店打烊後不會投流，亦不會產生曝光消耗",
     "trafficCustomPackageName": "自定義曝光次數",
     "trafficEnjoyDiscount": "享受折扣",
@@ -9331,7 +9348,7 @@
         "detailFormulaAria": "查看{{module}}公式詳情",
         "detailRules": "查看規則與算例",
         "detailRulesAria": "查看{{module}}規則與算例",
-        "originExploration": "擴展說明 · 非文檔公式",
+        "originExploration": "擴展說明 · 非公式條目",
         "originPolicy": "標籤計分策略既有規則",
         "stepsTitle": "說明步驟",
         "exampleTitle": "示例",
@@ -9340,9 +9357,9 @@
         "inputLabel": "輸入",
         "calcLabel": "代入計算",
         "resultLabel": "輸出結果",
-        "formulaNoticeLead": "公式、符號表與標準算例取自《{{title}}》{{version}}（{{status}}），",
+        "formulaNoticeLead": "公式、符號表與算例以本頁口徑為準（{{revision}}），",
         "formulaNoticeStrong": "不代表真實投放結果",
-        "formulaNoticeTail": "；帶「擴展說明」標記的內容不是文檔公式，帶「標籤計分策略既有規則」標記的內容取自全局標籤計分策略已保存的口徑，同樣不是投流文檔公式。文檔待修訂項以黃色提示原樣透出，未在界面替文檔下結論。",
+        "formulaNoticeTail": "；帶「擴展說明」標記的內容不是公式條目，帶「標籤計分策略既有規則」標記的內容取自全局標籤計分策略已保存的口徑，同樣不屬於本頁公式。待確認口徑以黃色提示原樣透出，未在界面替其下結論。",
         "configTitle": "配置參數對照 · 只讀",
         "configSource": "參數來源：{{source}}",
         "noFields": "本模組沒有獨立可編輯參數，沿用上游或通用規則；教學算例中的數值不作為配置現值。",
@@ -9496,7 +9513,7 @@
             },
             "d4": {
               "title": "規劃中（未實現）",
-              "text": "文檔已標註為規劃中：「剩餘少優先」方向下同分決勝按剩餘次數少者優先反轉、決勝仍同分時按商家 ID 確定性兜底。當前實現恆按多者優先，仍同分時隨機探索。"
+              "text": "口徑已標註為規劃中：「剩餘少優先」方向下同分決勝按剩餘次數少者優先反轉、決勝仍同分時按商家 ID 確定性兜底。當前實現恆按多者優先，仍同分時隨機探索。"
             }
           }
         },
@@ -9936,7 +9953,7 @@
         "recall": {
           "candidatePool": {
             "title": "集合交集決定候選池",
-            "summary": "文檔未給出召回範圍公式；此處按配置頁口徑說明候選池邊界。",
+            "summary": "本口徑未單列召回範圍公式；此處按配置頁口徑說明候選池邊界。",
             "steps": {
               "s1": "先檢查購買資格與剩餘曝光。",
               "s2": "在合格商家內保留符合區域與配送條件的商家。",
@@ -9957,7 +9974,7 @@
         "vector": {
           "unionAlign": {
             "title": "並集對齊與缺失補 0",
-            "summary": "文檔在 SECTION 09 說明相似度使用兩側並集維度、單側不存在或不達標補 0，但未單列公式。",
+            "summary": "相似度使用兩側並集維度、單側不存在或不達標補 0，但未單列公式。",
             "steps": {
               "s1": "列出兩側達標標籤集合，求交集與並集。",
               "s2": "固定並集標籤順序，逐項填入各側有效分。",
@@ -9972,13 +9989,13 @@
               },
               "result": "覆蓋計數用 2；相似度使用並集維度。"
             },
-            "note": "文檔已閉合維度口徑：n = |A ∪ B|，已被門檻過濾的標籤不進入維度（示例中的「飲品」不再作為零維度保留）。"
+            "note": "維度口徑：n = |A ∪ B|，已被門檻過濾的標籤不進入維度（示例中的「飲品」不再作為零維度保留）。"
           }
         },
         "frequency": {
           "rollingWindow": {
             "title": "滾動窗口與同商家曝光上限",
-            "summary": "文檔只定義窗口與上限兩個字段，未給出公式與計數維度；此處按配置頁口徑說明。",
+            "summary": "本口徑只定義窗口與上限兩個字段，未給出公式與計數維度；此處按配置頁口徑說明。",
             "steps": {
               "s1": "從當前請求時刻往回看窗口時長，統計同用戶、同算法實例、同商家已曝光次數。",
               "s2": "候選僅在已曝光次數小於上限時保留資格；通過不代表必定贏得坑位。",
@@ -9993,13 +10010,13 @@
               },
               "result": "甲被頻控排除；乙保留候選資格，最多再曝光 1 次。"
             },
-            "note": "跨會話共用本算法實例計數，不與其他廣告實例共享。候選不足不得放寬上限。頻控公式待文檔補充。"
+            "note": "跨會話共用本算法實例計數，不與其他廣告實例共享。候選不足不得放寬上限。頻控公式待補充。"
           }
         },
         "rejected": {
           "twoFailures": {
             "title": "區分通用淘汰與單一來源失敗",
-            "summary": "文檔未單列公式；此處說明兩類失敗不能混同。",
+            "summary": "本口徑未單列公式；此處說明兩類失敗不能混同。",
             "steps": {
               "s1": "先檢查通用資格，失敗者退出本投流池。",
               "s2": "通用資格合格者再判斷直接匹配是否通過。",
@@ -10019,7 +10036,7 @@
         "fallback": {
           "layeredFill": {
             "title": "逐層補齊後保留真實缺口",
-            "summary": "文檔未單列公式；此處按配置頁口徑說明餐段分層補齊與缺口交接。",
+            "summary": "本口徑未單列公式；此處按配置頁口徑說明餐段分層補齊與缺口交接。",
             "steps": {
               "s1": "用可用坑位數減去已選合格且不重複的商家數，得到當前缺口。",
               "s2": "按已啟用的餐段補齊規則逐層取候選，各層重走准入與排序並去重。",
@@ -21005,6 +21022,8 @@
     }
   },
   "foodDelivery": {
+    "searchStoreIdName": "門店ID/名稱",
+    "searchGroupIdName": "集團ID/名稱",
     "deliverySystemName": "外賣到家系統",
     "storeCategoryTitle": "門店營業品類",
     "productCategoryTitle": "商品平台分類",
@@ -21194,7 +21213,7 @@
     "productNameEnPlaceholder": "請輸入商品英文名稱",
     "specNamePlaceholder": "如：辣度、份量",
     "specValuesPlaceholder": "輸入後回車新增候選值",
-    "storeKeywordPlaceholder": "門店名稱 / 門店ID",
+    "storeKeywordPlaceholder": "搜索門店ID/名稱",
     "storeSelectPlaceholder": "請選擇所屬門店",
     "storeRequired": "請選擇所屬門店",
     "tagsPlaceholder": "可多選商品標籤",
@@ -21222,7 +21241,7 @@
     "orderNoPlaceholder": "請輸入訂單編號",
     "orderSeqPlaceholder": "請輸入訂單序號",
     "userPhonePlaceholder": "支持僅輸入後幾位",
-    "groupKeywordPlaceholder": "集團名稱 / 集團ID",
+    "groupKeywordPlaceholder": "搜索集團ID/名稱",
     "refundKeywordPlaceholder": "訂單編號 / 退款單號 / 門店名稱 / 退款原因",
     "reasonPlaceholder": "請輸入退款理由",
     "reasonEnPlaceholder": "請輸入英文退款理由",
@@ -21668,5 +21687,152 @@
     "confirmInvalidateContent": "「{name}」將不再參與後續統計，歷史命中數保留。",
     "confirmActivate": "確認啟用該高頻詞？",
     "confirmActivateContent": "「{name}」將重新參與命中統計，命中數會立即重算。"
+  },
+  "giftExclusive": {
+    "algoType": {
+      "ka": "品牌商家(KA)",
+      "alliance": "聯盟商家"
+    },
+    "unit": {
+      "exposure": "次曝光",
+      "order": "單",
+      "refs": "條"
+    },
+    "status": {
+      "promoting": "推廣中",
+      "completed": "已完成",
+      "disabled": "已停用"
+    },
+    "waterfallStatus": {
+      "enabled": "啟用",
+      "disabled": "停用",
+      "deleted": "刪除"
+    },
+    "orderStatus": {
+      "completed": "已完成",
+      "delivering": "配送中",
+      "cancelled": "已取消"
+    },
+    "demoTag": "演示數據",
+    "search": {
+      "group": "集團ID/名稱",
+      "store": "門店ID/名稱",
+      "algo": "算法ID/名稱",
+      "groupPh": "搜索集團ID/名稱",
+      "storePh": "搜索門店ID/名稱",
+      "algoPh": "搜索算法ID/名稱",
+      "brand": "所屬品牌",
+      "level": "門店等級",
+      "status": "狀態",
+      "all": "全部"
+    },
+    "col": {
+      "group": "集團ID/名稱",
+      "store": "門店ID/名稱",
+      "algo": "算法ID/名稱",
+      "brand": "所屬品牌",
+      "level": "門店等級",
+      "quotaTotal": "贈送曝光額度",
+      "quotaUsed": "已消耗曝光",
+      "remaining": "剩餘曝光額度",
+      "quotaTotalOrder": "贈送訂單量",
+      "quotaUsedOrder": "已獲訂單",
+      "remainingOrder": "剩餘訂單",
+      "progress": "達標進度",
+      "impressions": "曝光量",
+      "clicks": "點擊量",
+      "ctr": "CTR",
+      "status": "狀態",
+      "activeRef": "當前有效引用",
+      "action": "操作",
+      "detail": "詳情"
+    },
+    "field": {
+      "group": "集團",
+      "store": "門店",
+      "brand": "所屬品牌",
+      "level": "門店等級",
+      "algo": "算法名稱",
+      "guarantee": "保障口徑",
+      "activeRef": "當前有效引用",
+      "progress": "達標進度"
+    },
+    "guarantee": {
+      "exposure": "按店舖等級保曝光",
+      "order": "按店舖等級保訂單"
+    },
+    "module": {
+      "groupStore": "集團门店信息",
+      "grant": "專屬贈送權益",
+      "waterfall": "瀑布流曝光明細"
+    },
+    "detail": {
+      "title": "專屬贈送詳情",
+      "notFound": "找不到該專屬贈送記錄",
+      "notFoundSub": "請從專屬贈送列表進入詳情"
+    },
+    "progress": {
+      "remainingLabel": "剩餘",
+      "disabledText": "當前已無有效瀑布流引用，曝光已停止（歷史數據保留）",
+      "completedText": "額度已用盡，該門店在所有引用此算法的瀑布流停止扶持曝光",
+      "distance": "距停止曝光還剩 {{remaining}} {{unit}}（剩餘 {{percent}}%）"
+    },
+    "path": {
+      "title": "曝光路徑（瀑布流策略）",
+      "status": "狀態",
+      "share": "曝光佔比",
+      "orderCount": "下單數量",
+      "conversion": "轉化率",
+      "unattributed": "未歸因",
+      "empty": "暫無瀑布流曝光記錄"
+    },
+    "orders": {
+      "modalTitle": "訂單明細 · {{name}}",
+      "orderNo": "訂單號",
+      "orderTime": "下單時間",
+      "orderStatus": "訂單狀態"
+    },
+    "activeRefs": {
+      "popoverTitle": "當前有效引用的瀑布流",
+      "empty": "當前無有效引用（瀑布流停用或刪除、坑位移除、算法停用或刪除），曝光已停止；下方為歷史曝光明細"
+    },
+    "empty": {
+      "noRows": "暫無符合條件的專屬贈送權益"
+    },
+    "export": {
+      "name": "專屬贈送",
+      "dataNature": "演示數據"
+    },
+    "help": {
+      "listTitle": "專屬贈送列表口徑",
+      "rowLabel": "行的粒度",
+      "rowBody": "一行 = 門店 × 算法。列表只收錄「已產生曝光/訂單數據」的權益：配了算法但沒投放起來的門店不進列表，避免數據膨脹與無效干擾。",
+      "quotaLabel": "額度歸屬",
+      "quotaBody": "額度掛在「門店 × 算法」上：一條算法被多條瀑布流引用時共享同一份額度，已消耗 = 各瀑布流合計；達標後所有引用該算法的瀑布流同時停止扶持。",
+      "statusLabel": "狀態口徑",
+      "statusBody": "推廣中 / 已完成（額度用盡）/ 已停用（曾有數據，但當前已無有效引用：瀑布流停用或刪除、坑位移除、算法停用或刪除都會清掉引用）。",
+      "allianceLabel": "聯盟訂單口徑",
+      "allianceBody": "聯盟商家的額度按訂單量計算（算法配置為店舖等級保障單量）：列表不展示訂單列，請到詳情頁查看權益模塊的額度三項與瀑布流曝光明細的「下單數量」（可點擊看訂單明細）。",
+      "refLabel": "當前有效引用",
+      "refBody": "統計「啟用中的瀑布流」裡「啟用中的坑位」對該算法的引用條數（按瀑布流去重）；自然流量兜底與相似推薦場景綁定不計入。",
+      "tabsLabel": "為什麼分兩個 Tab",
+      "tabsBody": "品牌商家(KA) 保曝光、聯盟商家保訂單，額度單位與列名不同；混在同一列表會出現大量「—」。",
+      "dataLabel": "數據性質",
+      "dataBody": "當前為演示數據（穩定哈希生成、可復現）；真實曝光/訂單回流接入後整體替換。",
+      "refTitle": "當前有效引用",
+      "refDefineLabel": "定義",
+      "refDefineBody": "啟用中的瀑布流裡，啟用中的坑位引用了該算法的條數（按瀑布流去重）。",
+      "refExcludeLabel": "不計入",
+      "refExcludeBody": "自然流量兜底引用與相似推薦場景綁定；瀑布流停用、坑位停用或被移除、瀑布流刪除、算法停用或刪除（級聯清坑位）都不計。",
+      "refBoundaryLabel": "邊界",
+      "refBoundaryBody": "這是管理端配置口徑，不等於 APP 實際在投；點擊數字可查看當前有效引用的瀑布流 ID 與名稱。",
+      "convTitle": "轉化率口徑",
+      "convDefineLabel": "定義",
+      "convDefineBody": "轉化率 = 下單數量 ÷ 點擊量（同路徑口徑，原始計數相除，不對各行百分比取平均）。",
+      "convZeroLabel": "分母為 0",
+      "convZeroBody": "點擊量為 0 時顯示「—」，不顯示 0%。",
+      "convBoundaryLabel": "邊界",
+      "convBoundaryBody": "當前是同路徑的訂單/點擊比值，不等於已證實的歸因轉化；真實歸因需等投放上下文（deliveryId）到訂單的鏈路接通後才能成立。"
+    }
   }
 }
