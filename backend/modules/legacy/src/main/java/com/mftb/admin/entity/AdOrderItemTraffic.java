@@ -8,6 +8,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -43,6 +44,9 @@ public class AdOrderItemTraffic {
 
     /** 投流时段: business=主营时段投流 allday=全天投流 */
     private String deliverySlot;
+
+    /** 起投日（预约起投；为空表示购买即投）。未到起投日订单为待推广，退款不收手续费 */
+    private LocalDate startDate;
 
     /** 订单原价（档位原价/阶梯计价） */
     private BigDecimal originalPrice;

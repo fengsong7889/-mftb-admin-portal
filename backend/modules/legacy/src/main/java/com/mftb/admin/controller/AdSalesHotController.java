@@ -28,24 +28,30 @@ public class AdSalesHotController {
 
     /** 查询可购买格子（皮肤 x 日期, 不限库存；storeCode/groupCode 用于屏蔽商家拦截与已购标记） */
     @GetMapping("/inventory")
-    @RequirePermission(menu = "ad-sales")
+    @RequirePermission(menu = "ad-sales", anyOf = "promotion-sales-config")
     public Result<AdHotInventoryVO> inventory(@RequestParam Long algoId,
                                               @RequestParam(required = false) String storeCode,
                                               @RequestParam(required = false) String groupCode) {
+        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(storeCode);
+        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(groupCode);
         return Result.success(salesService.inventory(algoId, storeCode, groupCode));
     }
 
     /** 只读报价：权限与下单一致，不产生订单、扣款或流水。 */
     @PostMapping("/quote")
-    @RequirePermission(menu = "ad-sales", action = "create")
+    @RequirePermission(menu = "ad-sales", action = "create", anyOf = "promotion-sales-config")
     public Result<AdHotQuoteVO> quote(@Valid @RequestBody AdHotOrderRequest request) {
+        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(request.getStoreCode());
+        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(request.getGroupCode());
         return Result.success(salesService.quote(request));
     }
 
     /** 提交订单并从推广金账户扣款（同商家已购买的皮肤x日期不可重复购买） */
     @PostMapping("/order")
-    @RequirePermission(menu = "ad-sales", action = "create")
+    @RequirePermission(menu = "ad-sales", action = "create", anyOf = "promotion-sales-config")
     public Result<AdOrderVO> placeOrder(@Valid @RequestBody AdHotOrderRequest request) {
+        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(request.getStoreCode());
+        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(request.getGroupCode());
         return Result.success("下單成功", salesService.placeOrder(request));
     }
 }

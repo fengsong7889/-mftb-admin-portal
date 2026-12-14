@@ -24,11 +24,13 @@ import GradientDiscountBanner from './GradientDiscountBanner'
 import NoRefundBadge from './NoRefundBadge'
 import { getSystemRuleValue } from '@/hooks/useSystemRules'
 import { MEAL_SLOT_KEYS, MEAL_SLOT_CELL_INDEXES, getMealSlotWindow } from '../_shared/ad-promotion/mealSlotWindows'
+import { isPricingBlockedForStore } from '../_shared/ad-promotion/pricingBlockFilter'
 import {
   fetchAdAlgorithms,
   fetchAdInventory,
   fetchAdPricingActive,
   fetchAdPricingChannels,
+  fetchAdPricingList,
   placeAdStarOrder,
   lockAdCells,
   unlockAdCells,
@@ -199,9 +201,9 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
 
 
   // ===== 真实接口接线 =====
-  // 算法下拉（無敵星星加载真实算法库数据，value=算法ID）
+  // 方案下拉（無敵星星按廣告名稱選定價，value=定價ID）
   const [algorithmOptions, setAlgorithmOptions] = useState<Array<{ label: string; value: string }>>([])
-  const [algorithmMetaMap, setAlgorithmMetaMap] = useState<Record<string, { apiId: number }>>({})
+  const [algorithmMetaMap, setAlgorithmMetaMap] = useState<Record<string, { apiId: number; pricingId?: number }>>({})
   const [_algorithmBrandOverrides, setAlgorithmBrandOverrides] = useState<Record<string, string>>({})
   // 门店下拉（真实门店，value=storeCode）
   const [storeOptions, setStoreOptions] = useState<Array<{ label: string; value: string }>>([])
@@ -312,33 +314,36 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
       setSearchAlgorithm(null)
       return
     }
-    fetchAdAlgorithms({
-      // 不带 status：算法停用/已删除都不影响已启用定价的售卖（2026-12-03 定版），
-      // 销售候选只按 hasPricing + pricingChannel（定价自己的启用状态）裁决。
-      page: 1, size: 200, algoType: AlgorithmType.INVINCIBLE_STAR, brand: backendBrand, hasPricing: true,
-      storeCode: productMode ? undefined : (searchStoreName || undefined),
-      pricingChannel: searchChannel ?? undefined,
-      // 团购到店按推广对象切片：商品模式只列商品算法；门店模式排除商品算法（存量无协议记录后端默认归门店）
+    // 購買頁改按廣告名稱選方案：候選來自定價表（同一算法同頻道可并存多條啟用定價，按算法選會分不清）
+    fetchAdPricingList({
+      page: 1, size: 200, brand: backendBrand, status: 1,
+      channel: searchChannel ?? undefined,
+      // 团购到店按推广对象切片：商品模式只列商品定价；门店模式只列门店定价
       ...(productMode
-        ? { targetType: StarTarget.PRODUCT, businessType: AdBusinessType.GROUP_BUY }
+        ? { targetType: StarTarget.PRODUCT }
         : fixedChannel === RecommendChannel.GROUP_BUY ? { targetType: StarTarget.STORE } : {}),
     })
     .then(res => {
       if (!res) return
-      const meta: Record<string, { apiId: number }> = {}
+      const meta: Record<string, { apiId: number; pricingId?: number }> = {}
       const brandOverrides: Record<string, string> = {}
-      const options = res.records.map(a => {
-        const value = String(a.id)
-        meta[value] = { apiId: a.id as number }
-        const uiBrand = BACKEND_TO_UI_BRAND[a.brand || '']
-        if (uiBrand) brandOverrides[value] = uiBrand
-        // 算法名稱後追加算法ID（如 WDxxxxxxxx）
-        return { label: a.algoCode ? `${a.algoName}(${a.algoCode})` : a.algoName, value }
-      })
+      // 屏蔽商家跟隨定價走：A 定價屏蔽了該門店就選不到 A，B 定價沒屏蔽就選得到 B
+      const currentStore = productMode ? undefined : (searchStoreName ? storeMap[searchStoreName] : undefined)
+      const options = (res.records ?? [])
+        .filter(p => !isPricingBlockedForStore(p, currentStore))
+        .map(p => {
+          const value = String(p.id)
+          meta[value] = { apiId: p.algoId, pricingId: p.id }
+          const uiBrand = BACKEND_TO_UI_BRAND[p.brand || '']
+          if (uiBrand) brandOverrides[value] = uiBrand
+          // 廣告名稱後追加定價編號；存量行無廣告名稱時回落算法名稱
+          const name = p.adName || p.algoName || '-'
+          return { label: p.pricingNo ? `${name}(${p.pricingNo})` : name, value }
+        })
       setAlgorithmOptions(options)
       setAlgorithmMetaMap(meta)
       setAlgorithmBrandOverrides(brandOverrides)
-      // 当前选中的算法被屏蔽过滤掉时，清空选择并提示
+      // 当前选中的方案被过滤掉时，清空选择并提示
       if (searchAlgorithm && !options.some(o => o.value === searchAlgorithm)) {
         setSearchAlgorithm(null)
         message.warning(t('algorithmBlocked'))
@@ -451,7 +456,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
       const store = searchStoreName ? storeMap[searchStoreName] : undefined
       const groupCode = productMode ? searchGroup : store?.groupCode
       if (apiId && groupCode) {
-        fetchAdInventory(apiId, productMode ? undefined : store?.storeCode, groupCode, searchChannel ?? undefined).then(setInventoryData).catch(() => {})
+        fetchAdInventory(apiId, productMode ? undefined : store?.storeCode, groupCode, searchChannel ?? undefined, searchAlgorithm ? algorithmMetaMap[searchAlgorithm]?.pricingId : undefined).then(setInventoryData).catch(() => {})
         loadMerchantBalance(groupCode, searchBrand)
       }
     }
@@ -679,7 +684,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
         }).catch(() => {})
       })
       if (removedCartItems.length > 0) {
-        fetchAdInventory(apiId, productMode ? undefined : searchStoreName ?? undefined, groupCode, searchChannel ?? undefined)
+        fetchAdInventory(apiId, productMode ? undefined : searchStoreName ?? undefined, groupCode, searchChannel ?? undefined, searchAlgorithm ? algorithmMetaMap[searchAlgorithm]?.pricingId : undefined)
           .then(setInventoryData)
           .catch(() => {})
       }
@@ -724,7 +729,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
     const groupCode = productMode ? searchGroup ?? undefined : store?.groupCode
     if (apiId) {
       try {
-        const inv = await fetchAdInventory(apiId, productMode ? undefined : store?.storeCode, groupCode, searchChannel ?? undefined).catch(() => null)
+        const inv = await fetchAdInventory(apiId, productMode ? undefined : store?.storeCode, groupCode, searchChannel ?? undefined, algorithmMetaMap[searchAlgorithm]?.pricingId).catch(() => null)
         if (inv) {
           setInventoryData(inv)
           const tiers = parseDiscountTiers(inv.discountTiers)
@@ -803,6 +808,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
         const itemsPayload = productMode ? groupCartItemsForApi(cartItems) : undefined
         const order = await placeAdStarOrder({
           algoId: apiId,
+          pricingId: searchAlgorithm ? algorithmMetaMap[searchAlgorithm]?.pricingId : undefined,
           groupCode,
           storeCode: productMode ? undefined : store?.storeCode,
           bdEmpId: searchBD || undefined,
@@ -986,9 +992,9 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                 />
               </Form.Item>
             )}
-            <Form.Item label={t('algoNameLabel')}>
+            <Form.Item label={t('adNameLabel')}>
               <Select
-                placeholder={searchBrand ? t('algoSearchPlaceholder') : t('selectBrandFirst')}
+                placeholder={searchBrand ? t('trafficAdNameSelectPlaceholder') : t('selectBrandFirst')}
                 value={searchAlgorithm}
                 onChange={handleAlgorithmChange}
                 allowClear

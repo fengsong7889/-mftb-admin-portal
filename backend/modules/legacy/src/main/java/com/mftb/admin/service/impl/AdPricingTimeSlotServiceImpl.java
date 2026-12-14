@@ -160,7 +160,11 @@ public class AdPricingTimeSlotServiceImpl extends
     @Override
     protected void applyRequest(AdPricingTimeSlot entity, AdPricingTimeSlotRequest request) {
         entity.setAlgoId(request.getAlgoId());
-        entity.setAlgoName(request.getAlgoName());
+        // algoName 是历史字段：前端改传 adName 后本字段不再下发，不能直接覆盖，否则编辑会把存量名称抹成 null
+        if (StringUtils.hasText(request.getAlgoName())) {
+            entity.setAlgoName(request.getAlgoName());
+        }
+        entity.setAdName(trimToNull(request.getAdName()));
         entity.setBrand(request.getBrand());
         entity.setChannel(request.getChannel());
         entity.setPresaleDays(request.getPresaleDays() == null || request.getPresaleDays() < 1

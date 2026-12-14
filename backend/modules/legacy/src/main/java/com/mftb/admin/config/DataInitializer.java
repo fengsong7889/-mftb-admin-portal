@@ -232,10 +232,25 @@ public class DataInitializer implements CommandLineRunner {
         // 存量集团角色上的 merchant 授权与准入必须清掉，否则商家员工能进平台侧主数据页。
         versionTracker.applyOnce("iam:merchant-role-grant-scope-v2", this::migrateMerchantGrantScopeV2,
                 this::verifyMerchantGrantScopeV2);
+        // 2026-12-14 用户定版：员工账号只登录店鋪經營，可授面由四个系统收敛为 seller 一个。
+        versionTracker.applyOnce("iam:merchant-role-grant-scope-v3", this::migrateMerchantGrantScopeV3,
+                this::verifyMerchantGrantScopeV3);
         // 批次6 第二步 S2：「集團權限(運營主管)」降为目录「商家權限配置」，拆出授权中心与角色管理两个页面。
         // 平台侧已有「角色管理/授權中心/數據授權」，商家侧同名会被误认为重复功能，因此统一加「商家」前缀。
         versionTracker.applyOnce("iam:merchant-perm-menus-v1", this::seedMerchantPermMenus,
                 this::verifyMerchantPermMenus);
+        // 批次6 第二步 S3a：「員工賬號管理」从集团列表行操作拆成商家中台下的独立菜单。
+        // 拆分理由：行操作只能按集团逐个进入，而运营真实的用法是「全量检索某个员工账号」。
+        versionTracker.applyOnce("biz:merchant-employee-menu-v1", this::seedMerchantEmployeeMenu,
+                this::verifyMerchantEmployeeMenu);
+        // 商家中台菜单重构（用户确认的三分组）：集团 / 门店 / 员工。
+        // 「外賣到家」「團購到店」两个按业务看门店的菜单一并下线：門店列表自带业务类型筛选，功能重复。
+        versionTracker.applyOnce("merchant:menu-restructure-v1", this::restructureMerchantMenus,
+                this::verifyMerchantMenuRestructure);
+        // 外賣到家 / 團購到店 / 超市百貨 三个系统的菜单恢复层级（2026-12-14 用户要求）：
+        // 2026-12-13 扁平化把全部叶子升为顶级，现在按源系统三段（門店管理 / 商品管理 / 訂單中心）分组。
+        versionTracker.applyOnce("biz:vertical-menu-hierarchy-v1", this::groupVerticalSystemMenus,
+                this::verifyVerticalMenuHierarchy);
         // 規則中心新增「時段配置」獨立版塊：餐段時段是全系統公共口徑（廣告購買、訂單推廣狀態、
         // 後續商家主營時段都讀它），不掛在「廣告銷售規則」下。存量庫 V_MENU_SEED 已記賬不會重跑，
         // 故掛獨立版本鍵一次性落菜單，並把存量規則授權複製過來避免上線瞬間只有 admin 能進。
@@ -2328,6 +2343,210 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
     }
 
     /**
+     * 外賣到家 / 團購到店 / 超市百貨 三个系统的菜单恢复层级。
+     * <p>2026-12-13 曾按「进入系统后不再套同名目录」扁平化，全部叶子升为顶级；现在按源系统自己的三段
+     * （門店管理 / 商品管理 / 訂單中心）分组。目录 type=1、不带路径、不带动作集：
+     * 侧栏只要目录有可见子菜单就显示，不需要单独授权；门户入口只认带路径的页面节点，目录不能占入口。
+     * <p>叶子只改归属与排序：名称、图标、动作集、路径一律不动——动作集丢了，授权中心就勾不到自定义动作。
+     */
+    private void groupVerticalSystemMenus() {
+        // {systemCode, 目录键, 名称, 英文名, 图标, 排序}
+        String[][] dirs = {
+                {"delivery", "delivery-store-mgmt", "門店管理", "Store Management", "HomeOutlined", "1"},
+                {"delivery", "delivery-product-mgmt", "商品管理", "Product Management", "ShoppingOutlined", "2"},
+                {"delivery", "delivery-order-center", "訂單中心", "Order Center", "CarryOutOutlined", "3"},
+                {"groupbuy", "groupbuy-store-mgmt", "門店管理", "Store Management", "HomeOutlined", "1"},
+                {"groupbuy", "groupbuy-product-mgmt", "商品管理", "Product Management", "ShoppingOutlined", "2"},
+                {"groupbuy", "groupbuy-order-center", "訂單中心", "Order Center", "CarryOutOutlined", "3"},
+                {"supermarket", "supermarket-store-mgmt", "門店管理", "Store Management", "HomeOutlined", "1"},
+                {"supermarket", "supermarket-product-mgmt", "商品管理", "Product Management", "ShoppingOutlined", "2"},
+                {"supermarket", "supermarket-order-center", "訂單中心", "Order Center", "CarryOutOutlined", "3"},
+        };
+        // {叶子键, 父级目录键, 组内排序}
+        String[][] leaves = {
+                {"delivery-store-list", "delivery-store-mgmt", "1"},
+                {"delivery-store-category", "delivery-store-mgmt", "2"},
+                {"delivery-product-list", "delivery-product-mgmt", "1"},
+                {"delivery-product-category", "delivery-product-mgmt", "2"},
+                {"delivery-product-tag", "delivery-product-mgmt", "3"},
+                {"delivery-product-param", "delivery-product-mgmt", "4"},
+                {"delivery-order-list", "delivery-order-center", "1"},
+                {"delivery-refund-order", "delivery-order-center", "2"},
+                {"delivery-refund-reason", "delivery-order-center", "3"},
+                {"groupbuy-store-list", "groupbuy-store-mgmt", "1"},
+                {"groupbuy-store-category", "groupbuy-store-mgmt", "2"},
+                {"groupbuy-store-district", "groupbuy-store-mgmt", "3"},
+                {"groupbuy-store-facility", "groupbuy-store-mgmt", "4"},
+                {"groupbuy-product-list", "groupbuy-product-mgmt", "1"},
+                {"groupbuy-product-category", "groupbuy-product-mgmt", "2"},
+                {"groupbuy-points-template", "groupbuy-product-mgmt", "3"},
+                {"groupbuy-product-tag", "groupbuy-product-mgmt", "4"},
+                {"groupbuy-order-list", "groupbuy-order-center", "1"},
+                {"groupbuy-verification", "groupbuy-order-center", "2"},
+                {"groupbuy-appointment", "groupbuy-order-center", "3"},
+                {"groupbuy-refund-reason", "groupbuy-order-center", "4"},
+                {"groupbuy-review", "groupbuy-order-center", "5"},
+                {"groupbuy-review-keyword", "groupbuy-order-center", "6"},
+                {"supermarket-store-list", "supermarket-store-mgmt", "1"},
+                {"supermarket-store-category", "supermarket-store-mgmt", "2"},
+                {"supermarket-product-category", "supermarket-product-mgmt", "1"},
+                {"supermarket-product-list", "supermarket-product-mgmt", "2"},
+                {"supermarket-order-list", "supermarket-order-center", "1"},
+                {"supermarket-refund-order", "supermarket-order-center", "2"},
+        };
+        Map<String, String[]> grantKeys = new LinkedHashMap<>();
+        for (String[] dir : dirs) {
+            Long menuId = queryMenuIdByKey(dir[1]);
+            if (menuId == null) {
+                jdbcTemplate.update("DELETE FROM sys_menu WHERE menu_key = ? AND deleted = 1", dir[1]);
+                jdbcTemplate.update("INSERT INTO sys_menu (parent_id, menu_key, name, name_en, icon, type, sort_order, "
+                                + "system_code, status, deleted, updated_by) "
+                                + "VALUES (NULL, ?, ?, ?, ?, 1, ?, ?, 1, 0, 'system')",
+                        dir[1], dir[2], dir[3], dir[4], Integer.parseInt(dir[5]), dir[0]);
+            } else {
+                jdbcTemplate.update("UPDATE sys_menu SET parent_id = NULL, name = ?, name_en = ?, icon = ?, type = 1, "
+                                + "sort_order = ?, system_code = ?, updated_by = 'system' WHERE id = ?",
+                        dir[2], dir[3], dir[4], Integer.parseInt(dir[5]), dir[0], menuId);
+            }
+            grantKeys.put(dir[1], new String[]{dir[2], null, dir[5]});
+        }
+        for (String[] leaf : leaves) {
+            Long parentId = queryMenuIdByKey(leaf[1]);
+            Long menuId = queryMenuIdByKey(leaf[0]);
+            if (parentId == null || menuId == null) {
+                throw new IllegalStateException("菜单层级重构：找不到 " + leaf[1] + " 或 " + leaf[0]);
+            }
+            jdbcTemplate.update("UPDATE sys_menu SET parent_id = ?, sort_order = ?, type = 2, updated_by = 'system' "
+                    + "WHERE id = ?", parentId, Integer.parseInt(leaf[2]), menuId);
+        }
+        ensureAdminMenuGrants(grantKeys);
+        permissionService.evictAll();
+        log.info("外賣/團購/超市三个系统的菜单已按「門店管理 / 商品管理 / 訂單中心」分组");
+    }
+
+    /** 后置校验：9 个目录就绪、没有残留顶级页面、叶子都挂在同系统目录下、叶子动作集没被清掉 */
+    private void verifyVerticalMenuHierarchy() {
+        String inSystems = "'delivery','groupbuy','supermarket'";
+        Integer dirs = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu WHERE deleted = 0 AND system_code IN (" + inSystems + ") "
+                        + "AND type = 1 AND parent_id IS NULL", Integer.class);
+        if (dirs == null || dirs != 9) {
+            throw new IllegalStateException("三个系统的分组目录未就绪（应为 9 个，实为 " + dirs + "）");
+        }
+        Integer topPages = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu WHERE deleted = 0 AND system_code IN (" + inSystems + ") "
+                        + "AND type = 2 AND parent_id IS NULL", Integer.class);
+        if (topPages != null && topPages > 0) {
+            throw new IllegalStateException("三个系统仍有 " + topPages + " 个顶级页面未归入目录");
+        }
+        Integer orphan = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu c LEFT JOIN sys_menu p ON p.id = c.parent_id AND p.deleted = 0 "
+                        + "WHERE c.deleted = 0 AND c.system_code IN (" + inSystems + ") AND c.type = 2 "
+                        + "AND (p.id IS NULL OR p.type <> 1 OR p.system_code <> c.system_code)", Integer.class);
+        if (orphan != null && orphan > 0) {
+            throw new IllegalStateException("三个系统有 " + orphan + " 个页面菜单没有挂在本系统目录下");
+        }
+        Integer emptyActions = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu WHERE deleted = 0 AND system_code IN (" + inSystems + ") "
+                        + "AND type = 2 AND (actions IS NULL OR actions = '' OR actions = '[]')", Integer.class);
+        if (emptyActions != null && emptyActions > 0) {
+            throw new IllegalStateException("三个系统有 " + emptyActions + " 个页面菜单的动作集被清空，授权中心将勾不到自定义动作");
+        }
+    }
+
+    /**
+     * 商家中台菜单重构为「集團管理 / 門店管理 / 員工管理」三分组。
+     * <p>重构前的三个问题：门店入口分裂在「商戶集團管理」与「門店管理」两处；「商戶集團管理」下 7 项里
+     * 4 项与集团无关；「外賣到家」「團購到店」两个菜单名与业务系统同名，实际只是按业务类型筛门店。
+     * <p>只改归属、名称、英文名、图标、类型与排序：{@code actions} 与 {@code path} 一律不动，
+     * 避免把已有的动作集覆盖掉（动作集丢了，授权中心就勾不到自定义动作）。
+     */
+    private void restructureMerchantMenus() {
+        // {menuKey, 名称, 英文名, 父级键或 null, 排序, 图标}
+        String[][] shape = {
+                {"merchant-group-root", "集團管理", "Group Management", null, "1", "ApartmentOutlined"},
+                {"merchant-group-list", "集團列表", "Group List", "merchant-group-root", "1", "ClusterOutlined"},
+                {"contract-list", "合同管理", "Contract Management", "merchant-group-root", "2", "FileTextOutlined"},
+                {"brand-list", "品牌庫", "Brand Library", "merchant-group-root", "3", "TrademarkOutlined"},
+                {"store-list", "門店管理", "Store Management", null, "2", "ShopOutlined"},
+                {"store-info-list", "門店列表", "Store List", "store-list", "1", "DatabaseOutlined"},
+                {"merchant-settle-list", "商家入駐", "Merchant Onboarding", "store-list", "2", "SolutionOutlined"},
+                {"merchant-unsettled-list", "未入駐商家", "Not Onboarded", "store-list", "3", "ClockCircleOutlined"},
+                {"merchant-feedback-list", "商家意見", "Merchant Feedback", "store-list", "4", "CommentOutlined"},
+                {"merchant-staff-root", "員工管理", "Staff Management", null, "3", "TeamOutlined"},
+                {"merchant-employee-account", "員工賬號管理", "Staff Accounts", "merchant-staff-root", "1", "UserOutlined"},
+        };
+        Map<String, String[]> grantKeys = new LinkedHashMap<>();
+        for (String[] row : shape) {
+            String menuKey = row[0];
+            String parentKey = row[3];
+            Long parentId = parentKey == null ? null : queryMenuIdByKey(parentKey);
+            if (parentKey != null && parentId == null) {
+                throw new IllegalStateException("商家中台菜单重构：父级不存在 " + parentKey);
+            }
+            int type = parentKey == null ? 1 : 2;
+            int sort = Integer.parseInt(row[4]);
+            Long menuId = queryMenuIdByKey(menuKey);
+            if (menuId == null) {
+                jdbcTemplate.update("DELETE FROM sys_menu WHERE menu_key = ? AND deleted = 1", menuKey);
+                jdbcTemplate.update("INSERT INTO sys_menu (parent_id, menu_key, name, name_en, icon, type, sort_order, "
+                                + "system_code, status, deleted, updated_by) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, 'merchant', 1, 0, 'system')",
+                        parentId, menuKey, row[1], row[2], row[5], type, sort);
+            } else {
+                jdbcTemplate.update("UPDATE sys_menu SET parent_id = ?, name = ?, name_en = ?, icon = ?, type = ?, "
+                                + "sort_order = ?, system_code = 'merchant', updated_by = 'system' WHERE id = ?",
+                        parentId, row[1], row[2], row[5], type, sort, menuId);
+            }
+            grantKeys.put(menuKey, new String[]{row[1], parentKey, row[4]});
+        }
+        ensureAdminMenuGrants(grantKeys);
+
+        // 下线两个门店视图菜单：先清授权再软删，否则授权中心会留下指向已删菜单的幽灵勾选
+        for (String retired : List.of("store-delivery", "store-groupbuy")) {
+            Long menuId = queryMenuIdByKey(retired);
+            if (menuId == null) {
+                continue;
+            }
+            jdbcTemplate.update("DELETE FROM sys_role_menu WHERE menu_id = ?", menuId);
+            jdbcTemplate.update("DELETE FROM sys_department_menu WHERE menu_id = ?", menuId);
+            jdbcTemplate.update("UPDATE sys_menu SET deleted = 1, updated_by = 'system' WHERE id = ?", menuId);
+        }
+        permissionService.evictAll();
+        log.info("商家中台菜单已重构为「集團管理 / 門店管理 / 員工管理」三分组");
+    }
+
+    /** 后置校验：三分组目录就绪、页面菜单都有父级、下线菜单与残留授权都不存在 */
+    private void verifyMerchantMenuRestructure() {
+        Integer dirs = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu WHERE deleted = 0 AND type = 1 AND parent_id IS NULL "
+                        + "AND system_code = 'merchant' AND menu_key IN ('merchant-group-root','store-list','merchant-staff-root')",
+                Integer.class);
+        if (dirs == null || dirs != 3) {
+            throw new IllegalStateException("商家中台三分组目录未就绪（应为 3 个顶级目录，实为 " + dirs + "）");
+        }
+        Integer orphan = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu c LEFT JOIN sys_menu p ON p.id = c.parent_id AND p.deleted = 0 "
+                        + "WHERE c.deleted = 0 AND c.system_code = 'merchant' AND c.type = 2 "
+                        + "AND (c.parent_id IS NULL OR p.id IS NULL)", Integer.class);
+        if (orphan != null && orphan > 0) {
+            throw new IllegalStateException("商家中台有 " + orphan + " 个页面菜单没有有效父级");
+        }
+        Integer retired = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu WHERE deleted = 0 AND menu_key IN ('store-delivery','store-groupbuy')",
+                Integer.class);
+        if (retired != null && retired > 0) {
+            throw new IllegalStateException("已下线的门店视图菜单仍在：" + retired + " 个");
+        }
+        Integer ghost = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_role_menu rm JOIN sys_menu m ON m.id = rm.menu_id "
+                        + "WHERE m.menu_key IN ('store-delivery','store-groupbuy')", Integer.class);
+        if (ghost != null && ghost > 0) {
+            throw new IllegalStateException("已下线菜单仍残留 " + ghost + " 条授权行");
+        }
+    }
+
+    /**
      * 商家权限配置菜单（批次6 第二步 S2）。
      * <p>父级由页面降级为目录：它不再对应任何路由，能力拆给两个子菜单。
      * 拆分的实际意义是权限面：旧口径里「改角色名字」与「改角色能看哪些菜单」共用一个
@@ -2378,13 +2597,44 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
     }
 
     /**
+     * 商家中台「員工賬號管理」独立菜单（S3a）。
+     * <p>归入「員工管理」目录（用户确认的三分组结构）：员工账号跨集团，挂在集团或门店下都不准确。
+     * <p>「凍結登錄」做成 disable 动作而非独立按钮权限点：冻结与停用是同一个状态的两种说法，
+     * 拆两个动作会让授权中心出现两个含义重叠的勾选项。
+     */
+    private void seedMerchantEmployeeMenu() {
+        // {menuKey, 名称, 父级, 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
+        Object[][] menus = {
+                {"merchant-employee-account", "員工賬號管理", "merchant-staff-root", "1", "UserOutlined", "merchant",
+                        "view,create,edit,disable,delete", "2"},
+        };
+        Map<String, String[]> grantKeys = new LinkedHashMap<>();
+        seedVerticalMenus(menus, grantKeys, "商家員工帳號");
+    }
+
+    /** 后置校验：菜单存在、是可进入的页面、且归属商家中台（归属错了商家账号会看不到或平台看不到） */
+    private void verifyMerchantEmployeeMenu() {
+        Integer bad = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu WHERE menu_key = 'merchant-employee-account' AND deleted = 0 "
+                        + "AND type = 2 AND system_code = 'merchant'", Integer.class);
+        if (bad == null || bad == 0) {
+            throw new IllegalStateException("員工賬號管理菜單未就緒（需 type=2 且 system_code=merchant）");
+        }
+    }
+
+    /**
      * 三个演示集团角色按新白名单重授（只覆盖白名单四个系统内的授权行，scoped delete + insert）。
      * <p>动作一律取「想要的动作 ∩ sys_menu.actions」，交集为空则回落到 view：宁少授一个动作，
      * 也不写出一条后端不认的授权行。
      */
     private int reseedMerchantRoleGrants() {
+        return reseedMerchantRoles(merchantGrantRolesV2(), "'delivery', 'groupbuy', 'supermarket', 'seller'");
+    }
+
+    /** 批次6 第二步的演示角色授权面（历史口径；存量库已被 v3 收敛为店鋪經營，保留供全新库重放） */
+    private static Object[][] merchantGrantRolesV2() {
         // {角色编码, 新描述, String[] "menuKey:actions"}
-        Object[][] roles = {
+        return new Object[][]{
                 {"MG_GROUP_OPERATOR", "集團側經營權限：外賣/團購/超市/店鋪經營的門店、商品、訂單與報表查看", new String[]{
                         "delivery-store-list:view,export", "delivery-product-list:view",
                         "delivery-order-list:view,export", "delivery-refund-order:view",
@@ -2402,12 +2652,19 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
                         "groupbuy-order-list:view,export", "groupbuy-verification:view,export",
                         "supermarket-order-list:view,export", "supermarket-refund-order:view,export"}},
         };
+    }
+
+    /**
+     * 按给定角色表重授：只覆盖 systemsCsv 范围内的菜单授权与系统准入，不动其它系统。
+     * <p>systemsCsv 是代码里的常量字面量（带引号的逗号列表），不是用户输入。
+     */
+    private int reseedMerchantRoles(Object[][] roles, String systemsCsv) {
         Map<String, List<String>> allowedByKey = new LinkedHashMap<>();
         Map<String, Long> idByKey = new LinkedHashMap<>();
         Map<String, String> systemByKey = new LinkedHashMap<>();
         jdbcTemplate.query(
                 "SELECT id, menu_key, system_code, actions FROM sys_menu WHERE deleted = 0 AND type = 2 "
-                        + "AND system_code IN ('delivery', 'groupbuy', 'supermarket', 'seller')",
+                        + "AND system_code IN (" + systemsCsv + ")",
                 rs -> {
                     String key = rs.getString("menu_key");
                     idByKey.put(key, rs.getLong("id"));
@@ -2451,7 +2708,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
             }
             // 准入按实授系统重算：先删白名单四个系统的旧行，再按本次实授补（不动其它系统）
             jdbcTemplate.update("DELETE FROM sys_role_system WHERE role_id = ? "
-                    + "AND system_code IN ('delivery', 'groupbuy', 'supermarket', 'seller')", roleId);
+                    + "AND system_code IN (" + systemsCsv + ")", roleId);
             for (String system : grantedSystems) {
                 jdbcTemplate.update("INSERT IGNORE INTO sys_role_system (role_id, system_code) VALUES (?, ?)",
                         roleId, system);
@@ -2468,6 +2725,59 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
             args[i + 1] = rest.get(i);
         }
         return args;
+    }
+
+    /**
+     * 商家可授面收敛到店鋪經營（2026-12-14 用户定版：这里配置的员工只登录店鋪經營）。
+     * <p>只清外賣/團購/超市/商家中台四类授权与准入。平台各模块给所有角色补的基线授权（rdm/meeting/cpm 等）
+     * 不动：它们每次启动都会被初始化器补回，删了也留不住；而商家登录侧的权限判定只认 seller 白名单，
+     * 持有平台基线授权对商家令牌没有任何效果。
+     */
+    private void migrateMerchantGrantScopeV3() {
+        int removedGrants = jdbcTemplate.update(
+                "DELETE rm FROM sys_role_menu rm JOIN sys_menu m ON m.id = rm.menu_id "
+                        + "JOIN sys_role r ON r.id = rm.role_id "
+                        + "WHERE r.role_scope = 2 AND r.deleted = 0 "
+                        + "AND m.system_code IN ('delivery', 'groupbuy', 'supermarket', 'merchant')");
+        int removedAccess = jdbcTemplate.update(
+                "DELETE rs FROM sys_role_system rs JOIN sys_role r ON r.id = rs.role_id "
+                        + "WHERE r.role_scope = 2 AND r.deleted = 0 "
+                        + "AND rs.system_code IN ('delivery', 'groupbuy', 'supermarket', 'merchant')");
+        int reseeded = reseedMerchantRoles(merchantGrantRolesV3(), "'seller'");
+        log.info("商家可授面收敛到店鋪經營：清除非 seller 授权 {} 条 / 准入 {} 条，重授演示角色 {} 个",
+                removedGrants, removedAccess, reseeded);
+    }
+
+    /** 店鋪經營口径下的三个演示角色：集团运营可下单与看报表，店长可为本门店下单，财务只对账 */
+    private static Object[][] merchantGrantRolesV3() {
+        // {角色编码, 新描述, String[] "menuKey:actions"}
+        return new Object[][]{
+                {"MG_GROUP_OPERATOR", "集團側經營權限：店鋪經營的隨心推下單與報表查看", new String[]{
+                        "promotion-sales-config:view,create,export", "promotion-report-overview:view,export",
+                        "promotion-report-order:view,export", "promotion-report-compare:view,export"}},
+                {"MG_STORE_MANAGER", "門店側經營權限：為本門店下單買廣告並查看報表", new String[]{
+                        "promotion-sales-config:view,create,export", "promotion-report-overview:view,export",
+                        "promotion-report-order:view,export"}},
+                {"MG_FINANCE_RECONCILE", "查看店鋪經營的訂單效果報表以對賬，不可下單", new String[]{
+                        "promotion-report-overview:view,export", "promotion-report-order:view,export"}},
+        };
+    }
+
+    /** 后置校验：集團角色不得再持有外賣/團購/超市/商家中台的授权与准入（fail-closed） */
+    private void verifyMerchantGrantScopeV3() {
+        Long leftoverGrants = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_role_menu rm JOIN sys_menu m ON m.id = rm.menu_id "
+                        + "JOIN sys_role r ON r.id = rm.role_id "
+                        + "WHERE r.role_scope = 2 AND r.deleted = 0 "
+                        + "AND m.system_code IN ('delivery', 'groupbuy', 'supermarket', 'merchant')", Long.class);
+        Long leftoverAccess = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_role_system rs JOIN sys_role r ON r.id = rs.role_id "
+                        + "WHERE r.role_scope = 2 AND r.deleted = 0 "
+                        + "AND rs.system_code IN ('delivery', 'groupbuy', 'supermarket', 'merchant')", Long.class);
+        if ((leftoverGrants != null && leftoverGrants > 0) || (leftoverAccess != null && leftoverAccess > 0)) {
+            throw new IllegalStateException("集團角色仍持有非店鋪經營系統的授權：" + leftoverGrants
+                    + " 条菜单授权 / " + leftoverAccess + " 条准入");
+        }
     }
 
     /**
@@ -2728,8 +3038,26 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         Map<String, String> enNames = Map.ofEntries(
                 Map.entry("home", "Home"),
                 Map.entry("merchant_group", "Merchant Group"),
-                Map.entry("merchant-group-list", "Group Management"),
+                Map.entry("merchant-group-list", "Group List"),
                 Map.entry("store-list", "Store Management"),
+                Map.entry("merchant-group-root", "Group Management"),
+                Map.entry("contract-list", "Contract Management"),
+                Map.entry("brand-list", "Brand Library"),
+                Map.entry("store-info-list", "Store List"),
+                Map.entry("merchant-settle-list", "Merchant Onboarding"),
+                Map.entry("merchant-unsettled-list", "Not Onboarded"),
+                Map.entry("merchant-feedback-list", "Merchant Feedback"),
+                Map.entry("merchant-staff-root", "Staff Management"),
+                Map.entry("merchant-employee-account", "Staff Accounts"),
+                Map.entry("delivery-store-mgmt", "Store Management"),
+                Map.entry("delivery-product-mgmt", "Product Management"),
+                Map.entry("delivery-order-center", "Order Center"),
+                Map.entry("groupbuy-store-mgmt", "Store Management"),
+                Map.entry("groupbuy-product-mgmt", "Product Management"),
+                Map.entry("groupbuy-order-center", "Order Center"),
+                Map.entry("supermarket-store-mgmt", "Store Management"),
+                Map.entry("supermarket-product-mgmt", "Product Management"),
+                Map.entry("supermarket-order-center", "Order Center"),
                 Map.entry("merchant_promotion", "Merchant Promotion Tools"),
                 Map.entry("promotion-dashboard", "Dashboard"),
                 Map.entry("promotion-algorithm", "Algorithm Library"),
@@ -3425,52 +3753,60 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         // v45: 員工自助独立一级域（员工本人视角，与人事管理员视角的 hr 域分开授权）
         menus.put("ess-center",          new String[]{"員工自助",          null,  "11"});
         // ── 商戶集團管理（商家中台）：父级目录 + 8 个子菜单，结构与顺序照搬源系统 ──
-        menus.put("merchant-group-root",     new String[]{"商戶集團管理",       null,                  "1"});
-        menus.put("merchant-settle-list",    new String[]{"商家入駐",           "merchant-group-root", "1"});
-        menus.put("merchant-unsettled-list", new String[]{"未入駐商家",         "merchant-group-root", "2"});
-        menus.put("merchant-feedback-list",  new String[]{"商家意見",           "merchant-group-root", "3"});
-        menus.put("merchant-group-list",     new String[]{"集團列表",           "merchant-group-root", "4"});
-        menus.put("store-info-list",         new String[]{"門店基礎信息管理",   "merchant-group-root", "6"});
-        menus.put("contract-list",           new String[]{"合同管理",           "merchant-group-root", "7"});
-        menus.put("brand-list",              new String[]{"集團門店品牌庫管理", "merchant-group-root", "8"});
-        menus.put("store-list",              new String[]{"門店管理",           null,                  "2"});
-        // v47: 門店管理拆两个二级菜单；store-list 保留为目录 key，存量授权由 splitStoreMenus() 复制。
-        menus.put("store-delivery",      new String[]{"外賣到家",         "store-list", "1"});
-        menus.put("store-groupbuy",      new String[]{"團購到店",         "store-list", "2"});
-        // ── 外賣到家系統（批次2）：到家業務的商品域 + 訂單台账；扁平口径，菜单纯挂系統顶级 ──
-        menus.put("delivery-store-list",      new String[]{"門店列表", null, "1"});
-        menus.put("delivery-store-category",  new String[]{"門店營業品類", null, "2"});
-        menus.put("delivery-product-list",    new String[]{"商品列表", null, "3"});
-        menus.put("delivery-product-category", new String[]{"商品平台分類", null, "4"});
-        menus.put("delivery-product-tag",     new String[]{"商品標籤", null, "5"});
-        menus.put("delivery-product-param",   new String[]{"商品參數", null, "6"});
-        menus.put("delivery-order-list",      new String[]{"訂單列表", null, "7"});
-        menus.put("delivery-refund-order",    new String[]{"退款訂單", null, "8"});
-        menus.put("delivery-refund-reason",   new String[]{"退款理由", null, "9"});
-        // ── 團購到店系統（批次3）：源系統「到店業務(團購)」三段；扁平口径 ──
-        menus.put("groupbuy-store-list",     new String[]{"團購門店列表", null, "1"});
-        menus.put("groupbuy-store-category", new String[]{"門店分類", null, "2"});
-        menus.put("groupbuy-refund-reason",  new String[]{"退款原因", null, "3"});
-        menus.put("groupbuy-store-district", new String[]{"自定義商圈", null, "4"});
-        menus.put("groupbuy-store-facility", new String[]{"門店服務設施", null, "5"});
-        // ── 團購到店·商品管理域（批次3 第二段）──
-        menus.put("groupbuy-product-list",      new String[]{"商品列表", null, "6"});
-        menus.put("groupbuy-product-category",  new String[]{"商品分類", null, "7"});
-        menus.put("groupbuy-points-template",   new String[]{"積分抵扣模板", null, "8"});
-        menus.put("groupbuy-product-tag",       new String[]{"商品標籤", null, "9"});
-        // ── 團購到店·订单中心（批次3 第三段）──
-        menus.put("groupbuy-order-list",        new String[]{"團購訂單", null, "10"});
-        menus.put("groupbuy-verification",      new String[]{"核銷碼管理", null, "11"});
-        menus.put("groupbuy-appointment",       new String[]{"預約單管理", null, "12"});
-        menus.put("groupbuy-review",            new String[]{"訂單評價管理", null, "13"});
-        menus.put("groupbuy-review-keyword",    new String[]{"評價高頻詞", null, "14"});
-        // ── 超市百貨（批次4）：与外賣同构，但菜单独立一份便于分开授权 ──
-        menus.put("supermarket-store-list",        new String[]{"超市門店列表", null, "1"});
-        menus.put("supermarket-store-category",    new String[]{"經營品類", null, "2"});
-        menus.put("supermarket-product-category",  new String[]{"商品分類", null, "3"});
-        menus.put("supermarket-product-list",      new String[]{"商品列表", null, "4"});
-        menus.put("supermarket-order-list",        new String[]{"訂單列表", null, "5"});
-        menus.put("supermarket-refund-order",      new String[]{"退款訂單", null, "6"});
+        // 商家中台三分组：集团 / 门店 / 员工（用户确认的最终结构）。
+        // 「外賣到家」「團購到店」两个按业务看门店的菜单已下线：門店列表自带业务类型筛选。
+        menus.put("merchant-group-root",       new String[]{"集團管理",       null,                  "1"});
+        menus.put("merchant-group-list",       new String[]{"集團列表",       "merchant-group-root", "1"});
+        menus.put("contract-list",             new String[]{"合同管理",       "merchant-group-root", "2"});
+        menus.put("brand-list",                new String[]{"品牌庫",         "merchant-group-root", "3"});
+        menus.put("store-list",                new String[]{"門店管理",       null,                  "2"});
+        menus.put("store-info-list",           new String[]{"門店列表",       "store-list",          "1"});
+        menus.put("merchant-settle-list",      new String[]{"商家入駐",       "store-list",          "2"});
+        menus.put("merchant-unsettled-list",   new String[]{"未入駐商家",     "store-list",          "3"});
+        menus.put("merchant-feedback-list",    new String[]{"商家意見",       "store-list",          "4"});
+        menus.put("merchant-staff-root",       new String[]{"員工管理",       null,                  "3"});
+        menus.put("merchant-employee-account", new String[]{"員工賬號管理",   "merchant-staff-root", "1"});
+        // ── 外賣到家系統（批次2）：門店 / 商品 / 訂單三段（2026-12-14 恢复层级，用户要求）──
+        menus.put("delivery-store-mgmt", new String[]{"門店管理", null, "1"});
+        menus.put("delivery-store-list", new String[]{"門店列表", "delivery-store-mgmt", "1"});
+        menus.put("delivery-store-category", new String[]{"門店營業品類", "delivery-store-mgmt", "2"});
+        menus.put("delivery-product-mgmt", new String[]{"商品管理", null, "2"});
+        menus.put("delivery-product-list", new String[]{"商品列表", "delivery-product-mgmt", "1"});
+        menus.put("delivery-product-category", new String[]{"商品平台分類", "delivery-product-mgmt", "2"});
+        menus.put("delivery-product-tag", new String[]{"商品標籤", "delivery-product-mgmt", "3"});
+        menus.put("delivery-product-param", new String[]{"商品參數", "delivery-product-mgmt", "4"});
+        menus.put("delivery-order-center", new String[]{"訂單中心", null, "3"});
+        menus.put("delivery-order-list", new String[]{"訂單列表", "delivery-order-center", "1"});
+        menus.put("delivery-refund-order", new String[]{"退款訂單", "delivery-order-center", "2"});
+        menus.put("delivery-refund-reason", new String[]{"退款理由", "delivery-order-center", "3"});
+        // ── 團購到店系統（批次3）：門店 / 商品 / 訂單三段（2026-12-14 恢复层级，用户要求）──
+        menus.put("groupbuy-store-mgmt", new String[]{"門店管理", null, "1"});
+        menus.put("groupbuy-store-list", new String[]{"團購門店列表", "groupbuy-store-mgmt", "1"});
+        menus.put("groupbuy-store-category", new String[]{"門店分類", "groupbuy-store-mgmt", "2"});
+        menus.put("groupbuy-store-district", new String[]{"自定義商圈", "groupbuy-store-mgmt", "3"});
+        menus.put("groupbuy-store-facility", new String[]{"門店服務設施", "groupbuy-store-mgmt", "4"});
+        menus.put("groupbuy-product-mgmt", new String[]{"商品管理", null, "2"});
+        menus.put("groupbuy-product-list", new String[]{"商品列表", "groupbuy-product-mgmt", "1"});
+        menus.put("groupbuy-product-category", new String[]{"商品分類", "groupbuy-product-mgmt", "2"});
+        menus.put("groupbuy-points-template", new String[]{"積分抵扣模板", "groupbuy-product-mgmt", "3"});
+        menus.put("groupbuy-product-tag", new String[]{"商品標籤", "groupbuy-product-mgmt", "4"});
+        menus.put("groupbuy-order-center", new String[]{"訂單中心", null, "3"});
+        menus.put("groupbuy-order-list", new String[]{"團購訂單", "groupbuy-order-center", "1"});
+        menus.put("groupbuy-verification", new String[]{"核銷碼管理", "groupbuy-order-center", "2"});
+        menus.put("groupbuy-appointment", new String[]{"預約單管理", "groupbuy-order-center", "3"});
+        menus.put("groupbuy-refund-reason", new String[]{"退款原因", "groupbuy-order-center", "4"});
+        menus.put("groupbuy-review", new String[]{"訂單評價管理", "groupbuy-order-center", "5"});
+        menus.put("groupbuy-review-keyword", new String[]{"評價高頻詞", "groupbuy-order-center", "6"});
+        // ── 超市百貨（批次4）：門店 / 商品 / 訂單三段（2026-12-14 恢复层级，用户要求）──
+        menus.put("supermarket-store-mgmt", new String[]{"門店管理", null, "1"});
+        menus.put("supermarket-store-list", new String[]{"超市門店列表", "supermarket-store-mgmt", "1"});
+        menus.put("supermarket-store-category", new String[]{"經營品類", "supermarket-store-mgmt", "2"});
+        menus.put("supermarket-product-mgmt", new String[]{"商品管理", null, "2"});
+        menus.put("supermarket-product-category", new String[]{"商品分類", "supermarket-product-mgmt", "1"});
+        menus.put("supermarket-product-list", new String[]{"商品列表", "supermarket-product-mgmt", "2"});
+        menus.put("supermarket-order-center", new String[]{"訂單中心", null, "3"});
+        menus.put("supermarket-order-list", new String[]{"訂單列表", "supermarket-order-center", "1"});
+        menus.put("supermarket-refund-order", new String[]{"退款訂單", "supermarket-order-center", "2"});
         // ── 商家推广工具 ──
         menus.put("promotion-dashboard", new String[]{"數據看板",         "merchant_promotion", "1"});
         menus.put("promotion-algorithm", new String[]{"算法庫",           "merchant_promotion", "2"});
@@ -3841,18 +4177,21 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
      */
     private void seedBusinessVerticalMenus() {
         // {menuKey, 名称, 父级(null=顶级), 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
-        // 扁平口径（2026-12-13 用户拍定）：进入系统后不再套一层「外賣到家」目录，
-        // 菜单直接作为系统顶级项展示（原本二级→一级），type 仍为 2=页面，否则入口解析取不到路径。
+        // 2026-12-14 恢复层级（用户要求）：門店管理 / 商品管理 / 訂單中心三个目录，叶子仍为 type=2=页面，
+        // 目录本身 type=1 且不带路径——门户入口只认带路径的页面节点，目录不能占入口。
         Object[][] menus = {
-                {"delivery-store-list", "門店列表", null, "1", "ShopOutlined", "delivery", "view,export", "2"},
-                {"delivery-store-category", "門店營業品類", null, "2", "AppstoreOutlined", "delivery", "view,create,edit,delete", "2"},
-                {"delivery-product-list", "商品列表", null, "3", "ProfileOutlined", "delivery", "view,create,edit,shelf,audit,delete", "2"},
-                {"delivery-product-category", "商品平台分類", null, "4", "FolderOutlined", "delivery", "view,create,edit,delete", "2"},
-                {"delivery-product-tag", "商品標籤", null, "5", "TagsOutlined", "delivery", "view,create,edit,delete", "2"},
-                {"delivery-product-param", "商品參數", null, "6", "SlidersOutlined", "delivery", "view,create,edit,delete", "2"},
-                {"delivery-order-list", "訂單列表", null, "7", "OrderedListOutlined", "delivery", "view,export", "2"},
-                {"delivery-refund-order", "退款訂單", null, "8", "ReconciliationOutlined", "delivery", "view,export", "2"},
-                {"delivery-refund-reason", "退款理由", null, "9", "FileDoneOutlined", "delivery", "view,create,edit,disable,delete", "2"},
+                {"delivery-store-mgmt", "門店管理", null, "1", "HomeOutlined", "delivery", null, "1"},
+                {"delivery-product-mgmt", "商品管理", null, "2", "ShoppingOutlined", "delivery", null, "1"},
+                {"delivery-order-center", "訂單中心", null, "3", "CarryOutOutlined", "delivery", null, "1"},
+                {"delivery-store-list", "門店列表", "delivery-store-mgmt", "1", "ShopOutlined", "delivery", "view,export", "2"},
+                {"delivery-store-category", "門店營業品類", "delivery-store-mgmt", "2", "AppstoreOutlined", "delivery", "view,create,edit,delete", "2"},
+                {"delivery-product-list", "商品列表", "delivery-product-mgmt", "1", "ProfileOutlined", "delivery", "view,create,edit,shelf,audit,delete", "2"},
+                {"delivery-product-category", "商品平台分類", "delivery-product-mgmt", "2", "FolderOutlined", "delivery", "view,create,edit,delete", "2"},
+                {"delivery-product-tag", "商品標籤", "delivery-product-mgmt", "3", "TagsOutlined", "delivery", "view,create,edit,delete", "2"},
+                {"delivery-product-param", "商品參數", "delivery-product-mgmt", "4", "SlidersOutlined", "delivery", "view,create,edit,delete", "2"},
+                {"delivery-order-list", "訂單列表", "delivery-order-center", "1", "OrderedListOutlined", "delivery", "view,export", "2"},
+                {"delivery-refund-order", "退款訂單", "delivery-order-center", "2", "ReconciliationOutlined", "delivery", "view,export", "2"},
+                {"delivery-refund-reason", "退款理由", "delivery-order-center", "3", "FileDoneOutlined", "delivery", "view,create,edit,disable,delete", "2"},
         };
         Map<String, String[]> grantKeys = new LinkedHashMap<>();
         seedVerticalMenus(menus, grantKeys, "批次2 外賣到家");
@@ -3865,13 +4204,16 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
      */
     private void seedGroupbuyStoreMenus() {
         // {menuKey, 名称, 父级(null=顶级), 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
-        // 同外賣侧：不套「團購到店」一级目录，菜单直接挂系统顶级（扁平口径 2026-12-13）。
+        // 同外賣侧：門店管理 / 商品管理 / 訂單中心三个目录（2026-12-14 恢复层级）。
         Object[][] menus = {
-                {"groupbuy-store-list", "團購門店列表", null, "1", "ShopOutlined", "groupbuy", "view,export", "2"},
-                {"groupbuy-store-category", "門店分類", null, "2", "ApartmentOutlined", "groupbuy", "view,create,edit,delete", "2"},
-                {"groupbuy-refund-reason", "退款原因", null, "3", "FileDoneOutlined", "groupbuy", "view,create,edit,delete", "2"},
-                {"groupbuy-store-district", "自定義商圈", null, "4", "EnvironmentOutlined", "groupbuy", "view,create,edit,disable,delete", "2"},
-                {"groupbuy-store-facility", "門店服務設施", null, "5", "ToolOutlined", "groupbuy", "view,create,edit,delete", "2"},
+                {"groupbuy-store-mgmt", "門店管理", null, "1", "HomeOutlined", "groupbuy", null, "1"},
+                {"groupbuy-product-mgmt", "商品管理", null, "2", "ShoppingOutlined", "groupbuy", null, "1"},
+                {"groupbuy-order-center", "訂單中心", null, "3", "CarryOutOutlined", "groupbuy", null, "1"},
+                {"groupbuy-store-list", "團購門店列表", "groupbuy-store-mgmt", "1", "ShopOutlined", "groupbuy", "view,export", "2"},
+                {"groupbuy-store-category", "門店分類", "groupbuy-store-mgmt", "2", "ApartmentOutlined", "groupbuy", "view,create,edit,delete", "2"},
+                {"groupbuy-refund-reason", "退款原因", "groupbuy-order-center", "4", "FileDoneOutlined", "groupbuy", "view,create,edit,delete", "2"},
+                {"groupbuy-store-district", "自定義商圈", "groupbuy-store-mgmt", "3", "EnvironmentOutlined", "groupbuy", "view,create,edit,disable,delete", "2"},
+                {"groupbuy-store-facility", "門店服務設施", "groupbuy-store-mgmt", "4", "ToolOutlined", "groupbuy", "view,create,edit,delete", "2"},
         };
         Map<String, String[]> grantKeys = new LinkedHashMap<>();
         seedVerticalMenus(menus, grantKeys, "批次3 團購到店門店域");
@@ -3885,10 +4227,10 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
     private void seedGroupbuyProductMenus() {
         // {menuKey, 名称, 父级(null=顶级), 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
         Object[][] menus = {
-                {"groupbuy-product-list", "商品列表", null, "6", "ProfileOutlined", "groupbuy", "view,create,edit,shelf,delete,export", "2"},
-                {"groupbuy-product-category", "商品分類", null, "7", "FolderOutlined", "groupbuy", "view,create,edit,disable", "2"},
-                {"groupbuy-points-template", "積分抵扣模板", null, "8", "PayCircleOutlined", "groupbuy", "view,create,edit,delete", "2"},
-                {"groupbuy-product-tag", "商品標籤", null, "9", "TagsOutlined", "groupbuy", "view,create,edit,delete", "2"},
+                {"groupbuy-product-list", "商品列表", "groupbuy-product-mgmt", "1", "ProfileOutlined", "groupbuy", "view,create,edit,shelf,delete,export", "2"},
+                {"groupbuy-product-category", "商品分類", "groupbuy-product-mgmt", "2", "FolderOutlined", "groupbuy", "view,create,edit,disable", "2"},
+                {"groupbuy-points-template", "積分抵扣模板", "groupbuy-product-mgmt", "3", "PayCircleOutlined", "groupbuy", "view,create,edit,delete", "2"},
+                {"groupbuy-product-tag", "商品標籤", "groupbuy-product-mgmt", "4", "TagsOutlined", "groupbuy", "view,create,edit,delete", "2"},
         };
         Map<String, String[]> grantKeys = new LinkedHashMap<>();
         seedVerticalMenus(menus, grantKeys, "批次3 團購到店商品域");
@@ -3902,11 +4244,11 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
     private void seedGroupbuyOrderMenus() {
         // {menuKey, 名称, 父级(null=顶级), 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
         Object[][] menus = {
-                {"groupbuy-order-list", "團購訂單", null, "10", "AccountBookOutlined", "groupbuy", "view,export", "2"},
-                {"groupbuy-verification", "核銷碼管理", null, "11", "BarcodeOutlined", "groupbuy", "view,export", "2"},
-                {"groupbuy-appointment", "預約單管理", null, "12", "CalendarOutlined", "groupbuy", "view,export", "2"},
-                {"groupbuy-review", "訂單評價管理", null, "13", "StarOutlined", "groupbuy", "view,export", "2"},
-                {"groupbuy-review-keyword", "評價高頻詞", null, "14", "FireOutlined", "groupbuy", "view,create,edit,disable,delete", "2"},
+                {"groupbuy-order-list", "團購訂單", "groupbuy-order-center", "1", "AccountBookOutlined", "groupbuy", "view,export", "2"},
+                {"groupbuy-verification", "核銷碼管理", "groupbuy-order-center", "2", "BarcodeOutlined", "groupbuy", "view,export", "2"},
+                {"groupbuy-appointment", "預約單管理", "groupbuy-order-center", "3", "CalendarOutlined", "groupbuy", "view,export", "2"},
+                {"groupbuy-review", "訂單評價管理", "groupbuy-order-center", "5", "StarOutlined", "groupbuy", "view,export", "2"},
+                {"groupbuy-review-keyword", "評價高頻詞", "groupbuy-order-center", "6", "FireOutlined", "groupbuy", "view,create,edit,disable,delete", "2"},
         };
         Map<String, String[]> grantKeys = new LinkedHashMap<>();
         seedVerticalMenus(menus, grantKeys, "批次3 團購到店订单中心");
@@ -3922,12 +4264,15 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
     private void seedSupermarketMenus() {
         // {menuKey, 名称, 父级(null=顶级), 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
         Object[][] menus = {
-                {"supermarket-store-list", "超市門店列表", null, "1", "ShopOutlined", "supermarket", "view,export", "2"},
-                {"supermarket-store-category", "經營品類", null, "2", "ApartmentOutlined", "supermarket", "view,create,edit,delete", "2"},
-                {"supermarket-product-category", "商品分類", null, "3", "FolderOpenOutlined", "supermarket", "view,create,edit,delete", "2"},
-                {"supermarket-product-list", "商品列表", null, "4", "ProfileOutlined", "supermarket", "view,create,edit,shelf,delete", "2"},
-                {"supermarket-order-list", "訂單列表", null, "5", "AccountBookOutlined", "supermarket", "view,export", "2"},
-                {"supermarket-refund-order", "退款訂單", null, "6", "RollbackOutlined", "supermarket", "view,export", "2"},
+                {"supermarket-store-mgmt", "門店管理", null, "1", "HomeOutlined", "supermarket", null, "1"},
+                {"supermarket-product-mgmt", "商品管理", null, "2", "ShoppingOutlined", "supermarket", null, "1"},
+                {"supermarket-order-center", "訂單中心", null, "3", "CarryOutOutlined", "supermarket", null, "1"},
+                {"supermarket-store-list", "超市門店列表", "supermarket-store-mgmt", "1", "ShopOutlined", "supermarket", "view,export", "2"},
+                {"supermarket-store-category", "經營品類", "supermarket-store-mgmt", "2", "ApartmentOutlined", "supermarket", "view,create,edit,delete", "2"},
+                {"supermarket-product-category", "商品分類", "supermarket-product-mgmt", "1", "FolderOpenOutlined", "supermarket", "view,create,edit,delete", "2"},
+                {"supermarket-product-list", "商品列表", "supermarket-product-mgmt", "2", "ProfileOutlined", "supermarket", "view,create,edit,shelf,delete", "2"},
+                {"supermarket-order-list", "訂單列表", "supermarket-order-center", "1", "AccountBookOutlined", "supermarket", "view,export", "2"},
+                {"supermarket-refund-order", "退款訂單", "supermarket-order-center", "2", "RollbackOutlined", "supermarket", "view,export", "2"},
         };
         Map<String, String[]> grantKeys = new LinkedHashMap<>();
         seedVerticalMenus(menus, grantKeys, "批次4 超市百貨");
@@ -4825,6 +5170,8 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
             Map.entry("login-log", "ScheduleOutlined"),
             Map.entry("menu-config", "MenuOutlined"),
             Map.entry("merchant-group-root", "ApartmentOutlined"),
+            Map.entry("merchant-staff-root", "TeamOutlined"),
+            Map.entry("merchant-employee-account", "UserOutlined"),
             Map.entry("merchant-settle-list", "SolutionOutlined"),
             Map.entry("merchant-unsettled-list", "ClockCircleOutlined"),
             Map.entry("merchant-feedback-list", "CommentOutlined"),
@@ -4835,6 +5182,15 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
             // 商家中台批次2/3/4：三个业务垂直系统的菜单图标（同系统内不重复）
             Map.entry("delivery-root", "ShoppingFilled"),
             Map.entry("delivery-store-list", "ShopOutlined"),
+            Map.entry("delivery-store-mgmt", "HomeOutlined"),
+            Map.entry("delivery-product-mgmt", "ShoppingOutlined"),
+            Map.entry("delivery-order-center", "CarryOutOutlined"),
+            Map.entry("groupbuy-store-mgmt", "HomeOutlined"),
+            Map.entry("groupbuy-product-mgmt", "ShoppingOutlined"),
+            Map.entry("groupbuy-order-center", "CarryOutOutlined"),
+            Map.entry("supermarket-store-mgmt", "HomeOutlined"),
+            Map.entry("supermarket-product-mgmt", "ShoppingOutlined"),
+            Map.entry("supermarket-order-center", "CarryOutOutlined"),
             Map.entry("delivery-store-category", "AppstoreOutlined"),
             Map.entry("delivery-product-list", "ProfileOutlined"),
             Map.entry("delivery-product-category", "FolderOutlined"),

@@ -30,4 +30,7 @@ public class StoreQuery extends AuditPageQuery {
 
     /** 主营业务类型（精确）：delivery＝含到家业务（1 或 2）；groupBuy＝含到店业务（3） */
     private String bizType;
+
+    /** 商家数据范围（S4）：限定门店 id 集合；null=不限制（平台会话），空集合=无任何门店 */
+    private java.util.List<Long> storeIds;
 }

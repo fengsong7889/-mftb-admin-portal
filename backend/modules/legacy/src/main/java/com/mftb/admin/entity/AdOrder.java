@@ -110,6 +110,12 @@ public class AdOrder {
     /** 成交定价编号快照（对账追溯用，定价被删除后仍可说明依据哪条配置） */
     private String pricingNo;
 
+    /**
+     * 成交定价的广告名称快照。
+     * <p>运营改定价的广告名称不得改写历史订单展示，故成交时固化；存量订单为空。
+     */
+    private String adName;
+
     /** 成交算法主键（独立定价/无算法的广告为空）；与 {@code algoId} 的多义语义分离 */
     private Long algorithmRefId;
 

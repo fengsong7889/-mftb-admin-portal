@@ -133,7 +133,7 @@ public class AdPricingSignboardServiceImpl extends
 
     @Override
     protected void preCreate(AdPricingSignboardRequest request) {
-        // 2026-12-13 起不再限制一个算法只能配一条定价，改为启用时保证单活跃
+        // 2026-12-14 起同一算法同一频道允许多条定价同时启用（购买页按 pricingId 选方案），创建不再降级
     }
 
     @Override
@@ -153,21 +153,6 @@ public class AdPricingSignboardServiceImpl extends
         lifecycleGuard.requireBrandMatches(
                 lifecycleGuard.requireExistingBinding(entity.getAlgoId(), AdSalesLifecycleGuard.TYPE_SIGNBOARD),
                 entity.getBrand());
-    }
-
-    /**
-     * 同一「算法 + 频道」下的其他启用中定价（2026-12-13 改为可多条、单活跃）。
-     */
-    @Override
-    protected List<AdPricingSignboard> findActiveSiblings(AdPricingSignboard entity) {
-        if (entity.getAlgoId() == null || entity.getChannel() == null) {
-            return List.of();
-        }
-        return pricingMapper.selectList(new LambdaQueryWrapper<AdPricingSignboard>()
-                .eq(AdPricingSignboard::getAlgoId, entity.getAlgoId())
-                .eq(AdPricingSignboard::getChannel, entity.getChannel())
-                .eq(AdPricingSignboard::getStatus, 1)
-                .ne(entity.getId() != null, AdPricingSignboard::getId, entity.getId()));
     }
 
     /* ==================== 抽象方法实现 ==================== */
@@ -211,6 +196,7 @@ public class AdPricingSignboardServiceImpl extends
         lifecycleGuard.requireBrandMatches(algorithm, request.getBrand());
         entity.setAlgoId(algorithm.getId());
         entity.setAlgoName(StringUtils.hasText(request.getAlgoName()) ? request.getAlgoName() : algorithm.getAlgoName());
+        entity.setAdName(trimToNull(request.getAdName()));
         entity.setBrand(request.getBrand());
         entity.setChannel(request.getChannel());
         entity.setPresaleDays(request.getPresaleDays() == null || request.getPresaleDays() < 1

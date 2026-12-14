@@ -627,10 +627,18 @@ export default function OrderDetail() {
           )}
           <Descriptions.Item label={t('common.colBrand')}>{appLabel(order.app)}</Descriptions.Item>
           <Descriptions.Item label={t('common.colChannel')}>{channelLabel(order.channel)}</Descriptions.Item>
-          <Descriptions.Item label={isPopular ? '配置ID' : isTimeSlotAd ? '定價ID' : t('orderDetail.colAlgorithmId')}>
-            <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{order.algorithmId}</span>
+          {/* 算法ID與名稱合併為一項：訂單要能核查定價綁的是哪個算法，拆兩項只是把同一件事寫兩遍 */}
+          <Descriptions.Item label={t('orderDetail.colAlgorithmName')}>
+            {order.promotionName}
+            <span style={{ color: 'var(--text-3)', fontSize: 12, marginLeft: 6 }}>({order.algorithmId})</span>
           </Descriptions.Item>
-          <Descriptions.Item label={isPopular ? '人氣商家名稱' : isTimeSlotAd ? '時段推薦名稱' : t('orderDetail.colAlgorithmName')}>{order.promotionName}</Descriptions.Item>
+          {/* 廣告ID/名稱：成交定價的配置ID + 廣告名稱快照（存量訂單無快照，顯示「—」） */}
+          <Descriptions.Item label={t('orderDetail.colAdIdName')}>
+            {order.adName || '—'}
+            {order.pricingNo && (
+              <span style={{ color: 'var(--text-3)', fontSize: 12, marginLeft: 6 }}>({order.pricingNo})</span>
+            )}
+          </Descriptions.Item>
           {isGoldenSignboard ? (
             <Descriptions.Item label="購買標籤">
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

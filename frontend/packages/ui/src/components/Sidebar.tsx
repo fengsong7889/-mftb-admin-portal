@@ -455,8 +455,8 @@ const keyToIcon: Record<string, ReactNode> = {
   'brand-list': <TrademarkOutlined />,
   'store-list': <ShopOutlined />,
     // 門店管理拆分（v47）：子菜單圖標與父級、兄弟均不重複
-    'store-delivery': <CarOutlined />,
-    'store-groupbuy': <TagsOutlined />,
+    'merchant-staff-root': <TeamOutlined />,
+    'merchant-employee-account': <UserOutlined />,
   'merchant_promotion': <CrownOutlined />,
   'promotion-dashboard': <PieChartOutlined />,
   'promotion-algorithm': <AppstoreOutlined />,

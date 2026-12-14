@@ -19,7 +19,6 @@ import com.mftb.admin.mapper.AdPricingTrafficTierMapper;
 import com.mftb.admin.service.AdOrderSupport;
 import com.mftb.admin.service.AdSalesTrafficService;
 import com.mftb.admin.service.GiftService;
-import com.mftb.admin.service.SysConfigService;
 import com.mftb.admin.util.AdCalcUtils;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
@@ -33,6 +32,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 投流广告销售服务实现（流量包购买下单扣款）
@@ -51,17 +51,12 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
     /** 投流定价配置固定算法类型 */
     public static final int ALGO_TYPE_TRAFFIC = 15;
 
-    /** 赠送天数每日折算价值配置键（缺省 150 MOP/天） */
-    private static final String GIFT_DAY_VALUE_KEY = "payment_traffic_gift_day_value";
-    private static final BigDecimal DEFAULT_GIFT_DAY_VALUE = BigDecimal.valueOf(150);
-
     private final AdOrderMapper orderMapper;
     private final AdOrderItemTrafficMapper itemMapper;
     private final AdPricingTrafficMapper pricingMapper;
     private final AdPricingTrafficTierMapper tierMapper;
     private final AdPricingTrafficLadderMapper ladderMapper;
     private final AdOrderSupport orderSupport;
-    private final SysConfigService sysConfigService;
     private final BizSeqService bizSeqService;
     private final OperatorResolver operatorResolver;
     private final GiftService giftService;
@@ -126,30 +121,28 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
                     .multiply(BigDecimal.valueOf(impressions)));
         }
 
-        // 3. 赠送天数抵扣: 按每日折算价值抵扣（投流按曝光计价无天数维度）
-        int giftDays = request.getGiftDays() == null ? 0 : request.getGiftDays();
+        // 2.5 起投日与频道校验：跨业务场景售卖必须在服务端拦住，前端 Tab 收窄只是体验不是边界
         BizStore store = orderSupport.findStore(request.getStoreCode());
+        if (store == null) {
+            throw new BusinessException("投流廣告必須選擇門店後再下單");
+        }
+        validateChannelForStore(pricing, store, request.getEntryLine());
+        LocalDate promoStartDate = resolvePromoStartDate(request.getPromoStartDate());
+
+        // 3. 赠送曝光次数抵扣：按订单折后单价折算（与其它广告类型的「按份数分摊」同一算法，但文案按次数）
+        int giftImpressions = request.getGiftImpressions() == null ? 0 : request.getGiftImpressions();
         BigDecimal giftDeduction = BigDecimal.ZERO;
-        if (giftDays > 0) {
-            if (store == null) {
-                throw new BusinessException("請選擇門店後再使用贈送天數抵扣");
-            }
+        if (giftImpressions > 0) {
             int available = giftService.availableDays(store.getId(), GIFT_AD_TYPE);
-            if (available < giftDays) {
-                throw new BusinessException("贈送天數餘額不足，當前可用 " + available + " 天");
+            if (available < giftImpressions) {
+                throw new BusinessException("贈送曝光次數餘額不足，當前可用 " + available + " 次");
             }
-            BigDecimal giftDayValue = giftDayValue();
-            int maxUsable = originalTotal.signum() > 0
-                    ? originalTotal.add(giftDayValue).subtract(BigDecimal.ONE)
-                            .divide(giftDayValue, 0, RoundingMode.FLOOR).intValue()
-                    : 0;
-            if (giftDays > maxUsable) {
-                giftDays = maxUsable;
+            if (giftImpressions > impressions) {
+                throw new BusinessException("抵扣曝光次數不能超過購買曝光次數");
             }
-            giftDeduction = giftDayValue.multiply(BigDecimal.valueOf(giftDays));
-            if (giftDeduction.compareTo(originalTotal) > 0) {
-                giftDeduction = originalTotal;
-            }
+            giftDeduction = AdCalcUtils.round2(originalTotal
+                    .multiply(BigDecimal.valueOf(giftImpressions))
+                    .divide(BigDecimal.valueOf(impressions), RoundingMode.HALF_UP));
         }
         BigDecimal actualTotal = originalTotal.subtract(giftDeduction);
         BigDecimal discountAmount = originalTotal.subtract(actualTotal);
@@ -182,7 +175,8 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         order.setDiscountAmount(discountAmount);
         order.setActualAmount(actualTotal);
         order.setRefundAmount(BigDecimal.ZERO);
-        order.setGiftDays(giftDays);
+        // 字段名沿用历史 gift_days，投流下语义是「赠送曝光次数」（赠送管理对投流的口径就是次数）
+        order.setGiftDays(giftImpressions);
         order.setGiftAmount(giftDeduction);
         order.setRefundEnabled(pricing.getRefundEnabled()); // 退款开关快照
         // 成交定价快照：手续费比例与退款开关以成交时为准，后续改频道流量包不得改写本单应退金额。
@@ -208,6 +202,7 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         item.setUnitPrice(unitPrice);
         item.setDeliverySlot(StringUtils.hasText(request.getDeliverySlot())
                 ? request.getDeliverySlot() : "business");
+        item.setStartDate(promoStartDate);
         item.setOriginalPrice(originalTotal);
         item.setSalePrice(actualTotal);
         item.setRefundPrice(BigDecimal.ZERO);
@@ -218,7 +213,7 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         itemMapper.insert(item);
 
         // 6. 扣减赠送天数余额并写消费流水（与订单同事务）
-        orderSupport.deductGiftDays(GIFT_AD_TYPE, store, giftDays, orderNo,
+        orderSupport.deductGiftDays(GIFT_AD_TYPE, store, giftImpressions, orderNo,
                 pricing.getPricingNo(), pricing.getAlgoName());
 
         // 7. 扣款 + 写消费明细（财务写入链: 按充值批次 FIFO 拆分挂批次号, 变动类别=投流广告）
@@ -230,6 +225,73 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
     }
 
     /* ==================== 内部方法 ==================== */
+
+    /** 入口业务线允许售卖的业务频道（与前端广告销售两个 Tab 同一口径） */
+    private static final Map<String, List<Integer>> ENTRY_LINE_CHANNELS = Map.of(
+            "delivery", List.of(1, 2),
+            "groupBuy", List.of(3));
+
+    /** 起投日最远可预约天数（与前端 TrafficPackagePicker.MAX_PROMO_START_OFFSET_DAYS 同口径） */
+    private static final int MAX_PROMO_START_OFFSET_DAYS = 30;
+
+    /**
+     * 频道校验：定价频道必须属于门店实际开通的业务频道（数据真值，不信任前端传的频道），
+     * 传了入口业务线时还要落在该入口允许集合内。
+     */
+    private void validateChannelForStore(AdPricingTraffic pricing, BizStore store, String entryLine) {
+        Integer pricingChannel = pricing.getBizChannel();
+        List<Integer> storeChannels = parseChannels(store.getBizChannel());
+        if (storeChannels.isEmpty()) {
+            throw new BusinessException("該門店未開通業務頻道，無法購買投流廣告");
+        }
+        if (pricingChannel == null || !storeChannels.contains(pricingChannel)) {
+            throw new BusinessException("該門店未開通對應業務頻道，無法購買此頻道的投流廣告");
+        }
+        if (entryLine == null || entryLine.isBlank()) {
+            return;
+        }
+        List<Integer> allowed = ENTRY_LINE_CHANNELS.get(entryLine);
+        if (allowed == null) {
+            throw new BusinessException("非法的入口業務線: " + entryLine);
+        }
+        if (!allowed.contains(pricingChannel)) {
+            throw new BusinessException("當前入口不允許售賣該業務頻道的投流廣告");
+        }
+    }
+
+    /** 门店业务频道（逗号分隔码值，1=美食外卖 2=超市百货 3=团购到店）→ 码值集合 */
+    private static List<Integer> parseChannels(String bizChannel) {
+        if (bizChannel == null || bizChannel.isBlank()) {
+            return List.of();
+        }
+        return java.util.Arrays.stream(bizChannel.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .map(s -> {
+                    try {
+                        return Integer.valueOf(s);
+                    } catch (NumberFormatException e) {
+                        return null;
+                    }
+                })
+                .filter(java.util.Objects::nonNull)
+                .toList();
+    }
+
+    /** 起投日：空=今天；不允许早于今天，也不允许超过今天 + 30 天 */
+    private static LocalDate resolvePromoStartDate(LocalDate requested) {
+        LocalDate today = LocalDate.now();
+        if (requested == null) {
+            return today;
+        }
+        if (requested.isBefore(today)) {
+            throw new BusinessException("起投日不能早於今天");
+        }
+        if (requested.isAfter(today.plusDays(MAX_PROMO_START_OFFSET_DAYS))) {
+            throw new BusinessException("起投日最多可預約 " + MAX_PROMO_START_OFFSET_DAYS + " 天內");
+        }
+        return requested;
+    }
 
     /** 业务频道 → 订单频道: 1=美食外卖→2, 2=超市百货→3, 3=团购到店→4 */
     static Integer trafficOrderChannel(Integer bizChannel) {
@@ -257,19 +319,6 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
             }
         }
         return null;
-    }
-
-    /** 赠送天数每日折算价值（系统配置，缺省 150 MOP/天） */
-    private BigDecimal giftDayValue() {
-        String value = sysConfigService.getConfigValue(GIFT_DAY_VALUE_KEY);
-        if (!StringUtils.hasText(value)) {
-            return DEFAULT_GIFT_DAY_VALUE;
-        }
-        try {
-            return new BigDecimal(value.trim());
-        } catch (NumberFormatException e) {
-            return DEFAULT_GIFT_DAY_VALUE;
-        }
     }
 
     /** 档位折后价: 折扣开启且(不限时间 或 今天在折扣期内)时生效 */

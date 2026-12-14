@@ -20,6 +20,12 @@ public class AdStarOrderRequest {
     @NotNull(message = "算法不能為空")
     private Long algoId;
 
+    /**
+     * 定价ID（购买页按广告名称选方案时传）。
+     * <p>同算法同频道允许多条定价同时启用，不传则回落「算法+频道取启用中定价」的旧口径。
+     */
+    private Long pricingId;
+
     /** 购买集团ID（关联推广金账户） */
     @NotBlank(message = "購買集團不能為空")
     private String groupCode;

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Form, InputNumber, Radio, Select, Space, message, Divider, Tag, DatePicker, Switch, Modal, Checkbox, Table, Tree, Upload, Result } from 'antd'
+import { Button, Form, Input, InputNumber, Radio, Select, Space, message, Divider, Tag, DatePicker, Switch, Modal, Checkbox, Table, Tree, Upload, Result } from 'antd'
 import type { UploadFile } from 'antd/es/upload/interface'
 import {
   ArrowLeftOutlined,
@@ -393,6 +393,7 @@ function WaterfallAddGeneral() {
           const app = (brandToAppType(detail.brand) ?? AppType.SHANFENG) as AppType
           form.setFieldsValue({
             algorithmId: detail.algoId,
+            adName: detail.adName,
             app,
             channel: detail.channel,
           })
@@ -452,6 +453,7 @@ function WaterfallAddGeneral() {
         const app = (brandToAppType(detail.brand) ?? AppType.SHANFENG) as AppType
         form.setFieldsValue({
           algorithmId: detail.algoId,
+          adName: detail.adName,
           app,
           channel: detail.channel,
         })
@@ -829,6 +831,7 @@ function WaterfallAddGeneral() {
         }
         const payload: AdPricingStarRequest = {
           algoId,
+          adName: values.adName,
           brand: appTypeToBrand(selectedApp),
           channel: selectedChannel,
           presaleDays,
@@ -894,6 +897,7 @@ function WaterfallAddGeneral() {
         }
         const payload: AdPricingReviveRequest = {
           algoId,
+          adName: values.adName,
           brand: appTypeToBrand(selectedApp),
           channel: selectedChannel,
           presaleDays,
@@ -1206,6 +1210,15 @@ function WaterfallAddGeneral() {
                     ? t('recommend.starAlgoEmptyForTarget', { target: isProductStarPricing ? '商品算法' : '門店算法' })
                     : undefined}
                 />
+              </Form.Item>
+
+              {/* 廣告名稱：同一算法可配多條定價，購買頁按這個選方案，運營自擬 */}
+              <Form.Item
+                label={t('recommend.adName')}
+                name="adName"
+                rules={[{ required: true, message: t('recommend.adNameRequired') }]}
+              >
+                <Input placeholder={t('recommend.adNamePlaceholder')} maxLength={128} showCount disabled={isDetailMode} />
               </Form.Item>
 
               <Form.Item 

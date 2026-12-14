@@ -883,11 +883,20 @@ public class AdOrderServiceImpl implements AdOrderService {
                             .eq(AdOrderItemTimeSlot::getOrderId, vo.getId()));
             return computeDayBasedEffectiveStatus(items.stream().map(AdOrderItemTimeSlot::getBizDate).toList(), today, status);
         } else if (isTrafficType(vo.getAlgoType())) {
-            // 投流广告: 无日期维度，仍有投放中明细 → 推广中，否则 → 已推广（曝光消耗完毕或已退款）
-            Long delivering = trafficItemMapper.selectCount(new LambdaQueryWrapper<AdOrderItemTraffic>()
-                    .eq(AdOrderItemTraffic::getOrderId, vo.getId())
-                    .eq(AdOrderItemTraffic::getDeliveryStatus, 1));
-            return delivering != null && delivering > 0 ? 2 : 3;
+            // 投流广告: 未到起投日 → 待推广；起投后仍有投放中明细 → 推广中，否则 → 已推广（曝光消耗完毕或已退款）
+            List<AdOrderItemTraffic> trafficItems = trafficItemMapper.selectList(
+                    new LambdaQueryWrapper<AdOrderItemTraffic>().eq(AdOrderItemTraffic::getOrderId, vo.getId()));
+            LocalDate startDate = trafficItems.stream()
+                    .map(AdOrderItemTraffic::getStartDate)
+                    .filter(java.util.Objects::nonNull)
+                    .min(LocalDate::compareTo)
+                    .orElse(null);
+            if (startDate != null && today.isBefore(startDate)) {
+                return 1; // 待推广
+            }
+            boolean delivering = trafficItems.stream()
+                    .anyMatch(i -> Integer.valueOf(1).equals(i.getDeliveryStatus()));
+            return delivering ? 2 : 3;
         }
         return status;
     }
@@ -1402,15 +1411,25 @@ public class AdOrderServiceImpl implements AdOrderService {
                 .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
     }
 
-    /** 投流广告应退金额 = 剩余未消耗曝光 × 实际单价 × (100 − 手续费比例) / 100 */
+    /**
+     * 投流广告应退金额。
+     * <p>未起投（预约起投日未到）或尚未消耗任何曝光：平台没有提供任何投放，全额退不收手续费
+     * （抖+/巨量/腾讯等投流产品均无「未投放还收手续费」的做法，手续费只对已投放部分收）。
+     * <p>已起投：剩余未消耗曝光 × 实际单价 × (100 − 手续费比例) / 100。
+     */
     private static BigDecimal calcTrafficRefundPrice(AdOrderItemTraffic item) {
         int purchased = item.getImpressions() == null ? 0 : item.getImpressions();
         int consumed = item.getConsumedImpressions() == null ? 0 : item.getConsumedImpressions();
         int remaining = Math.max(0, purchased - consumed);
         BigDecimal unitPrice = item.getUnitPrice() == null ? BigDecimal.ZERO : item.getUnitPrice();
+        BigDecimal gross = unitPrice.multiply(BigDecimal.valueOf(remaining));
+        boolean notStarted = item.getStartDate() != null && LocalDate.now().isBefore(item.getStartDate());
+        if (notStarted || consumed <= 0) {
+            return AdCalcUtils.round2(gross);
+        }
         BigDecimal feePercent = item.getRefundFeePercent() == null
                 ? BigDecimal.ZERO : BigDecimal.valueOf(item.getRefundFeePercent());
-        return AdCalcUtils.round2(unitPrice.multiply(BigDecimal.valueOf(remaining))
+        return AdCalcUtils.round2(gross
                 .multiply(BigDecimal.valueOf(100).subtract(feePercent))
                 .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
     }

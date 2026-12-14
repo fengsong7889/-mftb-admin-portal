@@ -52,7 +52,7 @@ public class AdPricingStarController {
 
     /** 按算法查询启用中的计价配置 */
     @GetMapping("/active")
-    @RequirePermission(menu = "ad-sales")
+    @RequirePermission(menu = "ad-sales", anyOf = "promotion-sales-config")
     public Result<AdPricingStarVO> activeByAlgo(@RequestParam Long algoId) {
         return Result.success(pricingService.activeByAlgo(algoId));
     }

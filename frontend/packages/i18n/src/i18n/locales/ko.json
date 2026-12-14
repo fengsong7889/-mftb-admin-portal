@@ -145,7 +145,6 @@
       "accessGranted": "인증 성공, 접근 허용",
       "verifyingIdentity": "신원 확인",
       "recommendMatched": "대상 고객 매칭 완료",
-      "storesSynced": "매장 데이터 통합 완료",
       "newOrder": "새 주문 도착",
       "orderCompleted": "주문 처리 완료",
       "configPublished": "설정 게시 · 동기화 완료",

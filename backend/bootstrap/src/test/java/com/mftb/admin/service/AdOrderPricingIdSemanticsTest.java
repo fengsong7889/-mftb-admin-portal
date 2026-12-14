@@ -194,7 +194,7 @@ class AdOrderPricingIdSemanticsTest {
         AdOrderPricingSnapshot snapshot = new AdOrderPricingSnapshot(
                 AdOrderPricingSnapshot.SCHEMA_VERSION, algoType, PRICING_ID,
                 algoType == 5 ? "DJRQ20260813000" : "DJZP20260909000",
-                null, 2, null, 1, cancelFeeTiers, null, null, null);
+                null, 2, null, 1, cancelFeeTiers, null, null, null, null);
         snapshot.applyTo(order);
         return order;
     }

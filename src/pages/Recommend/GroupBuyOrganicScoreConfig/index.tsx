@@ -82,7 +82,7 @@ const PANEL_TYPE_TAG: Partial<Record<GroupBuyScorePanel, { color: string; label:
 /** 計分項取數口徑提示：沿用外賣既有 i18n 鍵，不新增鍵 */
 const RULE_DATA_SOURCE_HINT: Record<string, string> = {
   GB_STB_03: 'organicTrafficScore.dataSourceStb03',
-  GB_STB_06: 'organicTrafficScore.dataSourceStbAct',
+  GB_STB_05: 'organicTrafficScore.dataSourceStbAct',
 }
 
 /** 距離衰減是瀑布流排序的基礎因子：與外賣一致，鎖定啟用、不可停用 */

@@ -26,8 +26,10 @@ public class AdSalesTrafficController {
 
     /** 提交订单并从推广金账户扣款（支持赠送天数抵扣） */
     @PostMapping("/order")
-    @RequirePermission(menu = "ad-sales", action = "create")
+    @RequirePermission(menu = "ad-sales", action = "create", anyOf = "promotion-sales-config")
     public Result<AdOrderVO> placeOrder(@Valid @RequestBody AdTrafficOrderRequest request) {
+        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(request.getStoreCode());
+        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(request.getGroupCode());
         return Result.success("下單成功", salesService.placeOrder(request));
     }
 }

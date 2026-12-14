@@ -39,7 +39,7 @@ public class AdAlgorithmController {
 
     /** 算法分页查询 */
     @GetMapping
-    @RequirePermission(menu = "promotion-algorithm")
+    @RequirePermission(menu = "promotion-algorithm", anyOf = "promotion-sales-config")
     public Result<PageResult<AdAlgorithmVO>> page(@Valid AdAlgorithmQuery query) {
         return Result.success(algorithmService.query(query));
     }
@@ -49,7 +49,7 @@ public class AdAlgorithmController {
      * <p>真值来自各定價表，算法自身的頻道字段存量大量为空，不能当数据源。
      */
     @GetMapping("/channels")
-    @RequirePermission(menu = "promotion-algorithm")
+    @RequirePermission(menu = "promotion-algorithm", anyOf = "promotion-sales-config")
     public Result<List<Integer>> activeChannels(
             @RequestParam Integer algoType,
             @RequestParam(required = false) String brand) {

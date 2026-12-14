@@ -952,6 +952,19 @@ export default function PromotionOrderManage() {
       ),
     },
     {
+      title: t('promotionOrderManage.colAdName'),
+      key: 'adName',
+      width: 160,
+      render: (_, record) => (
+        <Space direction="vertical" size={0}>
+          <span>{record.adName || '—'}</span>
+          {record.pricingNo && (
+            <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{record.pricingNo}</span>
+          )}
+        </Space>
+      ),
+    },
+    {
       title: orderType === '人氣商家' ? '配置ID/人氣商家名稱' : t('promotionOrderManage.colAlgorithmInfo'),
       key: 'algorithmInfo',
       width: 180,

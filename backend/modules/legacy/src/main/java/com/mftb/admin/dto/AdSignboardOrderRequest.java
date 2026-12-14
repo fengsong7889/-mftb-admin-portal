@@ -14,9 +14,15 @@ import java.util.List;
 @Data
 public class AdSignboardOrderRequest {
 
-    /** 定价配置ID（biz_ad_pricing_signboard.id） */
-    @NotNull(message = "定價配置不能為空")
+    /** 算法ID（用于按「算法×頻道」定位定价；订单主表 algoId 存的才是定价配置ID） */
+    @NotNull(message = "算法不能為空")
     private Long algoId;
+
+    /**
+     * 定价ID（购买页按广告名称选方案时传）。
+     * <p>同算法同频道允许多条定价同时启用，不传则回落「算法+频道取启用中定价」的旧口径。
+     */
+    private Long pricingId;
 
     /** 购买集团ID（关联推广金账户） */
     @NotBlank(message = "購買集團不能為空")

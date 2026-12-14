@@ -142,7 +142,8 @@ export default function TimeSlotAdPicker({ viewOrdersUrl }: { viewOrdersUrl?: st
   const nameOptions = useMemo(() => (
     pricingList
       .filter(p => (!searchBrand || p.brand === searchBrand) && (searchChannel == null || p.channel === searchChannel))
-      .map(p => ({ label: p.algoName || '未命名', value: p.id as number }))
+      // 存量行無廣告名稱時回落算法名稱
+      .map(p => ({ label: p.adName || p.algoName || '未命名', value: p.id as number }))
   ), [pricingList, searchBrand, searchChannel])
 
   const config = useMemo(() => pricingList.find(p => p.id === searchName) ?? null, [pricingList, searchName])
@@ -613,7 +614,7 @@ export default function TimeSlotAdPicker({ viewOrdersUrl }: { viewOrdersUrl?: st
         okButtonProps={{ style: { background: 'var(--brand)', borderColor: 'var(--brand)' } }}
         width={600} centered
       >
-        <div style={{ marginBottom: 12, fontSize: 14, color: '#262626', fontWeight: 500 }}>⏰ {config?.algoName || '時段推薦廣告'}</div>
+        <div style={{ marginBottom: 12, fontSize: 14, color: '#262626', fontWeight: 500 }}>⏰ {config?.adName || config?.algoName || ' 時段推薦廣告'}</div>
         <div style={{ maxHeight: 300, overflowY: 'auto', marginBottom: 16 }}>
           <h4 style={{ marginBottom: 12, fontSize: 14, color: '#595959' }}>購買明細</h4>
           <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>

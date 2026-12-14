@@ -31,7 +31,7 @@ public class AdPricingHotController {
 
     /** 计价配置分页查询 */
     @GetMapping
-    @RequirePermission(menu = "ad-sales")
+    @RequirePermission(menu = "ad-sales", anyOf = "promotion-sales-config")
     public Result<PageResult<AdPricingHotVO>> page(
             @RequestParam(defaultValue = "1") long page,
             @RequestParam(defaultValue = "10") long size,

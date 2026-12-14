@@ -28,6 +28,9 @@ public class AdPricingHot {
     /** 算法名称快照 */
     private String algoName;
 
+    /** 广告名称（运营自拟，供购买页选择；纯展示，不参与金额与唯一性判定） */
+    private String adName;
+
     /** 所属品牌 */
     private String brand;
 

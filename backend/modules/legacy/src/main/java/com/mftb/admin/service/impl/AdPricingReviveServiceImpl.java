@@ -142,21 +142,6 @@ public class AdPricingReviveServiceImpl extends
                 entity.getBrand());
     }
 
-    /**
-     * 同一「算法 + 频道」下的其他启用中定价（2026-12-13 改为可多条、单活跃）。
-     */
-    @Override
-    protected List<AdPricingRevive> findActiveSiblings(AdPricingRevive entity) {
-        if (entity.getAlgoId() == null || entity.getChannel() == null) {
-            return List.of();
-        }
-        return pricingMapper.selectList(new LambdaQueryWrapper<AdPricingRevive>()
-                .eq(AdPricingRevive::getAlgoId, entity.getAlgoId())
-                .eq(AdPricingRevive::getChannel, entity.getChannel())
-                .eq(AdPricingRevive::getStatus, 1)
-                .ne(entity.getId() != null, AdPricingRevive::getId, entity.getId()));
-    }
-
     /* ==================== 抽象方法实现 ==================== */
 
     @Override
@@ -193,6 +178,7 @@ public class AdPricingReviveServiceImpl extends
                 : requireExistingBinding(request.getAlgoId());
         entity.setAlgoId(algorithm.getId());
         entity.setAlgoName(algorithm.getAlgoName());
+        entity.setAdName(trimToNull(request.getAdName()));
         String effectiveBrand = StringUtils.hasText(request.getBrand()) ? request.getBrand() : algorithm.getBrand();
         lifecycleGuard.requireBrandMatches(algorithm, effectiveBrand);
         entity.setBrand(effectiveBrand);

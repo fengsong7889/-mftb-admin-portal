@@ -17,6 +17,7 @@
  *    submit 不落庫；第二階段確認 UI 後再接 i18n、後端 CRUD 與數據庫。
  */
 import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   Button, DatePicker, Form, Input, InputNumber, Select, Space, Switch, Table, Tag,
   TimePicker, Upload, Radio, Modal, message, Dropdown,
@@ -147,6 +148,8 @@ function toMerchantPayload(m: Merchant): Record<string, unknown> {
 /* ──────────────── 組件 ──────────────── */
 
 export default function TimeSlotAdPricing() {
+  // 与同目录其它定价页一致：不指定 ns，键名写全（recommend.*）
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const urlModule = searchParams.get('module') || 'delivery'
@@ -220,7 +223,7 @@ export default function TimeSlotAdPricing() {
       .then(vo => {
         if (!vo) return
         const app = brandToAppType(vo.brand) ?? undefined
-        form.setFieldsValue({ app, pricingName: vo.algoName || '', channel: vo.channel })
+        form.setFieldsValue({ app, adName: vo.adName || vo.algoName || '', channel: vo.channel })
         setPresaleDays(vo.presaleDays ?? 7)
         setMerchantScope((vo.merchantScope as MerchantScope) || 'all')
         setSelectedCategories(parseJsonList<string>(vo.allowCategories))
@@ -394,7 +397,7 @@ export default function TimeSlotAdPricing() {
       }
 
       const payload: AdPricingTimeSlotRequest = {
-        algoName: values.pricingName,
+        adName: values.adName,
         brand: appTypeToBrand(values.app),
         channel: values.channel,
         presaleDays,
@@ -605,8 +608,8 @@ export default function TimeSlotAdPricing() {
             <Form.Item label="所屬品牌" name="app" rules={[{ required: true, message: '請選擇品牌' }]}>
               <Select disabled={isEditMode || isDetailMode} placeholder="請選擇" options={tAppOptions} />
             </Form.Item>
-            <Form.Item label="時段推薦名稱" name="pricingName" rules={[{ required: true, message: '請輸入時段推薦名稱' }]}>
-              <Input placeholder="請輸入時段推薦名稱" maxLength={30} showCount disabled={isEditMode || isDetailMode} />
+            <Form.Item label={t('recommend.adName')} name="adName" rules={[{ required: true, message: t('recommend.adNameRequired') }]}>
+              <Input placeholder={t('recommend.adNamePlaceholder')} maxLength={128} showCount disabled={isDetailMode} />
             </Form.Item>
             <Form.Item label="業務頻道" name="channel" rules={[{ required: true, message: '請選擇業務頻道' }]}>
               <Select placeholder="請選擇" options={channelOptions} disabled={isEditMode || isDetailMode} />

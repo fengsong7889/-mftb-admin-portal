@@ -17,7 +17,7 @@ import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 import { fetchGiftAvailableDays } from '@/api/gift'
 import { usePaymentRule } from '@/hooks/usePaymentRule'
-import { fetchAdAlgorithms, fetchAdSignboardInventory, fetchAdPricingChannels, placeAdSignboardOrder } from '@/api/adPromotion'
+import { fetchAdSignboardPricingList, fetchAdSignboardInventory, fetchAdPricingChannels, placeAdSignboardOrder } from '@/api/adPromotion'
 import { fetchStores, type StoreItem } from '@/api/store'
 import { fetchFinAccountBalance } from '@/api/finance'
 import { AlgorithmType, ServiceStatus, REGION_LABEL_KEY, RecommendChannel } from '@mftb/contracts/recommendConstants'
@@ -123,7 +123,8 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
   const navigate = useNavigate()
 
   // 查詢條件
-  const [searchAlgorithm, setSearchAlgorithm] = useState<string | null>(null)
+  /** 選中的定價方案ID（購買頁按廣告名稱選方案；同算法同頻道可并存多條啟用定價） */
+  const [searchPricingId, setSearchPricingId] = useState<string | null>(null)
   const [searchBrand, setSearchBrand] = useState<string | null>(null)
   /** 業務頻道（查询区第二位，先選頻道再選算法）：真值来自金字招牌定價表 */
   const [searchChannel, setSearchChannel] = useState<number | null>(null)
@@ -161,7 +162,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
   const activeMode: 'promo' | 'gift' = mode === 'promo_only' ? 'promo' : mode === 'gift_only' ? 'gift' : paymentMode
 
   // 真實接口接線
-  const [pricingOptions, setPricingOptions] = useState<Array<{ label: string; value: string }>>([])
+  const [pricingOptions, setPricingOptions] = useState<Array<{ label: string; value: string; algoId: number }>>([])
   const [storeOptions, setStoreOptions] = useState<Array<{ label: string; value: string }>>([])
   const [storeMap, setStoreMap] = useState<Record<string, StoreItem>>({})
   const [bdOptions, setBdOptions] = useState<Array<{ label: string; value: string }>>([])
@@ -268,18 +269,20 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
   // 品牌變更
   const handleBrandChange = (value: string | null) => {
     setSearchBrand(value)
-    setSearchAlgorithm(null)
-    // 頻道候選随品牌重算，先清空已選（加載完成後由频道 onChange 自動落到唯一候選）
+    setSearchPricingId(null)
+    // 頻道候選随品牌重算，先清空已選（加載完成後由频道 onChange 自動落到唯一候 選）
     setSearchChannel(null)
-    // 品牌變更後重新加載算法下拉
+    // 品牌變更後重新加載定價方案下拉（按廣告名稱選，不再按算法）
     if (value) {
       const backendBrand = value === 'shanfeng' ? 'flashBee' : value === 'mfood' ? 'mFood' : value
-      fetchAdAlgorithms({ page: 1, size: 200, status: ServiceStatus.ENABLED, algoType: AlgorithmType.GOLDEN_SIGNBOARD, brand: backendBrand, hasPricing: true } as Parameters<typeof fetchAdAlgorithms>[0])
+      fetchAdSignboardPricingList({ page: 1, size: 200, status: 1, brand: backendBrand })
         .then(res => {
           const opts = (res.records ?? [])
-            .filter(a => a.updatedBy !== '系統')
-            // 算法名稱後追加算法ID（如 WDxxxxxxxx）
-            .map(a => ({ label: a.algoName ? (a.algoCode ? `${a.algoName}(${a.algoCode})` : a.algoName) : `招牌#${a.id}`, value: String(a.id ?? 0) }))
+            // 廣告名稱後追加定價編號；存量行無廣告名稱時回落算法名稱
+            .map(p => {
+              const name = p.adName || p.algoName || `招牌#${p.id}`
+              return { label: p.pricingNo ? `${name}(${p.pricingNo})` : name, value: String(p.id ?? 0), algoId: p.algoId }
+            })
           setPricingOptions(opts)
         })
         .catch(() => setPricingOptions([]))
@@ -287,15 +290,15 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
       setPricingOptions([])
     }
   }
-
-  const handleAlgorithmChange = (value: string | null) => {
-    setSearchAlgorithm(value)
+  
+  const handlePricingChange = (value: string | null) => {
+    setSearchPricingId(value)
   }
-
-  /** 頻道變更：重算算法候选並清空已選（不同頻道的定價屬於不同算法配置集） */
+  
+  /** 頻道變更：重算候選並清空已選（不同頻道的定價屬於不同配置集） */
   const handleChannelChange = (value: number | null) => {
     setSearchChannel(value)
-    setSearchAlgorithm(null)
+    setSearchPricingId(null)
   }
 
   // 門店變更：自動帶出BD
@@ -309,18 +312,20 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
 
   // 查詢：加載標籤定價信息
   const handleSearch = async () => {
-    if (!searchAlgorithm) { message.warning(t('selectAlgorithm')); return }
+    if (!searchPricingId) { message.warning(t('selectAlgorithm')); return }
     if (!searchBrand) { message.warning(t('selectBrand')); return }
     if (searchChannel == null) { message.warning(t('channelRequired')); return }
     if (!storeMode && !searchStoreName) { message.warning(t('selectStore')); return }
 
-    const algoId = Number(searchAlgorithm)
+    const selected = pricingOptions.find(o => o.value === searchPricingId)
+    if (!selected) { message.warning(t('selectAlgorithm')); return }
+    const algoId = selected.algoId
     const store = searchStoreName ? storeMap[searchStoreName] : undefined
     const groupCode = store?.groupCode
     const storeCode = store?.storeCode
 
     try {
-      const inventory = await fetchAdSignboardInventory(algoId, storeCode, groupCode, searchChannel)
+      const inventory = await fetchAdSignboardInventory(algoId, storeCode, groupCode, searchChannel, Number(searchPricingId))
       // 從後端響應構建標籤定價列表（含場景）
       const pricings: LabelPricingInfo[] = (inventory.labels ?? []).map(lp => ({
         labelType: lp.labelType,
@@ -363,7 +368,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
   }
 
   const handleReset = () => {
-    setSearchAlgorithm(null); setSearchBrand(null)
+    setSearchPricingId(null); setSearchBrand(null)
     setSearchChannel(null); setPricedChannels([])
     setSearchStoreName(null); setSearchBD(null)
     setHasSearched(false); setSelectedLabels([])
@@ -576,7 +581,8 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
         }
       }
       await placeAdSignboardOrder({
-        algoId: Number(searchAlgorithm),
+        algoId: pricingOptions.find(o => o.value === searchPricingId)?.algoId ?? 0,
+        pricingId: Number(searchPricingId),
         groupCode: store?.groupCode ?? '',
         storeCode: store?.storeCode ?? '',
         bdEmpId: searchBD ? Number(searchBD) : null,
@@ -659,8 +665,8 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
             <Select placeholder={searchBrand ? t('channelLabel') : t('selectBrandFirst')} value={searchChannel} onChange={handleChannelChange} allowClear
               options={channelSelectOptions} disabled={!searchBrand || channelSelectOptions.length === 0} />
           </Form.Item>
-          <Form.Item label="算法名稱">
-            <Select placeholder={searchBrand ? '請選擇算法名稱' : t('selectBrandFirst')} value={searchAlgorithm} onChange={handleAlgorithmChange} allowClear showSearch optionFilterProp="label"
+          <Form.Item label={t('adNameLabel')}>
+            <Select placeholder={searchBrand ? t('adNameLabel') : t('selectBrandFirst')} value={searchPricingId} onChange={handlePricingChange} allowClear showSearch optionFilterProp="label"
               options={pricingOptions} disabled={!searchBrand || searchChannel == null} />
           </Form.Item>
           {!storeMode && (

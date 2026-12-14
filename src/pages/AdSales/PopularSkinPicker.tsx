@@ -23,6 +23,7 @@ import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 import { fetchGiftAvailableDays } from '@/api/gift'
 import { usePaymentRule } from '@/hooks/usePaymentRule'
+import { isPricingBlockedForStore } from '../_shared/ad-promotion/pricingBlockFilter'
 import {
   fetchAdHotPricingList,
   fetchAdHotInventory,
@@ -446,12 +447,17 @@ export default function PopularSkinPicker({ storeMode, viewOrdersUrl }: { storeM
         if (!res) return
         const options = (res.records ?? [])
           .filter(p => p.skins && p.skins.length > 0)
-          // 名稱後追加配置ID（定價編號，如 DJRQxxxxxxxx）
-          .map(p => ({
-            label: p.algoName && p.pricingNo ? `${p.algoName}(${p.pricingNo})` : (p.algoName || p.pricingNo || '-'),
-            value: String(p.id),
-            channel: p.channel,
-          }))
+          // 屏蔽商家跟隨定價走：A 定價屏蔽了該門店就選不到 A，B 定價沒屏蔽就選得到 B
+          .filter(p => !isPricingBlockedForStore(p, searchStoreName ? storeMap[searchStoreName] : undefined))
+          // 廣告名稱後追加配置ID（定價編號，如 DJRQxxxxxxxx）；存量行無廣告名稱時回落算法名稱
+          .map(p => {
+            const name = p.adName || p.algoName
+            return {
+              label: name && p.pricingNo ? `${name}(${p.pricingNo})` : (name || p.pricingNo || '-'),
+              value: String(p.id),
+              channel: p.channel,
+            }
+          })
         setAllPricingOptions(options)
       }).catch(() => setAllPricingOptions([]))
   }, [searchBrand])

@@ -123,6 +123,8 @@ public class AdOrderDetailVO extends AdOrderVO {
         private BigDecimal unitPrice;
         /** 投流时段（投流广告: business/allday） */
         private String deliverySlot;
+        /** 起投日（投流广告：预约起投；为空表示购买即投） */
+        private LocalDate trafficStartDate;
         private BigDecimal originalPrice;
         private BigDecimal salePrice;
         private BigDecimal refundPrice;
@@ -234,6 +236,7 @@ public class AdOrderDetailVO extends AdOrderVO {
                     ? null : entity.getConsumedImpressions().longValue());
             item.setUnitPrice(entity.getUnitPrice());
             item.setDeliverySlot(entity.getDeliverySlot());
+            item.setTrafficStartDate(entity.getStartDate());
             item.setOriginalPrice(entity.getOriginalPrice());
             item.setSalePrice(entity.getSalePrice());
             item.setRefundPrice(entity.getRefundPrice());

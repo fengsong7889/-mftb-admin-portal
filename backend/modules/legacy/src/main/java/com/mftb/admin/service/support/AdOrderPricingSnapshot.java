@@ -51,10 +51,11 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
                                      String cancelFeeTiers,
                                      String discountTiers,
                                      String slotDiscounts,
-                                     Integer refundFeePercent) {
+                                     Integer refundFeePercent,
+                                     String adName) {
 
-    /** 快照结构版本：新增字段递增，读取侧按版本兼容 */
-    public static final int SCHEMA_VERSION = 1;
+    /** 快照结构版本：新增字段递增，读取侧按版本兼容（v1 无 adName，解析为 null） */
+    public static final int SCHEMA_VERSION = 2;
 
     /** 快照来源: 1=成交时写入 */
     public static final int SOURCE_ORDER = 1;
@@ -87,7 +88,7 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
         return new AdOrderPricingSnapshot(SCHEMA_VERSION, PRICING_TYPE_STAR,
                 pricing.getId(), pricing.getPricingNo(), pricing.getAlgoId(), pricing.getChannel(),
                 pricing.getTargetType(), pricing.getRefundEnabled(), pricing.getCancelFeeTiers(),
-                pricing.getDiscountTiers(), pricing.getSlotDiscounts(), null);
+                pricing.getDiscountTiers(), pricing.getSlotDiscounts(), null, pricing.getAdName());
     }
 
     /** 盘活复苏：退款按明细实付分摊价 × 扣费梯度，单价已固化在明细，公共项即够 */
@@ -95,7 +96,7 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
         return new AdOrderPricingSnapshot(SCHEMA_VERSION, PRICING_TYPE_REVIVE,
                 pricing.getId(), pricing.getPricingNo(), pricing.getAlgoId(), pricing.getChannel(),
                 null, pricing.getRefundEnabled(), pricing.getCancelFeeTiers(),
-                pricing.getDiscountTiers(), null, null);
+                pricing.getDiscountTiers(), null, null, pricing.getAdName());
     }
 
     /** 人气商家：独立定价，退款同样只依赖扣费梯度与明细实付 */
@@ -103,28 +104,31 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
         return new AdOrderPricingSnapshot(SCHEMA_VERSION, PRICING_TYPE_HOT,
                 pricing.getId(), pricing.getPricingNo(), pricing.getAlgoId(), pricing.getChannel(),
                 null, pricing.getRefundEnabled(), pricing.getCancelFeeTiers(),
-                pricing.getDiscountTiers(), null, null);
+                pricing.getDiscountTiers(), null, null, pricing.getAdName());
     }
 
     /** 金字招牌：标签单价已固化进明细 original_price/sale_price */
     public static AdOrderPricingSnapshot ofSignboard(AdPricingSignboardVO pricing) {
         return new AdOrderPricingSnapshot(SCHEMA_VERSION, PRICING_TYPE_SIGNBOARD,
                 pricing.getId(), pricing.getPricingNo(), pricing.getAlgoId(), pricing.getChannel(),
-                null, pricing.getRefundEnabled(), pricing.getCancelFeeTiers(), null, null, null);
+                null, pricing.getRefundEnabled(), pricing.getCancelFeeTiers(), null, null, null,
+                pricing.getAdName());
     }
 
     /** 投流广告：手续费比例入快照（明细另有同值快照，主表冗余便于审计对账） */
     public static AdOrderPricingSnapshot ofTraffic(AdPricingTraffic pricing) {
         return new AdOrderPricingSnapshot(SCHEMA_VERSION, PRICING_TYPE_TRAFFIC,
                 pricing.getId(), pricing.getPricingNo(), pricing.getAlgoId(), pricing.getBizChannel(),
-                null, pricing.getRefundEnabled(), null, null, null, pricing.getRefundFeePercent());
+                null, pricing.getRefundEnabled(), null, null, null, pricing.getRefundFeePercent(),
+                pricing.getAdName());
     }
 
     /** 时段推荐：独立定价、无算法，时段单价已固化进明细 */
     public static AdOrderPricingSnapshot ofTimeSlot(AdPricingTimeSlotVO pricing) {
         return new AdOrderPricingSnapshot(SCHEMA_VERSION, PRICING_TYPE_TIME_SLOT,
                 pricing.getId(), pricing.getPricingNo(), pricing.getAlgoId(), pricing.getChannel(),
-                null, pricing.getRefundEnabled(), pricing.getCancelFeeTiers(), null, null, null);
+                null, pricing.getRefundEnabled(), pricing.getCancelFeeTiers(), null, null, null,
+                pricing.getAdName());
     }
 
     /**
@@ -146,6 +150,7 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
         node.put("discountTiers", discountTiers);
         node.put("slotDiscounts", slotDiscounts);
         node.put("refundFeePercent", refundFeePercent);
+        node.put("adName", adName);
         String json = JsonUtils.toJson(node);
         if (!StringUtils.hasText(json)) {
             throw new IllegalStateException("成交定價快照序列化失敗, pricingNo=" + pricingNo);
@@ -161,6 +166,7 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
         order.setPricingType(pricingType);
         order.setPricingId(pricingId);
         order.setPricingNo(pricingNo);
+        order.setAdName(adName);
         order.setAlgorithmRefId(algoId);
         order.setPricingSnapshot(encode());
         order.setSnapshotSource(SOURCE_ORDER);
@@ -203,7 +209,8 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
                 stringOf(node.get("cancelFeeTiers")),
                 stringOf(node.get("discountTiers")),
                 stringOf(node.get("slotDiscounts")),
-                intOf(node.get("refundFeePercent"))));
+                intOf(node.get("refundFeePercent")),
+                stringOf(node.get("adName"))));
     }
 
     private static Integer intOf(Object value) {

@@ -26,12 +26,11 @@ export const keyToPath: Record<string, string> = {
   'merchant-group-list': '/merchant-group-list',
   'merchant-role-manage': '/merchant-role-manage',
   'merchant-auth-center': '/merchant-auth-center',
+  'merchant-employee-account': '/merchant-employee-account',
   'store-info-list': '/store-info-list',
   'contract-list': '/contract-list',
   'brand-list': '/brand-list',
   'store-list': '/store-list',
-    'store-delivery': '/store-delivery',
-    'store-groupbuy': '/store-groupbuy',
     // 外賣到家系統（商家中台批次2）
     'delivery-store-list': '/delivery-store-list',
     'delivery-store-category': '/delivery-store-category',
@@ -697,10 +696,9 @@ export const BACKEND_CONNECTED_KEYS: Set<string> = new Set([
   'home',
   // 商戶集團管理
   'merchant-group-list', 'store-list',
-    'store-delivery', 'store-groupbuy',
   // 商家中台 · 商戶集團管理（品牌庫/合同台账/入驻视图/商家意見/集團權限已接入真实接口）
   'store-info-list', 'brand-list', 'contract-list', 'merchant-settle-list', 'merchant-unsettled-list', 'merchant-feedback-list',
-  'merchant-role-manage', 'merchant-auth-center',
+  'merchant-role-manage', 'merchant-auth-center', 'merchant-employee-account',
   // 外賣到家系統（批次2）：分类/标签/参数/商品/订单/退款 全部接真实接口
   'delivery-store-list', 'delivery-store-category', 'delivery-product-list', 'delivery-product-category',
   'delivery-product-tag', 'delivery-product-param', 'delivery-order-list', 'delivery-refund-order', 'delivery-refund-reason',

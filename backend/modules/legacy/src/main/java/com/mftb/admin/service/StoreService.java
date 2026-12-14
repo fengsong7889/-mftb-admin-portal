@@ -47,6 +47,9 @@ public interface StoreService {
     /** 按集团ID（group_code）查询集团下门店已绑定的BD选项 */
     List<OptionVO> listBdOptionsByGroupCode(String groupCode);
 
+    /** 商家数据范围（S4）：storeIds 非 null 时只看这些门店的 BD 绑定 */
+    List<OptionVO> listBdOptionsByGroupCode(String groupCode, java.util.List<Long> storeIds);
+
     /** 删除门店 */
     void delete(Long id);
 }

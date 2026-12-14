@@ -254,6 +254,8 @@ export interface AdPricingStar {
   pricingNo?: string
   algoId: number
   algoName?: string
+  /** 廣告名稱（運營自擬，供購買頁選方案；純展示，不參與金額與唯一性判定） */
+  adName?: string
   brand?: AdBrand | string
   channel?: number
   /** 推廣對象快照: 1=門店 2=商品（後端保存時從星星算法協議推导） */
@@ -292,6 +294,8 @@ export interface AdPricingStar {
 /** 計價配置新增/編輯請求 */
 export interface AdPricingStarRequest {
   algoId: number
+  /** 廣告名稱（運營自擬，供購買頁選方案） */
+  adName?: string
   brand?: string
   channel?: number
   presaleDays: number
@@ -409,13 +413,15 @@ export interface AdInventoryVO {
 }
 
 /** 查詢可購買格子（storeCode/groupCode 用於屏蔽商家攔截） */
-export function fetchAdInventory(algoId: number, storeCode?: string, groupCode?: string, channel?: number) {
-  return request.get<unknown, AdInventoryVO>('/ad/sales/star/inventory', { params: { algoId, storeCode, groupCode, channel }, ...SILENT })
+export function fetchAdInventory(algoId: number, storeCode?: string, groupCode?: string, channel?: number, pricingId?: number) {
+  return request.get<unknown, AdInventoryVO>('/ad/sales/star/inventory', { params: { algoId, storeCode, groupCode, channel, pricingId }, ...SILENT })
 }
 
 /** 下單請求（從推廣金賬戶扣款） */
 export interface AdStarOrderRequest {
   algoId: number
+  /** 定價ID（購買頁按廣告名稱選方案時傳；不傳則後端回落「算法+頻道取啟用中定價」） */
+  pricingId?: number
   /** 購買集團ID（關聯推廣金賬戶） */
   groupCode: string
   storeCode?: string
@@ -484,6 +490,10 @@ export interface AdOrder {
   algoName: string
   /** 算法ID（如 WD00001） */
   algoCode?: string
+  /** 成交定價編號快照（廣告ID） */
+  pricingNo?: string
+  /** 成交定價的廣告名稱快照（改名不改歷史；存量訂單為空） */
+  adName?: string
   brand?: string
   channel?: number
   groupCode: string
@@ -518,6 +528,12 @@ export interface AdOrder {
   dateSlots?: DateSlotGroup[]
   itemCount?: number
   originalAmount: number
+  /** 投流廣告：購買方式（tier=預設檔位 custom=自定義數量） */
+  trafficMode?: string | null
+  /** 投流廣告：流量包名稱 */
+  trafficPackageName?: string | null
+  /** 投流廣告：購買曝光次數 */
+  trafficImpressions?: number | null
   discountAmount: number
   actualAmount: number
   refundAmount: number
@@ -565,6 +581,18 @@ export interface AdOrderItem {
   productName?: string | null
   /** 投放狀態: 1=待投放 2=已投放 3=已退款 */
   deliveryStatus: number
+  /** 流量包名稱（投流廣告明細） */
+  packageName?: string | null
+  /** 購買曝光次數（投流廣告明細） */
+  impressions?: number | null
+  /** 已消耗曝光次數（投流廣告明細，APP 回寫） */
+  consumedImpressions?: number | null
+  /** 實際單價（投流廣告：實付 ÷ 曝光） */
+  unitPrice?: number | null
+  /** 投流時段：business=主營時段投流 allday=全天投流 */
+  deliverySlot?: string | null
+  /** 起投日（預約起投；為空表示購買即投） */
+  trafficStartDate?: string | null
 }
 
 /** 訂單詳情（含明細） */
@@ -706,6 +734,8 @@ export interface AdPricingRevive {
   pricingNo?: string
   algoId: number
   algoName?: string
+  /** 廣告名稱（運營自擬，供購買頁選方案；純展示，不參與金額與唯一性判定） */
+  adName?: string
   brand?: AdBrand | string
   channel?: number
   /** 預售天數（今天起 N 天可售），默認 180 */
@@ -735,6 +765,8 @@ export interface AdPricingRevive {
 /** 盤活復蘇計價配置新增/編輯請求 */
 export interface AdPricingReviveRequest {
   algoId: number
+  /** 廣告名稱（運營自擬，供購買頁選方案） */
+  adName?: string
   brand?: string
   channel?: number
   presaleDays: number
@@ -824,13 +856,15 @@ export interface AdReviveInventoryVO {
 }
 
 /** 查詢盤活復蘇可購買格子 */
-export function fetchAdReviveInventory(algoId: number, storeCode?: string, groupCode?: string, channel?: number) {
-  return request.get<unknown, AdReviveInventoryVO>('/ad/sales/revive/inventory', { params: { algoId, storeCode, groupCode, channel }, ...SILENT })
+export function fetchAdReviveInventory(algoId: number, storeCode?: string, groupCode?: string, channel?: number, pricingId?: number) {
+  return request.get<unknown, AdReviveInventoryVO>('/ad/sales/revive/inventory', { params: { algoId, storeCode, groupCode, channel, pricingId }, ...SILENT })
 }
 
 /** 盤活復蘇下單請求（從推廣金賬戶扣款，支持贈送天數抵扣） */
 export interface AdReviveOrderRequest {
   algoId: number
+  /** 定價ID（購買頁按廣告名稱選方案時傳；不傳則後端回落「算法+頻道取啟用中定價」） */
+  pricingId?: number
   groupCode: string
   storeCode?: string
   bdEmpId?: string
@@ -939,6 +973,8 @@ export interface AdPricingHot extends HotDiscountFields {
   pricingNo?: string
   algoId: number
   algoName?: string
+  /** 廣告名稱（運營自擬，供購買頁選方案；人氣商家的唯一名稱口徑，必填） */
+  adName?: string
   brand?: AdBrand | string
   channel?: number
   /** 預售天數（今天起 N 天可售），默認 30 */
@@ -969,6 +1005,8 @@ export interface AdPricingHot extends HotDiscountFields {
 export interface AdPricingHotRequest {
   algoId?: number
   algoName?: string
+  /** 廣告名稱（運營自擬；人氣商家的唯一名稱口徑，必填） */
+  adName?: string
   brand?: string
   channel?: number
   presaleDays: number
@@ -1289,6 +1327,8 @@ export interface AdPricingSignboard {
   pricingNo?: string
   algoId: number
   algoName?: string
+  /** 廣告名稱（運營自擬，供購買頁選方案；純展示，不參與金額與唯一性判定） */
+  adName?: string
   brand?: string
   channel?: number
   presaleDays?: number
@@ -1311,6 +1351,8 @@ export interface AdPricingSignboard {
 export interface AdPricingSignboardRequest {
   algoId: number
   algoName?: string
+  /** 廣告名稱（運營自擬，供購買頁選方案） */
+  adName?: string
   brand?: string
   channel?: number
   presaleDays: number
@@ -1419,6 +1461,8 @@ export interface AdPricingTraffic {
   pricingNo?: string
   algoId: number
   algoName?: string
+  /** 廣告名稱（運營自擬，供購買頁選方案；純展示，不參與金額與唯一性判定） */
+  adName?: string
   brand?: string
   /** 業務頻道: 1=美食外賣 2=超市百貨 3=團購到店 */
   bizChannel: number
@@ -1446,6 +1490,8 @@ export interface AdPricingTraffic {
 export interface AdPricingTrafficRequest {
   algoId: number
   algoName?: string
+  /** 廣告名稱（運營自擬，供購買頁選方案） */
+  adName?: string
   brand?: string
   bizChannel: number
   customMinQty?: number
@@ -1469,6 +1515,30 @@ export interface AdPricingTrafficQuery {
 }
 
 /** 投流廣告計價配置分頁查詢 */
+/** 投流廣告下單請求（金額與抵扣全部由服務端按定價計算，不信任前端傳入金額） */
+export interface AdTrafficOrderRequest {
+  pricingId: number
+  mode: 'tier' | 'custom'
+  tierId?: number
+  impressions?: number
+  deliverySlot?: 'business' | 'allday'
+  /** 起投日 YYYY-MM-DD（空 = 今天，即購買即投） */
+  promoStartDate?: string
+  /** 下單入口業務線：delivery=外賣到家 groupBuy=團購到店（服務端會再按門店實際頻道裁決） */
+  entryLine?: 'delivery' | 'groupBuy'
+  groupCode: string
+  storeCode?: string
+  bdEmpId?: string
+  /** 贈送曝光次數抵扣（投流贈送名額的單位就是曝光次數） */
+  giftImpressions?: number
+  remark?: string
+}
+
+/** 投流廣告下單（從推廣金賬戶扣款，支援贈送曝光次數抵扣） */
+export function placeAdTrafficOrder(data: AdTrafficOrderRequest) {
+  return request.post<unknown, unknown>('/ad/sales/traffic/order', data)
+}
+
 export function fetchAdTrafficPricingList(params: AdPricingTrafficQuery) {
   return request.get<unknown, AdPageResult<AdPricingTraffic>>('/ad/pricing/traffic', { params, ...SILENT })
 }
@@ -1554,6 +1624,8 @@ export interface AdSignboardInventoryVO {
 export interface AdSignboardOrderRequest {
   /** 算法库真实主键（biz_ad_algorithm.id）——与人气商家不同，金字招牌这里不是定價配置ID */
   algoId: number
+  /** 定價ID（購買頁按廣告名稱選方案時傳；不傳則後端回落「算法+頻道取啟用中定價」） */
+  pricingId?: number
   groupCode: string
   storeCode: string
   bdEmpId?: number | null
@@ -1564,9 +1636,9 @@ export interface AdSignboardOrderRequest {
 }
 
 /** 金字招牌 - 庫存查詢（標籤定價 + 可售格子） */
-export function fetchAdSignboardInventory(algoId: number, storeCode?: string, groupCode?: string, channel?: number) {
+export function fetchAdSignboardInventory(algoId: number, storeCode?: string, groupCode?: string, channel?: number, pricingId?: number) {
   return request.get<unknown, AdSignboardInventoryVO>('/ad/sales/signboard/inventory', {
-    params: { algoId, storeCode, groupCode, channel },
+    params: { algoId, storeCode, groupCode, channel, pricingId },
     ...SILENT,
   })
 }
@@ -1612,6 +1684,8 @@ export interface AdPricingTimeSlot {
   pricingNo?: string
   algoId?: number | null
   algoName?: string
+  /** 廣告名稱（運營自擬；時段推薦的唯一名稱口徑，必填） */
+  adName?: string
   brand?: string
   channel?: number
   presaleDays?: number
@@ -1635,7 +1709,10 @@ export interface AdPricingTimeSlot {
 /** 新增/編輯請求（商家/分類/梯度以結構化數組提交，後端序列化為 JSON） */
 export interface AdPricingTimeSlotRequest {
   algoId?: number | null
-  algoName: string
+  /** 歷史字段：名稱口徑已統一到 adName，前端不再傳 */
+  algoName?: string
+  /** 廣告名稱（運營自擬；時段推薦的唯一名稱口徑，必填） */
+  adName: string
   brand?: string
   channel: number
   presaleDays: number

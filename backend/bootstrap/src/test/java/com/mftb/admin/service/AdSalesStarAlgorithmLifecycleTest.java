@@ -154,7 +154,8 @@ class AdSalesStarAlgorithmLifecycleTest {
         stubActivePricing();
         stubHappyWrite();
 
-        AdInventoryVO inventory = service.inventory(101L, null, "GRP0001", 4);
+        // pricingId 传 null：验证未改造调用方仍走「算法+频道取启用中定价」的旧口径
+        AdInventoryVO inventory = service.inventory(101L, null, "GRP0001", 4, null);
         // 库存按 预售天数 × 5 餐段 × 已配商圈 展开（1 个商圈），不只看一行
         assertEquals(7 * 5, inventory.getCells().size());
 

@@ -212,8 +212,9 @@ export default function AdSales() {
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 24px' }}>
           <TrafficPackagePicker
             viewOrdersUrl={viewOrdersUrl}
-            /* 投流廣告的業務頻道必須跟隨入口 Tab：外賣到家 Tab 不得售賣團購到店 */
+            /* 投流廣告的業務頻道必須跟隨入口 Tab：外賣到家 Tab 不得售賣團購到店（服務端還會按門店頻道再裁一次） */
             allowedChannels={selectedTab === 'groupBuy' ? GROUP_BUY_TRAFFIC_BIZ_CHANNELS : DELIVERY_TRAFFIC_BIZ_CHANNELS}
+            entryLine={selectedTab === 'groupBuy' ? 'groupBuy' : 'delivery'}
           />
         </Card>
       )}

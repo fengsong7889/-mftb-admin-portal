@@ -70,6 +70,7 @@ public class SecurityConfig {
     /** 白名单: 无需认证即可访问 */
     private static final String[] WHITE_LIST = {
             "/api/auth/login",
+            "/api/merchant-auth/login",  // 商家员工登录（登录前没有令牌；总开关 merchant.auth.enabled 默认关闭）
             "/api/auth/logout",
             "/api/auth/captcha",  // 滑块安全验证 Token 签发（登录前调用）
             "/api/auth/check",  // 前端轮询会话状态（内部自行校验 Token）
@@ -100,7 +101,8 @@ public class SecurityConfig {
     };
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http, @Lazy com.mftb.admin.service.doc.DocIntegrationGrantService docGrants) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http, @Lazy com.mftb.admin.service.doc.DocIntegrationGrantService docGrants,
+                                        com.mftb.admin.config.MerchantAuthenticationFilter merchantAuthenticationFilter) throws Exception {
         http
                 // 关闭 CSRF (前后端分离, 使用 JWT)
                 .csrf(AbstractHttpConfigurer::disable)
@@ -124,6 +126,8 @@ public class SecurityConfig {
                         }))
                 // 注册 JWT 过滤器
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                // 商家令牌过滤器与平台过滤器同为前置：平台过滤器遇到商家令牌会直接放行，由这里接管
+                .addFilterBefore(merchantAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 // Spring 按实际类登记过滤器顺序；JWT 为懒加载代理，不能用原始类作为后置锚点。
                 .addFilterAfter(new DocIntegrationAuthenticationFilter(docGrants, objectMapper), jwtAuthenticationFilter.getClass());
 

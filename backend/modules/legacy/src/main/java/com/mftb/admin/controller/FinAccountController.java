@@ -41,8 +41,11 @@ public class FinAccountController {
      * 僅返回單個組合且受數據權限约束，列表接口 {@code GET /fin/accounts} 仍只對賬戶餘額菜單開放。
      */
     @GetMapping("/balance")
-    @RequirePermission(menu = "account-balance", anyOf = "ad-sales")
+    @RequirePermission(menu = "account-balance", anyOf = {"ad-sales", "promotion-sales-config"})
     public Result<FinAccountBalanceVO> balance(@RequestParam String groupId, @RequestParam String brand) {
+        // 商家会话只能看自己集团、且是自己门店所属品牌的推广金余额
+        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(groupId);
+        com.mftb.admin.security.MerchantDataScope.assertBrandAllowed(brand);
         return Result.success(finAccountService.getBalance(groupId, brand));
     }
 

@@ -14,7 +14,7 @@ public interface AdSalesSignboardService {
      *
      * @param channel 業務頻道：定價按「算法×頻道」配置，非空时只取该頻道的定價；为空退回旧口径
      */
-    AdSignboardInventoryVO inventory(Long algoId, String storeCode, String groupCode, Integer channel);
+    AdSignboardInventoryVO inventory(Long algoId, String storeCode, String groupCode, Integer channel, Long pricingId);
 
     /** 提交订单并从推广金账户扣款 */
     AdOrderVO placeOrder(AdSignboardOrderRequest request);

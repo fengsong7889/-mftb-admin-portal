@@ -35,49 +35,17 @@ export interface MerchantAuthOption {
 }
 
 /** 商家侧可授系统（与后端 RoleScopes.MERCHANT_GRANTABLE_SYSTEMS 逐字一致） */
-export type MerchantGrantSystem = 'delivery' | 'groupbuy' | 'supermarket' | 'seller'
+export type MerchantGrantSystem = 'seller'
 
 /**
  * 默認授權可選菜單（商家权限配置·授权中心可授范围）。
- * <p>2026-12-13 批次6 第二步：可授面为外賣/團購/超市/店鋪經營四个系统，**商家中台移出**——
- * 它是平台维护商家档案的主数据治理面，授给商家员工等于把平台侧治理权发出去。
+ * <p>2026-12-14 用户定版：这里配置的员工**只登录店鋪經營**，可授面只剩 seller 一个系统。
+ * 外賣/團購/超市三个业务系统与商家中台都已移出——前三个由平台运营维护，后者是平台治理面。
  * <p>actions 与 sys_menu.actions 对齐（细项到「商家授权中心」调）；name 取后端菜单名做兜底，
  * 分组标题复用 portal:systems.* 已有五语译文，不新增键。
  */
 export const MERCHANT_AUTH_OPTIONS: MerchantAuthOption[] = [
-  // ── 外賣到家 ──
-  { value: 'delivery-store-list', name: '外賣門店列表', actions: ['view', 'export'], system: 'delivery' },
-  { value: 'delivery-store-category', name: '門店營業品類', actions: ['view', 'create', 'edit', 'delete'], system: 'delivery' },
-  { value: 'delivery-product-list', name: '商品列表', actions: ['view', 'create', 'edit', 'shelf', 'delete'], system: 'delivery' },
-  { value: 'delivery-product-category', name: '商品平台分類', actions: ['view', 'create', 'edit', 'delete'], system: 'delivery' },
-  { value: 'delivery-product-tag', name: '商品標籤', actions: ['view', 'create', 'edit', 'delete'], system: 'delivery' },
-  { value: 'delivery-product-param', name: '商品參數', actions: ['view', 'create', 'edit', 'delete'], system: 'delivery' },
-  { value: 'delivery-order-list', name: '訂單列表', actions: ['view', 'export'], system: 'delivery' },
-  { value: 'delivery-refund-order', name: '退款訂單', actions: ['view', 'export'], system: 'delivery' },
-  { value: 'delivery-refund-reason', name: '退款理由', actions: ['view', 'create', 'edit', 'disable', 'delete'], system: 'delivery' },
-  // ── 團購到店 ──
-  { value: 'groupbuy-store-list', name: '團購門店列表', actions: ['view', 'export'], system: 'groupbuy' },
-  { value: 'groupbuy-store-category', name: '門店分類', actions: ['view', 'create', 'edit', 'delete'], system: 'groupbuy' },
-  { value: 'groupbuy-refund-reason', name: '退款原因', actions: ['view', 'create', 'edit', 'delete'], system: 'groupbuy' },
-  { value: 'groupbuy-store-district', name: '自定義商圈', actions: ['view', 'create', 'edit', 'disable', 'delete'], system: 'groupbuy' },
-  { value: 'groupbuy-store-facility', name: '門店服務設施', actions: ['view', 'create', 'edit', 'delete'], system: 'groupbuy' },
-  { value: 'groupbuy-product-list', name: '商品列表', actions: ['view', 'create', 'edit', 'shelf', 'delete', 'export'], system: 'groupbuy' },
-  { value: 'groupbuy-product-category', name: '商品分類', actions: ['view', 'create', 'edit', 'disable'], system: 'groupbuy' },
-  { value: 'groupbuy-points-template', name: '積分抵扣模板', actions: ['view', 'create', 'edit', 'delete'], system: 'groupbuy' },
-  { value: 'groupbuy-product-tag', name: '商品標籤', actions: ['view', 'create', 'edit', 'delete'], system: 'groupbuy' },
-  { value: 'groupbuy-order-list', name: '團購訂單', actions: ['view', 'export'], system: 'groupbuy' },
-  { value: 'groupbuy-verification', name: '核銷碼管理', actions: ['view', 'export'], system: 'groupbuy' },
-  { value: 'groupbuy-appointment', name: '預約單管理', actions: ['view', 'export'], system: 'groupbuy' },
-  { value: 'groupbuy-review', name: '訂單評價管理', actions: ['view', 'export'], system: 'groupbuy' },
-  { value: 'groupbuy-review-keyword', name: '評價高頻詞', actions: ['view', 'create', 'edit', 'disable', 'delete'], system: 'groupbuy' },
-  // ── 超市百貨 ──
-  { value: 'supermarket-store-list', name: '超市門店列表', actions: ['view', 'export'], system: 'supermarket' },
-  { value: 'supermarket-store-category', name: '經營品類', actions: ['view', 'create', 'edit', 'delete'], system: 'supermarket' },
-  { value: 'supermarket-product-category', name: '商品分類', actions: ['view', 'create', 'edit', 'delete'], system: 'supermarket' },
-  { value: 'supermarket-product-list', name: '商品列表', actions: ['view', 'create', 'edit', 'shelf', 'delete'], system: 'supermarket' },
-  { value: 'supermarket-order-list', name: '訂單列表', actions: ['view', 'export'], system: 'supermarket' },
-  { value: 'supermarket-refund-order', name: '退款訂單', actions: ['view', 'export'], system: 'supermarket' },
-  // ── 店鋪經營 ──
+  // ── 店鋪經營（2026-12-14 用户定版：这里配置的员工只登录店鋪經營，可授面只剩这一个系统）──
   { value: 'promotion-sales-config', name: '店鋪隨心推', actions: ['view', 'create', 'export'], system: 'seller' },
   { value: 'promotion-report-overview', name: '數據概覽', actions: ['view', 'export'], system: 'seller' },
   { value: 'promotion-report-order', name: '訂單效果報表', actions: ['view', 'export'], system: 'seller' },
@@ -86,18 +54,14 @@ export const MERCHANT_AUTH_OPTIONS: MerchantAuthOption[] = [
 
 /** 分组标题：复用门户已有的系统名译文（带 ns 前缀，跨命名空间必须显式写） */
 export const MERCHANT_AUTH_SYSTEM_LABEL_KEY: Record<MerchantGrantSystem, string> = {
-  delivery: 'portal:systems.delivery.name',
-  groupbuy: 'portal:systems.groupbuy.name',
-  supermarket: 'portal:systems.supermarket.name',
   seller: 'portal:systems.seller.name',
 }
 
 /**
  * 授权菜单按系统分组（表单下拉的分组真值）。
- * <p>顺序固定 外賣 → 團購 → 超市 → 店鋪經營：前三个是业务系统，最后一个是商家自助面，
- * 分组而不是平铺是为了让运营看得出本次到底授到了哪个系统。
+ * <p>目前只有店鋪經營一组；保留分组结构是为了后续再放开系统时不必改调用方。
  */
-export const AUTH_OPTION_GROUPS = (['delivery', 'groupbuy', 'supermarket', 'seller'] as const).map(system => ({
+export const AUTH_OPTION_GROUPS = (['seller'] as const).map(system => ({
   system,
   labelKey: MERCHANT_AUTH_SYSTEM_LABEL_KEY[system],
   options: MERCHANT_AUTH_OPTIONS.filter(option => option.system === system),

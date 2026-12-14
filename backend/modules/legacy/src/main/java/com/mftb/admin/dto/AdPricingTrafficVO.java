@@ -20,6 +20,8 @@ public class AdPricingTrafficVO {
     private String pricingNo;
     private Long algoId;
     private String algoName;
+    /** 广告名称（运营自拟，供购买页选择；纯展示，不参与金额与唯一性判定） */
+    private String adName;
     private String brand;
     /** 业务频道: 1=美食外卖 2=超市百货 3=团购到店 */
     private Integer bizChannel;
@@ -55,6 +57,7 @@ public class AdPricingTrafficVO {
         vo.setPricingNo(entity.getPricingNo());
         vo.setAlgoId(entity.getAlgoId());
         vo.setAlgoName(entity.getAlgoName());
+        vo.setAdName(entity.getAdName());
         vo.setBrand(entity.getBrand());
         vo.setBizChannel(entity.getBizChannel());
         vo.setCustomMinQty(entity.getCustomMinQty());

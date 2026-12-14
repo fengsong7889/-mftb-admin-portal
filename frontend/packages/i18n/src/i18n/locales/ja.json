@@ -145,7 +145,6 @@
       "accessGranted": "認証成功、アクセス許可",
       "verifyingIdentity": "本人確認",
       "recommendMatched": "対象ユーザーとマッチ",
-      "storesSynced": "店舗データを集約",
       "newOrder": "新しい注文を受信",
       "orderCompleted": "注文処理完了",
       "configPublished": "設定公開・同期完了",

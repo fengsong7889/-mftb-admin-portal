@@ -38,6 +38,9 @@ public class AdPricingTimeSlot {
     /** 時段推薦名稱（運營自命名，列表/訂單展示用） */
     private String algoName;
 
+    /** 广告名称（运营自拟，供购买页选择；纯展示，不参与金额与唯一性判定） */
+    private String adName;
+
     /** 所属品牌 */
     private String brand;
 

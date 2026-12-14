@@ -77,6 +77,15 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
                 this::ensureTimeSlotPricingTables, this::verifyTimeSlotPricing);
         runVerified("時段推薦訂單明細表自動創建", "adpromo:timeslot_order_item_table:v1",
                 this::ensureTimeSlotOrderItemTable, this::verifyTimeSlotOrderItemTable);
+        // 投流订单明细补「起投日」：购买时可预约起投，未到起投日为待推广且退款不收手续费
+        runVerified("投流訂單明細起投日補列", "adpromo:traffic-start-date-v1.0",
+                this::ensureTrafficStartDateColumn, this::verifyTrafficStartDateColumn);
+        // 6 张定价表补「广告名称」：同一算法被多次定价时算法名称列无法区分，购买页改按广告名称选方案
+        runVerified("定價廣告名稱補列", "adpromo:pricing-ad-name-v1.0",
+                this::ensurePricingAdNameColumns, this::verifyPricingAdNameColumns);
+        // 订单主表补「成交广告名称」快照列：运营改定价名称不得改写历史订单展示
+        runVerified("訂單成交廣告名稱補列", "adpromo:order-ad-name-v1.0",
+                this::ensureOrderAdNameColumn, this::verifyOrderAdNameColumn);
         runVerified("交互式相似推薦配置三表自動創建", "adpromo:similar_recommendation_tables:v1",
                 () -> {
                     try {
@@ -701,6 +710,60 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
      * 兼容式治理：不再吞异常——补列失败必须向上抛出，使 {@link SchemaVersionTracker#applyOnce}
      * 不记录成功版本、写失败审计并在下次启动重试，杜绝“结构未就绪却被记为已迁移”。
      */
+    /** 投流订单明细补「起投日」列（幂等：先查 INFORMATION_SCHEMA 再加列，失败由 applyOnce 不记版本） */
+    private void ensureTrafficStartDateColumn() {
+        addColumnIfAbsent("biz_ad_order_item_traffic", "start_date",
+                "ALTER TABLE biz_ad_order_item_traffic ADD COLUMN start_date DATE NULL "
+                        + "COMMENT '起投日（预约起投；为空表示购买即投）' AFTER delivery_slot");
+    }
+
+    /** 后置校验：列必须真的就绪，否则不记版本、下次启动重试 */
+    private void verifyTrafficStartDateColumn() {
+        if (!columnExists("biz_ad_order_item_traffic", "start_date")) {
+            throw new IllegalStateException("投流订单明细起投日列未就绪: biz_ad_order_item_traffic.start_date");
+        }
+    }
+
+    /** 6 张定价表清单（广告名称补列与后置校验共用，避免两处各写一份漏改） */
+    private static final List<String> PRICING_AD_NAME_TABLES = List.of(
+            "biz_ad_pricing_star", "biz_ad_pricing_revive", "biz_ad_pricing_hot",
+            "biz_ad_pricing_signboard", "biz_ad_pricing_traffic", "biz_ad_pricing_timeslot");
+
+    /**
+     * 6 张定价表补「广告名称」列。
+     * <p>
+     * 广告名称由运营自拟（如「南山区推广」「五一特惠活动」），解决同一算法被多次定价时
+     * 算法名称列完全相同、购买页无法区分的问题。纯展示字段，不参与金额、权限与唯一性判定。
+     */
+    private void ensurePricingAdNameColumns() {
+        for (String table : PRICING_AD_NAME_TABLES) {
+            addColumnIfAbsent(table, "ad_name",
+                    "ALTER TABLE " + table + " ADD COLUMN ad_name VARCHAR(128) NULL "
+                            + "COMMENT '广告名称（运营自拟，供购买页选择；不参与金额与唯一性判定）' AFTER algo_name");
+        }
+    }
+
+    private void verifyPricingAdNameColumns() {
+        for (String table : PRICING_AD_NAME_TABLES) {
+            if (!columnExists(table, "ad_name")) {
+                throw new IllegalStateException("定价广告名称列未就绪: " + table + ".ad_name");
+            }
+        }
+    }
+
+    /** 订单主表补「成交广告名称」快照列（幂等：先查 INFORMATION_SCHEMA 再加列） */
+    private void ensureOrderAdNameColumn() {
+        addColumnIfAbsent("biz_ad_order", "ad_name",
+                "ALTER TABLE biz_ad_order ADD COLUMN ad_name VARCHAR(128) NULL "
+                        + "COMMENT '成交定价的广告名称快照（改名不改历史；存量订单为空）' AFTER pricing_no");
+    }
+
+    private void verifyOrderAdNameColumn() {
+        if (!columnExists("biz_ad_order", "ad_name")) {
+            throw new IllegalStateException("订单成交广告名称列未就绪: biz_ad_order.ad_name");
+        }
+    }
+
     private void addColumnIfAbsent(String table, String column, String ddl) {
         Integer count = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()"
@@ -965,7 +1028,9 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
                 asInt(row.get("channel")), pricingTargetType != null ? pricingTargetType : orderTargetType,
                 asInt(row.get("refund_enabled")), asText(row.get("cancel_fee_tiers")),
                 asText(row.get("discount_tiers")), asText(row.get("slot_discounts")),
-                asInt(row.get("refund_fee_percent")));
+                asInt(row.get("refund_fee_percent")),
+                // 存量回填不取当前定价的广告名称：那等于用今天的名称描述历史订单，界面展示「—」更诚实
+                null);
     }
 
     /** 取查询结果首行；无行返回 null。表名与列名均为方法内字面量，参数走 ? 绑定。 */

@@ -108,6 +108,10 @@ export interface WaterfallSlotConfig {
   adId?: string                         // 广告ID
   /** 定價編號（按編號生成規則生成，如 DJWD20260812000） */
   pricingNo?: string
+  /** 廣告名稱（運營自擬，供購買頁選方案；存量行無名稱時為空） */
+  adName?: string
+  /** 算法業務編號（如 SFTL20261010000），由算法列表按 algorithmId 映射 */
+  algoCode?: string
   promotionName?: string                // 广告名称
   app: AppType                        // 所属品牌
   channel: RecommendChannel           // 业务频道

@@ -108,6 +108,7 @@ export default function TrafficPackagePricing() {
           brand: (brandToAppType(vo.brand) ?? AppType.SHANFENG) as AppType,
           bizChannel: cp.bizChannel,
           algoId: vo.algoId,
+          adName: vo.adName,
         })
       })
       .catch(() => message.error(t('common.loadFailed')))
@@ -199,6 +200,7 @@ export default function TrafficPackagePricing() {
       {
         algoId: values.algoId as number,
         algoName: algo?.algoName,
+        adName: (values as Record<string, unknown>).adName as string | undefined,
         brand: appTypeToBrand(values.brand),
       },
     )
@@ -320,6 +322,9 @@ export default function TrafficPackagePricing() {
                 options={tChannelOptions}
                 onChange={handleChannelChange}
               />
+            </Form.Item>
+            <Form.Item label={t('recommend.adName')} name="adName" rules={[{ required: true, message: t('recommend.adNameRequired') }]}>
+              <Input placeholder={t('recommend.adNamePlaceholder')} maxLength={128} showCount disabled={isDetailMode} />
             </Form.Item>
           </div>
           <Form.Item label={t('recommend.popularSkin.detailImageLabel')} style={{ marginBottom: 0, marginTop: 16 }}>

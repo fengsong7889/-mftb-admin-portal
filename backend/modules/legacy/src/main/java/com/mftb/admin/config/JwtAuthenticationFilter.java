@@ -75,6 +75,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         String token = resolveToken(request);
+        // 商家令牌由 MerchantAuthenticationFilter 处理：它的 subject 是商家登录账号，
+        // 拿去查 sys_user 必然落空并被会话守卫拒掉，等于让商家永远登不进来。
+        if (token != null && jwtUtil.isMerchantToken(token)) {
+            filterChain.doFilter(request, response);
+            return;
+        }
         // 集成凭据由后置专用过滤器鉴定，不尝试作为 JWT 解析或写入普通会话。
         if (token != null && token.startsWith(com.mftb.admin.service.doc.DocIntegrationGrantService.TOKEN_PREFIX)) {
             filterChain.doFilter(request, response);

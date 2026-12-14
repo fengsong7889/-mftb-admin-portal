@@ -170,23 +170,6 @@ public class AdPricingStarServiceImpl extends
                 entity.getBrand());
     }
 
-    /**
-     * 同一「算法 + 频道」下的其他启用中定价。
-     * 2026-12-13 起不再限制一个算法只能配一条定价，改为「可多条、单活跃」：
-     * 校验点从创建时硬拦改到启用时切换（见 AbstractAdPricingService.updateStatus）。
-     */
-    @Override
-    protected List<AdPricingStar> findActiveSiblings(AdPricingStar entity) {
-        if (entity.getAlgoId() == null || entity.getChannel() == null) {
-            return List.of();
-        }
-        return pricingMapper.selectList(new LambdaQueryWrapper<AdPricingStar>()
-                .eq(AdPricingStar::getAlgoId, entity.getAlgoId())
-                .eq(AdPricingStar::getChannel, entity.getChannel())
-                .eq(AdPricingStar::getStatus, 1)
-                .ne(entity.getId() != null, AdPricingStar::getId, entity.getId()));
-    }
-
     /* ==================== 抽象方法实现 ==================== */
 
     @Override
@@ -232,6 +215,7 @@ public class AdPricingStarServiceImpl extends
         entity.setTargetType(targetType);
         entity.setAlgoId(algorithm.getId());
         entity.setAlgoName(algorithm.getAlgoName());
+        entity.setAdName(trimToNull(request.getAdName()));
         String effectiveBrand = StringUtils.hasText(request.getBrand()) ? request.getBrand() : algorithm.getBrand();
         // 品牌与算法不一致时，购买页按「品牌→頻道→算法」级联永远查不到该算法，配上去就是死配置
         lifecycleGuard.requireBrandMatches(algorithm, effectiveBrand);

@@ -164,6 +164,8 @@ const DeliveryRefundReasonList = lazy(() => import('@/pages/FoodDelivery/RefundR
 const DeliveryRefundReasonFormPage = lazy(() => import('@/pages/FoodDelivery/RefundReasonFormPage'))
 const MerchantFeedbackDetail = lazy(() => import('@/pages/MerchantGroup/MerchantFeedbackDetail'))
 const GroupRoleList = lazy(() => import('@/pages/MerchantGroup/GroupRoleList'))
+const EmployeeAccountList = lazy(() => import('@/pages/MerchantGroup/EmployeeAccountList'))
+const EmployeeAccountFormPage = lazy(() => import('@/pages/MerchantGroup/EmployeeAccountFormPage'))
 const MerchantAuthCenter = lazy(() => import('@/pages/MerchantGroup/MerchantAuthCenter'))
 const GroupRoleFormPage = lazy(() => import('@/pages/MerchantGroup/GroupRoleFormPage'))
 const StoreInfoList = lazy(() => import('@/pages/MerchantGroup/StoreInfoList'))
@@ -571,9 +573,9 @@ function AuthenticatedLayout() {
               <Route path="/merchant-role-manage" element={<GroupRoleList />} />
               <Route path="/merchant-role-form" element={<GroupRoleFormPage />} />
               <Route path="/merchant-auth-center" element={<MerchantAuthCenter />} />
+              <Route path="/merchant-employee-account" element={<EmployeeAccountList />} />
+              <Route path="/merchant-employee-account-form" element={<EmployeeAccountFormPage />} />
               <Route path="/store-list" element={<StoreList />} />
-                            <Route path="/store-delivery" element={<StoreList bizType="delivery" />} />
-                            <Route path="/store-groupbuy" element={<StoreList bizType="groupBuy" />} />
               <Route path="/store-data-config" element={<StoreDataConfig />} />
               {/* 外賣到家系統（商家中台批次2）：門店列表复用到家主数据视图，商品/订单独立菜单 */}
               <Route path="/delivery-store-list" element={<StoreList bizType="delivery" />} />

@@ -14,7 +14,7 @@ public interface AdSalesReviveService {
      *
      * @param channel 業務頻道：定價按「算法×頻道」配置，非空时只取该頻道的定價；为空退回旧口径
      */
-    AdReviveInventoryVO inventory(Long algoId, String storeCode, String groupCode, Integer channel);
+    AdReviveInventoryVO inventory(Long algoId, String storeCode, String groupCode, Integer channel, Long pricingId);
 
     /** 加购锁定格子 60 秒（占用库存额度，到期自动释放） */
     void lockCells(AdReviveOrderRequest request);

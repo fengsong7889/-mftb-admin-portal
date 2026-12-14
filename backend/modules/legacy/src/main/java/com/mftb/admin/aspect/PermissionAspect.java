@@ -3,6 +3,8 @@ package com.mftb.admin.aspect;
 import com.mftb.admin.annotation.RequirePermission;
 import com.mftb.admin.common.PermissionDeniedException;
 import com.mftb.admin.entity.SysUser;
+import com.mftb.admin.security.MerchantPrincipal;
+import com.mftb.admin.service.MerchantPermissionService;
 import com.mftb.admin.service.PermissionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,6 +37,13 @@ public class PermissionAspect {
 
     private final PermissionService permissionService;
 
+    /**
+     * 商家判定服务用可选字段注入：安全切片测试会显式导入本切面，但不会提供这个 Bean；
+     * 缺它时商家分支一律拒绝（保守方向），平台分支不受影响。
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MerchantPermissionService merchantPermissionService;
+
     /** 菜单反推系统总开关：false 时 Aspect 完全跳过系统准入判定（包括日志），
      *  作为统一门户 Round 6 引入的"一键回退"开关；默认 true，行为与 Round 5 一致。 */
     @Value("${system-portal.enabled:true}")
@@ -48,6 +57,10 @@ public class PermissionAspect {
     public Object check(ProceedingJoinPoint joinPoint, RequirePermission permission) throws Throwable {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         Object details = authentication == null ? null : authentication.getDetails();
+        // 商家员工走独立判定：账号表、令牌域、权限口径都与平台不同，不能混进平台分支
+        if (details instanceof MerchantPrincipal merchant) {
+            return checkMerchant(joinPoint, permission, merchant);
+        }
         if (!(details instanceof SysUser user)) {
             log.warn("权限拦截: 未获取到登录员工信息, menu={}, action={}", permission.menu(), permission.action());
             throw new PermissionDeniedException(permission.menu(), permission.action());
@@ -77,6 +90,54 @@ public class PermissionAspect {
         }
         // 2) 系统准入校验（Round 3；默认观察模式）——按实际授权的菜单反查归属系统
         checkSystemAccess(user, grantedMenu);
+        return joinPoint.proceed();
+    }
+
+    /**
+     * 商家员工的权限判定（批次6 第二步 S3b）。
+     * <p>三层回退与平台一致（menu → anyOf → anyPermissions，全部 OR 且默认拒绝）；
+     * 系统准入不单独判——{@code MerchantPermissionService.hasPermission} 内部已强制要求
+     * 角色持有该菜单所属系统的准入，商家侧不存在平台那种「观察模式」。
+     */
+    private Object checkMerchant(ProceedingJoinPoint joinPoint, RequirePermission permission, MerchantPrincipal merchant)
+            throws Throwable {
+        if (merchantPermissionService == null) {
+            log.warn("权限拦截: 商家判定服务不可用，按拒绝处理, menu={}", permission.menu());
+            throw new PermissionDeniedException(permission.menu(), permission.action());
+        }
+        String action = permission.action();
+        boolean granted = merchantPermissionService.hasPermission(merchant, permission.menu(), action);
+        if (!granted) {
+            for (String alt : permission.anyOf()) {
+                if (merchantPermissionService.hasPermission(merchant, alt, action)) {
+                    granted = true;
+                    break;
+                }
+            }
+        }
+        if (!granted) {
+            for (String entry : permission.anyPermissions()) {
+                if (entry == null) {
+                    continue;
+                }
+                int split = entry.indexOf(':');
+                String menuKey = split > 0 ? entry.substring(0, split).trim() : "";
+                String altAction = split > 0 ? entry.substring(split + 1).trim() : "";
+                if (menuKey.isEmpty() || altAction.isEmpty()) {
+                    log.error("anyPermissions 条目格式非法（应为 menuKey:action），本次按不命中拒绝: {}", entry);
+                    continue;
+                }
+                if (merchantPermissionService.hasPermission(merchant, menuKey, altAction)) {
+                    granted = true;
+                    break;
+                }
+            }
+        }
+        if (!granted) {
+            log.warn("权限拦截: 商家员工 [{}] 无权访问 menu={}, anyOf={}, action={}",
+                    merchant.loginAccount(), permission.menu(), java.util.Arrays.toString(permission.anyOf()), action);
+            throw new PermissionDeniedException(permission.menu(), action);
+        }
         return joinPoint.proceed();
     }
 

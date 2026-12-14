@@ -93,4 +93,42 @@ public class JwtUtil {
     public Long getUserId(String token) {
         return parseToken(token).get("userId", Long.class);
     }
+
+    /** 令牌域声明：平台令牌不带该 claim，商家令牌固定为 {@link #DOMAIN_MERCHANT} */
+    public static final String DOMAIN_CLAIM = "domain";
+    public static final String DOMAIN_MERCHANT = "merchant";
+
+    /**
+     * 生成商家员工令牌（批次6 第二步 S3b）。
+     * <p>subject 是登录账号而非平台用户名：两套账号表互不相通，靠 domain 声明区分令牌域，
+     * 平台过滤器见到商家令牌必须直接放行给商家过滤器，不能拿去查 sys_user。
+     */
+    public String generateMerchantToken(Long accountId, String loginAccount, Long roleId, Long groupId) {
+        Date now = new Date();
+        Date expireDate = new Date(now.getTime() + expiration);
+        return Jwts.builder()
+                .subject(loginAccount)
+                .claim("accountId", accountId)
+                .claim("roleId", roleId)
+                .claim("groupId", groupId)
+                .claim(DOMAIN_CLAIM, DOMAIN_MERCHANT)
+                .issuedAt(now)
+                .expiration(expireDate)
+                .signWith(secretKey)
+                .compact();
+    }
+
+    /** 是否商家域令牌；解析失败一律按「不是」处理，交给平台过滤器按未登录处理 */
+    public boolean isMerchantToken(String token) {
+        try {
+            return DOMAIN_MERCHANT.equals(parseToken(token).get(DOMAIN_CLAIM, String.class));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 从商家令牌取账号 id */
+    public Long getMerchantAccountId(String token) {
+        return parseToken(token).get("accountId", Long.class);
+    }
 }

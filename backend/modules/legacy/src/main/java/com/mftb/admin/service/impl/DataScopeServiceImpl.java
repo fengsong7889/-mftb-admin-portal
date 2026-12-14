@@ -3,6 +3,8 @@ package com.mftb.admin.service.impl;
 import com.mftb.admin.entity.SysRole;
 import com.mftb.admin.entity.SysUser;
 import com.mftb.admin.mapper.SysRoleMapper;
+import com.mftb.admin.security.MerchantDataScope;
+import com.mftb.admin.security.MerchantPrincipal;
 import com.mftb.admin.service.DataScopeService;
 import com.mftb.admin.util.JsonUtils;
 import com.mftb.admin.util.OperatorResolver;
@@ -51,6 +53,13 @@ public class DataScopeServiceImpl implements DataScopeService {
 
     @Override
     public Set<String> resolveAuthorizedGroupCodes() {
+        // 商家会话：数据范围就是自己所属集团。门店级收敛由 MerchantDataScope 在入口处强制；
+        // 这里不认商家主体的话，服务层的平台数据权限校验会把商家自己的集团也判成越权
+        // （推广金余额、下单链路都走这个方法）
+        MerchantPrincipal merchant = MerchantDataScope.current();
+        if (merchant != null) {
+            return merchant.groupCode() == null ? Set.of() : Set.of(merchant.groupCode());
+        }
         SysUser user = operatorResolver.currentUser();
         if (user == null) {
             return Set.of();

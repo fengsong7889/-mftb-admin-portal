@@ -135,23 +135,7 @@ public class AdPricingTrafficServiceImpl extends
     @Override
     protected void preCreate(AdPricingTrafficRequest request) {
         validateBizChannel(request.getBizChannel());
-        // 2026-12-13 起不再限制一个算法在同一频道只能配一条定价，改为启用时保证单活跃
-    }
-
-    /**
-     * 同一「算法 + 业务频道」下的其他启用中定价（投流用 bizChannel 而非 channel）。
-     * 2026-12-13 改为可多条、单活跃。
-     */
-    @Override
-    protected List<AdPricingTraffic> findActiveSiblings(AdPricingTraffic entity) {
-        if (entity.getAlgoId() == null || entity.getBizChannel() == null) {
-            return List.of();
-        }
-        return pricingMapper.selectList(new LambdaQueryWrapper<AdPricingTraffic>()
-                .eq(AdPricingTraffic::getAlgoId, entity.getAlgoId())
-                .eq(AdPricingTraffic::getBizChannel, entity.getBizChannel())
-                .eq(AdPricingTraffic::getStatus, 1)
-                .ne(entity.getId() != null, AdPricingTraffic::getId, entity.getId()));
+        // 2026-12-14 起同一算法同一业务频道允许多条定价同时启用（购买页按 pricingId 选方案），创建不再降级
     }
 
     @Override
@@ -245,6 +229,7 @@ public class AdPricingTrafficServiceImpl extends
         if (StringUtils.hasText(request.getAlgoName())) {
             entity.setAlgoName(request.getAlgoName());
         }
+        entity.setAdName(trimToNull(request.getAdName()));
         entity.setBrand(request.getBrand());
         entity.setBizChannel(request.getBizChannel());
         entity.setCustomMinQty(request.getCustomMinQty() == null || request.getCustomMinQty() < 1

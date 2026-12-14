@@ -31,8 +31,9 @@ public class AdSalesReviveController {
     public Result<AdReviveInventoryVO> inventory(@RequestParam Long algoId,
                                                  @RequestParam(required = false) String storeCode,
                                                  @RequestParam(required = false) String groupCode,
-                                                 @RequestParam(required = false) Integer channel) {
-        return Result.success(salesService.inventory(algoId, storeCode, groupCode, channel));
+                                                 @RequestParam(required = false) Integer channel,
+                                                 @RequestParam(required = false) Long pricingId) {
+        return Result.success(salesService.inventory(algoId, storeCode, groupCode, channel, pricingId));
     }
 
     /** 加购锁定格子 60 秒（占用库存额度，到期自动释放） */

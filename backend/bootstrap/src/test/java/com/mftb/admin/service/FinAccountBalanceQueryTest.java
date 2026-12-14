@@ -115,13 +115,14 @@ class FinAccountBalanceQueryTest {
     }
 
     @Test
-    @DisplayName("權限錨點：餘額接口對 ad-sales 只讀回退開放，列表接口仍只認 account-balance")
+    @DisplayName("權限錨點：餘額接口對 ad-sales 與店鋪隨心推只讀回退開放，列表接口仍只認 account-balance")
     void anchorAllowsSalesReadonlyFallbackOnlyOnBalanceEndpoint() throws NoSuchMethodException {
         RequirePermission balance = FinAccountController.class
                 .getMethod("balance", String.class, String.class)
                 .getAnnotation(RequirePermission.class);
         assertEquals("account-balance", balance.menu());
-        assertArrayEquals(new String[] { "ad-sales" }, balance.anyOf(), "餘額接口需允許廣告銷售只讀回退");
+        assertArrayEquals(new String[] { "ad-sales", "promotion-sales-config" }, balance.anyOf(),
+                "餘額接口需允許廣告銷售與商家側（店鋪隨心推）只讀回退");
         assertEquals("view", balance.action(), "回退只適用於查看");
 
         RequirePermission page = FinAccountController.class

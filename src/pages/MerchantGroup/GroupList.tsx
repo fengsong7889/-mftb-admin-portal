@@ -113,11 +113,6 @@ export default function GroupList() {
     navigate(`/store-list?${params.toString()}`)
   }
 
-  /** 集团员工账号管理（第二阶段接入） */
-  const handleStaffManage = () => {
-    message.info(t('staffManageLater'))
-  }
-
   const handleDelete = (record: MerchantGroupItem) => {
     if (record.storeCount > 0) {
       message.warning(t('deleteStoreWarning', { count: record.storeCount }))
@@ -248,7 +243,6 @@ export default function GroupList() {
           </Button>
           {/* 批次6 第二步：编辑/删除从「更多」里放出来（藏在下拉里时运营找不到入口），
               角色管理整块移除——它已是权限管理系统下的独立菜单「商家角色管理」，不该再挂在集团行上。 */}
-          <Button type="link" size="small" onClick={handleStaffManage}>{t('staffManage')}</Button>
           <Button type="link" size="small" onClick={() => handleEdit(record)}>{t('common:edit')}</Button>
           <Button type="link" size="small" danger onClick={() => handleDelete(record)}>{t('common:delete')}</Button>
         </Space>

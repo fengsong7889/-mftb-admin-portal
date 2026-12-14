@@ -22,6 +22,10 @@ public class AdOrderVO {
     private Long algoId;
     private String algoName;
     private String algoCode;
+    /** 成交定价编号快照（广告ID）；定价被删除后仍可说明依据哪条配置 */
+    private String pricingNo;
+    /** 成交定价的广告名称快照（改名不改历史；存量订单为空） */
+    private String adName;
     private String brand;
     private Integer channel;
     private String groupCode;
@@ -144,6 +148,8 @@ public class AdOrderVO {
         vo.setAlgoId(entity.getAlgoId());
         vo.setAlgoName(entity.getAlgoName());
         vo.setAlgoCode(entity.getAlgoCode());
+        vo.setPricingNo(entity.getPricingNo());
+        vo.setAdName(entity.getAdName());
         vo.setBrand(entity.getBrand());
         vo.setChannel(entity.getChannel());
         vo.setGroupCode(entity.getGroupCode());

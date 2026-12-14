@@ -63,6 +63,8 @@ export function toBaseOrderItem(vo: AdOrder): BaseOrderItem {
     orderNo: vo.orderNo,
     algorithmId: vo.algoCode || String(vo.algoId),
     promotionName: vo.algoName,
+    pricingNo: vo.pricingNo,
+    adName: vo.adName,
     app: (brandToAppType(vo.brand) ?? AppType.SHANFENG) as AppType,
     channel: channelMap[vo.channel ?? 2] ?? RecommendChannel.DELIVERY,
     region: regions.length === 1 ? regions[0] : regions,

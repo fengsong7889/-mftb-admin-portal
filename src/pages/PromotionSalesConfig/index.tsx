@@ -150,6 +150,7 @@ export default function PromotionSalesConfig() {
             storeMode
             /* 與廣告銷售同一口徑：投流廣告的業務頻道跟隨入口 Tab，外賣到家不得售賣團購到店 */
             allowedChannels={selectedTab === 'groupBuy' ? GROUP_BUY_TRAFFIC_BIZ_CHANNELS : DELIVERY_TRAFFIC_BIZ_CHANNELS}
+            entryLine={selectedTab === 'groupBuy' ? 'groupBuy' : 'delivery'}
           />
         </Card>
       )}

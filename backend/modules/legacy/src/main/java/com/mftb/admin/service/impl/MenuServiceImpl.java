@@ -9,6 +9,8 @@ import com.mftb.admin.dto.MenuVO;
 import com.mftb.admin.entity.SysMenu;
 import com.mftb.admin.mapper.SysMenuMapper;
 import com.mftb.admin.entity.SysUser;
+import com.mftb.admin.security.MerchantDataScope;
+import com.mftb.admin.security.MerchantPrincipal;
 import com.mftb.admin.service.MenuService;
 import com.mftb.admin.service.PermissionService;
 import com.mftb.admin.util.JsonUtils;
@@ -41,6 +43,7 @@ public class MenuServiceImpl implements MenuService {
     private final SysMenuMapper sysMenuMapper;
     private final OperatorResolver operatorResolver;
     private final PermissionService permissionService;
+    private final com.mftb.admin.service.MerchantPermissionService merchantPermissionService;
 
     @Override
     public List<MenuVO> list() {
@@ -68,10 +71,43 @@ public class MenuServiceImpl implements MenuService {
     public List<MenuVO> myTree() {
         SysUser user = operatorResolver.currentUser();
         if (user == null) {
+            // 商家会话没有 sys_user：按商家权限判定给导航，否则商家登录后侧栏永远是空的
+            MerchantPrincipal merchant = MerchantDataScope.current();
+            if (merchant != null) {
+                return filterMerchantNavigation(tree(), merchant);
+            }
             throw new PermissionDeniedException("menus", "view");
         }
         // 系统权限一次请求内复用，菜单权限仍由现有角色/部门合并引擎裁决。
         return filterNavigation(tree(), null, permissionService.navigationSnapshot(user));
+    }
+
+    /**
+     * 商家导航（S4）：只保留角色持有 view 的页面菜单；目录本身不判权限，有可见子菜单就保留。
+     * <p>白名单、集團側角色、系统准入都由 {@code MerchantPermissionService.hasPermission} 内部强制，
+     * 这里不重复判，也不会把平台菜单放进商家导航。
+     */
+    private List<MenuVO> filterMerchantNavigation(List<MenuVO> nodes, MerchantPrincipal merchant) {
+        List<MenuVO> result = new ArrayList<>();
+        for (MenuVO node : nodes) {
+            if (!Integer.valueOf(1).equals(node.getStatus())) {
+                continue;
+            }
+            List<MenuVO> children = filterMerchantNavigation(
+                    node.getChildren() == null ? List.of() : node.getChildren(), merchant);
+            boolean permitted = Integer.valueOf(2).equals(node.getType())
+                    && merchantPermissionService.hasPermission(merchant, node.getMenuKey(), "view");
+            if (!permitted && children.isEmpty()) {
+                continue;
+            }
+            node.setChildren(children);
+            node.setUpdatedBy(null);
+            node.setCreatedAt(null);
+            node.setUpdatedAt(null);
+            node.setComponent(null);
+            result.add(node);
+        }
+        return result;
     }
 
     private List<MenuVO> filterNavigation(List<MenuVO> nodes, String inheritedSystem,

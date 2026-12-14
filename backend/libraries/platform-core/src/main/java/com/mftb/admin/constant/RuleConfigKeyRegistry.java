@@ -31,11 +31,25 @@ public final class RuleConfigKeyRegistry {
     public static final String MENU_SEQ = "rule-seq";
     /** AI 治理（工具策略/緊急熔斷/通道賬號白名單同一域） */
     public static final String MENU_AI_GOVERNANCE = "ai-operation-auth";
+    /** 時段配置（餐段時段的公共配置，規則中心獨立版塊） */
+    public static final String MENU_MEAL_SLOT = "rule-meal-slot";
 
     /** 精確 key → 歸屬菜單 */
     private static final Set<String> AD_SALES_KEYS = Set.of(
-            "ad_click_cart_lock_seconds",
-            "payment_traffic_gift_day_value"
+            "ad_click_cart_lock_seconds"
+    );
+
+    /**
+     * 時段配置版塊持久化 key（5 個餐段時段的時間窗）。
+     * <p>必須與前端 DEFAULT_RULE_GROUPS 的 meal_slot 版塊 key 逐字對齊：未登記的 key
+     * resolveOwnerMenu 回 null，規則中心的讀寫會落到兜底鑒權上，普通運營讀不到也改不了。
+     */
+    private static final Set<String> MEAL_SLOT_KEYS = Set.of(
+            "meal_slot_breakfast_range",
+            "meal_slot_lunch_range",
+            "meal_slot_afternoon_range",
+            "meal_slot_dinner_range",
+            "meal_slot_supper_range"
     );
 
     private static final Set<String> GIFT_KEYS = Set.of(
@@ -98,6 +112,9 @@ public final class RuleConfigKeyRegistry {
         }
         if (AD_SALES_KEYS.contains(key) || GIFT_KEYS.contains(key)) {
             return AD_SALES_KEYS.contains(key) ? MENU_AD_SALES : MENU_GIFT;
+        }
+        if (MEAL_SLOT_KEYS.contains(key)) {
+            return MENU_MEAL_SLOT;
         }
         if (AD_SALES_PREFIX.matcher(key).matches()) {
             return MENU_AD_SALES;

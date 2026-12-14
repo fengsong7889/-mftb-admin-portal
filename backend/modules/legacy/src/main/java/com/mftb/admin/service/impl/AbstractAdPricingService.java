@@ -88,15 +88,23 @@ public abstract class AbstractAdPricingService<
         // default no-op
     }
 
-    /**
-     * 同一「算法 + 频道」下的其他启用中定价（不含自身）。
-     * <p>
-     * 2026-12-13 定版：一个算法在同一频道允许配多条定价（便于预备与切换、保留历史价格），
-     * 但**同时只能启用一条**——购买链路按 (algoId, channel) 取价，两条启用会让取价结果不确定。
-     * 默认空实现：没有频道维度的类型（如時段推薦，algoId 可空）不参与单活跃约束。
+    /*
+     * 2026-12-14 定版：原 findActiveSiblings 钩子与「同一算法同一频道只能启用一条」的互斥逻辑已移除。
+     * 运营需要给同一算法配多条可售定价（各自带广告名称，如「南山区推广」「五一特惠活动」），
+     * 购买页按 pricingId 选方案、订单按 pricingId 快照，取价不再依赖「同组只有一条启用」。
      */
-    protected List<Entity> findActiveSiblings(Entity entity) {
-        return List.of();
+
+    /**
+     * 广告名称入库前归一：去首尾空白，全空白视为未填（null）。
+     * <p>长度上限由请求 DTO 的 {@code @Size(max = 128)} 约束，这里只处理空白，
+     * 避免运营填了一串空格被当成有效名称、列表与购买页显示成空行。
+     */
+    protected static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     /* ==================== 模板方法 ==================== */
@@ -123,16 +131,8 @@ public abstract class AbstractAdPricingService<
         }
         Entity entity = require(id);
         preStatusUpdate(entity, status);
-        String operator = operatorResolver.currentOperatorName();
-        if (status == 1) {
-            // 原子切换：同一事务内先停用同键其他启用中的记录，避免两条启用导致取价歧义；
-            // 与下方 setStatus 同事务，不会留下「零条启用」的中间态
-            for (Entity sibling : findActiveSiblings(entity)) {
-                setStatus(sibling, 2);
-                setUpdatedBy(sibling, operator);
-                pricingMapper.updateById(sibling);
-            }
-        }
+        // 2026-12-14：不再「启用一条就停用同组其他」——同算法同频道允许多条定价并存可售，
+        // 取价靠 pricingId 唯一定位，不靠「同组只有一条启用」
         setStatus(entity, status);
         setUpdatedBy(entity, operatorResolver.currentOperatorName());
         pricingMapper.updateById(entity);
@@ -148,15 +148,7 @@ public abstract class AbstractAdPricingService<
         if (getStatus(entity) == null) {
             setStatus(entity, 1);
         }
-        // 同键已有启用中的定价时，新增的必须以停用入库（不得直接抢占启用位）
-        Integer requested = getStatus(entity);
-        if (requested == null) {
-            requested = 1;
-        }
-        if (requested == 1 && !findActiveSiblings(entity).isEmpty()) {
-            requested = 2;
-        }
-        setStatus(entity, requested);
+        // 2026-12-14：不再「同键已有启用中定价时强制以停用入库」——多条定价允许同时启用
         setUpdatedBy(entity, operatorResolver.currentOperatorName());
         setDeleted(entity, 0);
         pricingMapper.insert(entity);

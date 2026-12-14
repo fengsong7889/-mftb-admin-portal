@@ -75,9 +75,9 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
     /* ==================== 库存查询 ==================== */
 
     @Override
-    public AdReviveInventoryVO inventory(Long algoId, String storeCode, String groupCode, Integer channel) {
+    public AdReviveInventoryVO inventory(Long algoId, String storeCode, String groupCode, Integer channel, Long pricingId) {
         requirePurchasableAlgorithm(algoId);
-        AdPricingReviveVO pricing = requireActivePricing(algoId, channel);
+        AdPricingReviveVO pricing = resolvePricing(algoId, channel, pricingId);
         if (pricing.getRegionPrices().isEmpty()) {
             throw new BusinessException("該算法未配置商圈計價");
         }
@@ -122,7 +122,7 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
     @Transactional(rollbackFor = Exception.class)
     public AdOrderVO placeOrder(AdReviveOrderRequest request) {
         AdAlgorithm algorithm = requirePurchasableAlgorithm(request.getAlgoId());
-        AdPricingReviveVO pricing = requireActivePricing(request.getAlgoId(), request.getChannel());
+        AdPricingReviveVO pricing = resolvePricing(request.getAlgoId(), request.getChannel(), request.getPricingId());
         if (pricing.getRegionPrices().isEmpty()) {
             throw new BusinessException("該算法未配置商圈計價");
         }
@@ -284,7 +284,7 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
     @Transactional(rollbackFor = Exception.class)
     public void lockCells(AdReviveOrderRequest request) {
         requirePurchasableAlgorithm(request.getAlgoId());
-        AdPricingReviveVO pricing = requireActivePricing(request.getAlgoId(), request.getChannel());
+        AdPricingReviveVO pricing = resolvePricing(request.getAlgoId(), request.getChannel(), request.getPricingId());
         if (pricing.getRegionPrices().isEmpty()) {
             throw new BusinessException("該算法未配置商圈計價");
         }
@@ -389,6 +389,38 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
             throw new BusinessException(channel == null
                     ? "該算法未配置銷售定價"
                     : "該算法在所选業務頻道未配置銷售定價");
+        }
+        return pricing;
+    }
+
+    /** 按定价ID取定价；未启用或不存在一律拦（购买页按广告名称选方案时走这里） */
+    private AdPricingReviveVO requirePricingById(Long pricingId) {
+        AdPricingReviveVO pricing = pricingService.detail(pricingId);
+        if (pricing == null) {
+            throw new BusinessException("該定價配置不存在");
+        }
+        if (pricing.getStatus() == null || pricing.getStatus() != 1) {
+            throw new BusinessException("該定價配置未啟用");
+        }
+        return pricing;
+    }
+
+    /**
+     * 解析本次购买使用的定价。
+     * <p>传了 pricingId 就以它为准：同算法同频道允许多条定价同时启用（各自带广告名称），
+     * 再按 algoId+channel 取价会取到不确定的一条。未传则回落旧口径，兼容尚未改造的调用方。
+     * <p>pricingId 必须属于本次购买的算法、且频道与请求频道一致——前端收窄不是安全边界。
+     */
+    private AdPricingReviveVO resolvePricing(Long algoId, Integer channel, Long pricingId) {
+        if (pricingId == null) {
+            return requireActivePricing(algoId, channel);
+        }
+        AdPricingReviveVO pricing = requirePricingById(pricingId);
+        if (algoId != null && !algoId.equals(pricing.getAlgoId())) {
+            throw new BusinessException("該定價不屬於所選算法");
+        }
+        if (channel != null && !channel.equals(pricing.getChannel())) {
+            throw new BusinessException("該定價不屬於所選業務頻道");
         }
         return pricing;
     }

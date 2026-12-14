@@ -504,22 +504,22 @@ public class SystemPortalSchemaInitializer implements CommandLineRunner {
      */
     private void backfillTopLevelMenuSystem() {
         updateMenuSystem(SystemCode.PORTAL.code(),    List.of("home"));
-        updateMenuSystem(SystemCode.MERCHANT.code(),  List.of("merchant-group-root", "store-list"));
-        // 商家中台批次2/3：外賣到家与團購到店均已扁平化（2026-12-13），不再有 *-root 一级目录；
-        // 顶级菜单就是页面本身，system_code 逐个显式登记，不依赖父级继承。
-        // 超市百貨（批次4）待菜单与页面就绪后登记。
-        updateMenuSystem(SystemCode.DELIVERY.code(), List.of("delivery-store-list", "delivery-store-category",
+        updateMenuSystem(SystemCode.MERCHANT.code(),  List.of("merchant-group-root", "store-list", "merchant-staff-root"));
+        // 外賣到家 / 團購到店 / 超市百貨（2026-12-14 恢复层级）：顶级是三个目录，叶子归属同样逐个显式登记，
+        // 不依赖父级继承（propagateSystemToDescendants 受旧版本门控不重跑）。
+        updateMenuSystem(SystemCode.DELIVERY.code(), List.of("delivery-store-mgmt", "delivery-product-mgmt",
+                "delivery-order-center", "delivery-store-list", "delivery-store-category",
                 "delivery-product-list", "delivery-product-category", "delivery-product-tag", "delivery-product-param",
                 "delivery-order-list", "delivery-refund-order", "delivery-refund-reason"));
-        updateMenuSystem(SystemCode.GROUPBUY.code(), List.of("groupbuy-store-list", "groupbuy-store-category",
+        updateMenuSystem(SystemCode.GROUPBUY.code(), List.of("groupbuy-store-mgmt", "groupbuy-product-mgmt",
+                "groupbuy-order-center", "groupbuy-store-list", "groupbuy-store-category",
                 "groupbuy-refund-reason", "groupbuy-store-district", "groupbuy-store-facility",
                 "groupbuy-product-list", "groupbuy-product-category", "groupbuy-points-template", "groupbuy-product-tag",
-                // 订单中心（批次3 第三段）：扁平口径下每个顶级叶子都要显式登记，不能依赖父级继承
                 "groupbuy-order-list", "groupbuy-verification", "groupbuy-appointment",
                 "groupbuy-review", "groupbuy-review-keyword"));
-        // 超市百貨（批次4）：同到家域但频道不同，6 个菜单均为顶级页面，逐个叶键显式登记归属
-        updateMenuSystem(SystemCode.SUPERMARKET.code(), List.of("supermarket-store-list",
-                "supermarket-store-category", "supermarket-product-category", "supermarket-product-list",
+        updateMenuSystem(SystemCode.SUPERMARKET.code(), List.of("supermarket-store-mgmt", "supermarket-product-mgmt",
+                "supermarket-order-center", "supermarket-store-list", "supermarket-store-category",
+                "supermarket-product-category", "supermarket-product-list",
                 "supermarket-order-list", "supermarket-refund-order"));
         updateMenuSystem(SystemCode.SELLER.code(),    List.of("promotion-sales-config", "promotion-report-group"));
         updateMenuSystem(SystemCode.ADS.code(),       List.of("merchant_promotion", "group-purchase"));

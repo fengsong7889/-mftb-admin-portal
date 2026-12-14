@@ -223,6 +223,8 @@ export function toDetailOrder(
     orderNo: vo.orderNo,
     algorithmId: vo.algoCode || String(vo.algoId),
     promotionName: vo.algoName,
+    pricingNo: vo.pricingNo,
+    adName: vo.adName,
     app: (brandToAppType(vo.brand) ?? AppType.SHANFENG) as AppType,
     channel: mapAdChannel(vo.channel),
     region: regions.length === 1 ? regions[0] : regions,
@@ -250,13 +252,21 @@ export function toDetailOrder(
     cancelFeeRules: pricing?.cancelFeeRules ?? [],
     refundAmount: vo.refundAmount ? vo.refundAmount : undefined,
     refundEnabled: vo.refundEnabled !== undefined ? vo.refundEnabled === 1 : (pricing?.refundEnabled ?? true),
-    promoStartDate: firstBizDate,
+    promoStartDate: vo.algoType === 15
+      ? (vo.items.find(i => i.trafficStartDate)?.trafficStartDate ?? undefined)
+      : firstBizDate,
     purchaseDays: vo.purchaseDays,
     skinName: vo.skinNames?.[0] || vo.items.find(i => i.skinName)?.skinName || undefined,
     labelDates: vo.labelDates?.map(ld => ({ label: ld.label, scenario: ld.scenario, dates: ld.dates })),
     giftDays: vo.giftDays ?? 0,
     giftAmount: vo.giftAmount ?? 0,
     promoData: apiPromoData,
+    // 投流廣告：購買內容以服務端下發為準（購買方式/流量包名稱/曝光次數），不再由前端反推
+    trafficMode: (vo.trafficMode as 'tier' | 'custom' | undefined) ?? undefined,
+    trafficPackageName: vo.trafficPackageName
+      ?? vo.items.find(i => i.packageName)?.packageName ?? undefined,
+    trafficImpressions: vo.trafficImpressions
+      ?? vo.items.find(i => i.impressions != null)?.impressions ?? undefined,
     source: 'api',
   }
 }

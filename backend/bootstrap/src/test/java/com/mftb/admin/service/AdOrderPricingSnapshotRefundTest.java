@@ -112,7 +112,7 @@ class AdOrderPricingSnapshotRefundTest {
         order.setRefundEnabled(refundEnabled);
         AdOrderPricingSnapshot snapshot = new AdOrderPricingSnapshot(
                 AdOrderPricingSnapshot.SCHEMA_VERSION, AdOrderPricingSnapshot.PRICING_TYPE_STAR,
-                11L, "DJWD20261201000", 101L, 4, 1, 1, cancelFeeTiers, null, null, null);
+                11L, "DJWD20261201000", 101L, 4, 1, 1, cancelFeeTiers, null, null, null, null);
         snapshot.applyTo(order);
         // applyTo 固定写 source=1，回填/待核验场景按被测语义覆盖
         order.setSnapshotSource(snapshotSource);
@@ -210,7 +210,7 @@ class AdOrderPricingSnapshotRefundTest {
                 AdOrderPricingSnapshot.SOURCE_ORDER);
         order.setPricingSnapshot(new AdOrderPricingSnapshot(
                 AdOrderPricingSnapshot.SCHEMA_VERSION, AdOrderPricingSnapshot.PRICING_TYPE_STAR,
-                11L, "DJWD20261201000", 101L, 4, 1, 2, "[{\"remainDays\":3,\"ratio\":20}]", null, null, null)
+                11L, "DJWD20261201000", 101L, 4, 1, 2, "[{\"remainDays\":3,\"ratio\":20}]", null, null, null, null)
                 .encode());
         when(orderMapper.selectOne(any())).thenReturn(order);
 
@@ -243,7 +243,7 @@ class AdOrderPricingSnapshotRefundTest {
         order.setPricingSnapshot(new AdOrderPricingSnapshot(
                 AdOrderPricingSnapshot.SCHEMA_VERSION, AdOrderPricingSnapshot.PRICING_TYPE_STAR,
                 11L, "DJWD20261201000", 101L, 4, 2, 1, null,
-                "[{\"minSlots\":3,\"discount\":90}]", null, null).encode());
+                "[{\"minSlots\":3,\"discount\":90}]", null, null, null).encode());
         List<AdOrderItemStar> items = new ArrayList<>(List.of(
                 productItem("GD9001", "breakfast"), productItem("GD9001", "lunch"), productItem("GD9002", "dinner")));
         when(orderMapper.selectOne(any())).thenReturn(order);
@@ -292,7 +292,7 @@ class AdOrderPricingSnapshotRefundTest {
         // 投流没有取消扣费梯度（cancelFeeTiers 键存在但为 null），属于合法快照而不是缺失
         order.setPricingSnapshot(new AdOrderPricingSnapshot(
                 AdOrderPricingSnapshot.SCHEMA_VERSION, AdOrderPricingSnapshot.PRICING_TYPE_TRAFFIC,
-                1L, "DJTL20261201000", 106L, 2, null, 1, null, null, null, 5).encode());
+                1L, "DJTL20261201000", 106L, 2, null, 1, null, null, null, 5, null).encode());
         var item = new com.mftb.admin.entity.AdOrderItemTraffic();
         item.setOrderId(501L);
         item.setImpressions(1000);

@@ -213,7 +213,7 @@ class AdOrderPricingSnapshotBackfillTest {
         insertOrder(511L, 1, 101L, 4, 1, 1);
         String placed = new AdOrderPricingSnapshot(AdOrderPricingSnapshot.SCHEMA_VERSION,
                 AdOrderPricingSnapshot.PRICING_TYPE_STAR, 11L, "DJWD20261201000", 101L, 4, 1, 1,
-                "[{\"remainDays\":3,\"ratio\":100}]", null, null, null).encode();
+                "[{\"remainDays\":3,\"ratio\":100}]", null, null, null, null).encode();
         jdbc.update("UPDATE biz_ad_order SET pricing_snapshot = ?, snapshot_source = 1 WHERE id = 511", placed);
 
         backfill();

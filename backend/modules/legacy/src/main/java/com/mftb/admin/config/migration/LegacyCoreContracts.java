@@ -1161,6 +1161,9 @@ public class LegacyCoreContracts implements SchemaContractProvider {
                         new ContractSpec.ColumnSpec("pricing_no",
                                 "ALTER TABLE biz_ad_order ADD COLUMN pricing_no VARCHAR(32) DEFAULT NULL"
                                         + " COMMENT '成交定价编号快照（对账追溯用）'"),
+                        new ContractSpec.ColumnSpec("ad_name",
+                                "ALTER TABLE biz_ad_order ADD COLUMN ad_name VARCHAR(128) DEFAULT NULL"
+                                        + " COMMENT '成交定价的广告名称快照（改名不改历史；存量订单为空）'"),
                         new ContractSpec.ColumnSpec("algorithm_ref_id",
                                 "ALTER TABLE biz_ad_order ADD COLUMN algorithm_ref_id BIGINT DEFAULT NULL"
                                         + " COMMENT '成交算法主键（独立定价/无算法的广告为空，与 algo_id 多义语义分离）'"),

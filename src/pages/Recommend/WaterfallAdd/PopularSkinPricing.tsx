@@ -121,7 +121,7 @@ export default function PopularSkinPricing() {
       .then(data => {
         const appValue = brandToAppType(data.brand)
         form.setFieldsValue({
-          popularName: data.algoName || '',
+          adName: data.adName || data.algoName || '',
           app: appValue ?? APP_OPTIONS[0]?.value,
           channel: data.channel ?? channelOptions[0]?.value,
         })
@@ -248,7 +248,7 @@ export default function PopularSkinPricing() {
       setLoading(true)
       // 构建 payload
       const payload: AdPricingHotRequest = {
-        algoName: values.popularName,
+        adName: values.adName,
         brand: appTypeToBrand(values.app),
         channel: values.channel,
         presaleDays,
@@ -353,8 +353,8 @@ export default function PopularSkinPricing() {
             <Form.Item label={t('recommend.popularSkin.appLabel')} name="app" rules={[{ required: true, message: t('recommend.popularSkin.selectApp') }]}>
               <Select placeholder={t('recommend.popularSkin.pleaseSelect')} options={tAppOptions} disabled={isEditMode || isDetailMode} />
             </Form.Item>
-            <Form.Item label={t('recommend.popularSkin.popularNameLabel')} name="popularName" rules={[{ required: true, message: t('recommend.popularSkin.popularNamePlaceholder') }]}>
-              <Input placeholder={t('recommend.popularSkin.popularNamePlaceholder')} maxLength={30} showCount disabled={isEditMode || isDetailMode} />
+            <Form.Item label={t('recommend.adName')} name="adName" rules={[{ required: true, message: t('recommend.adNameRequired') }]}>
+              <Input placeholder={t('recommend.adNamePlaceholder')} maxLength={128} showCount disabled={isDetailMode} />
             </Form.Item>
             <Form.Item label={t('recommend.popularSkin.channelLabel')} name="channel" rules={[{ required: true, message: t('recommend.popularSkin.selectChannel') }]}>
               <Select placeholder={t('recommend.popularSkin.pleaseSelect')} options={channelOptions} disabled={isEditMode || isDetailMode} />

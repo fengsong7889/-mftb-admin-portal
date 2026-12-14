@@ -26,9 +26,11 @@ import {
   type CartItem,
   type DayTier,
 } from '../dayPickerConstants'
+import { isPricingBlockedForStore } from '../pricingBlockFilter'
 import {
   fetchAdAlgorithms,
   fetchAdReviveInventory,
+  fetchAdRevivePricingList,
   fetchAdPricingChannels,
   placeAdReviveOrder,
   lockAdReviveCells,
@@ -107,6 +109,8 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
 
   // ===== 真实接口数据 =====
   const [algorithmOptions, setAlgorithmOptions] = useState<Array<{ label: string; value: string }>>([])
+  /** 方案ID（定價ID）→ 算法ID：下拉值是定價ID，庫存/加鎖仍按算法維度 */
+  const [pricingAlgoMap, setPricingAlgoMap] = useState<Record<string, number>>({})
   const [_algorithmBrandOverrides, setAlgorithmBrandOverrides] = useState<Record<string, string>>({})
   const [storeOptions, setStoreOptions] = useState<Array<{ label: string; value: string }>>([])
   const [storeMap, setStoreMap] = useState<Record<string, StoreItem>>({})
@@ -242,21 +246,29 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
       return
     }
     const backendBrand = UI_TO_BACKEND_BRAND[searchBrand]
-    // 不带 status：算法停用/已删除不影响已启用定价的售卖（2026-12-03 定版），
-    // 销售候选只按 hasPricing + pricingChannel（定价自己的启用状态）裁决。
-    fetchAdAlgorithms({ page: 1, size: 200, algoType: AlgorithmType.HOT_REVIVE_AD, brand: backendBrand, hasPricing: true, storeCode: searchStoreName || undefined, pricingChannel: searchChannel ?? undefined })
+    // 購買頁改按廣告名稱選方案：候選來自定價表（同一算法同頻道可并存多條啟用定價）
+    // 定價列表接口暫不支持 channel 參數，頻道在本地過濾（量級極小）
+    fetchAdRevivePricingList({ page: 1, size: 200, brand: backendBrand, status: 1 })
       .then(res => {
         if (!res) return
-        const records = res.records.filter(a => a.updatedBy !== '系統')
+        const records = (res.records ?? []).filter(p => searchChannel == null || p.channel === searchChannel)
         const brandOverrides: Record<string, string> = {}
-        const options = records.map(a => {
-          const value = String(a.id)
-          const uiBrand = BACKEND_TO_UI_BRAND[a.brand || '']
-          if (uiBrand) brandOverrides[value] = uiBrand
-          const label = showAlgoCode && a.algoCode ? `${a.algoName}(${a.algoCode})` : a.algoName
-          return { label, value }
-        })
+        const algoMap: Record<string, number> = {}
+        // 屏蔽商家跟隨定價走：A 定價屏蔽了該門店就選不到 A，B 定價沒屏蔽就選得到 B
+        const currentStore = searchStoreName ? storeMap[searchStoreName] : undefined
+        const options = records
+          .filter(p => !isPricingBlockedForStore(p, currentStore))
+          .map(p => {
+            const value = String(p.id)
+            algoMap[value] = p.algoId
+            const uiBrand = BACKEND_TO_UI_BRAND[p.brand || '']
+            if (uiBrand) brandOverrides[value] = uiBrand
+            // 廣告名稱後追加定價編號；存量行無廣告名稱時回落算法名稱
+            const name = p.adName || p.algoName || '-'
+            return { label: p.pricingNo ? `${name}(${p.pricingNo})` : name, value }
+          })
         setAlgorithmOptions(options)
+        setPricingAlgoMap(algoMap)
         setAlgorithmBrandOverrides(brandOverrides)
         if (searchAlgorithm && !options.some(o => o.value === searchAlgorithm)) {
           setSearchAlgorithm(null)
@@ -390,8 +402,8 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
       message.warning(t('storeNoRegion'))
       return
     }
-    const algoId = Number(searchAlgorithm)
-    fetchAdReviveInventory(algoId, store?.storeCode, store?.groupCode, searchChannel ?? undefined)
+    const algoId = pricingAlgoMap[searchAlgorithm] ?? 0
+    fetchAdReviveInventory(algoId, store?.storeCode, store?.groupCode, searchChannel ?? undefined, Number(searchAlgorithm))
       .then(inv => {
         setInventoryData(inv)
         setHasSearched(true)
@@ -441,7 +453,7 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
     if (!searchAlgorithm || !searchStoreName) { message.warning(t('completeQueryFirst')); return }
     if (storeRegion == null) { message.warning(t('storeNoRegionCannotAdd')); return }
     const store = storeMap[searchStoreName]
-    const algoId = Number(searchAlgorithm)
+    const algoId = pricingAlgoMap[searchAlgorithm] ?? 0
     const cells = selectedDates.map(d => ({ bizDate: d, region: storeRegion }))
 
     setLocking(true)
@@ -455,7 +467,7 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
       })
     } catch (err) {
       message.error(err instanceof Error ? err.message : t('lockFailed'))
-      fetchAdReviveInventory(algoId, store?.storeCode, store?.groupCode, searchChannel ?? undefined).then(setInventoryData).catch(() => {})
+      fetchAdReviveInventory(algoId, store?.storeCode, store?.groupCode, searchChannel ?? undefined, Number(searchAlgorithm)).then(setInventoryData).catch(() => {})
       setLocking(false)
       return
     }
@@ -514,12 +526,13 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
     if (!searchAlgorithm || !searchStoreName) return
     if (storeRegion == null) { message.warning(t('storeNoRegionCannotOrder')); return }
     const store = storeMap[searchStoreName]
-    const algoId = Number(searchAlgorithm)
+    const algoId = pricingAlgoMap[searchAlgorithm] ?? 0
     const cells = cartItems.flatMap(item => item.dates.map(d => ({ bizDate: d, region: storeRegion })))
     setPaying(true)
     try {
       await placeAdReviveOrder({
         algoId,
+        pricingId: Number(searchAlgorithm),
         groupCode: store?.groupCode || '',
         storeCode: store?.storeCode,
         bdEmpId: searchBD || undefined,
@@ -532,7 +545,7 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
       setIsPaymentModalVisible(false)
       setCartItems([])
       setIsSuccessModalVisible(true)
-      fetchAdReviveInventory(algoId, store?.storeCode, store?.groupCode, searchChannel ?? undefined).then(setInventoryData).catch(() => {})
+      fetchAdReviveInventory(algoId, store?.storeCode, store?.groupCode, searchChannel ?? undefined, Number(searchAlgorithm)).then(setInventoryData).catch(() => {})
       if (store) {
         fetchFinAccountBalance(store.groupCode, UI_TO_BACKEND_BRAND[searchBrand || ''] || searchBrand)
           .then(bal => setMerchantBalance(bal ? Number(bal.virtualBalance) : null))
@@ -540,7 +553,7 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
       }
     } catch (err) {
       message.error(err instanceof Error ? err.message : t('orderFailed'))
-      fetchAdReviveInventory(algoId, store?.storeCode, store?.groupCode, searchChannel ?? undefined).then(setInventoryData).catch(() => {})
+      fetchAdReviveInventory(algoId, store?.storeCode, store?.groupCode, searchChannel ?? undefined, Number(searchAlgorithm)).then(setInventoryData).catch(() => {})
     } finally {
       setPaying(false)
     }
@@ -568,7 +581,7 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
     if (item && searchAlgorithm && searchStoreName && storeRegion != null) {
       const store = storeMap[searchStoreName]
       unlockAdReviveCells({
-        algoId: Number(searchAlgorithm),
+        algoId: pricingAlgoMap[searchAlgorithm] ?? 0,
         groupCode: store?.groupCode || '',
         storeCode: store?.storeCode,
         channel: searchChannel ?? undefined,
@@ -577,7 +590,7 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
       const remaining = item.dates.filter(d => d !== date)
       if (remaining.length > 0) {
         lockAdReviveCells({
-          algoId: Number(searchAlgorithm),
+          algoId: pricingAlgoMap[searchAlgorithm] ?? 0,
           groupCode: store?.groupCode || '',
           storeCode: store?.storeCode,
           channel: searchChannel ?? undefined,

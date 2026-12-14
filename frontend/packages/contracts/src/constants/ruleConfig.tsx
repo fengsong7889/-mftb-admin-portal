@@ -160,18 +160,6 @@ const AD_SALES_RULES: RuleItem[] = [
   ...paymentModeRules('golden_signboard'),
   ...paymentModeRules('traffic_ad'),
   {
-    key: 'payment_traffic_gift_day_value',
-    label: '投流廣告贈送曝光次數抵扣單價',
-    description: '投流廣告按曝光計價：1 個贈送名額 = 1 次曝光，此單價僅作後端兜底折算，實際抵扣以訂單曝光折算單價為準',
-    type: 'number',
-    value: 0.05,
-    defaultValue: 0.05,
-    unit: 'MOP/次',
-    min: 0,
-    max: 100,
-    subGroup: 'traffic_ad',
-  },
-  {
     key: 'ad_click_cart_lock_seconds',
     label: '廣告點擊加購鎖定時長',
     description: '廣告銷售所有廣告點擊加購後鎖定的秒數，鎖定期間內不可重複加購',

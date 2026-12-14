@@ -12,6 +12,7 @@ import com.mftb.admin.entity.AdOrder;
 import com.mftb.admin.entity.AdOrderItemTraffic;
 import com.mftb.admin.entity.AdPricingTraffic;
 import com.mftb.admin.entity.AdPricingTrafficTier;
+import com.mftb.admin.entity.BizStore;
 import com.mftb.admin.mapper.AdOrderItemTrafficMapper;
 import com.mftb.admin.mapper.AdOrderMapper;
 import com.mftb.admin.mapper.AdPricingTrafficLadderMapper;
@@ -79,7 +80,7 @@ class AdOrderPricingSnapshotWriteTest {
 
     private final AdSalesTrafficServiceImpl trafficService = new AdSalesTrafficServiceImpl(
             orderMapper, itemMapper, pricingMapper, tierMapper, mock(AdPricingTrafficLadderMapper.class),
-            orderSupport, mock(SysConfigService.class), mock(BizSeqService.class),
+            orderSupport, mock(BizSeqService.class),
             mock(OperatorResolver.class), mock(GiftService.class));
 
     @Test
@@ -115,6 +116,8 @@ class AdOrderPricingSnapshotWriteTest {
             return 1;
         });
         when(itemMapper.insert(any(AdOrderItemTraffic.class))).thenReturn(1);
+        // 下单要求必须选门店，且定价频道必须属于门店实际开通的业务频道（跨业务场景售卖由服务端拦）
+        when(orderSupport.findStore("S001")).thenReturn(storeWithChannels("2"));
 
         trafficService.placeOrder(trafficRequest());
 
@@ -142,7 +145,17 @@ class AdOrderPricingSnapshotWriteTest {
         request.setMode("tier");
         request.setTierId(5L);
         request.setGroupCode("GRP0001");
+        request.setStoreCode("S001");
         return request;
+    }
+
+    /** 门店业务频道（逗号分隔码值：1=美食外卖 2=超市百货 3=团购到店） */
+    private static BizStore storeWithChannels(String bizChannel) {
+        BizStore store = new BizStore();
+        store.setStoreCode("S001");
+        store.setStoreName("測試門店");
+        store.setBizChannel(bizChannel);
+        return store;
     }
 
     private static AdPricingTraffic trafficPricing() {

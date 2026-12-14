@@ -8,7 +8,7 @@
 /**
  * 门店基础信息管理（商家中台系统 · 批次1）
  * 全量门店主数据视图（不分业务线），对应目标系统「商戶集團管理 → 门店基础信息管理」。
- * 与 store-delivery / store-groupbuy 业务视图同源（biz_store），仅列视角不同。
+ * 与按业务类型筛选的门店视图同源（biz_store）：那两个视图菜单已下线，改由本页的「業務類型」筛选承担。
  */
 import { useState, useCallback, useEffect } from 'react'
 import { Button, Space, Form, Select, Table, message, Tag } from 'antd'

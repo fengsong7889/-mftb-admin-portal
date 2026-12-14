@@ -20,9 +20,16 @@ class RuleConfigKeyRegistryTest {
     @DisplayName("廣告銷售規則 key 歸屬 rule-ad-sales")
     void adSalesKeys() {
         assertEquals(RuleConfigKeyRegistry.MENU_AD_SALES, RuleConfigKeyRegistry.resolveOwnerMenu("ad_click_cart_lock_seconds"));
-        assertEquals(RuleConfigKeyRegistry.MENU_AD_SALES, RuleConfigKeyRegistry.resolveOwnerMenu("payment_traffic_gift_day_value"));
         assertEquals(RuleConfigKeyRegistry.MENU_AD_SALES, RuleConfigKeyRegistry.resolveOwnerMenu("payment_mode_revival"));
         assertEquals(RuleConfigKeyRegistry.MENU_AD_SALES, RuleConfigKeyRegistry.resolveOwnerMenu("payment_mode_traffic_ad"));
+    }
+
+    @Test
+    @DisplayName("時段配置 key 歸屬 rule-meal-slot（未登記會讓規則中心讀寫落到兜底鑒權上）")
+    void mealSlotKeys() {
+        assertEquals(RuleConfigKeyRegistry.MENU_MEAL_SLOT, RuleConfigKeyRegistry.resolveOwnerMenu("meal_slot_breakfast_range"));
+        assertEquals(RuleConfigKeyRegistry.MENU_MEAL_SLOT, RuleConfigKeyRegistry.resolveOwnerMenu("meal_slot_supper_range"));
+        assertNull(RuleConfigKeyRegistry.resolveOwnerMenu("meal_slot_unknown_range"));
     }
 
     @Test

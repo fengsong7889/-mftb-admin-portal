@@ -109,6 +109,14 @@ public class StoreServiceImpl implements StoreService {
         Map<Long, BizMerchantGroup> groupMap = getGroupMap();
 
         LambdaQueryWrapper<BizStore> wrapper = new LambdaQueryWrapper<>();
+        // 商家数据范围（S4）：限定在账号关联门店内。空集合表示「无任何门店」，直接空页，
+        // 绝不能因为 in() 为空而退化成「不过滤」
+        if (query.getStoreIds() != null) {
+            if (query.getStoreIds().isEmpty()) {
+                return new PageResult<>(List.of(), 0L);
+            }
+            wrapper.in(BizStore::getId, query.getStoreIds());
+        }
         if (query.getGroupId() != null) {
             wrapper.eq(BizStore::getGroupId, query.getGroupId());
         }
@@ -695,7 +703,16 @@ public class StoreServiceImpl implements StoreService {
 
     @Override
     public List<OptionVO> listBdOptionsByGroupCode(String groupCode) {
+        return listBdOptionsByGroupCode(groupCode, null);
+    }
+
+    /** 商家数据范围（S4）：storeIds 非 null 时只看这些门店的 BD 绑定；空集合返回空 */
+    @Override
+    public List<OptionVO> listBdOptionsByGroupCode(String groupCode, List<Long> storeIds) {
         if (!StringUtils.hasText(groupCode)) {
+            return List.of();
+        }
+        if (storeIds != null && storeIds.isEmpty()) {
             return List.of();
         }
         BizMerchantGroup group = groupMapper.selectOne(new LambdaQueryWrapper<BizMerchantGroup>()
@@ -705,6 +722,7 @@ public class StoreServiceImpl implements StoreService {
         }
         List<BizStore> stores = storeMapper.selectList(new LambdaQueryWrapper<BizStore>()
                 .eq(BizStore::getGroupId, group.getId())
+                .in(storeIds != null, BizStore::getId, storeIds)
                 .orderByAsc(BizStore::getId));
         if (stores.isEmpty()) {
             return List.of();

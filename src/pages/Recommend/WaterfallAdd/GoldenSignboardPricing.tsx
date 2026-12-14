@@ -9,7 +9,7 @@
  * 標籤定價展示所有標籤類型，算法庫未配置的標籤置灰禁用並提示用戶先去算法庫配置。
  */
 import { useMemo, useState, useEffect } from 'react'
-import { Button, Form, InputNumber, Select, Space, Switch, Table, Tag, Upload, message } from 'antd'
+import { Button, Form, Input, InputNumber, Select, Space, Switch, Table, Tag, Upload, message } from 'antd'
 import type { UploadFile } from 'antd'
 import {
   ArrowLeftOutlined,
@@ -212,7 +212,7 @@ export default function GoldenSignboardPricing() {
           setSelectedAlgorithmInfo({ id: data.algoId, name: data.algoName || '' })
           const app = brandToAppType(data.brand)
           setSelectedApp(app)
-          form.setFieldsValue({ algorithmId: data.algoId, app, channel: data.channel })
+          form.setFieldsValue({ algorithmId: data.algoId, adName: data.adName, app, channel: data.channel })
         }
         if (data.presaleDays) setPresaleDays(data.presaleDays)
         if (data.refundEnabled === 1) setRefundEnabled(true)
@@ -514,6 +514,7 @@ export default function GoldenSignboardPricing() {
       const payload = {
         algoId: selectedAlgorithmInfo.id,
         algoName: selectedAlgorithmInfo.name,
+        adName: form.getFieldValue('adName'),
         brand: appTypeToBrand(form.getFieldValue('app') as AppType),
         channel: form.getFieldValue('channel'),
         presaleDays,
@@ -781,6 +782,14 @@ export default function GoldenSignboardPricing() {
                   }))}
                 onChange={handleAlgorithmChange}
               />
+            </Form.Item>
+            {/* 廣告名稱：同一算法可配多條定價，購買頁按這個選方案，運營自擬 */}
+            <Form.Item
+              label={t('recommend.adName')}
+              name="adName"
+              rules={[{ required: true, message: t('recommend.adNameRequired') }]}
+            >
+              <Input placeholder={t('recommend.adNamePlaceholder')} maxLength={128} showCount disabled={isDetailMode} />
             </Form.Item>
             <Form.Item label={t('recommend.popularSkin.channelLabel')} name="channel" rules={[{ required: true, message: t('recommend.popularSkin.selectChannel') }]}>
               <Select placeholder={t('recommend.popularSkin.pleaseSelect')} options={channelOptions} disabled={isEditMode || isDetailMode} />

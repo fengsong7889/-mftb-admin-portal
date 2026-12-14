@@ -26,6 +26,7 @@ import type { InventoryItem } from './types'
 
 const api = vi.hoisted(() => ({
   algorithms: vi.fn(),
+  pricingList: vi.fn(),
   inventory: vi.fn(),
   pricingActive: vi.fn(),
   pricingChannels: vi.fn(),
@@ -49,6 +50,7 @@ vi.mock('antd', async importOriginal => ({
 vi.mock('@/api/adPromotion', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/adPromotion')>(),
   fetchAdAlgorithms: api.algorithms,
+  fetchAdPricingList: api.pricingList,
   fetchAdInventory: api.inventory,
   fetchAdPricingActive: api.pricingActive,
   fetchAdPricingChannels: api.pricingChannels,
@@ -121,6 +123,14 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(FIXED_NOW)
   api.algorithms.mockResolvedValue({ records: [{ id: 101, algoName: '團購星星商品', algoCode: 'WD0001', brand: 'flashBee' }], total: 1 })
+  // 購買頁改按廣告名稱選方案：候選來自定價表（下拉值=定價ID）
+  api.pricingList.mockResolvedValue({
+    records: [{
+      id: 11, algoId: 101, algoName: '團購星星商品', adName: '團購星星商品',
+      pricingNo: 'DJWD20261201000', brand: 'flashBee', channel: 4, targetType: 2, blockMerchant: 2,
+    }],
+    total: 1,
+  })
   api.pricingActive.mockResolvedValue({ refundEnabled: 1, discountTiers: '[{"minSlots":3,"discount":95}]' })
   api.pricingChannels.mockResolvedValue([4])
   api.inventory.mockResolvedValue(inventoryVO())
@@ -164,10 +174,10 @@ describe('DateTimeGrid 商品推广购买模式', () => {
     expect(screen.getByText('selectGroupProductFirst')).toBeInTheDocument()
 
     await pickOption(comboboxes()[0], 'flashBee')
-    await waitFor(() => expect(api.algorithms).toHaveBeenCalled())
-    // 算法候选按商品对象 + 团购业务范围 + 团购频道切片
-    expect(api.algorithms).toHaveBeenLastCalledWith(expect.objectContaining({
-      targetType: StarTarget.PRODUCT, businessType: AdBusinessType.GROUP_BUY, pricingChannel: 4,
+    await waitFor(() => expect(api.pricingList).toHaveBeenCalled())
+    // 方案候选按商品对象切片
+    expect(api.pricingList).toHaveBeenLastCalledWith(expect.objectContaining({
+      targetType: StarTarget.PRODUCT, channel: 4,
     }))
     // 锁定频道不再查询频道候选，商品模式不拉门店；BD 候选只在选定集团后按集团拉取
     expect(api.pricingChannels).not.toHaveBeenCalled()
@@ -185,10 +195,10 @@ describe('DateTimeGrid 商品推广购买模式', () => {
     // 归属BD候选按选定集团下所有门店的绑定关系拉取（真实数据，非手输）
     await waitFor(() => expect(api.bdOptions).toHaveBeenCalledWith('GRP0001'))
     await pickProductViaModal()
-    await pickOption(comboboxes()[1], '團購星星商品(WD0001)')
+    await pickOption(comboboxes()[1], '團購星星商品(DJWD20261201000)')
 
     fireEvent.click(screen.getByText('searchQuery'))
-    await waitFor(() => expect(api.inventory).toHaveBeenCalledWith(101, undefined, 'GRP0001', 4))
+    await waitFor(() => expect(api.inventory).toHaveBeenCalledWith(101, undefined, 'GRP0001', 4, 11))
     // 格子区激活：5 个餐段列头（而非全天单格）
     await waitFor(() => expect(screen.getByText('breakfast')).toBeInTheDocument())
     expect(screen.getByText('lunch')).toBeInTheDocument()
@@ -206,7 +216,7 @@ describe('DateTimeGrid 商品推广购买模式', () => {
     await waitFor(() => expect(api.catalogGroups).toHaveBeenCalled())
     await pickOption(screen.getByRole('combobox', { name: '集團名稱' }), '閃蜂餐飲集團（GRP0001）')
     await pickProductViaModal()
-    await pickOption(comboboxes()[1], '團購星星商品(WD0001)')
+    await pickOption(comboboxes()[1], '團購星星商品(DJWD20261201000)')
     fireEvent.click(screen.getByText('searchQuery'))
     await waitFor(() => expect(api.inventory).toHaveBeenCalled())
     await waitFor(() => expect(screen.getByText('breakfast')).toBeInTheDocument())

@@ -69,8 +69,8 @@ export default function DayPicker({ inventoryItem, storeMode }: DayPickerProps) 
               <Select placeholder={common.searchBrand ? t('channelLabel') : t('selectBrandFirst')} value={common.searchChannel} onChange={common.handleChannelChange} allowClear
                 options={common.channelSelectOptions} disabled={!common.searchBrand || common.channelSelectOptions.length === 0} />
             </Form.Item>
-            <Form.Item label={t('algoNameLabel')}>
-              <Select placeholder={common.searchBrand ? t('dpAlgoPlaceholder') : t('selectBrandFirst')} value={common.searchAlgorithm} onChange={common.handleAlgorithmChange} allowClear showSearch optionFilterProp="label"
+            <Form.Item label={t('adNameLabel')}>
+              <Select placeholder={common.searchBrand ? t('trafficAdNameSelectPlaceholder') : t('selectBrandFirst')} value={common.searchAlgorithm} onChange={common.handleAlgorithmChange} allowClear showSearch optionFilterProp="label"
                 options={common.algorithmOptions} disabled={!common.searchBrand || common.searchChannel == null} />
             </Form.Item>
             {!storeMode && (

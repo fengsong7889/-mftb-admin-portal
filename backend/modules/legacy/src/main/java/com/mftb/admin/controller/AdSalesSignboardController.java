@@ -27,18 +27,23 @@ public class AdSalesSignboardController {
 
     /** 查询可购买格子（标签 x 日期）+ 标签计价信息 */
     @GetMapping("/inventory")
-    @RequirePermission(menu = "ad-sales")
+    @RequirePermission(menu = "ad-sales", anyOf = "promotion-sales-config")
     public Result<AdSignboardInventoryVO> inventory(@RequestParam Long algoId,
                                                     @RequestParam(required = false) String storeCode,
                                                     @RequestParam(required = false) String groupCode,
-                                                    @RequestParam(required = false) Integer channel) {
-        return Result.success(salesService.inventory(algoId, storeCode, groupCode, channel));
+                                                    @RequestParam(required = false) Integer channel,
+                                                    @RequestParam(required = false) Long pricingId) {
+        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(storeCode);
+        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(groupCode);
+        return Result.success(salesService.inventory(algoId, storeCode, groupCode, channel, pricingId));
     }
 
     /** 提交订单并从推广金账户扣款 */
     @PostMapping("/order")
-    @RequirePermission(menu = "ad-sales", action = "create")
+    @RequirePermission(menu = "ad-sales", action = "create", anyOf = "promotion-sales-config")
     public Result<AdOrderVO> placeOrder(@Valid @RequestBody AdSignboardOrderRequest request) {
+        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(request.getStoreCode());
+        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(request.getGroupCode());
         return Result.success("下單成功", salesService.placeOrder(request));
     }
 }

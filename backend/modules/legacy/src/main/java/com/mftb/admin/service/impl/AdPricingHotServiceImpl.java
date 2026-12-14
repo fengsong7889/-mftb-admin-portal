@@ -117,21 +117,6 @@ public class AdPricingHotServiceImpl extends
                 .toList();
     }
 
-    /**
-     * 同一「算法 + 频道」下的其他启用中定价（2026-12-13 改为可多条、单活跃）。
-     */
-    @Override
-    protected List<AdPricingHot> findActiveSiblings(AdPricingHot entity) {
-        if (entity.getAlgoId() == null || entity.getChannel() == null) {
-            return List.of();
-        }
-        return pricingMapper.selectList(new LambdaQueryWrapper<AdPricingHot>()
-                .eq(AdPricingHot::getAlgoId, entity.getAlgoId())
-                .eq(AdPricingHot::getChannel, entity.getChannel())
-                .eq(AdPricingHot::getStatus, 1)
-                .ne(entity.getId() != null, AdPricingHot::getId, entity.getId()));
-    }
-
     @Override
     protected void preCreate(AdPricingHotRequest request) {
         validateRequest(request);
@@ -227,6 +212,8 @@ public class AdPricingHotServiceImpl extends
             entity.setAlgoId(request.getAlgoId());
         }
         entity.setAlgoName(StringUtils.hasText(request.getAlgoName()) ? request.getAlgoName() : entity.getAlgoName());
+        // 名称口径统一到「广告名称」：前端只传 adName，algoName 仅在历史兼容时保留原值
+        entity.setAdName(trimToNull(request.getAdName()));
         entity.setBrand(request.getBrand());
         entity.setChannel(request.getChannel());
         entity.setPresaleDays(request.getPresaleDays() == null || request.getPresaleDays() < 1

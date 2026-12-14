@@ -1,6 +1,7 @@
 package com.mftb.admin.dto;
 
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -19,6 +20,10 @@ public class AdPricingTrafficRequest {
 
     /** 算法名称快照 */
     private String algoName;
+
+    /** 广告名称（运营自拟，供购买页选择；纯展示，不参与金额与唯一性判定） */
+    @Size(max = 128, message = "廣告名稱不能超過 128 個字符")
+    private String adName;
 
     /** 所属品牌: flashBee / mFood */
     private String brand;

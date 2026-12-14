@@ -63,14 +63,15 @@ const SEEDS: Seed[] = [
   { id: 'GB_COM_02', dimension: ScoreDimension.COMMERCIAL, name: '連鎖商家', description: '連鎖商家計分口徑待確認後接入' },
   { id: 'GB_COM_03', dimension: ScoreDimension.COMMERCIAL, name: '店標-新店', description: '店標-新店計分口徑待確認後接入' },
   { id: 'GB_COM_04', sourceRuleId: 'COM_07', dimension: ScoreDimension.COMMERCIAL, name: '平台官方神券', description: '', panel: 'coupon' },
+  // 神券補貼原在店鋪維度，按需求歸入商業維度（與平台官方神券同屬神券類投入）
+  { id: 'GB_COM_05', dimension: ScoreDimension.COMMERCIAL, name: '神券補貼', description: '神券補貼計分口徑待確認後接入' },
 
   // ===== 店鋪維度 =====
   { id: 'GB_STB_01', dimension: ScoreDimension.STORE, name: '店鋪月銷', description: '店鋪月銷計分口徑待確認後接入' },
   { id: 'GB_STB_02', dimension: ScoreDimension.STORE, name: '店鋪年銷', description: '店鋪年銷計分口徑待確認後接入' },
   { id: 'GB_STB_03', sourceRuleId: 'STB_03', dimension: ScoreDimension.STORE, name: '店鋪綜合分', description: '', panel: 'starTier' },
-  { id: 'GB_STB_04', dimension: ScoreDimension.STORE, name: '神券補貼', description: '神券補貼計分口徑待確認後接入' },
-  { id: 'GB_STB_05', sourceRuleId: 'STB_02', dimension: ScoreDimension.STORE, name: '營業狀態', description: '', panel: 'businessState' },
-  { id: 'GB_STB_06', sourceRuleId: 'STB_09', dimension: ScoreDimension.STORE, name: '活動加分', description: '', panel: 'activity' },
+  { id: 'GB_STB_04', sourceRuleId: 'STB_02', dimension: ScoreDimension.STORE, name: '營業狀態', description: '', panel: 'businessState' },
+  { id: 'GB_STB_05', sourceRuleId: 'STB_09', dimension: ScoreDimension.STORE, name: '活動加分', description: '', panel: 'activity' },
 
   // ===== 平台維度 =====
   // 團購到店不分時段：滿分與衰減係數各只有一個，與外賣的五餐段滿分不同
@@ -149,8 +150,11 @@ export function mergeGroupBuyOrganicRules(value: Record<string, unknown> | undef
   })
   return GROUP_BUY_ORGANIC_RULES.map(seed => {
     const hit = savedById.get(seed.id)
+    // 草稿必須是同一個計分項：編碼重新編排後，舊草稿若名稱對不上就整條丟棄，
+    // 避免把「舊 GB_STB_05 營業狀態」的配置套到新 GB_STB_05 活動加分上
+    if (!hit || (typeof hit.name === 'string' && hit.name !== seed.name)) return structuredClone(seed)
     // 目錄字段最後疊回：草稿只能改可編輯字段，改不了編碼 / 維度 / 名稱 / 面板
-    return hit ? { ...seed, ...hit, ...catalogOwnedFields(seed) } : structuredClone(seed)
+    return { ...seed, ...hit, ...catalogOwnedFields(seed) }
   })
 }
 

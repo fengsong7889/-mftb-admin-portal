@@ -94,6 +94,7 @@ const toTrafficPricingRow = (vo: AdPricingTraffic): WaterfallSlotConfig => {
     id: -(vo.id ?? 0),
     adId: `TL${String(vo.id ?? 0).padStart(6, '0')}`,
     pricingNo: vo.pricingNo,
+    adName: vo.adName,
     promotionName: vo.algoName || '-',
     app: (brandToAppType(vo.brand) ?? AppType.SHANFENG) as AppType,
     channel: (TRAFFIC_CODE_TO_CHANNEL[code] ?? RecommendChannel.DELIVERY) as RecommendChannel,
@@ -117,6 +118,7 @@ const toTimeSlotPricingRow = (vo: AdPricingTimeSlot): WaterfallSlotConfig => ({
   id: -(vo.id ?? 0),
   adId: `TS${String(vo.id ?? 0).padStart(6, '0')}`,
   pricingNo: vo.pricingNo,
+  adName: vo.adName,
   promotionName: vo.algoName || '-',
   app: (brandToAppType(vo.brand) ?? AppType.SHANFENG) as AppType,
   channel: (vo.channel ?? RecommendChannel.DELIVERY) as RecommendChannel,
@@ -139,6 +141,7 @@ const toPricingRow = (vo: AdPricingStar, algoType: AlgorithmType): WaterfallSlot
   id: -(vo.id ?? 0),
   adId: `${algoType === AlgorithmType.HOT_REVIVE_AD ? 'RV' : algoType === AlgorithmType.POPULAR_MERCHANT_KA ? 'HT' : algoType === AlgorithmType.GOLDEN_SIGNBOARD ? 'ZP' : 'PR'}${String(vo.id ?? 0).padStart(6, '0')}`,
   pricingNo: vo.pricingNo,
+  adName: vo.adName,
   promotionName: vo.algoName || '-',
   app: (brandToAppType(vo.brand) ?? AppType.SHANFENG) as AppType,
   channel: (vo.channel ?? RecommendChannel.DELIVERY) as RecommendChannel,
@@ -335,6 +338,8 @@ export default function Waterfall() {
   // 算法选择相关状态
   const [algorithmType, setAlgorithmType] = useState<AlgorithmType | undefined>(undefined)
   const [allAlgorithms, setAllAlgorithms] = useState<AdAlgorithm[]>([])
+  /** 算法ID → 业务编号：算法名称列要带编号（与购买页下拉 algoName(algoCode) 同口径），否则同算法多行分不清 */
+  const algoCodeMap = useMemo(() => new Map(allAlgorithms.map(a => [a.id, a.algoCode])), [allAlgorithms])
   const [algorithmOptions, setAlgorithmOptions] = useState<AdAlgorithm[]>([])
   const [continuousPurchase, setContinuousPurchase] = useState<string>('notSupport')
   const [merchantLimit, _setMerchantLimit] = useState<'limited' | 'unlimited'>('unlimited')
@@ -352,6 +357,11 @@ export default function Waterfall() {
       result = result.filter(item => item.pricingNo?.includes(String(values.adId)))
     }
     
+    // 廣告名稱搜索（運營自擬，購買頁就是按這個選方案）
+    if (values.adName) {
+      result = result.filter(item => item.adName?.includes(String(values.adName)))
+    }
+
     // 瀑布流名称搜索
     if (values.promotionName) {
       result = result.filter(item => item.promotionName?.includes(String(values.promotionName)))
@@ -401,6 +411,7 @@ export default function Waterfall() {
       }),
       [
         { title: t('waterfall.colConfigId'), dataIndex: 'pricingNo' },
+        { title: t('waterfall.colAdName'), dataIndex: 'adName' },
         { title: t('waterfall.colAlgorithmName'), dataIndex: 'algorithmName' },
         { title: t('recommend.targetObjectLabel'), dataIndex: 'starTargetType', render: (v: unknown) => (v === StarTarget.PRODUCT ? t('recommend.starPricingProductTab') : t('recommend.starPricingStoreTab')) },
         { title: t('common.colBrand'), dataIndex: 'app', render: (v: AppType) => appLabel.get(v) ?? String(v) },
@@ -536,14 +547,15 @@ export default function Waterfall() {
   /** 列配置元数据 */
   const columnMeta = useMemo(() => [
     { key: 'pricingNo', title: t('waterfall.colConfigId') },
-    { key: 'promotionName', title: selectedAlgorithmType === AlgorithmType.POPULAR_MERCHANT_KA ? '人氣商家名稱' : selectedAlgorithmType === AlgorithmType.TIME_SLOT_AD ? '時段推薦名稱' : t('waterfall.colAlgorithmName') },
+    { key: 'adName', title: t('waterfall.colAdName') },
+    { key: 'promotionName', title: t('waterfall.colAlgorithmName') },
     { key: 'app', title: t('common.colBrand') },
     { key: 'bizChannel', title: t('waterfall.colBizChannel') },
     { key: 'status', title: t('common.colStatus') },
     { key: 'updatedBy', title: t('waterfall.colLastUpdater') },
     { key: 'updatedAt', title: t('waterfall.colLastUpdateTime') },
     { key: 'action', title: t('common.colAction') },
-  ], [t, selectedAlgorithmType])
+  ], [t])
 
   const { configComponent, applyConfig } = useColumnConfig('waterfall', columnMeta, [
     { key: 'action', visible: true, locked: 'tail' as const },
@@ -558,19 +570,30 @@ export default function Waterfall() {
       width: 180,
       render: (text: string) => <Tag color="blue">{text || '-'}</Tag>,
     },
-    { 
-      title: selectedAlgorithmType === AlgorithmType.POPULAR_MERCHANT_KA ? '人氣商家名稱' : selectedAlgorithmType === AlgorithmType.TIME_SLOT_AD ? '時段推薦名稱' : t('waterfall.colAlgorithmName'),
+    {
+      title: t('waterfall.colAdName'),
+      dataIndex: 'adName',
+      key: 'adName',
+      width: 180,
+      render: (text: string) => (text ? <strong>{text}</strong> : <span style={{ color: 'var(--text-3)' }}>—</span>),
+    },
+    {
+      title: t('waterfall.colAlgorithmName'),
       dataIndex: 'promotionName',
       key: 'promotionName',
-      width: 200,
-      render: (text: string, record) => (
-        <Space size={6}>
-          <strong>{text}</strong>
-          {record.algorithmType === AlgorithmType.INVINCIBLE_STAR && record.starTargetType === 2 && (
-            <Tag color="geekblue">{t('promotionSlotConfig:contentTypeProduct')}</Tag>
-          )}
-        </Space>
-      ),
+      width: 220,
+      render: (text: string, record) => {
+        const code = algoCodeMap.get(record.algorithmId)
+        return (
+          <Space size={6}>
+            <strong>{text}</strong>
+            {code && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>({code})</span>}
+            {record.algorithmType === AlgorithmType.INVINCIBLE_STAR && record.starTargetType === 2 && (
+              <Tag color="geekblue">{t('promotionSlotConfig:contentTypeProduct')}</Tag>
+            )}
+          </Space>
+        )
+      },
     },
     { 
       title: t('common.colBrand'), 
@@ -797,7 +820,10 @@ export default function Waterfall() {
           <Form.Item label={t('waterfall.colConfigId')} name="adId">
             <Input placeholder={t('waterfall.placeholderConfigId')} allowClear />
           </Form.Item>
-          <Form.Item label={selectedAlgorithmType === AlgorithmType.POPULAR_MERCHANT_KA ? '人氣商家名稱' : selectedAlgorithmType === AlgorithmType.TIME_SLOT_AD ? '時段推薦名稱' : t('waterfall.colAlgorithmName')} name="promotionName">
+          <Form.Item label={t('waterfall.colAdName')} name="adName">
+            <Input placeholder={t('waterfall.placeholderAdName')} allowClear />
+          </Form.Item>
+          <Form.Item label={t('waterfall.colAlgorithmName')} name="promotionName">
             <Select 
               placeholder={t('waterfall.placeholderSearch')} 
               allowClear
@@ -1123,8 +1149,16 @@ export default function Waterfall() {
               <Descriptions.Item label={t('waterfall.placementPage')}>
                 {CHANNEL_LABEL[viewingRecord.channel]}
               </Descriptions.Item>
-              <Descriptions.Item label={viewingRecord.algorithmType === AlgorithmType.POPULAR_MERCHANT_KA ? '人氣商家名稱' : viewingRecord.algorithmType === AlgorithmType.TIME_SLOT_AD ? '時段推薦名稱' : t('waterfall.colAlgorithmName')} span={2}>
+              <Descriptions.Item label={t('waterfall.colAdName')} span={2}>
+                <strong>{viewingRecord.adName || '—'}</strong>
+              </Descriptions.Item>
+              <Descriptions.Item label={t('waterfall.colAlgorithmName')} span={2}>
                 <strong>{viewingRecord.algorithmName}</strong>
+                {algoCodeMap.get(viewingRecord.algorithmId) && (
+                  <span style={{ color: 'var(--text-3)', fontSize: 12, marginLeft: 6 }}>
+                    ({algoCodeMap.get(viewingRecord.algorithmId)})
+                  </span>
+                )}
               </Descriptions.Item>
               <Descriptions.Item label={t('waterfall.adType')}>
                 <Tag color={ALGORITHM_TYPE_COLOR[viewingRecord.algorithmType]}>

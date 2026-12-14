@@ -1109,7 +1109,7 @@ html[data-theme='dark'] .portal-quick-item:not(.portal-quick-item--recent) {
  * 取色只复用项目已有色值（侧边栏业务域语义色 + AntD 标准色阶），不引入新色。
  */
 
-/* 營銷與商家增長：同组四张卡必须色相互斥，ads 保持品牌橙不动 */
+/* 營銷與商家增長：同组六张卡并排，色相必须彼此互斥，ads 保持品牌橙不动 */
 .portal-card-artwork[data-scene='ads'] {
   color: #E8720C; /* 品牌橙：算法投流是核心营收 */
 }
@@ -1125,6 +1125,12 @@ html[data-theme='dark'] .portal-quick-item:not(.portal-quick-item--recent) {
 .portal-card-artwork[data-scene='search'] {
   color: #3D5DDD; /* 电光蓝：检索与词库策略，比 HR 的用户蓝更冷 */
 }
+
+/* 到家与到店三张卡与上面三张同组并排：此前三者都没有专属色，封面同图同色无法分辨。
+   三个新色均压到饱和度 60~70%，并与同组的品牌橙(31°)/电光蓝(227°)/青绿(174°)拉开色相。 */
+.portal-card-artwork[data-scene='delivery'] { color: #B04E3A; /* 陶土红(10°)：餐食的暖色；不用高饱和正红，避免被读成错误态 */ }
+.portal-card-artwork[data-scene='groupbuy'] { color: #8A3FC6; /* 紫罗兰(273°)：团购券与到店礼遇 */ }
+.portal-card-artwork[data-scene='supermarket'] { color: #3F9E3F; /* 草绿(120°)：生鲜百货，与同组青绿相隔 54° */ }
 
 /* 經營與資產支撐 */
 .portal-card-artwork[data-scene='finance'] {
@@ -1422,17 +1428,25 @@ html[data-theme='dark'] .portal-quick-item:not(.portal-quick-item--recent) {
   animation-name: portalAdsLearn;
   animation-timing-function: linear;
 }
-.portal-card-artwork .portal-merchant-metric,
 .portal-card-artwork .portal-order-growth {
   transform-box: fill-box;
   transform-origin: center bottom;
   animation-name: portalBusinessGrowth;
 }
-.portal-card-artwork .portal-merchant-summary { animation-name: portalBusinessResult; }
-.portal-card-artwork .portal-merchant-route { stroke-dasharray: 1; animation-name: portalMerchantLink; }
-.portal-card-artwork .portal-merchant-pin-0 { animation-name: portalMerchantPinFirst; }
-.portal-card-artwork .portal-merchant-pin-1 { animation-name: portalMerchantPinSecond; }
-.portal-card-artwork .portal-merchant-pin-2 { animation-name: portalMerchantPinThird; }
+/* 商家中台：总部入场 → 连线画出、门店逐家弹出 → 员工落位 → 结果对勾。
+   时序单线：连线必须先于门店画到位，门店先于员工，顺序即「集团 → 门店 → 员工」的从属关系。 */
+.portal-card-artwork[data-scene='merchant'] .portal-merchant-hq { animation-name: portalMerchantHq; }
+.portal-card-artwork[data-scene='merchant'] .portal-merchant-link { stroke-dasharray: 1; animation-name: portalMerchantTree; }
+.portal-card-artwork[data-scene='merchant'] .portal-merchant-store-0 { transform-box: fill-box; transform-origin: center; animation-name: portalMerchantStoreFirst; }
+.portal-card-artwork[data-scene='merchant'] .portal-merchant-store-1 { transform-box: fill-box; transform-origin: center; animation-name: portalMerchantStoreSecond; }
+.portal-card-artwork[data-scene='merchant'] .portal-merchant-staff { animation-name: portalMerchantStaff; }
+.portal-card-artwork[data-scene='merchant'] .portal-merchant-check { transform-box: fill-box; transform-origin: center; animation-name: portalMerchantCheck; }
+@keyframes portalMerchantHq { 0% { opacity: 0; transform: translateY(6px); } 16%, 100% { opacity: 1; transform: translateY(0); } }
+@keyframes portalMerchantTree { 0%, 14% { stroke-dashoffset: 1; } 40%, 100% { stroke-dashoffset: 0; } }
+@keyframes portalMerchantStoreFirst { 0%, 28% { opacity: 0; transform: scale(0.7); } 40% { opacity: 1; transform: scale(1.12); } 47%, 100% { opacity: 1; transform: scale(1); } }
+@keyframes portalMerchantStoreSecond { 0%, 38% { opacity: 0; transform: scale(0.7); } 50% { opacity: 1; transform: scale(1.12); } 57%, 100% { opacity: 1; transform: scale(1); } }
+@keyframes portalMerchantStaff { 0%, 52% { opacity: 0; transform: translateY(6px); } 64%, 100% { opacity: 1; transform: translateY(0); } }
+@keyframes portalMerchantCheck { 0%, 68% { opacity: 0; transform: scale(0.6); } 78% { opacity: 1; transform: scale(1.18); } 84%, 100% { opacity: 1; transform: scale(1); } }
 
 .portal-card-artwork .portal-order-receipt { animation-name: portalOrderReceipt; }
 .portal-card-artwork .portal-order-cursor { animation-name: portalOrderCursor; }
@@ -1839,6 +1853,45 @@ html[data-theme='dark'] .portal-quick-item:not(.portal-quick-item--recent) {
 .portal-card-artwork[data-scene='payroll'] .portal-payroll-rows { animation-name: portalPayrollRows; }
 .portal-card-artwork[data-scene='payroll'] .portal-payroll-gear { transform-box: fill-box; transform-origin: center; animation-name: portalPayrollGear; }
 .portal-card-artwork[data-scene='payroll'] .portal-payroll-check { animation-name: portalPayrollCheck; }
+
+/* ===== 美食外賣（delivery）：保温袋入场 → 骑手驶向门口 → 送达对勾。
+   速度线与车灯光束跟随骑手一起位移：留在原地会像「路在动、人没动」。 ===== */
+@keyframes portalDeliveryBag { 0% { opacity: 0; transform: translateY(6px); } 18%, 100% { opacity: 1; transform: translateY(0); } }
+@keyframes portalDeliveryRider {
+  0%, 18% { opacity: 0; transform: translateX(-22px); }
+  24% { opacity: 1; }
+  55%, 100% { opacity: 1; transform: translateX(0); }
+}
+@keyframes portalDeliveryCheck { 0%, 60% { opacity: 0; transform: scale(0.6); } 72% { opacity: 1; transform: scale(1.18); } 80%, 100% { opacity: 1; transform: scale(1); } }
+.portal-card-artwork[data-scene='delivery'] .portal-delivery-bag { animation-name: portalDeliveryBag; }
+.portal-card-artwork[data-scene='delivery'] .portal-delivery-rider { animation-name: portalDeliveryRider; }
+.portal-card-artwork[data-scene='delivery'] .portal-delivery-check { transform-box: fill-box; transform-origin: center; animation-name: portalDeliveryCheck; }
+
+/* ===== 團購到店（groupbuy）：团购券入场 → 扫描线扫过二维码 → 核销对勾。
+   手机与二维码常驻，只有扫描线在动：主体不动，视线才跟得住那条线。 ===== */
+@keyframes portalGroupbuyTicket { 0% { opacity: 0; transform: translateX(-10px); } 18%, 100% { opacity: 1; transform: translateX(0); } }
+@keyframes portalGroupbuyScan {
+  0%, 20% { opacity: 0; transform: translateY(0); }
+  24% { opacity: 1; transform: translateY(0); }
+  54% { opacity: 1; transform: translateY(32px); }
+  60%, 100% { opacity: 0; transform: translateY(32px); }
+}
+@keyframes portalGroupbuyCheck { 0%, 62% { opacity: 0; transform: scale(0.6); } 74% { opacity: 1; transform: scale(1.18); } 80%, 100% { opacity: 1; transform: scale(1); } }
+.portal-card-artwork[data-scene='groupbuy'] .portal-groupbuy-ticket { animation-name: portalGroupbuyTicket; }
+.portal-card-artwork[data-scene='groupbuy'] .portal-groupbuy-scan { animation-name: portalGroupbuyScan; }
+.portal-card-artwork[data-scene='groupbuy'] .portal-groupbuy-check { transform-box: fill-box; transform-origin: center; animation-name: portalGroupbuyCheck; }
+
+/* ===== 超市百貨（supermarket）：货架商品上齐 → 购物车装货前行 → 出库对勾 ===== */
+@keyframes portalSupermarketGoods { 0% { opacity: 0; } 16%, 100% { opacity: 1; } }
+@keyframes portalSupermarketCart {
+  0%, 18% { opacity: 0; transform: translateX(-18px); }
+  24% { opacity: 1; }
+  55%, 100% { opacity: 1; transform: translateX(0); }
+}
+@keyframes portalSupermarketCheck { 0%, 60% { opacity: 0; transform: scale(0.6); } 72% { opacity: 1; transform: scale(1.18); } 80%, 100% { opacity: 1; transform: scale(1); } }
+.portal-card-artwork[data-scene='supermarket'] .portal-supermarket-goods { animation-name: portalSupermarketGoods; }
+.portal-card-artwork[data-scene='supermarket'] .portal-supermarket-cart { animation-name: portalSupermarketCart; }
+.portal-card-artwork[data-scene='supermarket'] .portal-supermarket-check { transform-box: fill-box; transform-origin: center; animation-name: portalSupermarketCheck; }
 
 /* ===== 組織編制（organization）：节点树接上上级、编制条落位、结果对勾 ===== */
 .portal-card-artwork[data-scene='organization'] { color: #5E46D8; /* 靛蓝：组织与编制，与 AI 紫 / 权限紫 / 搜索电光蓝互斥 */ }

@@ -75,6 +75,7 @@ export function trafficVoToChannelPricing(vo: AdPricingTraffic): TrafficChannelP
   return {
     pricingId: vo.id,
     pricingNo: vo.pricingNo,
+    adName: vo.adName,
     algoId: vo.algoId,
     brand: vo.brand,
     bizChannel: toBizChannelValue(vo.bizChannel),
@@ -94,7 +95,7 @@ export function trafficVoToChannelPricing(vo: AdPricingTraffic): TrafficChannelP
  */
 export function channelPricingToRequest(
   cp: TrafficChannelPricing,
-  ctx: { algoId: number; algoName?: string; brand?: string },
+  ctx: { algoId: number; algoName?: string; adName?: string; brand?: string },
 ): AdPricingTrafficRequest {
   const tiers: AdTrafficTier[] = [...cp.tiers]
     .sort((a, b) => a.sort - b.sort)
@@ -117,6 +118,7 @@ export function channelPricingToRequest(
   return {
     algoId: ctx.algoId,
     algoName: ctx.algoName,
+    adName: ctx.adName,
     brand: ctx.brand,
     bizChannel: toBizChannelCode(cp.bizChannel),
     customMinQty: cp.customMinQty,

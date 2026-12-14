@@ -4,6 +4,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
+import java.time.LocalDate;
+
 /**
  * 投流广告下单请求（从推广金账户扣款，支持赠送天数抵扣）
  * <p>
@@ -31,6 +33,19 @@ public class AdTrafficOrderRequest {
     /** 投流时段: business=主营时段投流 allday=全天投流 */
     private String deliverySlot;
 
+    /**
+     * 起投日（可空=今天，即购买即投）。
+     * <p>不允许早于今天，也不允许超过今天 + 30 天：预约过远会让定价、门店状态与推广金长期挂账。
+     */
+    private LocalDate promoStartDate;
+
+    /**
+     * 下单入口业务线：delivery=外卖到家（仅美食外卖/超市百货） groupBuy=团购到店（仅团购到店）。
+     * <p>可空；传了就必须与定价频道匹配。频道归属的最终裁决仍以门店实际开通的业务频道为准，
+     * 本字段只是把前端 Tab 收窄的口径镜像到服务端，防止跨业务场景售卖。
+     */
+    private String entryLine;
+
     /** 购买集团ID（关联推广金账户） */
     @NotBlank(message = "集團不能為空")
     private String groupCode;
@@ -41,8 +56,12 @@ public class AdTrafficOrderRequest {
     /** 归属BD */
     private String bdEmpId;
 
-    /** 赠送天数抵扣（来自赠送管理发放的余额，按每日折算价值抵扣订单金额） */
-    private Integer giftDays;
+    /**
+     * 赠送曝光次数抵扣（投流按曝光计价：赠送名额的单位就是「曝光次数」）。
+     * <p>抵扣金额 = 赠送次数 × 订单折后单价（折后总额 ÷ 购买曝光），不超过订单金额，也不超过购买曝光数。
+     * 不再按「赠送天数 × 每日折算价值」折算——投流没有天数维度，按天折算会让赠送额度变成不可控的曝光量。
+     */
+    private Integer giftImpressions;
 
     /** 备注 */
     private String remark;

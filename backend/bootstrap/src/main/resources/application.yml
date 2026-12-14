@@ -225,3 +225,9 @@ logging:
   level:
     # 生产默认 info（debug 会逐请求打印日志推高 CPU）；开发调试通过环境变量 LOG_LEVEL=debug 开启
     com.mftb.admin: ${LOG_LEVEL:info}
+
+merchant:
+  auth:
+    # 商家员工登录总开关。2026-12-14 门店数据范围过滤已落地并端到端验证（越界门店/集团/品牌/路径均 403），
+    # 故打开；前端商家登录入口尚未做，商家暂时只能通过接口登录。
+    enabled: true

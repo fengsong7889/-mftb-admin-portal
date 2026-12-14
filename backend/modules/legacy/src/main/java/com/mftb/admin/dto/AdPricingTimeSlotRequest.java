@@ -10,6 +10,7 @@ package com.mftb.admin.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -25,9 +26,17 @@ public class AdPricingTimeSlotRequest {
     /** 關聯算法ID（時段推薦無算法，可空） */
     private Long algoId;
 
-    /** 時段推薦名稱（運營自命名） */
-    @NotBlank(message = "時段推薦名稱不能為空")
+    /**
+     * 時段推薦名稱（歷史字段，保留兼容存量行）。
+     * <p>名称口径已统一到「广告名称」：前端不再传本字段，新增/编辑只写 adName。
+     * 去掉原 @NotBlank，否则前端改传 adName 后会被校验拦住。
+     */
     private String algoName;
+
+    /** 广告名称（运营自拟，供购买页选择；时段推荐的唯一名称口径，必填） */
+    @NotBlank(message = "廣告名稱不能為空")
+    @Size(max = 128, message = "廣告名稱不能超過 128 個字符")
+    private String adName;
 
     /** 所属品牌 */
     private String brand;

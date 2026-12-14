@@ -109,13 +109,13 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
     /* ==================== 库存查询 ==================== */
 
     @Override
-    public AdInventoryVO inventory(Long algoId, String storeCode, String groupCode, Integer channel) {
+    public AdInventoryVO inventory(Long algoId, String storeCode, String groupCode, Integer channel, Long pricingId) {
         AdAlgorithm algorithm = requirePurchasableAlgorithm(algoId);
         boolean product = isProductStar(algorithm);
         if (product && !Objects.equals(channel, GROUP_BUY_CHANNEL)) {
             throw new BusinessException(422, "商品無敵星星僅支持團購到店頻道購買");
         }
-        AdPricingStarVO pricing = requireActivePricing(algoId, channel);
+        AdPricingStarVO pricing = resolvePricing(algoId, channel, pricingId);
         if (pricing.getRegionPrices().isEmpty()) {
             throw new BusinessException("該算法未配置商圈計價");
         }
@@ -192,7 +192,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
     @Transactional(rollbackFor = Exception.class)
     public AdOrderVO placeOrder(AdStarOrderRequest request) {
         AdAlgorithm algorithm = requirePurchasableAlgorithm(request.getAlgoId());
-        AdPricingStarVO pricing = requireActivePricing(request.getAlgoId(), request.getChannel());
+        AdPricingStarVO pricing = resolvePricing(request.getAlgoId(), request.getChannel(), request.getPricingId());
         if (pricing.getRegionPrices().isEmpty()) {
             throw new BusinessException("該算法未配置商圈計價");
         }
@@ -695,6 +695,38 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
             throw new BusinessException(channel == null
                     ? "該算法未配置銷售定價"
                     : "該算法在所选業務頻道未配置銷售定價");
+        }
+        return pricing;
+    }
+
+    /** 按定价ID取定价；未启用或不存在一律拦（购买页按广告名称选方案时走这里） */
+    private AdPricingStarVO requirePricingById(Long pricingId) {
+        AdPricingStarVO pricing = pricingService.detail(pricingId);
+        if (pricing == null) {
+            throw new BusinessException("該定價配置不存在");
+        }
+        if (pricing.getStatus() == null || pricing.getStatus() != 1) {
+            throw new BusinessException("該定價配置未啟用");
+        }
+        return pricing;
+    }
+
+    /**
+     * 解析本次购买使用的定价。
+     * <p>传了 pricingId 就以它为准：同算法同频道允许多条定价同时启用（各自带广告名称），
+     * 再按 algoId+channel 取价会取到不确定的一条。未传则回落旧口径，兼容尚未改造的调用方。
+     * <p>pricingId 必须属于本次购买的算法、且频道与请求频道一致——前端收窄不是安全边界。
+     */
+    private AdPricingStarVO resolvePricing(Long algoId, Integer channel, Long pricingId) {
+        if (pricingId == null) {
+            return requireActivePricing(algoId, channel);
+        }
+        AdPricingStarVO pricing = requirePricingById(pricingId);
+        if (!Objects.equals(pricing.getAlgoId(), algoId)) {
+            throw new BusinessException("該定價不屬於所選算法");
+        }
+        if (channel != null && !Objects.equals(pricing.getChannel(), channel)) {
+            throw new BusinessException("該定價不屬於所選業務頻道");
         }
         return pricing;
     }

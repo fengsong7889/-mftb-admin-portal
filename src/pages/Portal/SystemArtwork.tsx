@@ -1133,7 +1133,209 @@ function PayrollScene() {
   </g>
 }
 
-// 场景表只登记已设插画的系统；新增系统（如批次2 外賣到家）先落到 generic 场景，
+/**
+ * 商家中台 ·「集团开设门店、门店配齐员工」。
+ * <p>系统的职责已经收敛为三件事：管集团、管门店、管门店对应的员工。
+ * 旧构图画的是「BD 拓店 + 门店数据汇总」（地图、三枚图钉、指标柱），
+ * 那是拓店业务的叙事，与现在的职责不符。
+ * <p>三段式：左=集团总部（输入）→ 中=连线开出两家门店（处理）→ 右=戴工牌的员工与橙色对勾（结果）。
+ * 总部楼常驻为「根」，门店逐家弹出，员工最后落位——顺序本身就是「集团 → 门店 → 员工」的从属关系。
+ */
+function MerchantScene() {
+  // 亮窗错落分布，避免整面窗格像复制粘贴
+  const panes = [62, 78, 94, 110, 126].flatMap((y, row) =>
+    [50, 66, 82].map((x, col) => ({ x, y, lit: (row + col) % 2 === 1 && row !== 2 && row !== 4 })))
+  return <g className="portal-merchant-scene">
+    <g className="portal-art-motion portal-merchant-hq">
+      <path d="M68 44V26" fill="none" stroke="currentColor" strokeWidth="2" />
+      <path d="M68 26h18v10H68Z" fill="currentColor" opacity="0.85" />
+      <rect x="40" y="44" width="56" height="122" rx="4" fill="currentColor" opacity="0.14" />
+      <rect x="40" y="44" width="56" height="122" rx="4" fill="none" stroke="currentColor" strokeOpacity="0.55" strokeWidth="2" />
+      <rect x="36" y="44" width="64" height="8" rx="2" fill="currentColor" />
+      {panes.map(pane => (
+        <rect key={`${pane.x}-${pane.y}`} x={pane.x} y={pane.y} width="8" height="9" fill="currentColor" opacity={pane.lit ? 0.9 : 0.55} />
+      ))}
+      <path d="M60 166v-16a8 8 0 0 1 16 0v16Z" fill="currentColor" opacity="0.75" />
+    </g>
+    <path className="portal-art-motion portal-merchant-link" pathLength="1"
+      d="M96 98h26V80h20M122 98v46h74"
+      fill="none" stroke="currentColor" strokeOpacity="0.4" strokeWidth="2" />
+    <circle cx="122" cy="98" r="3" fill="currentColor" />
+    <g className="portal-art-motion portal-merchant-store-0"><Storefront x={168} y={94} /></g>
+    <g className="portal-art-motion portal-merchant-store-1"><Storefront x={222} y={140} /></g>
+    <g className="portal-art-motion portal-merchant-staff">
+      <circle cx="277" cy="124" r="8" fill="currentColor" />
+      <path d="M260 168v-20a17 17 0 0 1 34 0v20Z" fill="currentColor" />
+      {/* 工牌与挂绳：说明这是「门店的员工」而不是普通路人 */}
+      <path d="M270 137l5 6" fill="none" stroke="var(--art-surface)" strokeWidth="1.5" opacity="0.7" />
+      <rect x="272" y="146" width="9" height="6" rx="1" fill="var(--art-surface)" opacity="0.9" />
+    </g>
+    {/* 结果对勾：品牌橙全场景只出现一次 */}
+    <g className="portal-art-motion portal-merchant-check">
+      <circle cx="282" cy="96" r="12" fill="#E8720C" />
+      <path d="m276 96 4.2 4.4 7.4-8.2" fill="none" stroke="#fff" strokeWidth="2.4" />
+    </g>
+  </g>
+}
+
+/**
+ * 美食外賣 ·「骑手送達」。
+ * <p>三段式：左=打包餐袋（输入）→ 中=骑手沿配送路线（处理）→ 右=门口与橙色对勾（结果）。
+ * 只讲「送达」这一个动作：不画接单、不画催单，否则一张卡里出现两个叙事。
+ * <p>外卖箱是识别关键——没有它，骑手只是一辆普通电动车。
+ */
+function DeliveryScene() {
+  return <g className="portal-delivery-scene">
+    {/* 接触阴影常驻：物体落地才有重量感，阴影不参与动效 */}
+    <ellipse cx="66" cy="167" rx="36" ry="4" fill="currentColor" opacity="0.12" />
+    <ellipse cx="194" cy="167" rx="48" ry="4" fill="currentColor" opacity="0.12" />
+    <g className="portal-art-motion portal-delivery-bag">
+      <rect x="40" y="106" width="52" height="64" rx="8" fill="currentColor" opacity="0.14" />
+      <rect x="40" y="106" width="52" height="64" rx="8" fill="none" stroke="currentColor" strokeOpacity="0.5" strokeWidth="2" />
+      <path d="M52 106V96a14 14 0 0 1 28 0v10" fill="none" stroke="currentColor" strokeWidth="3.5" />
+      {/* 翻盖与背带：保温外卖袋区别于普通购物袋的识别特征 */}
+      <path d="M40 114v-8a8 8 0 0 1 8-8h36a8 8 0 0 1 8 8v8Z" fill="currentColor" />
+      <rect x="50" y="114" width="5" height="52" fill="currentColor" opacity="0.45" />
+      <rect x="77" y="114" width="5" height="52" fill="currentColor" opacity="0.45" />
+      <path d="M59 138h14a7 7 0 0 1-14 0Z" fill="var(--art-surface)" opacity="0.9" />
+      <path d="M63 132c0-2.5 2.5-2.5 2.5-5M68 132c0-2.5 2.5-2.5 2.5-5" fill="none" stroke="var(--art-surface)" strokeWidth="1.6" opacity="0.75" />
+    </g>
+    <g className="portal-art-motion portal-delivery-rider">
+      {/* 速度线跟随骑手：留在原地会像「路在动、人没动」 */}
+      <path d="M116 106h14M110 119h16M118 132h10" fill="none" stroke="currentColor" strokeWidth="2.5" opacity="0.3" />
+      <path d="M218 120l26 6-26 6Z" fill="currentColor" opacity="0.12" />
+      <circle cx="166" cy="156" r="10" fill="var(--art-surface)" stroke="currentColor" strokeWidth="3" />
+      <circle cx="166" cy="156" r="2.5" fill="currentColor" />
+      <circle cx="224" cy="156" r="10" fill="var(--art-surface)" stroke="currentColor" strokeWidth="3" />
+      <circle cx="224" cy="156" r="2.5" fill="currentColor" />
+      <path d="M153.8 151.6a13 13 0 0 1 24.4 0M211.8 151.6a13 13 0 0 1 24.4 0" fill="none" stroke="currentColor" strokeWidth="3" />
+      <path d="M172 143L152 128h-20" fill="none" stroke="currentColor" strokeWidth="3" />
+      {/* 外卖箱：盖缝、搭扣与反光条让它一眼是「外卖」而不是普通尾箱 */}
+      <rect x="132" y="104" width="26" height="24" rx="5" fill="currentColor" />
+      <path d="M132 113h26" fill="none" stroke="var(--art-surface)" strokeWidth="1.5" opacity="0.6" />
+      <rect x="142" y="110" width="6" height="5" rx="1" fill="var(--art-surface)" opacity="0.85" />
+      <rect x="137" y="120" width="16" height="3" rx="1.5" fill="var(--art-surface)" opacity="0.5" />
+      <path d="M176 143v-8a6 6 0 0 1 6-6h12a8 8 0 0 1 8 8v6Z" fill="currentColor" opacity="0.6" />
+      <path d="M172 143h32M206 132l8-18M206 112h16" fill="none" stroke="currentColor" strokeWidth="3" />
+      <path d="M218 112l3-10" fill="none" stroke="currentColor" strokeWidth="2" />
+      <circle cx="222" cy="100" r="2.5" fill="currentColor" />
+      <circle cx="212" cy="122" r="3" fill="currentColor" />
+      <path d="M194 130l8-26" fill="none" stroke="currentColor" strokeWidth="7" />
+      <path d="M201 106l19 7" fill="none" stroke="currentColor" strokeWidth="4.5" />
+      <path d="M194 130l18 2M212 132l-8 11" fill="none" stroke="currentColor" strokeWidth="4.5" />
+      {/* 头盔与面罩：骑手身份的关键识别，去掉就只是「一个人骑车」 */}
+      <circle cx="205" cy="90" r="8.5" fill="currentColor" opacity="0.8" />
+      <path d="M196.5 90a8.5 8.5 0 0 1 17 0Z" fill="currentColor" />
+      <path d="M206 86h8a1.5 1.5 0 0 1 0 5h-8Z" fill="var(--art-surface)" opacity="0.7" />
+    </g>
+    {/* 目的地常驻：门檐与门牌说明「送到门口」，它是参照物，不参与动效 */}
+    <path d="M244 84l7-11h36l7 11Z" fill="currentColor" opacity="0.55" />
+    <rect x="248" y="84" width="42" height="82" rx="5" fill="none" stroke="currentColor" strokeOpacity="0.6" strokeWidth="2" />
+    <rect x="254" y="90" width="30" height="76" fill="currentColor" opacity="0.12" />
+    <rect x="260" y="97" width="18" height="7" rx="1.5" fill="currentColor" opacity="0.5" />
+    <circle cx="279" cy="128" r="2.5" fill="currentColor" opacity="0.8" />
+    <rect x="242" y="164" width="54" height="4" rx="2" fill="currentColor" opacity="0.25" />
+    {/* 结果对勾：品牌橙全场景只出现一次 */}
+    <g className="portal-art-motion portal-delivery-check">
+      <circle cx="284" cy="58" r="12" fill="#E8720C" />
+      <path d="m278 58 4.2 4.4 7.4-8.2" fill="none" stroke="#fff" strokeWidth="2.4" />
+    </g>
+  </g>
+}
+
+/**
+ * 團購到店 ·「到店核銷」。
+ * <p>三段式：左=团购券（输入）→ 中=手机出示二维码并扫描（处理）→ 右=门店与橙色对勾（结果）。
+ * 券身带缺口与虚线撕票线，是「团购券」区别于普通卡片的识别特征。
+ */
+function GroupbuyScene() {
+  return <g className="portal-groupbuy-scene">
+    <g className="portal-art-motion portal-groupbuy-ticket">
+      <path d="M40 96h68a4 4 0 0 1 4 4v11a6 6 0 0 0 0 12v11a4 4 0 0 1-4 4H40a4 4 0 0 1-4-4v-11a6 6 0 0 0 0-12v-11a4 4 0 0 1 4-4Z"
+        fill="currentColor" opacity="0.14" stroke="currentColor" strokeOpacity="0.6" strokeWidth="2" />
+      <path d="M56 116h22a11 11 0 0 1-22 0Z" fill="currentColor" />
+      <path d="M62 109c0-3 3-3 3-6M71 109c0-3 3-3 3-6" fill="none" stroke="currentColor" strokeWidth="2" opacity="0.7" />
+      <path d="M92 104v26" stroke="currentColor" strokeOpacity="0.5" strokeWidth="2" strokeDasharray="2 4" />
+      <rect x="98" y="112" width="9" height="4" rx="2" fill="currentColor" opacity="0.7" />
+      <rect x="98" y="121" width="9" height="4" rx="2" fill="currentColor" opacity="0.4" />
+    </g>
+    {/* 手机与二维码常驻，只有扫描线在动：主体不动，视线才跟得住那条线 */}
+    <rect x="142" y="66" width="52" height="98" rx="10" fill="currentColor" />
+    <rect x="148" y="78" width="40" height="70" rx="4" fill="var(--art-surface)" />
+    <path d="M160 72h16M160 152h16" stroke="var(--art-surface)" strokeWidth="2" opacity="0.6" />
+    <g fill="currentColor">
+      <rect x="153" y="84" width="10" height="10" />
+      <rect x="173" y="84" width="10" height="10" />
+      <rect x="153" y="104" width="10" height="10" />
+      <rect x="169" y="104" width="3" height="3" />
+      <rect x="175" y="104" width="3" height="3" />
+      <rect x="180" y="99" width="3" height="3" />
+      <rect x="169" y="110" width="3" height="3" />
+      <rect x="175" y="116" width="8" height="3" />
+      <rect x="153" y="119" width="3" height="3" />
+    </g>
+    <g fill="var(--art-surface)">
+      <rect x="156" y="87" width="4" height="4" />
+      <rect x="176" y="87" width="4" height="4" />
+      <rect x="156" y="107" width="4" height="4" />
+    </g>
+    <rect className="portal-art-motion portal-groupbuy-scan" x="148" y="84" width="40" height="3" fill="currentColor" opacity="0.55" />
+    <Storefront x={262} y={138} />
+    <g className="portal-art-motion portal-groupbuy-check">
+      <circle cx="282" cy="100" r="12" fill="#E8720C" />
+      <path d="m276 100 4.2 4.4 7.4-8.2" fill="none" stroke="#fff" strokeWidth="2.4" />
+    </g>
+  </g>
+}
+
+/**
+ * 超市百貨 ·「拣货出库」。
+ * <p>三段式：左=货架商品（输入）→ 中=购物车装货前行（处理）→ 右=封箱纸箱与橙色对勾（结果）。
+ * 与外卖卡的区别在「货」：外卖是一份餐，商超是一车货，所以这里用多件商品与纸箱。
+ */
+function SupermarketScene() {
+  return <g className="portal-supermarket-scene">
+    {/* 货架常驻，商品分批上齐 */}
+    <rect x="38" y="58" width="4" height="108" fill="currentColor" opacity="0.5" />
+    <rect x="108" y="58" width="4" height="108" fill="currentColor" opacity="0.5" />
+    <rect x="34" y="100" width="82" height="4" rx="2" fill="currentColor" opacity="0.7" />
+    <rect x="34" y="138" width="82" height="4" rx="2" fill="currentColor" opacity="0.7" />
+    <rect x="34" y="162" width="82" height="4" rx="2" fill="currentColor" opacity="0.4" />
+    <g className="portal-art-motion portal-supermarket-goods" fill="currentColor">
+      <rect x="46" y="80" width="14" height="20" rx="2" />
+      <rect x="63" y="86" width="12" height="14" rx="2" opacity="0.7" />
+      <rect x="78" y="78" width="16" height="22" rx="2" opacity="0.9" />
+      <rect x="97" y="88" width="10" height="12" rx="2" opacity="0.55" />
+      <rect x="46" y="116" width="16" height="22" rx="2" opacity="0.75" />
+      <path d="M68 138v-13a6 6 0 0 1 12 0v13Z" />
+      <rect x="86" y="120" width="20" height="18" rx="2" opacity="0.6" />
+    </g>
+    <g className="portal-art-motion portal-supermarket-cart">
+      <g fill="currentColor">
+        <rect x="154" y="88" width="14" height="16" rx="2" />
+        <rect x="171" y="84" width="12" height="20" rx="2" opacity="0.75" />
+        <circle cx="193" cy="95" r="6" opacity="0.6" />
+      </g>
+      <path d="M146 100h60l-8 36h-44Z" fill="currentColor" opacity="0.14" stroke="currentColor" strokeWidth="2" />
+      <path d="M160 104l3 28M174 104v28M188 104l-3 28" fill="none" stroke="currentColor" strokeOpacity="0.4" strokeWidth="1.5" />
+      <path d="M206 100l10-20h10" fill="none" stroke="currentColor" strokeWidth="3" />
+      <path d="M156 136l-4 14M198 136l6 14" stroke="currentColor" strokeWidth="3" />
+      <circle cx="152" cy="157" r="7" fill="var(--art-surface)" stroke="currentColor" strokeWidth="3" />
+      <circle cx="204" cy="157" r="7" fill="var(--art-surface)" stroke="currentColor" strokeWidth="3" />
+    </g>
+    {/* 封箱纸箱常驻：胶带线与箱盖缝是「已打包」的识别特征 */}
+    <rect x="240" y="112" width="48" height="52" rx="4" fill="currentColor" opacity="0.14" stroke="currentColor" strokeOpacity="0.6" strokeWidth="2" />
+    <path d="M240 126h48" stroke="currentColor" strokeOpacity="0.35" strokeWidth="1.5" />
+    <rect x="262" y="112" width="4" height="52" fill="currentColor" opacity="0.55" />
+    <rect x="248" y="138" width="12" height="8" rx="1" fill="currentColor" opacity="0.55" />
+    <g className="portal-art-motion portal-supermarket-check">
+      <circle cx="282" cy="84" r="12" fill="#E8720C" />
+      <path d="m276 84 4.2 4.4 7.4-8.2" fill="none" stroke="#fff" strokeWidth="2.4" />
+    </g>
+  </g>
+}
+
+// 场景表只登记已设插画的系统；尚未设计插画的新系统先落到 generic 场景，
 // 避免「加一个系统必须先画一张插画」成为上线阻塞，也不会因漏一项而渲染空白。
 const scenes: Partial<Record<PortalSystemKey | 'generic', ReactNode>> = {
   finance: (
@@ -1168,22 +1370,7 @@ const scenes: Partial<Record<PortalSystemKey | 'generic', ReactNode>> = {
       </g>
     </>
   ),
-  merchant: (
-    <>
-      <path d="m37 47 79-17 89 13 78-14v124l-78 15-89-13-79 16Z" fill="var(--art-surface)" stroke="currentColor" strokeOpacity="0.2" />
-      <path d="M116 31v123m89-110v123M40 88l239-25M41 140l238-23M65 45l52 109m69-110 59 114" fill="none" stroke="currentColor" strokeOpacity="0.12" strokeWidth="4" />
-      <path d="m76 119 84-61 84 61" fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="3" />
-      <path className="portal-art-motion portal-merchant-route" pathLength="1" d="m76 119 84-61 84 61" fill="none" stroke="currentColor" strokeWidth="3" />
-      {[[76, 115], [160, 59], [244, 115]].map(([x, y], index) => <g key={x}>
-        <ellipse className={`portal-art-motion portal-merchant-pin-${index}`} cx={x} cy={y + 24} rx="31" ry="10" fill="currentColor" opacity="0.12" />
-        <Storefront x={x} y={y} />
-        <circle className={`portal-art-motion portal-merchant-pin-${index}`} cx={x + 24} cy={y - 16} r="6" fill="#52C41A" opacity="0" />
-      </g>)}
-      <rect x="126" y="116" width="68" height="43" rx="6" fill="var(--art-surface)" stroke="currentColor" strokeOpacity="0.25" />
-      {[0, 1, 2].map(index => <rect key={index} className="portal-art-motion portal-merchant-metric" x={138 + index * 16} y={139 - index * 7} width="9" height={12 + index * 7} rx="2" fill="currentColor" />)}
-      <g className="portal-art-motion portal-merchant-summary" opacity="0"><rect x="87" y="7" width="146" height="24" rx="8" fill="var(--art-surface)" /><ArtworkText label="storesSynced" x={160} y={24} width={134} /></g>
-    </>
-  ),
+  merchant: <MerchantScene />,
   search: (
     <>
       <Sheet x={57} y={48} width={179} height={115} />
@@ -1437,6 +1624,11 @@ const scenes: Partial<Record<PortalSystemKey | 'generic', ReactNode>> = {
   meeting: <MeetingRoomScene />,
   doc: <DocKnowledgeScene />,
   cpm: <CpmPerformanceScene />,
+  // 到家与到店三张卡同属「營銷與商家增長」组并排展示：各自只讲一个动作（送达 / 核销 / 出库），
+  // 不能共用一张 generic——三张同图时用户无法凭封面分辨该进哪个系统。
+  delivery: <DeliveryScene />,
+  groupbuy: <GroupbuyScene />,
+  supermarket: <SupermarketScene />,
   generic: (
     <>
       <path d="M95 65h130v67H95Z" fill="none" stroke="currentColor" strokeOpacity="0.3" strokeWidth="3" />

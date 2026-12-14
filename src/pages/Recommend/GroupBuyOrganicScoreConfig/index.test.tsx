@@ -63,26 +63,34 @@ beforeEach(() => { vi.clearAllMocks() })
 describe('團購到店 · 門店計分目錄', () => {
   it('三個維度共 12 項，編碼按維度從 01 起連續並帶 GB_ 前綴', () => {
     expect(GROUP_BUY_ORGANIC_RULES.map(rule => rule.id)).toEqual([
-      'GB_COM_01', 'GB_COM_02', 'GB_COM_03', 'GB_COM_04',
-      'GB_STB_01', 'GB_STB_02', 'GB_STB_03', 'GB_STB_04', 'GB_STB_05', 'GB_STB_06',
+      'GB_COM_01', 'GB_COM_02', 'GB_COM_03', 'GB_COM_04', 'GB_COM_05',
+      'GB_STB_01', 'GB_STB_02', 'GB_STB_03', 'GB_STB_04', 'GB_STB_05',
       'GB_PLT_01', 'GB_PLT_02',
     ])
-    expect(GROUP_BUY_ORGANIC_RULES.filter(rule => rule.dimension === ScoreDimension.COMMERCIAL)).toHaveLength(4)
-    expect(GROUP_BUY_ORGANIC_RULES.filter(rule => rule.dimension === ScoreDimension.STORE)).toHaveLength(6)
+    expect(GROUP_BUY_ORGANIC_RULES.filter(rule => rule.dimension === ScoreDimension.COMMERCIAL)).toHaveLength(5)
+    expect(GROUP_BUY_ORGANIC_RULES.filter(rule => rule.dimension === ScoreDimension.STORE)).toHaveLength(5)
     expect(GROUP_BUY_ORGANIC_RULES.filter(rule => rule.dimension === ScoreDimension.PLATFORM)).toHaveLength(2)
+  })
+
+  it('神券補貼歸商業維度，店鋪維度不再有該項', () => {
+    const subsidy = GROUP_BUY_ORGANIC_RULES.find(rule => rule.name === '神券補貼')!
+    expect(subsidy.id).toBe('GB_COM_05')
+    expect(subsidy.dimension).toBe(ScoreDimension.COMMERCIAL)
+    expect(GROUP_BUY_ORGANIC_RULES.filter(rule => rule.dimension === ScoreDimension.STORE).map(rule => rule.name))
+      .not.toContain('神券補貼')
   })
 
   it('複製項記錄外賣來源編碼，新增項標記待接入且不帶編輯面板', () => {
     expect(GROUP_BUY_ORGANIC_RULES.filter(rule => rule.sourceRuleId).map(rule => [rule.id, rule.sourceRuleId])).toEqual([
       ['GB_COM_04', 'COM_07'],
       ['GB_STB_03', 'STB_03'],
-      ['GB_STB_05', 'STB_02'],
-      ['GB_STB_06', 'STB_09'],
+      ['GB_STB_04', 'STB_02'],
+      ['GB_STB_05', 'STB_09'],
       ['GB_PLT_01', 'PLT_01'],
       ['GB_PLT_02', 'PLT_PRICE'],
     ])
     const pending = GROUP_BUY_ORGANIC_RULES.filter(rule => rule.pending)
-    expect(pending.map(rule => rule.id)).toEqual(['GB_COM_01', 'GB_COM_02', 'GB_COM_03', 'GB_STB_01', 'GB_STB_02', 'GB_STB_04'])
+    expect(pending.map(rule => rule.id)).toEqual(['GB_COM_01', 'GB_COM_02', 'GB_COM_03', 'GB_COM_05', 'GB_STB_01', 'GB_STB_02'])
     expect(pending.every(rule => !rule.panel)).toBe(true)
   })
 
@@ -96,7 +104,7 @@ describe('團購到店 · 門店計分目錄', () => {
   it('草稿只覆寫可編輯字段：目錄字段不被改名改維度，未知編碼一律丟棄', () => {
     const merged = mergeGroupBuyOrganicRules({
       rules: [
-        { id: 'GB_STB_03', name: '被改名', dimension: 9, status: ServiceStatus.DISABLED, description: '草稿說明' },
+        { id: 'GB_STB_03', name: '店鋪綜合分', dimension: 9, status: ServiceStatus.DISABLED, description: '草稿說明' },
         { id: 'GB_UNKNOWN', name: '外來項' },
       ],
     })
@@ -108,13 +116,31 @@ describe('團購到店 · 門店計分目錄', () => {
     expect(star.status).toBe(ServiceStatus.DISABLED)
     expect(star.description).toBe('草稿說明')
   })
+
+  it('舊目錄版本的草稿（編碼對得上但名稱對不上）整條丟棄，不會套到別的計分項上', () => {
+    // 神券補貼從 GB_STB_04 移到 GB_COM_05、營業狀態從 GB_STB_05 移到 GB_STB_04：
+    // 舊草稿裡的 GB_STB_05 是營業狀態，新目錄的 GB_STB_05 是活動加分，必須丟棄而不是張冠李戴
+    const merged = mergeGroupBuyOrganicRules({
+      rules: [
+        { id: 'GB_STB_05', name: '營業狀態', status: ServiceStatus.DISABLED, description: '舊草稿' },
+        { id: 'GB_STB_04', name: '神券補貼', description: '舊草稿' },
+      ],
+    })
+    const activity = merged.find(rule => rule.id === 'GB_STB_05')!
+    expect(activity.name).toBe('活動加分')
+    expect(activity.status).toBe(ServiceStatus.ENABLED)
+    expect(activity.description).not.toBe('舊草稿')
+    const businessState = merged.find(rule => rule.id === 'GB_STB_04')!
+    expect(businessState.name).toBe('營業狀態')
+    expect(businessState.status).toBe(ServiceStatus.ENABLED)
+  })
 })
 
 describe('團購到店 · 門店計分編輯器', () => {
   it('三個維度分頁計數與目錄一致', () => {
     mount()
-    expect(screen.getByRole('tab', { name: /商業維度/ })).toHaveTextContent('(4)')
-    expect(screen.getByRole('tab', { name: /店鋪維度/ })).toHaveTextContent('(6)')
+    expect(screen.getByRole('tab', { name: /商業維度/ })).toHaveTextContent('(5)')
+    expect(screen.getByRole('tab', { name: /店鋪維度/ })).toHaveTextContent('(5)')
     expect(screen.getByRole('tab', { name: /平台維度/ })).toHaveTextContent('(2)')
   })
 
@@ -122,8 +148,8 @@ describe('團購到店 · 門店計分編輯器', () => {
     mount()
     expandRule('人氣商家')
     expect(screen.getByText('計分口徑與配置項待確認後接入')).toBeInTheDocument()
-    // 商業維度三個新增項都只帶「配置待接入」角標，不給啟停開關
-    expect(screen.getAllByText('配置待接入')).toHaveLength(3)
+    // 商業維度四個新增項都只帶「配置待接入」角標，不給啟停開關
+    expect(screen.getAllByText('配置待接入')).toHaveLength(4)
     expect(screen.queryByRole('button', { name: '編輯' })).toBeNull()
   })
 

@@ -36,9 +36,11 @@ public class GroupbuyCatalogController {
 
     /** 集团候选：集团管理真实数据；传品牌时按有该品牌门店的集团过滤 */
     @GetMapping("/groups")
-    @RequirePermission(menu = "ad-sales")
+    @RequirePermission(menu = "ad-sales", anyOf = "promotion-sales-config")
     public Result<List<Map<String, String>>> groups(@RequestParam(required = false) String brand,
                                                     @RequestParam(required = false, defaultValue = "groupBuy") String channel) {
+        // 商家会话只能按自己门店所属品牌查候选集团
+        com.mftb.admin.security.MerchantDataScope.assertBrandAllowed(brand);
         return Result.success(catalogService.groups(brand, channel));
     }
 

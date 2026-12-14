@@ -361,6 +361,8 @@ export interface TrafficChannelPricing {
   pricingId?: number
   /** 定價編號（後端按編號生成規則 config_pricing_traffic 生成，如 DJTL20260812000） */
   pricingNo?: string
+  /** 廣告名稱（運營自擬；購買頁按這個選方案，存量行無名稱時回落算法名稱） */
+  adName?: string
   /** 關聯算法ID（投流定價按「算法 × 業務頻道」唯一） */
   algoId?: number
   /** 所屬品牌: flashBee / mFood */

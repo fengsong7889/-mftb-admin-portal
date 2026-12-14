@@ -29,16 +29,19 @@ public class AdSalesNewStoreController {
 
     /** 查询门店赠送天数余额（= 可购买库存） */
     @GetMapping("/inventory")
-    @RequirePermission(menu = "ad-sales")
+    @RequirePermission(menu = "ad-sales", anyOf = "promotion-sales-config")
     public Result<AdNewStoreInventoryVO> inventory(@RequestParam Long algoId,
                                                    @RequestParam String storeCode) {
+        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(storeCode);
         return Result.success(salesService.inventory(algoId, storeCode));
     }
 
     /** 提交订单（赠送天数全额抵扣，无推广金扣款） */
     @PostMapping("/order")
-    @RequirePermission(menu = "ad-sales", action = "create")
+    @RequirePermission(menu = "ad-sales", action = "create", anyOf = "promotion-sales-config")
     public Result<AdOrderVO> placeOrder(@Valid @RequestBody AdNewStoreOrderRequest request) {
+        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(request.getStoreCode());
+        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(request.getGroupCode());
         return Result.success("下單成功", salesService.placeOrder(request));
     }
 }

@@ -92,6 +92,10 @@ export interface OrderItem {
   orderNo: string
   algorithmId: string
   promotionName: string
+  /** 成交定價編號快照（廣告ID）；存量訂單可能為空 */
+  pricingNo?: string
+  /** 成交定價的廣告名稱快照（改名不改歷史）；存量訂單為空 */
+  adName?: string
   app: AppType
   channel: RecommendChannel
   region: number | number[]  // 所屬商圈（无敌星星可能有多个）

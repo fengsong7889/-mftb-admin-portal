@@ -85,6 +85,7 @@ public class BizDataInitializer implements CommandLineRunner {
 
     /** 商家中台批次3 團購到店「订单中心」建表（订单/核销码/预约单/评价 台账 + 高频词配置） */
     private static final String V_GROUPBUY_ORDER = "biz:groupbuy-order-domain-v2.0";
+    private static final String V_MERCHANT_ACCOUNT = "biz:merchant-account-v1.0";
 
     /** 批次4：超市百貨频道演示数据（复用 biz_delivery_* 表，不建第二套商品/订单真值） */
     private static final String V_SUPERMARKET_DEMO = "biz:supermarket-demo-seed-v1";
@@ -192,6 +193,10 @@ public class BizDataInitializer implements CommandLineRunner {
                 versionTracker.applyOnce(V_GROUPBUY_PRODUCT, this::createGroupbuyProductTables,
                         this::verifyGroupbuyProductTables));
         // 商家中台批次3 團購到店订单中心：同上。
+        // 批次6 第二步 S3a：商家員工帳號（建表与業務表種子同屬 BizDataInitializer）
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_MERCHANT_ACCOUNT, this::createMerchantAccountTables,
+                        this::verifyMerchantAccountTables));
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce(V_GROUPBUY_ORDER, this::createGroupbuyOrderTables,
                         this::verifyGroupbuyOrderTables));
@@ -1777,6 +1782,35 @@ public class BizDataInitializer implements CommandLineRunner {
             if (!columnExists("biz_groupbuy_category", column)) {
                 throw new IllegalStateException("biz_groupbuy_category." + column + " 列未就绪");
             }
+        }
+    }
+
+    /**
+     * 批次6 第二步 S3a：商家員工帳號建表。
+     * <p>不复用 sys_user：商家账号的归属（集团/门店）、角色（role_scope=2）与平台员工是两套受众，
+     * 混表等于让两套人共用同一套鉴权与会话。本片只建表与平台侧维护接口，
+     * 商家侧登录端点与 token 域属 S3b。
+     */
+    private void createMerchantAccountTables() {
+        int created = executeCreateTablesFromClasspath("386_merchant_account_tables.sql");
+        if (created > 0) {
+            log.info("商家員工帳號新建 {} 张表", created);
+        }
+    }
+
+    /** 后置校验：两张表都在，且登录账号唯一键没被建漏（漏了就会允许同名账号并存） */
+    private void verifyMerchantAccountTables() {
+        for (String table : List.of("biz_merchant_account", "biz_merchant_account_store")) {
+            if (!tableExists(table)) {
+                throw new IllegalStateException("商家員工帳號結構未就緒：" + table);
+            }
+        }
+        Integer uk = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'biz_merchant_account' AND index_name = 'uk_merchant_account_login'",
+                Integer.class);
+        if (uk == null || uk == 0) {
+            throw new IllegalStateException("商家員工帳號缺少登錄帳號唯一鍵，會允許同名帳號並存");
         }
     }
 

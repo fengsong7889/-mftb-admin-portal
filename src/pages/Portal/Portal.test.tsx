@@ -606,9 +606,14 @@ describe('场景区分与低干扰动效', () => {
     ['oa', ['.portal-workflow-paper', '.portal-workflow-stage-2', '.portal-office-signature', '.portal-office-archived']],
     ['translation', ['.portal-map-scene', '.portal-map-ripple']],
     ['ads', ['.portal-ads-target', '.portal-ads-intake', '.portal-ads-scan', '.portal-ads-lead', '.portal-ads-promote', '.portal-ads-slot', '.portal-ads-heart', '.portal-ads-loop', '.portal-ads-result']],
-    ['merchant', ['.portal-merchant-route', '.portal-merchant-pin-2', '.portal-merchant-metric']],
+    // 商家中台只讲「集团开设门店、门店配齐员工」：总部 → 连线 → 门店 → 戴工牌的员工 → 对勾
+    ['merchant', ['.portal-merchant-hq', '.portal-merchant-link', '.portal-merchant-store-1', '.portal-merchant-staff', '.portal-merchant-check']],
     ['merchantWorkbench', ['.portal-order-receipt', '.portal-order-stamp', '.portal-order-done']],
     ['platform', ['.portal-config-slider-0', '.portal-config-packet', '.portal-config-node-2']],
+    // 到家与到店三张卡各自只讲一个动作：送达 / 核销 / 出库，识别元素互不重叠
+    ['delivery', ['.portal-delivery-bag', '.portal-delivery-rider', '.portal-delivery-check']],
+    ['groupbuy', ['.portal-groupbuy-ticket', '.portal-groupbuy-scan', '.portal-groupbuy-check']],
+    ['supermarket', ['.portal-supermarket-goods', '.portal-supermarket-cart', '.portal-supermarket-check']],
   ] as const)('%s 包含完整场景的动作元素', (code, selectors) => {
     const { container } = render(<SystemArtwork code={code} />)
     for (const selector of selectors) expect(container.querySelector(selector)).toBeInTheDocument()
@@ -707,11 +712,13 @@ describe('场景区分与低干扰动效', () => {
     const tones = new Map<string, string>()
     for (const [, scene, color] of css.matchAll(/\.portal-card-artwork\[data-scene='(\w+)'\]\s*\{\s*color:\s*(#[\dA-Fa-f]{6})/g)) tones.set(scene, color)
     expect([...tones.keys()].sort()).toEqual([
-      'ads', 'ai', 'attendance', 'cpm', 'doc', 'eam', 'finance', 'hr', 'iam', 'meeting', 'merchant', 'merchantWorkbench', 'oa', 'organization', 'payroll', 'platform', 'rdm', 'search', 'translation',
+      'ads', 'ai', 'attendance', 'cpm', 'delivery', 'doc', 'eam', 'finance', 'groupbuy', 'hr', 'iam', 'meeting', 'merchant', 'merchantWorkbench', 'oa', 'organization', 'payroll', 'platform', 'rdm', 'search', 'supermarket', 'translation',
     ].sort())
     expect(new Set(tones.values()).size).toBe(tones.size)
     // 营销与商家增长组内四张卡并排展示，色相必须彼此互斥
     expect(new Set(['ads', 'search', 'merchant', 'merchantWorkbench'].map(scene => tones.get(scene)))).toHaveLength(4)
+    // 外卖/团购/超市三张卡也在同一组并排：此前三者都没有专属色，封面同图同色无法分辨
+    expect(new Set(['ads', 'search', 'merchant', 'delivery', 'groupbuy', 'supermarket'].map(scene => tones.get(scene)))).toHaveLength(6)
     // 协作与交付组（oa/rdm/meeting）同样并排，会议的深蓝必须与流程琥珀、产研洋红拉开
     expect(new Set(['oa', 'rdm', 'meeting'].map(scene => tones.get(scene)))).toHaveLength(3)
     // 持续绩效橄榄绿与同屏的三个「绿」（财务/薪酬/文档）分属不同色相家族，不得并色

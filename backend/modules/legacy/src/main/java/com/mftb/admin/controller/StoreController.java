@@ -39,25 +39,29 @@ public class StoreController {
 
     /**
      * 分页查询门店（集团ID/名称、门店ID/名称、资产品牌、业务频道、最后更新人、最后更新时间、创建时间）
-     * <p>只读查询，除門店管理外还被「廣告銷售-購買廣告」各選擇頁（人氣商家/金字招牌/新店/盤活復蘇）
-     * 用於門店檢索下拉，故對 store-list 權限不足時回退校驗 ad-sales 查看權限（OR 語義，默認仍拒絕）。
+     * <p>只读查询：主锚点是「門店列表」（store-info-list）。它还被「廣告銷售-購買廣告」各選擇頁
+     * （人氣商家/金字招牌/新店/盤活復蘇）用於門店檢索下拉，故權限不足時回退校驗 ad-sales 查看權限
+     * （OR 語義，默認仍拒絕）。原主锚点 store-delivery 已随「外賣到家/團購到店」两个门店视图菜单下线，
+     * 菜单不在了，锚点留着只会让非管理员一律 403。
      */
     @GetMapping
-    @RequirePermission(menu = "store-delivery", anyOf = {"ad-sales", "store-groupbuy"})
+    @RequirePermission(menu = "store-info-list", anyOf = {"ad-sales", "promotion-sales-config"})
     public Result<PageResult<StoreVO>> list(StoreQuery query) {
+        // 商家会话收敛到关联门店；平台会话为 null 即不过滤
+        query.setStoreIds(com.mftb.admin.security.MerchantDataScope.allowedStoreIds());
         return Result.success(storeService.list(query));
     }
 
     /** 按集团查询门店（下拉选项用） */
     @GetMapping("/by-group/{groupId}")
-    @RequirePermission(menu = "store-delivery", anyOf = "store-groupbuy")
+    @RequirePermission(menu = "store-info-list", anyOf = "merchant-employee-account")
     public Result<List<StoreVO>> listByGroup(@PathVariable Long groupId) {
         return Result.success(storeService.listByGroupId(groupId));
     }
 
     /** 按集团编码+品牌查询门店下拉选项（充值扣款门店用） */
     @GetMapping("/by-group-code")
-    @RequirePermission(menu = "store-delivery", anyOf = "store-groupbuy")
+    @RequirePermission(menu = "store-info-list")
     public Result<List<OptionVO>> listByGroupCode(@RequestParam String groupCode,
                                                    @RequestParam(required = false) String brand) {
         return Result.success(storeService.listByGroupCode(groupCode, brand));
@@ -65,56 +69,57 @@ public class StoreController {
 
     /** 门店ID/名称搜索下拉选项 */
     @GetMapping("/options")
-    @RequirePermission(menu = "store-delivery", anyOf = {"store-groupbuy", "delivery-order-list"})
+    @RequirePermission(menu = "store-info-list", anyOf = "delivery-order-list")
     public Result<List<OptionVO>> options(@RequestParam(required = false) String keyword) {
         return Result.success(storeService.searchOptions(keyword));
     }
 
     /** 门店最后更新人搜索下拉选项 */
     @GetMapping("/updated-by-options")
-    @RequirePermission(menu = "store-delivery", anyOf = "store-groupbuy")
+    @RequirePermission(menu = "store-info-list")
     public Result<List<OptionVO>> updatedByOptions(@RequestParam(required = false) String keyword) {
         return Result.success(storeService.searchUpdatedByOptions(keyword));
     }
 
     /** 按集团ID（group_code）查询集团下门店已绑定的BD选项（推广金充值归属BD用） */
     @GetMapping("/bd-options")
-    @RequirePermission(menu = "store-delivery", anyOf = "store-groupbuy")
+    @RequirePermission(menu = "store-info-list", anyOf = "promotion-sales-config")
     public Result<List<OptionVO>> bdOptions(@RequestParam String groupCode) {
-        return Result.success(storeService.listBdOptionsByGroupCode(groupCode));
+        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(groupCode);
+        return Result.success(storeService.listBdOptionsByGroupCode(groupCode, com.mftb.admin.security.MerchantDataScope.allowedStoreIds()));
     }
 
     /** 新增门店 */
     @PostMapping
-    @RequirePermission(menu = "store-delivery", action = "create", anyOf = "store-groupbuy")
+    @RequirePermission(menu = "store-info-list", action = "create")
     public Result<StoreVO> create(@Valid @RequestBody StoreRequest request) {
         return Result.success("門店創建成功", storeService.create(request));
     }
 
     /** 编辑门店 */
     @PutMapping("/{id}")
-    @RequirePermission(menu = "store-delivery", action = "edit", anyOf = "store-groupbuy")
+    @RequirePermission(menu = "store-info-list", action = "edit")
     public Result<StoreVO> update(@PathVariable Long id, @Valid @RequestBody StoreRequest request) {
         return Result.success("門店信息已更新", storeService.update(id, request));
     }
 
     /** 查询门店已绑定的BD列表（含部门/职位/职级） */
     @GetMapping("/{id}/bds")
-    @RequirePermission(menu = "store-delivery", anyOf = "store-groupbuy")
+    @RequirePermission(menu = "store-info-list")
     public Result<List<StoreBdVO>> listBds(@PathVariable Long id) {
         return Result.success(storeService.listBds(id));
     }
 
     /** 新增绑定BD */
     @PostMapping("/{id}/bds")
-    @RequirePermission(menu = "store-delivery", action = "edit", anyOf = "store-groupbuy")
+    @RequirePermission(menu = "store-info-list", action = "edit")
     public Result<StoreBdVO> addBd(@PathVariable Long id, @RequestBody StoreBindBdRequest request) {
         return Result.success("BD綁定成功", storeService.addBd(id, request.getBdEmpId()));
     }
 
     /** 解除绑定BD */
     @DeleteMapping("/{id}/bds/{bindId}")
-    @RequirePermission(menu = "store-delivery", action = "edit", anyOf = "store-groupbuy")
+    @RequirePermission(menu = "store-info-list", action = "edit")
     public Result<Void> removeBd(@PathVariable Long id, @PathVariable Long bindId) {
         storeService.removeBd(id, bindId);
         return Result.success("BD已解綁", null);
@@ -122,7 +127,7 @@ public class StoreController {
 
     /** 删除门店 */
     @DeleteMapping("/{id}")
-    @RequirePermission(menu = "store-delivery", action = "delete", anyOf = "store-groupbuy")
+    @RequirePermission(menu = "store-info-list", action = "delete")
     public Result<Void> delete(@PathVariable Long id) {
         storeService.delete(id);
         return Result.success("門店已刪除", null);
@@ -130,14 +135,14 @@ public class StoreController {
 
     /** 查询门店金字招牌数据配置（无配置时系统按门店预生成） */
     @GetMapping("/{id}/data-config")
-    @RequirePermission(menu = "store-delivery", anyOf = "store-groupbuy")
+    @RequirePermission(menu = "store-info-list")
     public Result<StoreDataConfigDTO> getDataConfig(@PathVariable Long id) {
         return Result.success(storeDataConfigService.getConfig(id));
     }
 
     /** 保存门店金字招牌数据配置 */
     @PutMapping("/{id}/data-config")
-    @RequirePermission(menu = "store-delivery", action = "edit", anyOf = "store-groupbuy")
+    @RequirePermission(menu = "store-info-list", action = "edit")
     public Result<Void> updateDataConfig(@PathVariable Long id, @Valid @RequestBody StoreDataConfigDTO request) {
         storeDataConfigService.updateConfig(id, request);
         return Result.success("配置已保存", null);

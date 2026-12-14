@@ -6,15 +6,13 @@ import { Button, Card, DatePicker, Empty, Form, InputNumber, Modal, Radio, Selec
 import { ReloadOutlined, SearchOutlined, ShoppingCartOutlined, WalletOutlined } from '@ant-design/icons'
 import { BIZ_CHANNEL } from '@/constants/bizChannel'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
-import { fetchAdAlgorithms, fetchAdPricingChannels, type AdAlgorithm } from '@/api/adPromotion'
+import { fetchAdAlgorithms, fetchAdPricingChannels, placeAdTrafficOrder, type AdAlgorithm } from '@/api/adPromotion'
 import { usePaymentRule } from '@/hooks/usePaymentRule'
 import {
   type TrafficPackageTier,
-  type TrafficPackageOrder,
   type TrafficChannelPricing,
   findLadderUnitPrice,
   calcCustomAmount,
-  saveTrafficOrder,
 } from './types'
 import { loadTrafficChannelPricing } from '../_shared/ad-promotion/trafficPricing'
 import { fetchStores, type StoreItem } from '@/api/store'
@@ -38,7 +36,7 @@ const MAX_PROMO_START_OFFSET_DAYS = 30
  * 佈局與金字招牌/人氣商家購買頁保持一致：
  * 查詢區（品牌/算法/門店/歸屬BD）→ 空狀態 → 左側選擇流量包 + 右側當前所選與訂單結算 → 確認訂單彈窗
  */
-export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowedChannels }: {
+export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowedChannels, entryLine }: {
   storeMode?: boolean
   viewOrdersUrl?: string
   /**
@@ -48,6 +46,8 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
    * 投流廣告不允許跨業務場景售賣。未傳時保持原行為（不收窄）。
    */
   allowedChannels?: number[]
+  /** 下單入口業務線：服務端據此再裁一次（最終仍以門店實際開通頻道為準） */
+  entryLine?: 'delivery' | 'groupBuy'
 }) {
   const { t } = useTranslation('adSales')
   const navigate = useNavigate()
@@ -63,6 +63,8 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
   /* ── 查詢區狀態 ── */
   const [searchBrand, setSearchBrand] = useState<string | undefined>('shanfeng')
   const [searchAlgorithm, setSearchAlgorithm] = useState<number | null>(null)
+  /** 選中的定價方案（按廣告名稱選；同算法同頻道可并存多條啟用定價，必須按 pricingId 定位） */
+  const [selectedPricingId, setSelectedPricingId] = useState<number | null>(null)
   const [algorithmOptions, setAlgorithmOptions] = useState<AdAlgorithm[]>([])
   const [searchStoreName, setSearchStoreName] = useState<string | null>(null)
   const [searchBD, setSearchBD] = useState<string | null>(null)
@@ -92,6 +94,8 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
     return d.isBefore(today, 'day') || d.isAfter(today.add(MAX_PROMO_START_OFFSET_DAYS, 'day'), 'day')
   }
   const [confirmOpen, setConfirmOpen] = useState(false)
+  /** 下單提交中（真實接口，失敗時不關彈窗讓用戶看到原因） */
+  const [submitting, setSubmitting] = useState(false)
   // Mock數據 - 商家推廣金餘額（同其它購買頁）
   // 商家推廣金餘額：本頁尚未接入門店/集團上下文, 未取到時一律顯示 '--', 不得用假餘額誤導下單判斷
   const [merchantBalance, setMerchantBalance] = useState<number | null>(null)
@@ -269,9 +273,8 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
   }
 
   /* ── 計價 ── */
-  // 投流定價按「算法 × 業務頻道」存儲：選定算法時必須命中該算法在該頻道的定價
-  const current = searchChannel == null ? undefined : pricing.find(p => p.bizChannel === String(searchChannel)
-    && (searchAlgorithm == null || p.algoId === searchAlgorithm))
+  // 投流定價按「算法 × 業務頻道」存儲，但同算法同頻道可并存多條啟用定價，故一律按選中的 pricingId 定位
+  const current = searchChannel == null ? undefined : pricing.find(p => p.pricingId === selectedPricingId)
   const onSaleTiers = (current?.tiers ?? []).filter(tier => tier.onSale).sort((a, b) => a.sort - b.sort)
   const selectedTier: TrafficPackageTier | null = onSaleTiers.find(tier => tier.id === selectedTierId) ?? null
 
@@ -335,28 +338,34 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
     setConfirmOpen(true)
   }
 
-  /* ── 提交訂單（Mock：本地生成訂單並跳轉訂單管理） ── */
-  const handleConfirm = () => {
-    if (!searchStoreName || !summary || !current) return
-    const order: TrafficPackageOrder = {
-      orderNo: `TP${Date.now()}`,
-      merchantName: storeMap[searchStoreName]?.storeName ?? searchStoreName,
-      bizChannel: current.bizChannel,
-      mode: summary.tierName ? 'tier' : 'custom',
-      tierName: summary.tierName,
-      impressions: summary.impressions,
-      amount: payableAmount,
-      deliverySlot,
-      promoStartDate: promoStartDate ? promoStartDate.format('YYYY-MM-DD') : undefined,
-      status: 'paid',
-      createTime: new Date().toISOString(),
+  /* ── 提交訂單（真實下單：金額/抵扣/起投日由服務端裁決，成功後跳訂單管理） ── */
+  const handleConfirm = async () => {
+    const store = searchStoreName ? storeMap[searchStoreName] : undefined
+    if (!store || !summary || !current?.pricingId) return
+    try {
+      setSubmitting(true)
+      // 金額、抵扣與起投日一律由服務端按定價裁決，前端只傳選購意圖
+      await placeAdTrafficOrder({
+        pricingId: current.pricingId,
+        mode: summary.tierName ? 'tier' : 'custom',
+        tierId: summary.tierName && selectedTier ? Number(selectedTier.id) : undefined,
+        impressions: summary.tierName ? undefined : summary.impressions,
+        deliverySlot,
+        promoStartDate: promoStartDate ? promoStartDate.format('YYYY-MM-DD') : undefined,
+        entryLine,
+        groupCode: store.groupCode ?? '',
+        storeCode: store.storeCode,
+        bdEmpId: searchBD ?? undefined,
+        giftImpressions: effectiveGiftExposures,
+      })
+      setConfirmOpen(false)
+      message.success(t('trafficOrderSuccess'))
+      navigate(viewOrdersUrl || '/promotion-order-manage?type=投流廣告&from=ad-sales')
+    } catch (err) {
+      message.error((err as Error).message || t('trafficOrderFailed'))
+    } finally {
+      setSubmitting(false)
     }
-    saveTrafficOrder(order)
-    // Mock：扣減推廣金餘額（贈送曝光次數抵扣部分不扣推廣金）
-    if (payableAmount > 0) setMerchantBalance(prev => (prev == null ? null : Math.round((prev - payableAmount) * 100) / 100))
-    setConfirmOpen(false)
-    message.success(t('trafficOrderSuccess'))
-    navigate(viewOrdersUrl || '/promotion-order-manage?type=投流廣告&from=ad-sales')
   }
 
   /* ── 檔位卡片 ── */
@@ -428,19 +437,22 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
               options={channelOptions}
             />
           </Form.Item>
-          <Form.Item label={t('algoNameLabel')}>
+          <Form.Item label={t('adNameLabel')}>
             <Select
-              placeholder={searchBrand ? t('trafficAlgoSelectPlaceholder') : t('selectBrandFirst')}
-              value={searchAlgorithm}
-              onChange={setSearchAlgorithm}
+              placeholder={searchBrand ? t('trafficAdNameSelectPlaceholder') : t('selectBrandFirst')}
+              value={selectedPricingId}
+              onChange={setSelectedPricingId}
               allowClear
               showSearch
               optionFilterProp="label"
               disabled={!searchBrand || searchChannel == null}
-              options={channelAlgorithmOptions.map(a => ({
-                label: a.algoCode ? `${a.algoName}(${a.algoCode})` : a.algoName,
-                value: a.id,
-              }))}
+              options={pricing
+                .filter(p => p.bizChannel === String(searchChannel))
+                .map(p => ({
+                  // 存量行無廣告名稱時回落算法名稱，編號保證唯一可分辨
+                  label: `${p.adName || algorithmOptions.find(a => a.id === p.algoId)?.algoName || '-'}（${p.pricingNo ?? '-'}）`,
+                  value: p.pricingId as number,
+                }))}
             />
           </Form.Item>
           {!storeMode && (
@@ -782,7 +794,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
         onCancel={() => setConfirmOpen(false)}
         okText={t('confirmPay')}
         cancelText={t('common:cancel')}
-        okButtonProps={{ style: { background: '#E8720C', borderColor: '#E8720C' } }}
+        okButtonProps={{ style: { background: '#E8720C', borderColor: '#E8720C' }, loading: submitting }}
       >
         {summary && (
           <div style={{ fontSize: 13, color: '#595959', lineHeight: '24px' }}>
