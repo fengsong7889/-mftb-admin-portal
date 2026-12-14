@@ -6719,3 +6719,40 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-pd-row:last-child { border-bottom: none; }
 .ap-pd-row span:first-child { color: #262626; }
 .ap-pd-row span:last-child { color: #8C8C8C; }
+
+/* ── 商家端 · 登入頁 ──────────────────────────────────────────── */
+/* 浅暖底 + 顶部柔光：橙色只做点缀，避免整块色块压屏 */
+.ap-login { position: relative; overflow: hidden; background: linear-gradient(180deg, #FFF7E6 0%, #FAFAFA 40%, #F5F6F8 100%); }
+.ap-login-glow { position: absolute; top: -140px; left: 50%; width: 380px; height: 380px; margin-left: -190px; border-radius: 50%; background: radial-gradient(circle, rgba(232, 114, 12, 0.18) 0%, rgba(232, 114, 12, 0) 70%); pointer-events: none; }
+.ap-login-head { position: relative; z-index: 1; flex: none; padding: 62px 24px 26px; text-align: center; }
+.ap-login-brand { margin-top: 14px; font-size: 20px; font-weight: 800; letter-spacing: 0.5px; color: #262626; }
+.ap-login-tagline { margin-top: 6px; font-size: 12px; letter-spacing: 0.3px; color: #8C8C8C; }
+
+.ap-login-body { position: relative; z-index: 1; flex: 1; padding: 0 20px 24px; }
+/* 悬浮白卡：细描边 + 双层暖色投影 */
+.ap-login-card { padding: 24px 20px 20px; background: #FFFFFF; border: 1px solid rgba(232, 114, 12, 0.08); border-radius: 24px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 16px 40px rgba(232, 114, 12, 0.1); }
+.ap-login-title { font-size: 20px; font-weight: 700; color: #262626; }
+.ap-login-sub { margin-top: 6px; font-size: 12px; line-height: 1.5; color: #8C8C8C; }
+.ap-login-field { display: block; margin-top: 18px; }
+.ap-login-label { display: block; margin-bottom: 7px; font-size: 12px; font-weight: 600; color: #595959; }
+
+/* antd Input 壳内覆盖：白底 + 细描边，避免自动填充染色与底色不一致 */
+.ap-login-field .ant-input-affix-wrapper { height: 48px; padding: 0 14px; border: 1px solid #F0F0F0; border-radius: 14px; background: #FFFFFF; box-shadow: none; transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+.ap-login-field .ant-input-affix-wrapper:hover { border-color: #D9D9D9; }
+.ap-login-field .ant-input-affix-wrapper-focused,
+.ap-login-field .ant-input-affix-wrapper:focus { border-color: #E8720C; box-shadow: 0 0 0 3px rgba(232, 114, 12, 0.12); }
+.ap-login-field .ant-input { background: transparent; font-size: 15px; color: #262626; }
+.ap-login-field .ant-input::placeholder { color: #BFBFBF; }
+.ap-login-field .ant-input-prefix { margin-right: 9px; color: #BFBFBF; font-size: 16px; }
+.ap-login-field .ant-input-suffix { color: #BFBFBF; }
+/* Chrome/Safari 自动填充会把输入框染成淡蓝，用同色内阴影盖回去 */
+.ap-login-field .ant-input:-webkit-autofill,
+.ap-login-field .ant-input:-webkit-autofill:hover,
+.ap-login-field .ant-input:-webkit-autofill:focus { -webkit-box-shadow: 0 0 0 1000px #FFFFFF inset; -webkit-text-fill-color: #262626; caret-color: #262626; transition: background-color 9999s ease-in-out 0s; }
+
+.ap-login-submit { width: 100%; height: 48px; margin-top: 24px; border: none; border-radius: 16px; background: linear-gradient(135deg, #E8720C 0%, #F39C12 100%); color: #FFFFFF; font-size: 16px; font-weight: 700; letter-spacing: 2px; cursor: pointer; box-shadow: 0 10px 22px rgba(232, 114, 12, 0.26); transition: transform 0.12s ease, box-shadow 0.2s ease; }
+.ap-login-submit:active:not(:disabled) { transform: scale(0.985); box-shadow: 0 5px 12px rgba(232, 114, 12, 0.22); }
+.ap-login-submit:disabled { background: #F0F0F0; color: #BFBFBF; box-shadow: none; cursor: not-allowed; }
+
+.ap-login-help { margin-top: 16px; text-align: center; font-size: 12px; color: #8C8C8C; }
+.ap-login-foot { margin-top: 16px; text-align: center; font-size: 11px; color: #BFBFBF; }
