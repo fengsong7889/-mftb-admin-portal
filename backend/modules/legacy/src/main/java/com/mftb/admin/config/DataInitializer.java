@@ -2603,6 +2603,11 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
      * 拆两个动作会让授权中心出现两个含义重叠的勾选项。
      */
     private void seedMerchantEmployeeMenu() {
+        // 父级「員工管理」目录由后面的菜单重构迁移（merchant:menu-restructure-v1）创建，而本迁移先于它登记：
+        // 全新库按顺序首跑时父级还不存在，seedVerticalMenus 遇到父级缺失会整条跳过，菜单落不了库，
+        // 后置校验随即抛异常并中断启动（生产实测循环重启）。这里先按重构迁移的同一份定义幂等补出目录，
+        // 重构迁移随后会再校正一次，两条路径收敛到同一状态。
+        ensureMerchantStaffRootMenu();
         // {menuKey, 名称, 父级, 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
         Object[][] menus = {
                 {"merchant-employee-account", "員工賬號管理", "merchant-staff-root", "1", "UserOutlined", "merchant",
@@ -2610,6 +2615,23 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         };
         Map<String, String[]> grantKeys = new LinkedHashMap<>();
         seedVerticalMenus(menus, grantKeys, "商家員工帳號");
+    }
+
+    /**
+     * 幂等补出「員工管理」顶级目录。
+     * <p>定义与 {@code merchant:menu-restructure-v1} 的 shape 表逐字一致（顶级、type=1、system_code=merchant、
+     * 排序 3、图标 TeamOutlined、不带路径与动作集），已存在则不动。
+     */
+    private void ensureMerchantStaffRootMenu() {
+        if (queryMenuIdByKey("merchant-staff-root") != null) {
+            return;
+        }
+        jdbcTemplate.update("DELETE FROM sys_menu WHERE menu_key = 'merchant-staff-root' AND deleted = 1");
+        jdbcTemplate.update("INSERT INTO sys_menu (parent_id, menu_key, name, name_en, icon, type, sort_order, "
+                        + "system_code, status, deleted, updated_by) "
+                        + "VALUES (NULL, 'merchant-staff-root', '員工管理', 'Staff Management', 'TeamOutlined', 1, 3, "
+                        + "'merchant', 1, 0, 'system')");
+        log.info("員工管理目錄不存在，已先補出（供員工賬號管理菜單掛載）");
     }
 
     /** 后置校验：菜单存在、是可进入的页面、且归属商家中台（归属错了商家账号会看不到或平台看不到） */
