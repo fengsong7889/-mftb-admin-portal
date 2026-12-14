@@ -177,10 +177,18 @@ const PORTAL_DOMAINS: readonly PortalDomain[] = [
     codes: ['finance', 'eam'],
   },
   {
+    /*
+     * 組織與人事：使用者都是 HR / 組織治理側，與 hr（員工檔案）、attendance（考勤假勤）同一批受眾。
+     * organization（法人主體、管理組織、職務族、職位職級、崗位編制）是 v289 從 hr 拆出的主數據治理面，
+     * payroll（薪資項目、薪酬標準、福利參保、薪酬規則、薪酬核算）是純 HR 後台操作面、沒有全員自助視角，
+     * 兩者原先都沒寫進任何 codes 才落進「其他應用」兜底。
+     * 注意：**歸同一板塊只是門戶視覺分組，不等於合併權限**——organization 仍是獨立 system_code
+     * 與獨立 menu_key（hcm-org-*），不得複用 hr 准入，否則「看人事檔案」的人會順帶拿到改法人/改編制的寫權。
+     */
     key: 'org', nameKey: 'portal.domain.org', nameFallback: '組織與人事',
-    descKey: 'portal.domain.orgDesc', descFallback: '人事組織、職位異動與考勤假勤',
+    descKey: 'portal.domain.orgDesc', descFallback: '人事組織、編制、薪酬與考勤假勤',
     icon: <TeamOutlined />, tone: '#1890FF', toneBg: '#E6F7FF',
-    codes: ['hr', 'attendance'],
+    codes: ['hr', 'attendance', 'organization', 'payroll'],
   },
   {
     /*
