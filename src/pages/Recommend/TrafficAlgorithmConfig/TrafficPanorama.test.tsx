@@ -94,12 +94,12 @@ describe('投流广告 · 算法全景（标签生命周期闭环）', () => {
 
     const policy = await openDetail('查看商家標籤來源規則與算例')
     expect(within(policy).getByText('標籤計分策略既有規則')).toBeInTheDocument()
-    expect(within(policy).queryByText('擴展說明 · 非文檔公式')).toBeNull()
+    expect(within(policy).queryByText('擴展說明 · 非公式條目')).toBeNull()
     fireEvent.click(within(policy).getByRole('button', { name: /關閉詳情/ }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     const exploration = await openDetail('查看候選與履約准入公式詳情')
-    expect(within(exploration).getAllByText('擴展說明 · 非文檔公式').length).toBeGreaterThanOrEqual(1)
+    expect(within(exploration).getAllByText('擴展說明 · 非公式條目').length).toBeGreaterThanOrEqual(1)
     expect(within(exploration).queryByText('標籤計分策略既有規則')).toBeNull()
     fireEvent.click(within(exploration).getByRole('button', { name: /關閉詳情/ }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
