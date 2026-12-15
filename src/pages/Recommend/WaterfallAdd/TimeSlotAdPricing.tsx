@@ -609,7 +609,7 @@ export default function TimeSlotAdPricing() {
               <Select disabled={isEditMode || isDetailMode} placeholder="請選擇" options={tAppOptions} />
             </Form.Item>
             <Form.Item label={t('recommend.adName')} name="adName" rules={[{ required: true, message: t('recommend.adNameRequired') }]}>
-              <Input placeholder={t('recommend.adNamePlaceholder')} maxLength={128} showCount disabled={isDetailMode} />
+              <Input placeholder={t('recommend.adNamePlaceholder')} maxLength={128} disabled={isDetailMode} />
             </Form.Item>
             <Form.Item label="業務頻道" name="channel" rules={[{ required: true, message: '請選擇業務頻道' }]}>
               <Select placeholder="請選擇" options={channelOptions} disabled={isEditMode || isDetailMode} />

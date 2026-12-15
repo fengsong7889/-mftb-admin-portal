@@ -1218,7 +1218,7 @@ function WaterfallAddGeneral() {
                 name="adName"
                 rules={[{ required: true, message: t('recommend.adNameRequired') }]}
               >
-                <Input placeholder={t('recommend.adNamePlaceholder')} maxLength={128} showCount disabled={isDetailMode} />
+                <Input placeholder={t('recommend.adNamePlaceholder')} maxLength={128} disabled={isDetailMode} />
               </Form.Item>
 
               <Form.Item 

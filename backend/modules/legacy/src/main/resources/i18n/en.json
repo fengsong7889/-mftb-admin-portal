@@ -10543,7 +10543,7 @@
     "algoName": "Algorithm Name",
     "adName": "Ad Name",
     "adNameRequired": "Please enter ad name",
-    "adNamePlaceholder": "e.g. Nanshan Promotion / May Day Sale / Shenzhen Price",
+    "adNamePlaceholder": "Please enter ad name",
     "selectAlgo": "Please select algorithm",
     "selectBrandFirst": "Please select brand first",
     "detailImage": "Detail Image",

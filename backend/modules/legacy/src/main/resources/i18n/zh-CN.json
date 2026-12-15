@@ -10423,7 +10423,7 @@
     "algoName": "算法名称",
     "adName": "广告名称",
     "adNameRequired": "请输入广告名称",
-    "adNamePlaceholder": "如：南山区推广 / 五一特惠活动 / 深圳市价",
+    "adNamePlaceholder": "请输入广告名称",
     "selectAlgo": "请选择算法",
     "selectBrandFirst": "请先选择所属品牌",
     "detailImage": "详情图",
