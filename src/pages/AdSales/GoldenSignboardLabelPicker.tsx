@@ -17,10 +17,12 @@ import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 import { fetchGiftAvailableDays } from '@/api/gift'
 import { usePaymentRule } from '@/hooks/usePaymentRule'
-import { fetchAdSignboardPricingList, fetchAdSignboardInventory, fetchAdPricingChannels, placeAdSignboardOrder } from '@/api/adPromotion'
+import { fetchAdSignboardPricingList, fetchAdSignboardInventory, placeAdSignboardOrder } from '@/api/adPromotion'
 import { fetchStores, type StoreItem } from '@/api/store'
 import { fetchFinAccountBalance } from '@/api/finance'
-import { AlgorithmType, ServiceStatus, REGION_LABEL_KEY, RecommendChannel } from '@mftb/contracts/recommendConstants'
+import { ServiceStatus, REGION_LABEL_KEY, RecommendChannel } from '@mftb/contracts/recommendConstants'
+import { PURCHASE_CHANNELS_WITH_GROUP_BUY } from '../_shared/ad-promotion/gridConstants'
+import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
 import { signboardTagText } from '../Recommend/signboardLabels'
 import { MAX_BUY_DAYS, PRESALE_OPEN_HOUR, MONTHS_PER_PAGE, parseDayTiers, getPresaleOpenTime, MonthTabBar, PickerPresaleInfoModal, PickerPaymentSuccessModal } from './components/pickerShared'
 import { readWeekdayShort } from '../_shared/ad-promotion/weekdayLabels'
@@ -162,7 +164,13 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
   const activeMode: 'promo' | 'gift' = mode === 'promo_only' ? 'promo' : mode === 'gift_only' ? 'gift' : paymentMode
 
   // 真實接口接線
-  const [pricingOptions, setPricingOptions] = useState<Array<{ label: string; value: string; algoId: number }>>([])
+  /** 品牌下全部啟用中的定價（含頻道；頻道切換時本地過濾） */
+  const [allPricingOptions, setAllPricingOptions] = useState<Array<{ label: string; value: string; algoId: number; channel?: number }>>([])
+  /** 廣告名稱下拉只列出所選頻道下的定價；該頻道無定價時為空，由空態文案說明 */
+  const pricingOptions = useMemo(
+    () => (searchChannel == null ? [] : allPricingOptions.filter(o => o.channel === searchChannel)),
+    [allPricingOptions, searchChannel],
+  )
   const [storeOptions, setStoreOptions] = useState<Array<{ label: string; value: string }>>([])
   const [storeMap, setStoreMap] = useState<Record<string, StoreItem>>({})
   const [bdOptions, setBdOptions] = useState<Array<{ label: string; value: string }>>([])
@@ -226,31 +234,27 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
 
   // 招牌名稱下拉：先選品牌，再按品牌加載算法（金字招牌 algoType=13，僅返回有啟用定價配置的算法）
 
-  /* ── 業務頻道級聯：品牌 → 頻道 → 算法（與銷售定價「算法×頻道」口径一致） ── */
-  const backendBrand = searchBrand === 'shanfeng' ? 'flashBee' : searchBrand === 'mfood' ? 'mFood' : searchBrand ?? undefined
-  const [pricedChannels, setPricedChannels] = useState<number[]>([])
-  useEffect(() => {
-    if (!searchBrand) { setPricedChannels([]); setSearchChannel(null); return }
-    let cancelled = false
-    fetchAdPricingChannels(AlgorithmType.GOLDEN_SIGNBOARD, backendBrand)
-      .then(list => { if (!cancelled) setPricedChannels(Array.isArray(list) ? list : []) })
-      .catch(() => { if (!cancelled) setPricedChannels([]) })
-    return () => { cancelled = true }
-  }, [searchBrand, backendBrand])
+  /* ── 業務頻道級聯：品牌 → 頻道 → 廣告名稱（與銷售定價「算法×頻道」口径一致） ── */
+  /**
+   * 頻道候選 = 金字招牌可配置的全部頻道，不再按定價表收窄（2026-12-15 用戶口徑）。
+   * 品牌沒有配置定價時頻道也必須可選，否則「業務頻道 + 廣告名稱」同時灰掉會被誤判成系統故障；
+   * 「該頻道沒有定價」改由廣告名稱下拉的空態文案承擔。
+   */
+  const allowedChannelCodes = PURCHASE_CHANNELS_WITH_GROUP_BUY
 
-  /* 頻道不再可用（品牌切換/定價停用）時重置；只剩唯一候選時自動帶出，不打扰用户 */
+  /* 頻道不再可用（品牌切換）時重置；只剩唯一候選時自動帶出，不打扰用户 */
   useEffect(() => {
-    if (searchChannel != null && !pricedChannels.includes(searchChannel)) setSearchChannel(null)
-    if (searchChannel == null && pricedChannels.length === 1) setSearchChannel(pricedChannels[0])
-  }, [pricedChannels, searchChannel])
+    if (searchChannel != null && !allowedChannelCodes.includes(searchChannel)) setSearchChannel(null)
+    if (searchChannel == null && allowedChannelCodes.length === 1) setSearchChannel(allowedChannelCodes[0])
+  }, [allowedChannelCodes, searchChannel])
 
-  const channelSelectOptions = useMemo(() => pricedChannels.map(code => ({
+  const channelSelectOptions = useMemo(() => allowedChannelCodes.map(code => ({
     label: code === RecommendChannel.SUPERMARKET ? tr('recommend.channelSupermarket')
       : code === RecommendChannel.GROUP_BUY ? tr('recommend.channelGroupBuy')
         : code === RecommendChannel.HOME ? tr('recommend.channelHome')
           : tr('recommend.channelDelivery'),
     value: code,
-  })), [pricedChannels, tr])
+  })), [allowedChannelCodes, tr])
 
   // 加載門店下拉
   useEffect(() => {
@@ -281,13 +285,13 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
             // 廣告名稱後追加定價編號；存量行無廣告名稱時回落算法名稱
             .map(p => {
               const name = p.adName || p.algoName || `招牌#${p.id}`
-              return { label: p.pricingNo ? `${name}(${p.pricingNo})` : name, value: String(p.id ?? 0), algoId: p.algoId }
+              return { label: p.pricingNo ? `${name}(${p.pricingNo})` : name, value: String(p.id ?? 0), algoId: p.algoId, channel: p.channel }
             })
-          setPricingOptions(opts)
+          setAllPricingOptions(opts)
         })
-        .catch(() => setPricingOptions([]))
+        .catch(() => setAllPricingOptions([]))
     } else {
-      setPricingOptions([])
+      setAllPricingOptions([])
     }
   }
   
@@ -369,11 +373,11 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
 
   const handleReset = () => {
     setSearchPricingId(null); setSearchBrand(null)
-    setSearchChannel(null); setPricedChannels([])
+    setSearchChannel(null)
     setSearchStoreName(null); setSearchBD(null)
     setHasSearched(false); setSelectedLabels([])
     setLabelPricings([]); setLabelDates({}); setActiveDateLabel(null)
-    setPricingOptions([])
+    setAllPricingOptions([])
   }
 
   // 標籤勾選/取消（key 為複合 key；同標籤兩場景可同時選，互斥下沉到日期級校驗）
@@ -663,11 +667,12 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
           </Form.Item>
           <Form.Item label={t('channelLabel')}>
             <Select placeholder={searchBrand ? t('channelLabel') : t('selectBrandFirst')} value={searchChannel} onChange={handleChannelChange} allowClear
-              options={channelSelectOptions} disabled={!searchBrand || channelSelectOptions.length === 0} />
+              options={channelSelectOptions} disabled={!searchBrand} />
           </Form.Item>
           <Form.Item label={t('adNameLabel')}>
             <Select placeholder={searchBrand ? t('adNameLabel') : t('selectBrandFirst')} value={searchPricingId} onChange={handlePricingChange} allowClear showSearch optionFilterProp="label"
-              options={pricingOptions} disabled={!searchBrand || searchChannel == null} />
+              options={pricingOptions} disabled={!searchBrand || searchChannel == null}
+              notFoundContent={<NoPricingOption channelSelected={searchChannel != null} />} />
           </Form.Item>
           {!storeMode && (
             <Form.Item label={t('storeNameLabel')}>

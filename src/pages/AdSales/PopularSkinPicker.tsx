@@ -35,8 +35,9 @@ import {
 } from '@/api/adPromotion'
 import { fetchStores, type StoreItem } from '@/api/store'
 import { fetchFinAccountBalance } from '@/api/finance'
-import { fetchAdPricingChannels } from '@/api/adPromotion'
-import { AlgorithmType, RecommendChannel } from '@mftb/contracts/recommendConstants'
+import { RecommendChannel } from '@mftb/contracts/recommendConstants'
+import { PURCHASE_CHANNELS_WITH_GROUP_BUY } from '../_shared/ad-promotion/gridConstants'
+import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
 import { MAX_BUY_DAYS, PRESALE_OPEN_HOUR, MONTHS_PER_PAGE, parseDayTiers, getPresaleOpenTime, MonthTabBar, PickerPresaleInfoModal, PickerPaymentSuccessModal } from './components/pickerShared'
 import { readWeekdayShort } from '../_shared/ad-promotion/weekdayLabels'
 
@@ -241,8 +242,12 @@ export default function PopularSkinPicker({ storeMode, viewOrdersUrl }: { storeM
   const [searchBrand, setSearchBrand] = useState<string | null>(null)
   /** 業務頻道（查询区第二位，先選頻道再選名稱）：定價按「算法×頻道」配置 */
   const [searchChannel, setSearchChannel] = useState<number | null>(null)
-  /** 當前品牌下「有啟用定價」的業務頻道候選（来自 /ad/algorithms/channels） */
-  const [pricedChannels, setPricedChannels] = useState<number[]>([])
+  /**
+   * 頻道候選 = 人氣商家可配置的全部頻道，不再按定價表收窄（2026-12-15 用戶口徑）。
+   * 品牌沒有配置定價時頻道也必須可選，否則「業務頻道 + 廣告名稱」同時灰掉會被誤判成系統故障；
+   * 「該頻道沒有定價」改由廣告名稱下拉的空態文案承擔。
+   */
+  const allowedChannelCodes = PURCHASE_CHANNELS_WITH_GROUP_BUY
   const [searchStoreName, setSearchStoreName] = useState<string | null>(null)
   const [searchBD, setSearchBD] = useState<string | null>(null)
   const [hasSearched, setHasSearched] = useState(false)
@@ -462,30 +467,19 @@ export default function PopularSkinPicker({ storeMode, viewOrdersUrl }: { storeM
       }).catch(() => setAllPricingOptions([]))
   }, [searchBrand])
 
-  /* 頻道候選：真值取定價表（與金字招牌/無敵星星同一接口口径） */
-  useEffect(() => {
-    if (!searchBrand) { setPricedChannels([]); setSearchChannel(null); return }
-    const UI_TO_BACKEND_BRAND: Record<string, string> = { shanfeng: 'flashBee', mfood: 'mFood' }
-    let cancelled = false
-    fetchAdPricingChannels(AlgorithmType.POPULAR_MERCHANT_KA, UI_TO_BACKEND_BRAND[searchBrand])
-      .then(list => { if (!cancelled) setPricedChannels(Array.isArray(list) ? list : []) })
-      .catch(() => { if (!cancelled) setPricedChannels([]) })
-    return () => { cancelled = true }
-  }, [searchBrand])
-
   /* 頻道失效時重置；只剩唯一候選時自動帶出 */
   useEffect(() => {
-    if (searchChannel != null && !pricedChannels.includes(searchChannel)) setSearchChannel(null)
-    if (searchChannel == null && pricedChannels.length === 1) setSearchChannel(pricedChannels[0])
-  }, [pricedChannels, searchChannel])
+    if (searchChannel != null && !allowedChannelCodes.includes(searchChannel)) setSearchChannel(null)
+    if (searchChannel == null && allowedChannelCodes.length === 1) setSearchChannel(allowedChannelCodes[0])
+  }, [allowedChannelCodes, searchChannel])
 
-  const channelSelectOptions = useMemo(() => pricedChannels.map(code => ({
+  const channelSelectOptions = useMemo(() => allowedChannelCodes.map(code => ({
     label: code === RecommendChannel.SUPERMARKET ? tr('recommend.channelSupermarket')
       : code === RecommendChannel.GROUP_BUY ? tr('recommend.channelGroupBuy')
         : code === RecommendChannel.HOME ? tr('recommend.channelHome')
           : tr('recommend.channelDelivery'),
     value: code,
-  })), [pricedChannels, tr])
+  })), [allowedChannelCodes, tr])
 
   /* 名稱下拉只列出所选頻道下的定價 */
   useEffect(() => {
@@ -609,7 +603,6 @@ export default function PopularSkinPicker({ storeMode, viewOrdersUrl }: { storeM
     setSearchBrand(value)
     setSearchAlgorithm(null)
     setSearchChannel(null)
-    setPricedChannels([])
     setPricingOptions([])
   }
 
@@ -655,7 +648,7 @@ export default function PopularSkinPicker({ storeMode, viewOrdersUrl }: { storeM
   }
   const handleReset = () => {
     setSearchAlgorithm(null); setSearchBrand(null)
-    setSearchChannel(null); setPricedChannels([]); setAllPricingOptions([])
+    setSearchChannel(null); setAllPricingOptions([])
     setSearchStoreName(null); setSearchBD(null)
     setHasSearched(false); setSelectedSkinId(null)
     setSkinModeFilter('small')
@@ -861,11 +854,12 @@ export default function PopularSkinPicker({ storeMode, viewOrdersUrl }: { storeM
           </Form.Item>
           <Form.Item label={t('channelLabel')}>
             <Select placeholder={searchBrand ? t('channelLabel') : t('selectBrandFirst')} value={searchChannel} onChange={handleChannelChange} allowClear
-              options={channelSelectOptions} disabled={!searchBrand || channelSelectOptions.length === 0} />
+              options={channelSelectOptions} disabled={!searchBrand} />
           </Form.Item>
           <Form.Item label={tr('recommend.popularSkin.popularNameLabel')}>
             <Select placeholder={searchBrand ? tr('recommend.popularSkin.popularNamePlaceholder') : t('selectBrandFirst')} value={searchAlgorithm} onChange={handleAlgorithmChange} allowClear showSearch optionFilterProp="label"
-              options={pricingOptions} disabled={!searchBrand || searchChannel == null} />
+              options={pricingOptions} disabled={!searchBrand || searchChannel == null}
+              notFoundContent={<NoPricingOption channelSelected={searchChannel != null} />} />
           </Form.Item>
           {!storeMode && (
             <Form.Item label={t('storeNameLabel')}>

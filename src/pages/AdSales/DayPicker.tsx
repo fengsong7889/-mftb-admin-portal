@@ -21,6 +21,7 @@ import {
 } from '../_shared/ad-promotion/dayPickerConstants'
 import { useDayPickerCommon } from '../_shared/ad-promotion/hooks/useDayPickerCommon'
 import PaymentSuccessModal from '../_shared/ad-promotion/components/PaymentSuccessModal'
+import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
 import { MonthTabBar } from './components/pickerShared'
 import { readWeekdayShort } from '../_shared/ad-promotion/weekdayLabels'
 
@@ -67,11 +68,12 @@ export default function DayPicker({ inventoryItem, storeMode }: DayPickerProps) 
             </Form.Item>
             <Form.Item label={t('channelLabel')}>
               <Select placeholder={common.searchBrand ? t('channelLabel') : t('selectBrandFirst')} value={common.searchChannel} onChange={common.handleChannelChange} allowClear
-                options={common.channelSelectOptions} disabled={!common.searchBrand || common.channelSelectOptions.length === 0} />
+                options={common.channelSelectOptions} disabled={!common.searchBrand} />
             </Form.Item>
             <Form.Item label={t('adNameLabel')}>
               <Select placeholder={common.searchBrand ? t('trafficAdNameSelectPlaceholder') : t('selectBrandFirst')} value={common.searchAlgorithm} onChange={common.handleAlgorithmChange} allowClear showSearch optionFilterProp="label"
-                options={common.algorithmOptions} disabled={!common.searchBrand || common.searchChannel == null} />
+                options={common.algorithmOptions} disabled={!common.searchBrand || common.searchChannel == null}
+                notFoundContent={<NoPricingOption channelSelected={common.searchChannel != null} />} />
             </Form.Item>
             {!storeMode && (
               <Form.Item label={t('storeNameLabel')}>

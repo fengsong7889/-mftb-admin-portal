@@ -27,11 +27,11 @@ import {
   type DayTier,
 } from '../dayPickerConstants'
 import { isPricingBlockedForStore } from '../pricingBlockFilter'
+import { REVIVE_PURCHASE_CHANNELS } from '../gridConstants'
 import {
   fetchAdAlgorithms,
   fetchAdReviveInventory,
   fetchAdRevivePricingList,
-  fetchAdPricingChannels,
   placeAdReviveOrder,
   lockAdReviveCells,
   unlockAdReviveCells,
@@ -43,7 +43,7 @@ import { fetchFinAccountBalance } from '@/api/finance'
 import { fetchGiftAvailableDays } from '@/api/gift'
 import { usePaymentRule } from '@/hooks/usePaymentRule'
 import { getSystemRuleValue } from '@/hooks/useSystemRules'
-import { AlgorithmType, REGION_LABEL_KEY, RecommendChannel } from '@mftb/contracts/recommendConstants'
+import { REGION_LABEL_KEY, RecommendChannel } from '@mftb/contracts/recommendConstants'
 import { readWeekdayShort } from '../weekdayLabels'
 
 export interface UseDayPickerCommonOptions {
@@ -91,8 +91,12 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
   const [searchBrand, setSearchBrand] = useState<string | null>(null)
   /** 業務頻道（品牌 → 頻道 → 算法）：定價按「算法×頻道」配置 */
   const [searchChannel, setSearchChannel] = useState<number | null>(null)
-  /** 当前品牌下「有啟用定價」的業務頻道候選 */
-  const [pricedChannels, setPricedChannels] = useState<number[]>([])
+  /**
+   * 頻道候選 = 盤活復蘇可配置的全部頻道，不再按定價表收窄（2026-12-15 用戶口徑）。
+   * 品牌沒有配置定價時頻道也必須可選，否則「業務頻道 + 廣告名稱」同時灰掉會被誤判成系統故障；
+   * 「該頻道沒有定價」改由廣告名稱下拉的空態文案承擔。
+   */
+  const allowedChannelCodes = REVIVE_PURCHASE_CHANNELS
   const [searchAlgorithm, setSearchAlgorithm] = useState<string | null>(null)
   const [searchStoreName, setSearchStoreName] = useState<string | null>(null)
   const [searchBD, setSearchBD] = useState<string | null>(null)
@@ -278,29 +282,19 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchBrand, searchStoreName, searchChannel])
 
-  /* 頻道候選：真值取盤活復蘇定價表（/ad/algorithms/channels） */
-  useEffect(() => {
-    if (!searchBrand) { setPricedChannels([]); setSearchChannel(null); return }
-    let cancelled = false
-    fetchAdPricingChannels(AlgorithmType.HOT_REVIVE_AD, UI_TO_BACKEND_BRAND[searchBrand])
-      .then(list => { if (!cancelled) setPricedChannels(Array.isArray(list) ? list : []) })
-      .catch(() => { if (!cancelled) setPricedChannels([]) })
-    return () => { cancelled = true }
-  }, [searchBrand])
-
   /* 頻道失效時重置；只剩唯一候選時自動帶出 */
   useEffect(() => {
-    if (searchChannel != null && !pricedChannels.includes(searchChannel)) setSearchChannel(null)
-    if (searchChannel == null && pricedChannels.length === 1) setSearchChannel(pricedChannels[0])
-  }, [pricedChannels, searchChannel])
+    if (searchChannel != null && !allowedChannelCodes.includes(searchChannel)) setSearchChannel(null)
+    if (searchChannel == null && allowedChannelCodes.length === 1) setSearchChannel(allowedChannelCodes[0])
+  }, [allowedChannelCodes, searchChannel])
 
-  const channelSelectOptions = useMemo(() => pricedChannels.map(code => ({
+  const channelSelectOptions = useMemo(() => allowedChannelCodes.map(code => ({
     label: code === RecommendChannel.SUPERMARKET ? tr('recommend.channelSupermarket')
       : code === RecommendChannel.GROUP_BUY ? tr('recommend.channelGroupBuy')
         : code === RecommendChannel.HOME ? tr('recommend.channelHome')
           : tr('recommend.channelDelivery'),
     value: code,
-  })), [pricedChannels, tr])
+  })), [allowedChannelCodes, tr])
 
   useEffect(() => {
     if (!searchStoreName || !storeMap[searchStoreName]) {
@@ -333,7 +327,6 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
     setSearchBrand(value)
     setSearchAlgorithm(null)
     setSearchChannel(null)
-    setPricedChannels([])
     setAlgorithmOptions([])
   }
 
@@ -420,7 +413,7 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
 
   const handleReset = () => {
     setSearchBrand(null); setSearchAlgorithm(null)
-    setSearchChannel(null); setPricedChannels([])
+    setSearchChannel(null)
     setSearchStoreName(null); setSearchBD(null)
     setHasSearched(false)
     setInventoryData(null)

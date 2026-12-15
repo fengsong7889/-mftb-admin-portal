@@ -29,7 +29,6 @@ import {
   fetchAdAlgorithms,
   fetchAdInventory,
   fetchAdPricingActive,
-  fetchAdPricingChannels,
   fetchAdPricingList,
   placeAdStarOrder,
   lockAdCells,
@@ -50,11 +49,13 @@ import {
   UI_TO_BACKEND_BRAND,
   DEFAULT_MULTI_SLOT_DISCOUNT_TIERS,
   PRESALE_OPEN_HOUR,
+  PURCHASE_CHANNELS_WITH_GROUP_BUY,
   getSellableDays,
   isPresaleDate,
   getPresaleOpenTime,
   parseDiscountTiers,
 } from '../_shared/ad-promotion/gridConstants'
+import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
 import DateStrip from '../_shared/ad-promotion/DateStrip'
 import { useDateTimeGridCommon, type GridCartItem } from '../_shared/ad-promotion/useDateTimeGridCommon'
 import { readWeekdayFull } from '../_shared/ad-promotion/weekdayLabels'
@@ -269,7 +270,15 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
 
   /** 業務頻道（品牌 → 頻道 → 算法）：無敵星星定價按「算法×頻道」配置；fixedChannel 時鎖定不可改 */
   const [searchChannel, setSearchChannel] = useState<number | null>(fixedChannel ?? null)
-  const [pricedChannels, setPricedChannels] = useState<number[]>([])
+  /**
+   * 頻道候選 = 本入口允許的全部頻道，不再按定價表收窄（2026-12-15 用戶口徑）。
+   * 品牌沒有配置定價時頻道也必須可選，否則「業務頻道 + 廣告名稱」同時灰掉會被誤判成系統故障；
+   * 「該頻道沒有定價」改由廣告名稱下拉的空態文案承擔。
+   */
+  const allowedChannelCodes = useMemo(
+    () => (fixedChannel != null ? [fixedChannel] : (allowedChannels ?? PURCHASE_CHANNELS_WITH_GROUP_BUY)),
+    [fixedChannel, allowedChannels],
+  )
 
   /* 商品推广模式：集团 → 商品池 → 当前画笔商品；集团候选只走真实目录接口，无 Mock 兜底。 */
   const [catalogGroups, setCatalogGroups] = useState<Array<{ groupCode: string; groupName: string }>>([])
@@ -352,35 +361,19 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchBrand, searchStoreName, searchChannel, productMode, fixedChannel, allowedChannels])
 
-  /* 頻道候選：真值取無敵星星定價表（/ad/algorithms/channels）；鎖定頻道時直接使用固定值 */
-  useEffect(() => {
-    if (fixedChannel != null) { setPricedChannels([fixedChannel]); return }
-    if (!searchBrand) { setPricedChannels([]); setSearchChannel(null); return }
-    let cancelled = false
-    fetchAdPricingChannels(AlgorithmType.INVINCIBLE_STAR, UI_TO_BACKEND_BRAND[searchBrand])
-      .then(list => {
-        if (cancelled) return
-        // 定价表不区分 Tab：按本 Tab 的频道集合剔除其它业务场景的频道（如外卖 Tab 里的团购到店）
-        const channels = Array.isArray(list) ? list : []
-        setPricedChannels(allowedChannels ? channels.filter(code => allowedChannels.includes(code)) : channels)
-      })
-      .catch(() => { if (!cancelled) setPricedChannels([]) })
-    return () => { cancelled = true }
-  }, [searchBrand, fixedChannel, allowedChannels])
-
   /* 頻道失效時重置；只剩唯一候選時自動帶出 */
   useEffect(() => {
-    if (searchChannel != null && !pricedChannels.includes(searchChannel)) setSearchChannel(null)
-    if (searchChannel == null && pricedChannels.length === 1) setSearchChannel(pricedChannels[0])
-  }, [pricedChannels, searchChannel])
+    if (searchChannel != null && !allowedChannelCodes.includes(searchChannel)) setSearchChannel(null)
+    if (searchChannel == null && allowedChannelCodes.length === 1) setSearchChannel(allowedChannelCodes[0])
+  }, [allowedChannelCodes, searchChannel])
 
-  const channelSelectOptions = useMemo(() => pricedChannels.map(code => ({
+  const channelSelectOptions = useMemo(() => allowedChannelCodes.map(code => ({
     label: code === RecommendChannel.SUPERMARKET ? tr('recommend.channelSupermarket')
       : code === RecommendChannel.GROUP_BUY ? tr('recommend.channelGroupBuy')
         : code === RecommendChannel.HOME ? tr('recommend.channelHome')
           : tr('recommend.channelDelivery'),
     value: code,
-  })), [pricedChannels, tr])
+  })), [allowedChannelCodes, tr])
 
   // 真实门店下拉：加载门店列表（含集团编码与已绑定BD），选择品牌后按品牌过滤；商品模式不选门店
   useEffect(() => {
@@ -579,7 +572,6 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
     setSearchBrand(value)
     setSearchAlgorithm(null)
     setSearchChannel(fixedChannel ?? null)
-    setPricedChannels(fixedChannel != null ? [fixedChannel] : [])
     setAlgorithmOptions([])
     applyAlgorithmMeta(null)
   }
@@ -762,7 +754,6 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
     setSearchBrand(null)
     setSearchAlgorithm(null)
     setSearchChannel(fixedChannel ?? null)
-    setPricedChannels(fixedChannel != null ? [fixedChannel] : [])
     setSearchStoreName(null)
     setSearchBD(null)
     setSearchGroup(null)
@@ -988,7 +979,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                   onChange={handleChannelChange}
                   allowClear
                   options={channelSelectOptions}
-                  disabled={!searchBrand || channelSelectOptions.length === 0}
+                  disabled={!searchBrand}
                 />
               </Form.Item>
             )}
@@ -1002,6 +993,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                 optionFilterProp="label"
                 options={algorithmOptions}
                 disabled={!searchBrand || searchChannel == null}
+                notFoundContent={<NoPricingOption channelSelected={searchChannel != null} />}
               />
             </Form.Item>
             {productMode && (

@@ -9211,6 +9211,8 @@
     "trafficSelectChannel": "选择业务频道",
     "channelLabel": "业务频道",
     "channelRequired": "请先选择业务频道",
+    "noPricingTitle": "暂无定价",
+    "noPricingHint": "该品牌在此频道尚未配置定价，请先在「销售定价」完成配置后再选购",
     "bizChannelFoodDelivery": "美食外卖",
     "bizChannelSupermarket": "超市百货",
     "bizChannelGroupBuy": "团购到店",

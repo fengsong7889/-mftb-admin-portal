@@ -55,6 +55,24 @@ export const DELIVERY_STAR_CHANNELS: number[] = [RecommendChannel.DELIVERY, Reco
 export const GROUP_BUY_STAR_CHANNELS: number[] = [RecommendChannel.GROUP_BUY]
 
 /**
+ * 購買頁「業務頻道」下拉的完整候選（2026-12-15 用戶口徑）。
+ * <p>
+ * 頻道候選不再按定價表收窄：品牌沒有配置定價時頻道也必須可選，
+ * 否則「業務頻道 + 廣告名稱」兩個下拉同時灰掉，用戶會誤判成系統故障；
+ * 「該頻道沒有定價」改由廣告名稱下拉的空態文案承擔（見 components/NoPricingOption）。
+ * <p>
+ * 候選真源 = 該廣告類型在「銷售定價」表單可配置的頻道（見 WaterfallAdd/*Pricing.tsx 的 channelOptions），
+ * 再與入口傳入的 allowedChannels 取交集（外賣到家 Tab 仍堅決不給團購到店）。
+ * <p>
+ * 適用：無敵星星（未傳 allowedChannels 時）、人氣商家、金字招牌、時段推薦。
+ */
+export const PURCHASE_CHANNELS_WITH_GROUP_BUY: number[] = [
+  RecommendChannel.DELIVERY, RecommendChannel.SUPERMARKET, RecommendChannel.GROUP_BUY,
+]
+/** 盤活復蘇：定價表單只開放美食外賣 + 超市百貨（團購到店入口已下線） */
+export const REVIVE_PURCHASE_CHANNELS: number[] = [RecommendChannel.DELIVERY, RecommendChannel.SUPERMARKET]
+
+/**
  * 投流廣告「業務頻道」下拉的 Tab 歸屬集合（用戶口徑 2026-12-13：外賣到家 Tab 堅決不允許選團購到店）。
  * <p>
  * 碼值域與無敵星星不同：投流定價表 biz_ad_pricing_traffic.bizChannel 用業務頻道碼
@@ -63,6 +81,10 @@ export const GROUP_BUY_STAR_CHANNELS: number[] = [RecommendChannel.GROUP_BUY]
  */
 export const DELIVERY_TRAFFIC_BIZ_CHANNELS: number[] = [Number(BIZ_CHANNEL.FOOD_DELIVERY), Number(BIZ_CHANNEL.SUPERMARKET)]
 export const GROUP_BUY_TRAFFIC_BIZ_CHANNELS: number[] = [Number(BIZ_CHANNEL.GROUP_BUY)]
+/** 投流廣告業務頻道完整候選（未傳 allowedChannels 時的回落口徑，與定價表單可配置範圍一致） */
+export const ALL_TRAFFIC_BIZ_CHANNELS: number[] = [
+  Number(BIZ_CHANNEL.FOOD_DELIVERY), Number(BIZ_CHANNEL.SUPERMARKET), Number(BIZ_CHANNEL.GROUP_BUY),
+]
 
 /** 广告销售入口的两个业务 Tab */
 export type AdSalesTab = 'delivery' | 'groupBuy'

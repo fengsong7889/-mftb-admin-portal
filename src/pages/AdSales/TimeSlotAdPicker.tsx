@@ -36,6 +36,8 @@ import { fetchFinAccountBalance } from '@/api/finance'
 import {
   buildMonthList, buildCalendarGrid, isPresaleDate, MONTHS_PER_PAGE,
 } from '../_shared/ad-promotion/dayPickerConstants'
+import { PURCHASE_CHANNELS_WITH_GROUP_BUY } from '../_shared/ad-promotion/gridConstants'
+import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
 import { MonthTabBar } from './components/pickerShared'
 
 const DATE_FMT = 'YYYY-MM-DD'
@@ -130,14 +132,15 @@ export default function TimeSlotAdPicker({ viewOrdersUrl }: { viewOrdersUrl?: st
   }
 
   /* ── 品牌 → 頻道 → 名稱 級聯選項 ── */
+  /**
+   * 頻道候選 = 時段推薦可配置的全部頻道，不再按定價表收窄（2026-12-15 用戶口徑）。
+   * 品牌沒有配置定價時頻道也必須可選，否則「業務頻道 + 名稱」同時空掉會被誤判成系統故障；
+   * 「該頻道沒有定價」改由名稱下拉的空態文案承擔。
+   */
   const channelOptions = useMemo(() => {
-    const set = new Set<number>()
-    pricingList.forEach(p => {
-      if ((!searchBrand || p.brand === searchBrand) && p.channel != null) set.add(p.channel)
-    })
     const labelMap: Record<number, string> = { 2: '美食外賣', 3: '超市百貨', 4: '團購到店' }
-    return Array.from(set).sort((a, b) => a - b).map(c => ({ label: labelMap[c] ?? String(c), value: c }))
-  }, [pricingList, searchBrand])
+    return PURCHASE_CHANNELS_WITH_GROUP_BUY.map(c => ({ label: labelMap[c] ?? String(c), value: c }))
+  }, [])
 
   const nameOptions = useMemo(() => (
     pricingList
@@ -358,7 +361,8 @@ export default function TimeSlotAdPicker({ viewOrdersUrl }: { viewOrdersUrl?: st
           <div>
             <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>時段推薦名稱:</div>
             <Select allowClear showSearch optionFilterProp="label" placeholder={searchBrand ? '請選擇時段推薦名稱' : '請先選擇所屬品牌'}
-              value={searchName} style={{ width: '100%' }} disabled={!searchBrand} onChange={setSearchName} options={nameOptions} />
+              value={searchName} style={{ width: '100%' }} disabled={!searchBrand} onChange={setSearchName} options={nameOptions}
+              notFoundContent={<NoPricingOption channelSelected={searchChannel != null} />} />
           </div>
           <div>
             <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>門店名稱:</div>

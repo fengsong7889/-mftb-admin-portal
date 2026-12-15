@@ -474,6 +474,8 @@
 "adSales.noInventory",
 "adSales.noInventoryInRegion",
 "adSales.noNewStoreGift",
+"adSales.noPricingHint",
+"adSales.noPricingTitle",
 "adSales.noRefund",
 "adSales.noRefundTag",
 "adSales.noRefundTooltip",

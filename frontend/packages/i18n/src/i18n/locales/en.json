@@ -9331,6 +9331,8 @@
     "trafficSelectChannel": "Select Business Channel",
     "channelLabel": "Business Channel",
     "channelRequired": "Please select a business channel first",
+    "noPricingTitle": "No pricing yet",
+    "noPricingHint": "No pricing is configured for this brand and channel yet. Please set it up in \"Sales Pricing\" before purchasing",
     "bizChannelFoodDelivery": "Food Delivery",
     "bizChannelSupermarket": "Supermarket",
     "bizChannelGroupBuy": "Group Buy In-Store",

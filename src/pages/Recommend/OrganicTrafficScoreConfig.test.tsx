@@ -641,6 +641,9 @@ describe('流量均衡：统一口径持久化到 PLT_03', () => {
     expect(api.update).not.toHaveBeenCalled()
   })
 
+  // 本文件多数重用例已显式放宽到 120000ms，唯独这条漏带参数会落回全局 60s：
+  // 全量并发下整文件耗时膨胀到数百秒（实测 429s），必然假红；串行单跑全绿。
+  // 只放宽等待上限，断言口径一字不动。
   it('拒绝门槛重复与分值反向，修正后合法输入可提交', async () => {
     mockBalanceUpdate()
     const panel = await openBalanceEditor()
@@ -658,7 +661,7 @@ describe('流量均衡：统一口径持久化到 PLT_03', () => {
     fireEvent.change(panel.getByLabelText('澳門區域第 2 檔加分'), { target: { value: '60' } })
     save()
     await waitFor(() => expect(api.update).toHaveBeenCalledTimes(1))
-  })
+  }, 120000)
 
   it('取消编辑不提交后端', async () => {
     const panel = await openBalanceEditor()

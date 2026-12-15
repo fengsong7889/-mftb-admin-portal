@@ -6,7 +6,7 @@ import { Button, Card, DatePicker, Empty, Form, InputNumber, Modal, Radio, Selec
 import { ReloadOutlined, SearchOutlined, ShoppingCartOutlined, WalletOutlined } from '@ant-design/icons'
 import { BIZ_CHANNEL } from '@/constants/bizChannel'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
-import { fetchAdAlgorithms, fetchAdPricingChannels, placeAdTrafficOrder, type AdAlgorithm } from '@/api/adPromotion'
+import { fetchAdAlgorithms, placeAdTrafficOrder, type AdAlgorithm } from '@/api/adPromotion'
 import { usePaymentRule } from '@/hooks/usePaymentRule'
 import {
   type TrafficPackageTier,
@@ -18,7 +18,8 @@ import { loadTrafficChannelPricing } from '../_shared/ad-promotion/trafficPricin
 import { fetchStores, type StoreItem } from '@/api/store'
 import { fetchGiftAvailableDays } from '@/api/gift'
 import { fetchFinAccountBalance } from '@/api/finance'
-import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
+import { UI_TO_BACKEND_BRAND, ALL_TRAFFIC_BIZ_CHANNELS } from '../_shared/ad-promotion/gridConstants'
+import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
 
 /** 投流廣告廣告類型標識（規則配置/贈送管理一致） */
 const GIFT_AD_TYPE_TRAFFIC = 'traffic_ad'
@@ -132,22 +133,10 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
     if (!pricedAlgorithmOptions.some(a => a.id === searchAlgorithm)) setSearchAlgorithm(null)
   }, [pricedAlgorithmOptions, searchAlgorithm])
 
-  /* 業務頻道候选：与其它購買頁同一规则——真值走 /ad/algorithms/channels（投流定價表），只列出已有啟用定價的頻道 */
-  const [pricedChannels, setPricedChannels] = useState<number[]>([])
-  useEffect(() => {
-    if (!searchBrand) { setPricedChannels([]); setSearchChannel(null); return }
-    let cancelled = false
-    fetchAdPricingChannels(AlgorithmType.TRAFFIC_AD, UI_TO_BACKEND_BRAND[searchBrand])
-      .then(list => { if (!cancelled) setPricedChannels(Array.isArray(list) ? [...list].sort((a, b) => a - b) : []) })
-      .catch(() => { if (!cancelled) setPricedChannels([]) })
-    return () => { cancelled = true }
-  }, [searchBrand])
-
-  /** 本入口可選頻道：定價表候選 ∩ 入口允許集合（外賣到家 Tab 必須擋掉團購到店） */
-  const visibleChannels = useMemo(
-    () => (allowedChannels ? pricedChannels.filter(code => allowedChannels.includes(code)) : pricedChannels),
-    [pricedChannels, allowedChannels],
-  )
+  /* 業務頻道候选：本入口允許的全部頻道（2026-12-15 用戶口徑），不再按定價表收窄。
+     品牌沒有配置定價時頻道也必須可選，否則「業務頻道 + 廣告名稱」同時空掉會被誤判成系統故障；
+     「該頻道沒有定價」改由廣告名稱下拉的空態文案承擔。外賣到家 Tab 仍由 allowedChannels 擋掉團購到店。 */
+  const visibleChannels = allowedChannels ?? ALL_TRAFFIC_BIZ_CHANNELS
 
   const channelOptions = useMemo(
     () => visibleChannels.map(code => ({ label: BIZ_CHANNEL_I18N_MAP[String(code)] ?? String(code), value: code })),
@@ -215,6 +204,11 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
   const handleSearch = () => {
     if (searchChannel == null) {
       message.warning(t('channelRequired'))
+      return
+    }
+    if (selectedPricingId == null) {
+      // 該品牌在此頻道沒有啟用中的定價時，廣告名稱下拉已用空態說明；查詢這裡再擋一次，避免進入空白選購區
+      message.warning(t('trafficAdNameSelectPlaceholder'))
       return
     }
     if (!storeMode && !searchStoreName) {
@@ -423,7 +417,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
             <Select
               placeholder={t('brandAutoHint')}
               value={searchBrand}
-              onChange={v => { setSearchBrand(v); setSearchAlgorithm(null); setSearchChannel(null); setPricedChannels([]) }}
+              onChange={v => { setSearchBrand(v); setSearchAlgorithm(null); setSearchChannel(null); setSelectedPricingId(null) }}
               allowClear
               options={[{ label: '閃蜂', value: 'shanfeng' }, { label: 'mFood', value: 'mfood' }]}
             />
@@ -432,7 +426,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
             <Select
               placeholder={searchBrand ? t('channelLabel') : t('selectBrandFirst')}
               value={searchChannel}
-              onChange={v => { setSearchChannel(v); setSearchAlgorithm(null) }}
+              onChange={v => { setSearchChannel(v); setSearchAlgorithm(null); setSelectedPricingId(null) }}
               allowClear
               options={channelOptions}
             />
@@ -446,8 +440,11 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
               showSearch
               optionFilterProp="label"
               disabled={!searchBrand || searchChannel == null}
+              notFoundContent={<NoPricingOption channelSelected={searchChannel != null} />}
               options={pricing
                 .filter(p => p.bizChannel === String(searchChannel))
+                // 定價列表按全部品牌拉取：必須按所選品牌再過濾，否則品牌無定價時會把其它品牌的定價遞進來
+                .filter(p => !searchBrand || p.brand === UI_TO_BACKEND_BRAND[searchBrand])
                 .map(p => ({
                   // 存量行無廣告名稱時回落算法名稱，編號保證唯一可分辨
                   label: `${p.adName || algorithmOptions.find(a => a.id === p.algoId)?.algoName || '-'}（${p.pricingNo ?? '-'}）`,
