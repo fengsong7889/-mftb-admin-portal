@@ -8,6 +8,7 @@ import com.mftb.admin.dto.FinAccountVO;
 import com.mftb.admin.dto.PageResult;
 import com.mftb.admin.entity.FinAccount;
 import com.mftb.admin.service.FinAccountService;
+import com.mftb.admin.security.StoreScopeGuard;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -27,6 +28,7 @@ import java.util.List;
 public class FinAccountController {
 
     private final FinAccountService finAccountService;
+    private final StoreScopeGuard storeScopeGuard;
 
     /** 账户余额列表（分页） */
     @GetMapping
@@ -43,8 +45,9 @@ public class FinAccountController {
     @GetMapping("/balance")
     @RequirePermission(menu = "account-balance", anyOf = {"ad-sales", "promotion-sales-config"})
     public Result<FinAccountBalanceVO> balance(@RequestParam String groupId, @RequestParam String brand) {
-        // 商家会话只能看自己集团、且是自己门店所属品牌的推广金余额
-        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(groupId);
+        // 集团归属统一由 StoreScopeGuard 收敛（商家=本集团；平台员工=授权集团/授权门店所属集团）；
+        // 品牌维度仍由 MerchantDataScope 校验（商家会话必须是自己门店所属品牌）
+        storeScopeGuard.assertGroupAllowed(groupId);
         com.mftb.admin.security.MerchantDataScope.assertBrandAllowed(brand);
         return Result.success(finAccountService.getBalance(groupId, brand));
     }

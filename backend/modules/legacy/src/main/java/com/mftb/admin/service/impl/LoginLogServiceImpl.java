@@ -230,6 +230,9 @@ public class LoginLogServiceImpl implements LoginLogService {
                 new LambdaUpdateWrapper<SysUser>()
                         .eq(SysUser::getId, logEntry.getUserId())
                         .set(SysUser::getActiveToken, null)
+                        // 商家端 APP 通道一并下线：只清后台通道的话，下次任意通道登录清掉强制下线标记后，
+                        // 旧 APP 令牌会重新变回有效（强制下线被绕过）
+                        .set(SysUser::getActiveAppToken, null)
                         .set(SysUser::getForceLogoutOperator, operatorName)
                         .set(SysUser::getForceLogoutEmpId, operatorEmpId)
                         .set(SysUser::getForceLogoutReason, "operator"));

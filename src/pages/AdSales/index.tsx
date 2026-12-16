@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Card, message, Tabs } from 'antd'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -20,6 +20,7 @@ import {
 import { DELIVERY_CARD_TYPES, GROUP_BUY_CARD_TYPES } from '../_shared/ad-promotion/adPromotionConstants'
 import { DELIVERY_TAB_CHANNELS, GROUP_BUY_TAB_CHANNELS, DELIVERY_STAR_CHANNELS, DELIVERY_TRAFFIC_BIZ_CHANNELS, GROUP_BUY_TRAFFIC_BIZ_CHANNELS, buildAdSalesOrderUrl, type AdSalesTab } from '../_shared/ad-promotion/gridConstants'
 import { AdPromotionCardList } from '../_shared/ad-promotion/AdPromotionCardList'
+import { fetchAdDisplayConfigList, setAdSalesListContext, type AdDisplayConfig } from '@/api/adPromotion'
 import { AdPromotionPageHeader } from '../_shared/ad-promotion/AdPromotionPageHeader'
 import { TIME_SLOT_AD_LABEL_KEY } from '../_shared/ad-promotion/types'
 
@@ -38,6 +39,7 @@ const getInitialState = (searchParams: URLSearchParams) => {
   const typeParam = searchParams.get('type')
   if (typeParam) {
     const config = RECOMMEND_TYPE_CONFIGS.find(c => c.name === typeParam)
+    // 直达链接不再做前端停售拦截：停售由服务端在取定价与下单接口裁决，这里只管类型是否已开放
     if (config && config.enabled) {
       // 生成库存数据
       const allData: InventoryItem[] = []
@@ -73,14 +75,32 @@ export default function AdSales() {
   // 团购星星选购的推广对象：门店与商品均复用外卖格子页（锁定团购频道），商品模式选集团+商品不选门店
   const [groupBuyStarTarget, setGroupBuyStarTarget] = useState<'store' | 'product'>('store')
 
-  // 卡片拖拽排序（順序持久化到數據庫 + localStorage，每個 Tab 獨立保存）
-  const deliveryCardOrder = useCardOrder('ad-sales-card-order-delivery', DELIVERY_CARD_TYPES, 'ad-sales')
-  const groupBuyCardOrder = useCardOrder('ad-sales-card-order-groupBuy', GROUP_BUY_CARD_TYPES, 'ad-sales')
+  // 卡片排序：真源在「銷售定價」（menuKey=waterfall），本菜單只讀展示、不允許拖拽改全局顺序
+  const deliveryCardOrder = useCardOrder('waterfall-card-order-delivery', DELIVERY_CARD_TYPES, 'waterfall')
+  const groupBuyCardOrder = useCardOrder('waterfall-card-order-groupBuy', GROUP_BUY_CARD_TYPES, 'waterfall')
+
+  /** 卡片級銷售總開關：真源在後端 biz_ad_display_config；停售由服務端在取定價與下單時裁決 */
+  const [displayConfigs, setDisplayConfigs] = useState<AdDisplayConfig[]>([])
+  useEffect(() => {
+    const salesChannel = selectedTab === 'groupBuy' ? 2 : 1
+    // 本菜單所有選購頁的定價列表都走「可售」口徑，離開菜單時清掉以免影響銷售定價頁
+    setAdSalesListContext({ salesChannel })
+    fetchAdDisplayConfigList(salesChannel)
+      .then(setDisplayConfigs)
+      .catch(() => { /* 靜默請求：失敗按全部可售處理，服務端仍會裁決 */ })
+    return () => setAdSalesListContext(null)
+  }, [selectedTab])
+  const isPurchasable = (config: RecommendTypeConfig) =>
+    !displayConfigs.some(c => c.algoType === config.type && c.salesEnabled === false)
 
   // 購買廣告 - 直接进入日期时段选择界面
   const handleGoToPurchase = (config: RecommendTypeConfig) => {
     if (!config.enabled) {
       message.info(t('notAvailable'))
+      return
+    }
+    if (!isPurchasable(config)) {
+      message.info(t('recommend:adDisplay.offAlert'))
       return
     }
     // 新店广告、人气商家、金字招牌：进入各自选购界面；投流广告：进入流量包选购界面（均无需库存数据）
@@ -162,6 +182,9 @@ export default function AdSales() {
                     onCardClick={(config) => navigate(buildCardUrl(config.name))}
                     onViewOrders={(config) => navigate(buildCardUrl(config.name))}
                     onBuy={handleGoToPurchase}
+                    isPurchasable={isPurchasable}
+                    displayConfigs={displayConfigs}
+                    orderReadonly
                     t={t}
                   />
                 ),
@@ -177,6 +200,9 @@ export default function AdSales() {
                     onCardClick={(config) => navigate(buildCardUrl(config.name))}
                     onViewOrders={(config) => navigate(buildCardUrl(config.name))}
                     onBuy={handleGoToPurchase}
+                    isPurchasable={isPurchasable}
+                    displayConfigs={displayConfigs}
+                    orderReadonly
                     t={t}
                   />
                 ),

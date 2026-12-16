@@ -328,7 +328,7 @@ function WaterfallAddGeneral() {
         { label: t('recommend.channelSupermarketName'), value: RecommendChannel.SUPERMARKET },
       ]
 
-  // 是否为單圖類型（無敵星星/盤活復蘇只有詳情圖，合併進基礎信息卡片）
+  // 無敵星星/盤活復甦不展示「推廣圖片」卡片：定價表單不再放圖片，素材統一在卡片「廣告設置」維護
   const isSingleImageType =
     selectedAlgorithmType === AlgorithmType.INVINCIBLE_STAR ||
     selectedAlgorithmType === AlgorithmType.HOT_REVIVE_AD
@@ -1238,28 +1238,9 @@ function WaterfallAddGeneral() {
                 />
               </Form.Item>
             </div>
-            {/* 單圖類型：詳情圖置於第二行，與算法名稱左對齊 */}
-            {isSingleImageType && (
-              <Form.Item label={t('recommend.detailImage')} style={{ marginBottom: 0, marginTop: 16 }}>
-                <Upload
-                  disabled={isDetailMode}
-                  listType="picture-card"
-                  fileList={coverFileList}
-                  onChange={({ fileList }) => setCoverFileList(fileList)}
-                  beforeUpload={() => false}
-                >
-                  {coverFileList.length < 1 && (
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-                      <PlusOutlined style={{ fontSize: 20 }} />
-                      <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('recommend.uploadDetailImage')}</span>
-                    </div>
-                  )}
-                </Upload>
-              </Form.Item>
-            )}
           </div>
 
-          {/* 推广图片（多圖類型：詳情/宣傳；單圖類型已合併至基礎信息卡片） */}
+          {/* 推廣圖片（僅非單圖類型顯示；圖片素材已統一在卡片「廣告設置」維護） */}
           {!isSingleImageType && (
           <div style={{ border: '1px solid var(--border-3)', borderRadius: 8, background: 'var(--surface-2)', padding: '20px 24px', marginBottom: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 }}>

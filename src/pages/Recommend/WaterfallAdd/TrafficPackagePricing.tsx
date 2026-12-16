@@ -12,8 +12,7 @@
  * 基礎信息（品牌/業務頻道/關聯算法）與其它定價配置頁保持一致的表單風格。
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Button, DatePicker, Form, Input, InputNumber, Radio, Select, Switch, Tag, Upload, message } from 'antd'
-import type { UploadFile } from 'antd'
+import { Button, DatePicker, Form, Input, InputNumber, Radio, Select, Switch, Tag, message } from 'antd'
 import { ArrowLeftOutlined, SaveOutlined, PlusOutlined, ShopOutlined, AppstoreOutlined, DeleteOutlined, BarChartOutlined, SettingOutlined, CheckCircleOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -66,7 +65,6 @@ export default function TrafficPackagePricing() {
     () => generateDefaultTrafficPricing().find(p => p.bizChannel === defaultChannelOf(urlModule)) ?? generateDefaultTrafficPricing()[0],
   )
   const [algorithmOptions, setAlgorithmOptions] = useState<AdAlgorithm[]>([])
-  const [detailFileList, setDetailFileList] = useState<UploadFile[]>([])
   const [saving, setSaving] = useState(false)
   const [tAppOptions] = useState(() => APP_OPTIONS.map(o => ({ label: t(o.labelKey), value: o.value })))
   const tChannelOptions = useMemo(() => channelOptionsOf(urlModule), [urlModule])
@@ -327,22 +325,6 @@ export default function TrafficPackagePricing() {
               <Input placeholder={t('recommend.adNamePlaceholder')} maxLength={128} disabled={isDetailMode} />
             </Form.Item>
           </div>
-          <Form.Item label={t('recommend.popularSkin.detailImageLabel')} style={{ marginBottom: 0, marginTop: 16 }}>
-            <Upload
-              disabled={isDetailMode}
-              listType="picture-card"
-              fileList={detailFileList}
-              onChange={({ fileList }) => setDetailFileList(fileList)}
-              beforeUpload={() => false}
-            >
-              {detailFileList.length < 1 && (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-                  <PlusOutlined style={{ fontSize: 20 }} />
-                  <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('recommend.popularSkin.uploadDetailImage')}</span>
-                </div>
-              )}
-            </Upload>
-          </Form.Item>
         </div>
 
         {/* ── 2. 套餐包配置（運營自行新增套餐包，支持限時折扣） ── */}

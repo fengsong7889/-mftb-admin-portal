@@ -339,8 +339,8 @@ export default function Login() {
           className="login-locale-select"
           popupMatchSelectWidth={false}
           options={[
-            { label: t('login.tabPlatform', '平台員工'), value: 'platform' },
-            { label: t('login.tabMerchant', '商家員工'), value: 'merchant' },
+            { label: t('login.tabPlatform', '集團員工'), value: 'platform' },
+            { label: t('login.tabMerchant', '商戶登錄'), value: 'merchant' },
           ]}
         />
         <Select

@@ -20,9 +20,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Button, DatePicker, Form, Input, InputNumber, Select, Space, Switch, Table, Tag,
-  TimePicker, Upload, Radio, Modal, message, Dropdown,
+  TimePicker, Radio, Modal, message, Dropdown,
 } from 'antd'
-import type { UploadFile } from 'antd'
 import type { Dayjs } from 'dayjs'
 import dayjs from 'dayjs'
 import {
@@ -160,7 +159,6 @@ export default function TimeSlotAdPricing() {
   const [loading, setLoading] = useState(false)
 
   /* ── 基礎信息 ── */
-  const [detailFileList, setDetailFileList] = useState<UploadFile[]>([])
   const [status, setStatus] = useState<ServiceStatus>(ServiceStatus.ENABLED)
 
   const tAppOptions = useMemo(() => APP_OPTIONS.map(o => ({ label: o.labelKey, value: o.value })), [])
@@ -615,17 +613,6 @@ export default function TimeSlotAdPricing() {
               <Select placeholder="請選擇" options={channelOptions} disabled={isEditMode || isDetailMode} />
             </Form.Item>
           </div>
-          <Form.Item label="詳情圖" style={{ marginBottom: 0, marginTop: 8 }}>
-            <Upload disabled={isDetailMode} listType="picture-card" fileList={detailFileList}
-              onChange={({ fileList }) => setDetailFileList(fileList)} beforeUpload={() => false}>
-              {detailFileList.length < 1 && (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-                  <PlusOutlined style={{ fontSize: 20 }} />
-                  <span style={{ fontSize: 12, color: 'var(--text-3)' }}>上傳詳情圖</span>
-                </div>
-              )}
-            </Upload>
-          </Form.Item>
         </div>
 
         {/* ── 2. 銷售策略（預售天數 + 商家範圍） ── */}

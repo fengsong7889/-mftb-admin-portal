@@ -86,6 +86,14 @@ class AdOrderPricingIdSemanticsTest {
     private final FinAccountService accountService = mock(FinAccountService.class);
     private final FinWriteChainService finWriteChainService = mock(FinWriteChainService.class);
 
+    private final DataScopeService dataScopeService = mock(DataScopeService.class);
+    {
+        // 退款链路会走订单归属校验；本类只验证成交快照计价，数据范围按超管（null=不限制）stub。
+        // 不 stub 时 Mockito 对集合返回空值，会被当成「无任何授权」而抛 403。
+        when(dataScopeService.resolveAuthorizedGroupCodes()).thenReturn(null);
+        when(dataScopeService.resolveAuthorizedStoreIds()).thenReturn(null);
+    }
+
     private final AdOrderServiceImpl service = new AdOrderServiceImpl(
             orderMapper, mock(AdOrderItemStarMapper.class), mock(AdCellQuotaService.class),
             mock(AdOrderItemReviveMapper.class), mock(AdOrderItemNewStoreMapper.class), hotItemMapper,
@@ -93,7 +101,7 @@ class AdOrderPricingIdSemanticsTest {
             algorithmMapper, hotPricingMapper, mock(AdPricingHotSkinMapper.class),
             signboardPricingMapper, trafficPricingMapper, mock(FinDetailMapper.class),
             accountService, finWriteChainService, mock(BizSeqService.class), mock(OperatorResolver.class),
-            mock(DataScopeService.class), mock(BizStoreMapper.class), mock(GroupbuyCatalogService.class),
+            dataScopeService, mock(BizStoreMapper.class), mock(GroupbuyCatalogService.class),
             mock(SysConfigService.class));
 
     @Test

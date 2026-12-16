@@ -39,6 +39,7 @@ import {
   type MobileBrand,
 } from './constants'
 import { useMerchant, type ChosenCell } from './merchantContext'
+import AdExampleBanner from './AdExampleBanner'
 import type { MobileNavApi } from './nav'
 import type { MerchantScreen } from './nav'
 
@@ -46,7 +47,7 @@ type Nav = MobileNavApi<MerchantScreen>
 const WEEK = ['日', '一', '二', '三', '四', '五', '六']
 
 /* ───────────────────────── 选门店 ───────────────────────── */
-export function StoreStep({ nav }: { nav: Nav }) {
+export function StoreStep({ nav, channel }: { nav: Nav; channel?: number }) {
   const { brand, setBrand, setStore } = useMerchant()
   const [stores, setStores] = useState<StoreItem[]>([])
   const [loading, setLoading] = useState(false)
@@ -79,6 +80,8 @@ export function StoreStep({ nav }: { nav: Nav }) {
 
   return (
     <div className="ap-body">
+      {/* 购买界面顶部：活动示例图（图5），按频道取该广告的展示素材 */}
+      <AdExampleBanner channel={channel ?? 1} algoType={AlgorithmType.INVINCIBLE_STAR} />
       <div className="ap-section-title">選擇品牌</div>
       <div className="ap-chips">
         {BRAND_OPTIONS.map((b) => (

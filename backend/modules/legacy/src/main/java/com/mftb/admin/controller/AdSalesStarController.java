@@ -6,6 +6,7 @@ import com.mftb.admin.dto.AdInventoryVO;
 import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.AdStarOrderRequest;
 import com.mftb.admin.service.AdSalesStarService;
+import com.mftb.admin.security.StoreScopeGuard;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdSalesStarController {
 
     private final AdSalesStarService salesService;
+    private final StoreScopeGuard storeScopeGuard;
 
     /** 查询可购买格子（商圈 x 日期 x 餐段；storeCode/groupCode 用于屏蔽商家拦截，channel 定位「算法×頻道」定價） */
     @GetMapping("/inventory")
@@ -33,8 +35,8 @@ public class AdSalesStarController {
                                            @RequestParam(required = false) String groupCode,
                                            @RequestParam(required = false) Integer channel,
                                            @RequestParam(required = false) Long pricingId) {
-        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(storeCode);
-        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(groupCode);
+        storeScopeGuard.assertStoreAllowed(storeCode);
+        storeScopeGuard.assertGroupAllowed(groupCode);
         return Result.success(salesService.inventory(algoId, storeCode, groupCode, channel, pricingId));
     }
 
@@ -42,8 +44,8 @@ public class AdSalesStarController {
     @PostMapping("/lock")
     @RequirePermission(menu = "ad-sales", action = "create", anyOf = "promotion-sales-config")
     public Result<Void> lockCells(@Valid @RequestBody AdStarOrderRequest request) {
-        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(request.getStoreCode());
-        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(request.getGroupCode());
+        storeScopeGuard.assertStoreAllowed(request.getStoreCode());
+        storeScopeGuard.assertGroupAllowed(request.getGroupCode());
         salesService.lockCells(request);
         return Result.success();
     }
@@ -52,8 +54,8 @@ public class AdSalesStarController {
     @PostMapping("/unlock")
     @RequirePermission(menu = "ad-sales", action = "create", anyOf = "promotion-sales-config")
     public Result<Void> unlockCells(@Valid @RequestBody AdStarOrderRequest request) {
-        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(request.getStoreCode());
-        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(request.getGroupCode());
+        storeScopeGuard.assertStoreAllowed(request.getStoreCode());
+        storeScopeGuard.assertGroupAllowed(request.getGroupCode());
         salesService.unlockCells(request);
         return Result.success();
     }
@@ -62,8 +64,8 @@ public class AdSalesStarController {
     @PostMapping("/order")
     @RequirePermission(menu = "ad-sales", action = "create", anyOf = "promotion-sales-config")
     public Result<AdOrderVO> placeOrder(@Valid @RequestBody AdStarOrderRequest request) {
-        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(request.getStoreCode());
-        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(request.getGroupCode());
+        storeScopeGuard.assertStoreAllowed(request.getStoreCode());
+        storeScopeGuard.assertGroupAllowed(request.getGroupCode());
         return Result.success("下單成功", salesService.placeOrder(request));
     }
 }

@@ -9,8 +9,7 @@
  * 標籤定價展示所有標籤類型，算法庫未配置的標籤置灰禁用並提示用戶先去算法庫配置。
  */
 import { useMemo, useState, useEffect } from 'react'
-import { Button, Form, Input, InputNumber, Select, Space, Switch, Table, Tag, Upload, message } from 'antd'
-import type { UploadFile } from 'antd'
+import { Button, Form, Input, InputNumber, Select, Space, Switch, Table, Tag, message } from 'antd'
 import {
   ArrowLeftOutlined,
   SaveOutlined,
@@ -40,7 +39,7 @@ import {
   createAdSignboardPricing,
   updateAdSignboardPricing,
 } from '@/api/adPromotion'
-import { svgDataUrl, cardShellStyle, cardTitle, type CancelFeeRule } from './components/shared'
+import { cardShellStyle, cardTitle, type CancelFeeRule } from './components/shared'
 
 /* ──────────────── 常量 ──────────────── */
 
@@ -80,15 +79,6 @@ interface LabelDiscountTier {
 
 /* ──────────────── 工具函數 ──────────────── */
 
-const MOCK_DETAIL_IMAGE = svgDataUrl(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">`
-  + `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E8720C"/><stop offset="1" stop-color="#FFB347"/></linearGradient></defs>`
-  + `<rect width="400" height="300" fill="url(#g)"/>`
-  + `<text x="200" y="145" font-size="52" text-anchor="middle" font-family="PingFang SC, sans-serif">\u{1F3C5}</text>`
-  + `<text x="200" y="200" font-size="24" font-weight="700" fill="#fff" text-anchor="middle" font-family="PingFang SC, sans-serif">金字招牌詳情圖</text>`
-  + `</svg>`,
-)
-
 const getLabelConfig = (v: string) => SIGNBOARD_LABELS.find(l => l.value === v) ?? SIGNBOARD_LABELS[0]
 
 /* ──────────────── 組件 ──────────────── */
@@ -106,7 +96,6 @@ export default function GoldenSignboardPricing() {
 
   /* ── 狀態 ── */
   const [status, setStatus] = useState<ServiceStatus>(ServiceStatus.ENABLED)
-  const [detailFileList, setDetailFileList] = useState<UploadFile[]>([])
   const [activeTab, setActiveTab] = useState<LabelValue>('hot')
 
   // 算法庫下拉（金字招牌 algoType=13）
@@ -795,22 +784,6 @@ export default function GoldenSignboardPricing() {
               <Select placeholder={t('recommend.popularSkin.pleaseSelect')} options={channelOptions} disabled={isEditMode || isDetailMode} />
             </Form.Item>
           </div>
-          <Form.Item label={t('recommend.popularSkin.detailImageLabel')} style={{ marginBottom: 0, marginTop: 16 }}>
-            <Upload
-              disabled={isDetailMode}
-              listType="picture-card"
-              fileList={detailFileList}
-              onChange={({ fileList }) => setDetailFileList(fileList)}
-              beforeUpload={() => false}
-            >
-              {detailFileList.length < 1 && (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-                  <PlusOutlined style={{ fontSize: 20 }} />
-                  <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('recommend.popularSkin.uploadDetailImage')}</span>
-                </div>
-              )}
-            </Upload>
-          </Form.Item>
         </div>
 
         {/* ── 2. 銷售策略（預售天數） ── */}

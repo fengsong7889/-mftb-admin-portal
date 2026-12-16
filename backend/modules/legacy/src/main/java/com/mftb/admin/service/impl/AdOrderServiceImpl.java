@@ -153,6 +153,22 @@ public class AdOrderServiceImpl implements AdOrderService {
             }
             wrapper.in(AdOrder::getGroupCode, authorizedGroups);
         }
+        // 门店级收敛：员工只能看到被授权门店的订单（店鋪随心推口径）。
+        // store_code 为空的团购商品单无法定位门店，由上面的集团级收敛兜底，不在此处排除。
+        List<Long> authorizedStoreIds = dataScopeService.resolveAuthorizedStoreIds();
+        if (authorizedStoreIds != null) {
+            if (authorizedStoreIds.isEmpty()) {
+                return new PageResult<>(List.of(), 0L);
+            }
+            List<String> authorizedStoreCodes = storeMapper.selectList(
+                            new LambdaQueryWrapper<BizStore>().in(BizStore::getId, authorizedStoreIds))
+                    .stream().map(BizStore::getStoreCode).filter(java.util.Objects::nonNull).toList();
+            if (authorizedStoreCodes.isEmpty()) {
+                return new PageResult<>(List.of(), 0L);
+            }
+            wrapper.and(w -> w.in(AdOrder::getStoreCode, authorizedStoreCodes)
+                    .or().isNull(AdOrder::getStoreCode));
+        }
         if (StringUtils.hasText(orderNo)) wrapper.like(AdOrder::getOrderNo, orderNo);
         if (algoType != null) wrapper.eq(AdOrder::getAlgoType, algoType);
         if (StringUtils.hasText(groupCode)) wrapper.eq(AdOrder::getGroupCode, groupCode);
@@ -213,6 +229,7 @@ public class AdOrderServiceImpl implements AdOrderService {
     @Override
     public AdOrderDetailVO detail(String orderNo) {
         AdOrder order = require(orderNo);
+        assertOrderInScope(order);
         AdOrderDetailVO vo = AdOrderDetailVO.from(AdOrderVO.from(order));
         fillSummaries(List.of(vo));
         // 动态计算订单真实状态
@@ -1310,6 +1327,32 @@ public class AdOrderServiceImpl implements AdOrderService {
             throw new BusinessException("訂單不存在");
         }
         return order;
+    }
+
+    /**
+     * 订单归属校验（与列表口径一致）：集团 + 门店。
+     * <p>避免凭 orderNo 读取他人订单（IDOR）。store_code 为空的团购商品单无法定位门店，
+     * 由集团级收敛兜底；超管不限制。
+     */
+    private void assertOrderInScope(AdOrder order) {
+        Set<String> groups = dataScopeService.resolveAuthorizedGroupCodes();
+        if (groups != null && !groups.contains(order.getGroupCode())) {
+            throw new BusinessException(403, "無權操作其它集團的訂單");
+        }
+        List<Long> storeIds = dataScopeService.resolveAuthorizedStoreIds();
+        if (storeIds == null) {
+            return;
+        }
+        String storeCode = order.getStoreCode();
+        if (storeCode == null || storeCode.isBlank()) {
+            return;
+        }
+        List<String> codes = storeMapper.selectList(
+                        new LambdaQueryWrapper<BizStore>().in(BizStore::getId, storeIds))
+                .stream().map(BizStore::getStoreCode).filter(java.util.Objects::nonNull).toList();
+        if (!codes.contains(storeCode)) {
+            throw new BusinessException(403, "無權操作非本帳號授權門店的訂單");
+        }
     }
 
     /** 盘活复苏订单（algo_type=3） */

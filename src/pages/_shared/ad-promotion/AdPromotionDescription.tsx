@@ -23,9 +23,22 @@ const DESCRIPTION_KEYS: Partial<Record<AlgorithmType, string>> = {
   [AlgorithmType.TIME_SLOT_AD]: 'algorithm.descTimeSlotAd',
 }
 
-export default function AdPromotionDescription({ type }: { type: AlgorithmType }) {
+export default function AdPromotionDescription({ type, text }: { type: AlgorithmType; text?: string | null }) {
   const { t } = useTranslation()
+  // 運營配置的廣告宣傳語優先（宣傳語就是卡片上的文字）；為空則回落 i18n 默認文案
+  if (text && text.trim()) {
+    return <p className="algo-card-desc">{text}</p>
+  }
   const key = DESCRIPTION_KEYS[type]
   if (!key) return null
   return <p className="algo-card-desc">{t(key)}</p>
+}
+
+/**
+ * 取某广告类型的两行文案键。
+ * 供「廣告設置」面板把卡片现有文案预填进「廣告宣傳語」——宣传语就是卡片上的两行字，
+ * 未单独配置时沿用这里的中文文案。
+ */
+export function getAdPromotionDescriptionKey(type: number): string | undefined {
+  return DESCRIPTION_KEYS[type as AlgorithmType]
 }

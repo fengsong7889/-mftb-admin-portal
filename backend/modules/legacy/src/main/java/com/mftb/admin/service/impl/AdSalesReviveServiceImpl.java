@@ -123,6 +123,8 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
     public AdOrderVO placeOrder(AdReviveOrderRequest request) {
         AdAlgorithm algorithm = requirePurchasableAlgorithm(request.getAlgoId());
         AdPricingReviveVO pricing = resolvePricing(request.getAlgoId(), request.getChannel(), request.getPricingId());
+        // 卡片级销售总开关：停售时服务端直接拒绝下单（前端禁用只是体验层）
+        AdDisplayConfigHolder.assertSalesEnabled(3, pricing.getChannel(), null);
         if (pricing.getRegionPrices().isEmpty()) {
             throw new BusinessException("該算法未配置商圈計價");
         }

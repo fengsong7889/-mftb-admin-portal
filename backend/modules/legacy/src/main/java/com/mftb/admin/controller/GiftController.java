@@ -8,6 +8,7 @@ import com.mftb.admin.dto.GiftRecordRequest;
 import com.mftb.admin.dto.GiftRecordVO;
 import com.mftb.admin.dto.PageResult;
 import com.mftb.admin.service.GiftService;
+import com.mftb.admin.security.StoreScopeGuard;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,6 +30,7 @@ import java.util.List;
 public class GiftController {
 
     private final GiftService giftService;
+    private final StoreScopeGuard storeScopeGuard;
 
     /** 推广赠送列表（分页） */
     @GetMapping
@@ -74,9 +76,12 @@ public class GiftController {
         return Result.success();
     }
 
-    /** 可用赠送天数合计（广告销售下单前展示抵扣余额） */
+    /** 可用赠送天数合计（广告销售 / 店铺随心推下单前展示抵扣余额） */
     @GetMapping("/available-days")
+    @RequirePermission(menu = "gift-detail", anyOf = {"ad-sales", "promotion-sales-config"})
     public Result<Integer> availableDays(@RequestParam Long storeId, @RequestParam String adType) {
+        // 赠送余额按门店归属收敛：非授权门店一律 403，避免跨门店探测他人赠送额度
+        storeScopeGuard.assertStoreIdAllowed(storeId);
         return Result.success(giftService.availableDays(storeId, adType));
     }
 

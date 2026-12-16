@@ -291,7 +291,7 @@ export default function PopularSkinPicker({ storeMode, viewOrdersUrl }: { storeM
   const quoteAbortRef = useRef<AbortController | null>(null)
 
   // ===== 真實接口接線 =====
-  // 人氣商家名稱下拉（從銷售定價配置加載，value=algoId）
+  // 廣告名稱下拉（從銷售定價配置加載，value=algoId）
   const [pricingOptions, setPricingOptions] = useState<Array<{ label: string; value: string }>>([])
   // 門店下拉（真實門店，value=storeCode）
   const [storeOptions, setStoreOptions] = useState<Array<{ label: string; value: string }>>([])
@@ -438,7 +438,7 @@ export default function PopularSkinPicker({ storeMode, viewOrdersUrl }: { storeM
     }).catch(() => {})
   }, [])
 
-  // 人氣商家名稱下拉：從銷售定價配置加載（按品牌過濾，僅顯示啟用且有皮膚的定價）
+  // 廣告名稱下拉：從銷售定價配置加載（按品牌過濾，僅顯示啟用且有皮膚的定價）
   const [allPricingOptions, setAllPricingOptions] = useState<Array<{ label: string; value: string; channel?: number }>>([])
   useEffect(() => {
     if (!searchBrand) {
@@ -856,8 +856,8 @@ export default function PopularSkinPicker({ storeMode, viewOrdersUrl }: { storeM
             <Select placeholder={searchBrand ? t('channelLabel') : t('selectBrandFirst')} value={searchChannel} onChange={handleChannelChange} allowClear
               options={channelSelectOptions} disabled={!searchBrand} />
           </Form.Item>
-          <Form.Item label={tr('recommend.popularSkin.popularNameLabel')}>
-            <Select placeholder={searchBrand ? tr('recommend.popularSkin.popularNamePlaceholder') : t('selectBrandFirst')} value={searchAlgorithm} onChange={handleAlgorithmChange} allowClear showSearch optionFilterProp="label"
+          <Form.Item label={t('adNameLabel')}>
+            <Select placeholder={searchBrand ? t('adNameLabel') : t('selectBrandFirst')} value={searchAlgorithm} onChange={handleAlgorithmChange} allowClear showSearch optionFilterProp="label"
               options={pricingOptions} disabled={!searchBrand || searchChannel == null}
               notFoundContent={<NoPricingOption channelSelected={searchChannel != null} />} />
           </Form.Item>

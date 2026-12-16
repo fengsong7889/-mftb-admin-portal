@@ -85,6 +85,12 @@ class AdOrderQueryScopeTest {
     private final AdOrderItemStarMapper itemMapper = mock(AdOrderItemStarMapper.class);
     private final GroupbuyCatalogService catalogService = mock(GroupbuyCatalogService.class);
     private final DataScopeService dataScopeService = mock(DataScopeService.class);
+    {
+        // 数据范围默认按超管（null=不限制）stub：本类只验证查询 SQL 拼装与详情装配，不验证数据权限。
+        // 不 stub 时 Mockito 对集合返回空值，会被门店级收敛/订单归属校验当成「无任何授权」而短路或抛 403。
+        when(dataScopeService.resolveAuthorizedGroupCodes()).thenReturn(null);
+        when(dataScopeService.resolveAuthorizedStoreIds()).thenReturn(null);
+    }
 
     private final AdOrderServiceImpl service = new AdOrderServiceImpl(
             orderMapper, itemMapper, mock(AdCellQuotaService.class),

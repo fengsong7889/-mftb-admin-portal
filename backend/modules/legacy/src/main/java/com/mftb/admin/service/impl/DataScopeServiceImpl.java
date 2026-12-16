@@ -14,6 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -48,7 +49,7 @@ public class DataScopeServiceImpl implements DataScopeService {
     /** userId -> 缓存 */
     private final ConcurrentHashMap<Long, ScopeCache> cacheMap = new ConcurrentHashMap<>();
 
-    private record ScopeCache(Set<String> groupCodes, long expireAt) {
+    private record ScopeCache(Set<String> groupCodes, List<Long> storeIds, long expireAt) {
     }
 
     @Override
@@ -64,29 +65,48 @@ public class DataScopeServiceImpl implements DataScopeService {
         if (user == null) {
             return Set.of();
         }
-        // 超管直通 1: sys_user.role=admin 返回 null 表示不限制
-        if ("admin".equalsIgnoreCase(user.getRole())) {
+        // 超管直通（sys_user.role=admin 或 functionRoles 绑定 sys_admin 角色）返回 null 表示不限制
+        if (isSuperAdmin(user)) {
             return null;
         }
-        // 超管直通 2: functionRoles 绑定 sys_admin 角色同样直通（与 PermissionServiceImpl 对齐）
-        if (isBoundSuperAdmin(user)) {
+        return cached(user).groupCodes();
+    }
+
+    @Override
+    public List<Long> resolveAuthorizedStoreIds() {
+        MerchantPrincipal merchant = MerchantDataScope.current();
+        if (merchant != null) {
+            // 商家会话：账号关联门店；关联为空即「无任何门店」，绝不退化成全部可见
+            return merchant.storeIds() == null ? List.of() : List.copyOf(merchant.storeIds());
+        }
+        SysUser user = operatorResolver.currentUser();
+        if (user == null) {
+            return List.of();
+        }
+        if (isSuperAdmin(user)) {
             return null;
         }
-        // 查缓存
-        ScopeCache cache = cacheMap.compute(user.getId(), (id, existing) -> {
+        return cached(user).storeIds();
+    }
+
+    /** 读缓存（未命中或已过期则重算） */
+    private ScopeCache cached(SysUser user) {
+        return cacheMap.compute(user.getId(), (id, existing) -> {
             if (existing != null && existing.expireAt() > System.currentTimeMillis()) {
                 return existing;
             }
             return load(user);
         });
-        return cache.groupCodes();
     }
 
     /**
-     * 判定用户是否通过 functionRoles 绑定了 sys_admin 角色（超管）。
+     * 超管判定：sys_user.role=admin，或 functionRoles 绑定 sys_admin 角色。
      * 与 PermissionServiceImpl 的超管判定逻辑保持一致。
      */
-    private boolean isBoundSuperAdmin(SysUser user) {
+    private boolean isSuperAdmin(SysUser user) {
+        if ("admin".equalsIgnoreCase(user.getRole())) {
+            return true;
+        }
         List<Long> roleIds = JsonUtils.parseLongList(user.getFunctionRoles());
         if (roleIds.isEmpty()) {
             return false;
@@ -104,12 +124,13 @@ public class DataScopeServiceImpl implements DataScopeService {
         log.info("数据范围缓存已清空");
     }
 
-    /** 加载用户的数据范围: 角色授权 ∪ 部门授权 */
+    /** 加载用户的数据范围: 角色授权 ∪ 部门授权（集团维度 + 门店维度） */
     private ScopeCache load(SysUser user) {
         Set<String> groupCodes = new HashSet<>();
-
-        // 1. 角色授权
+        Set<String> storeCodes = new LinkedHashSet<>();
         List<Long> roleIds = JsonUtils.parseLongList(user.getFunctionRoles());
+
+        // 1. 角色授权（集团 + 门店）
         if (!roleIds.isEmpty()) {
             String inClause = roleIds.stream().map(String::valueOf).collect(Collectors.joining(","));
             List<String> roleGroups = jdbcTemplate.queryForList(
@@ -118,9 +139,14 @@ public class DataScopeServiceImpl implements DataScopeService {
                             + "AND status = 1 AND deleted = 0",
                     String.class);
             groupCodes.addAll(roleGroups);
+            storeCodes.addAll(jdbcTemplate.queryForList(
+                    "SELECT DISTINCT store_code FROM sys_data_authorization_store "
+                            + "WHERE target_type = 'role' AND target_id IN (" + inClause + ") "
+                            + "AND status = 1 AND deleted = 0",
+                    String.class));
         }
 
-        // 2. 部门授权
+        // 2. 部门授权（集团 + 门店）
         if (user.getDepartmentId() != null) {
             List<String> deptGroups = jdbcTemplate.queryForList(
                     "SELECT DISTINCT group_code FROM sys_data_authorization "
@@ -129,8 +155,36 @@ public class DataScopeServiceImpl implements DataScopeService {
                     String.class,
                     user.getDepartmentId());
             groupCodes.addAll(deptGroups);
+            storeCodes.addAll(jdbcTemplate.queryForList(
+                    "SELECT DISTINCT store_code FROM sys_data_authorization_store "
+                            + "WHERE target_type = 'department' AND target_id = ? "
+                            + "AND status = 1 AND deleted = 0",
+                    String.class,
+                    user.getDepartmentId()));
         }
 
-        return new ScopeCache(groupCodes, System.currentTimeMillis() + CACHE_TTL_MS);
+        return new ScopeCache(groupCodes, resolveStoreIds(storeCodes, groupCodes),
+                System.currentTimeMillis() + CACHE_TTL_MS);
+    }
+
+    /**
+     * 门店维度收敛：门店授权非空时只认门店（收窄，忽略集团授权）；
+     * 为空时回退到已授权集团下的全部门店（保持存量行为不变）。
+     */
+    private List<Long> resolveStoreIds(Set<String> storeCodes, Set<String> groupCodes) {
+        if (!storeCodes.isEmpty()) {
+            String marks = storeCodes.stream().map(code -> "?").collect(Collectors.joining(","));
+            return jdbcTemplate.queryForList(
+                    "SELECT id FROM biz_store WHERE deleted = 0 AND store_code IN (" + marks + ")",
+                    Long.class, storeCodes.toArray());
+        }
+        if (groupCodes.isEmpty()) {
+            return List.of();
+        }
+        String marks = groupCodes.stream().map(code -> "?").collect(Collectors.joining(","));
+        return jdbcTemplate.queryForList(
+                "SELECT s.id FROM biz_store s JOIN biz_merchant_group g ON g.id = s.group_id "
+                        + "WHERE s.deleted = 0 AND g.deleted = 0 AND g.group_code IN (" + marks + ")",
+                Long.class, groupCodes.toArray());
     }
 }

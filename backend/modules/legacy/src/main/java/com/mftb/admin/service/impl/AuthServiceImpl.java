@@ -72,6 +72,50 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public LoginResponse login(LoginRequest request, jakarta.servlet.http.HttpServletRequest httpRequest) {
+        SysUser user = authenticate(request);
+        // 生成 Token
+        String token = jwtUtil.generateToken(user.getId(), user.getUsername());
+        // 提取客户端 IP（兼容代理）
+        String clientIp = NetworkUtils.getClientIp(httpRequest);
+        // 保存活跃 Token + 初始化最后活跃时间（单设备登录 & 空闲超时检测用）
+        sysUserMapper.update(null,
+                new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysUser>()
+                        .eq(SysUser::getId, user.getId())
+                        .set(SysUser::getActiveToken, token)
+                        .set(SysUser::getActiveLoginIp, clientIp)
+                        .set(SysUser::getLastActiveAt, LocalDateTime.now())
+                        // 清除可能存在的强制下线标记
+                        .set(SysUser::getForceLogoutOperator, null)
+                        .set(SysUser::getForceLogoutEmpId, null)
+                        .set(SysUser::getForceLogoutReason, null));
+        recordLoginLog(user, httpRequest);
+        return new LoginResponse(token, buildUserInfo(user));
+    }
+
+    @Override
+    public LoginResponse loginForApp(LoginRequest request, jakarta.servlet.http.HttpServletRequest httpRequest) {
+        SysUser user = authenticate(request);
+        String token = jwtUtil.generateAppToken(user.getId(), user.getUsername());
+        // 只写 APP 通道：active_token / active_login_ip 一律不动，后台已登录的会话不受影响
+        sysUserMapper.update(null,
+                new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysUser>()
+                        .eq(SysUser::getId, user.getId())
+                        .set(SysUser::getActiveAppToken, token)
+                        .set(SysUser::getLastActiveAt, LocalDateTime.now())
+                        // 强制下线已同时清空两条通道的令牌（见 LoginLogServiceImpl），这里清标记不会复活旧令牌
+                        .set(SysUser::getForceLogoutOperator, null)
+                        .set(SysUser::getForceLogoutEmpId, null)
+                        .set(SysUser::getForceLogoutReason, null));
+        recordLoginLog(user, httpRequest);
+        return new LoginResponse(token, buildUserInfo(user));
+    }
+
+    /**
+     * 账号口令校验：后台登录与商家端 APP 登录共用。
+     * <p>失败计数、锁定、滑块门槛、账号状态一个都不能少——两条通道只是会话不同，
+     * 认证强度不允许有第二套。
+     */
+    private SysUser authenticate(LoginRequest request) {
         // 登录频率限制校验（失败 5 次锁定 15 分钟）
         checkLoginRateLimit(request.getUsername());
         // 滑块验证码门槛（失败 3 次后必须先通过安全验证）
@@ -95,22 +139,11 @@ public class AuthServiceImpl implements AuthService {
         }
         // 登录成功，清除失败记录
         loginAttemptMap.remove(request.getUsername());
-        // 生成 Token
-        String token = jwtUtil.generateToken(user.getId(), user.getUsername());
-        // 提取客户端 IP（兼容代理）
-        String clientIp = NetworkUtils.getClientIp(httpRequest);
-        // 保存活跃 Token + 初始化最后活跃时间（单设备登录 & 空闲超时检测用）
-        sysUserMapper.update(null,
-                new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysUser>()
-                        .eq(SysUser::getId, user.getId())
-                        .set(SysUser::getActiveToken, token)
-                        .set(SysUser::getActiveLoginIp, clientIp)
-                        .set(SysUser::getLastActiveAt, LocalDateTime.now())
-                        // 清除可能存在的强制下线标记
-                        .set(SysUser::getForceLogoutOperator, null)
-                        .set(SysUser::getForceLogoutEmpId, null)
-                        .set(SysUser::getForceLogoutReason, null));
-        // 记录登录日志
+        return user;
+    }
+
+    /** 记录登录日志：日志失败不影响登录流程 */
+    private void recordLoginLog(SysUser user, jakarta.servlet.http.HttpServletRequest httpRequest) {
         try {
             loginLogService.recordLogin(user.getId(), user.getUsername(), user.getEmpId(),
                     user.getName(), user.getDepartmentId(), user.getDepartment(), httpRequest);
@@ -118,7 +151,6 @@ public class AuthServiceImpl implements AuthService {
             // 日志记录失败不影响登录流程
             log.warn("记录登录日志失败: {}", e.getMessage());
         }
-        return new LoginResponse(token, buildUserInfo(user));
     }
 
     @Override
@@ -154,21 +186,25 @@ public class AuthServiceImpl implements AuthService {
             data.put("operatorEmpId", user.getForceLogoutEmpId());
             return SessionCheckResult.fail(401, "您的账号已被管理员强制下线", data);
         }
-        // 单设备登录冲突：
-        //  - active_token 为空 → 服务端已撤销会话（logout / admin 强制下线后续），旧 JWT 不再允许存活
-        //  - active_token 非空但与本次携带 token 不一致 → 其他设备顶下线（legacy 行为保留）
-        if (user.getActiveToken() == null) {
+        // 单设备登录冲突（按令牌通道分别比对：后台 active_token / 商家端 APP active_app_token，
+        // 两条通道互不影响，2026-12-15 用户定版后台与 APP 可同时在线）：
+        //  - 通道令牌为空 → 服务端已撤销会话（logout / admin 强制下线后续），旧 JWT 不再允许存活
+        //  - 通道令牌非空但与本次携带 token 不一致 → 同通道其他设备顶下线
+        boolean appChannel = jwtUtil.isAppToken(token);
+        String channelToken = appChannel ? user.getActiveAppToken() : user.getActiveToken();
+        if (channelToken == null) {
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("reason", "SESSION_REVOKED");
             return SessionCheckResult.fail(401, "登出已生效，请重新登录", data);
         }
-        if (!token.equals(user.getActiveToken())) {
+        if (!token.equals(channelToken)) {
             if ("account_disabled".equals(user.getForceLogoutReason())) {
                 return SessionCheckResult.fail(ResultCode.ACCOUNT_DISABLED.getCode(), "账号已被停用", null);
             }
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("reason", "SESSION_CONFLICT");
-            data.put("loginIp", user.getActiveLoginIp() != null ? user.getActiveLoginIp() : "");
+            // APP 通道不记录登录 IP（两端分列），被顶下线时不展示来源，避免拿网页会话的 IP 误导
+            data.put("loginIp", appChannel || user.getActiveLoginIp() == null ? "" : user.getActiveLoginIp());
             data.put("loginLocation", "");
             return SessionCheckResult.fail(401, "您的账号已在其他设备登录", data);
         }
@@ -299,6 +335,24 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    public void revokeAppToken(String username, String presentingToken) {
+        if (username == null || username.isBlank() || presentingToken == null || presentingToken.isBlank()) {
+            return;
+        }
+        // 原子写：仅当当前 active_app_token 与传入的完全一致时清空，后台会话（active_token）不受影响
+        int affected = sysUserMapper.update(null,
+                new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysUser>()
+                        .eq(SysUser::getUsername, username)
+                        .eq(SysUser::getActiveAppToken, presentingToken)
+                        .set(SysUser::getActiveAppToken, null));
+        if (affected == 0) {
+            log.info("撤销商家端 APP 会话未命中（可能已被新登录顶替）：username={}", username);
+        } else {
+            log.info("商家端 APP 会话已在服务端撤销：username={}", username);
+        }
+    }
+
+    @Override
     public void throttleUpdateLastActive(String username, long throttleMs, ConcurrentHashMap<String, Long> cache) {
         long now = System.currentTimeMillis();
         Long lastUpdate = cache.get(username);
@@ -360,6 +414,8 @@ public class AuthServiceImpl implements AuthService {
                         .set(SysUser::getPassword, passwordEncoder.encode(request.getNewPassword()))
                         // 本人已设定新密码 → 解除「首次登录/被重置后强制改密」标记
                         .set(SysUser::getMustChangePassword, false)
+                        // 改密后商家端 APP 的旧令牌一并失效：不能因为分通道就留一个改密前签发的入口
+                        .set(SysUser::getActiveAppToken, null)
                         .set(SysUser::getUpdatedBy, username)
                         .set(SysUser::getUpdatedAt, LocalDateTime.now()));
         // 改密即失效：撤销本次会话，强制用新密码重新登录（其他标签页由会话轮询同步下线）

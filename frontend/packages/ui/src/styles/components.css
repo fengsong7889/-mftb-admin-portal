@@ -3200,6 +3200,108 @@ html:has(.login-page-video) {
 }
 
 /* ========================================================================
+   卡片级「廣告銷售總開關」停售态 + 銷售定價卡片底部雙入口
+   （查看/調整定價 + 廣告設置），與 hero 卡既有玻璃膠囊同一口徑。
+   顏色只用 rgba 白色系與深紫黑調，不引入裸 hex（cssHex 棘輪）與 rgba(0,0,0,*)。
+   ======================================================================== */
+.ad-card-actions {
+  display: flex;
+  gap: 8px;
+  /* 兩個入口必須並排：窄卡（280px）上也不折行 */
+  flex-wrap: nowrap;
+  /* hero 卡 inner 右側為右上角徽記預留 60px（比左側多 36px）；底部按鈕行不在徽記下方，
+     收回這 36px 才夠兩個膠囊並排 */
+  margin-right: -36px;
+}
+
+.ad-card-action-btn.ant-btn {
+  flex: none;
+  white-space: nowrap;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.95);
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.30);
+}
+
+/* 兩個按鈕都帶圖標，圖標與文字間距收窄（默認 8px），給窄卡上的並排留余量 */
+.ad-card-action-btn.ant-btn .anticon {
+  margin-inline-end: 4px;
+}
+
+.ad-card-action-btn.ant-btn:hover,
+.ad-card-action-btn.ant-btn:focus {
+  color: rgba(255, 255, 255, 1);
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.48);
+}
+
+/* 停售時購買入口禁用：選擇器抬高一位（:disabled），壓過 antd 默認禁用態 */
+.ad-card-action-btn.ant-btn:disabled {
+  color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
+  cursor: not-allowed;
+}
+
+/* 停售：整卡去色降透明；按鈕仍可點（運營要能進設置把開關打開） */
+.ad-card-off {
+  filter: grayscale(0.95);
+  opacity: 0.8;
+}
+
+.ad-card-off-badge {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  z-index: 3;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: rgba(255, 255, 255, 0.95);
+  background: rgba(24, 16, 46, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+/* ========================================================================
+   卡片封面底圖層：運營上傳的封面圖替換 hero 卡漸變底。
+   分工：inner 上的漸变仍是兜底；本層只做背景（absolute 鋪滿 + object-fit: cover）；
+   hover 高光/掃光/上浮都在 wrapper 上（z-index 更高），不受本層影響；
+   内容層靠 flex 子項 z-index 拾到底圖之上（hero inner 是 flex 容器，無需改 position）。
+   ======================================================================== */
+.algo-card-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.algo-card-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 可讀性壓暗層：沿用 hero 卡深紫黑色系（rgba，不引入裸 hex、不碰主題令牌棘輪） */
+.algo-card-cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(24, 16, 46, 0.12) 0%, rgba(24, 16, 46, 0.44) 55%, rgba(24, 16, 46, 0.68) 100%);
+}
+
+/* 内容層抬到底圖之上；圖標本身已是 absolute，拿到 z-index 後仍在底圖之上 */
+.algo-card-hero .algo-card-inner > *:not(.algo-card-cover) {
+  z-index: 1;
+}
+
+/* ========================================================================
    全局确认弹窗（Modal.confirm）统一样式 — 设计稿实现
    说明：Modal.confirm 的 DOM 为 .ant-modal-content > .ant-modal-header(标题)
    + .ant-modal-body > .ant-modal-confirm-body-wrapper(内容+按钮 .ant-modal-confirm-btns)

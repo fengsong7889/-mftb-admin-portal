@@ -6720,6 +6720,30 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-pd-row span:first-child { color: #262626; }
 .ap-pd-row span:last-child { color: #8C8C8C; }
 
+/* ── 广告卡片：活动封面图（图1）+ 名称/宣传语 + 立即報名 ───────────── */
+/* 未配置图时的占位：不伪造图片，明确告诉运营这张图还没配 */
+.ap-img-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; aspect-ratio: 5 / 3; background: #F5F6F8; border-bottom: 1px dashed #E5E5E5; color: #BFBFBF; font-size: 11px; text-align: center; }
+.ap-img-placeholder span { font-size: 13px; font-weight: 600; color: #8C8C8C; }
+.ap-img-placeholder em { font-style: normal; line-height: 1.5; padding: 0 12px; }
+.ap-adcard-cover { display: block; width: 100%; aspect-ratio: 5 / 3; object-fit: cover; }
+.ap-adcard-body { padding: 12px 14px 4px; }
+.ap-adcard-head { display: flex; align-items: center; gap: 10px; }
+/* 卡片名称移到白底区域：去掉 hero 时代的白字阴影与半透明底 */
+.ap-adcard-body .ap-adcard-name { text-shadow: none; color: #262626; }
+.ap-adcard-body .ap-adcard-pending-tag { background: #F5F6F8; color: #8C8C8C; }
+.ap-adcard-body .ap-adcard-btn { flex: none; margin-left: auto; }
+.ap-adcard-body .algo-card-desc { margin: 8px 0 0; padding-left: 8px; border-left: 2px solid rgba(0, 0, 0, 0.12); color: #595959; opacity: 1; font-size: 12px; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* ── 活动介绍页（图2 纯图）+ 底部固定「立即報名」 ─────────────────── */
+.ap-intro { display: flex; flex-direction: column; padding: 0; }
+.ap-intro-img { display: block; width: 100%; }
+.ap-img-placeholder.is-intro { flex: 1; aspect-ratio: auto; border-bottom: none; }
+.ap-intro-bar { position: sticky; bottom: 0; flex: none; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: #FFFFFF; border-top: 1px solid #F0F0F0; }
+
+/* ── 购买界面顶部：活动示例图（图5） ──────────────────────────────── */
+.ap-example-img { display: block; width: 100%; max-height: 180px; object-fit: cover; border-radius: 14px; margin-bottom: 12px; }
+.ap-img-placeholder.is-example { aspect-ratio: 16 / 9; border: 1px dashed #E5E5E5; border-radius: 14px; margin-bottom: 12px; }
+
 /* ── 商家端 · 登入頁 ──────────────────────────────────────────── */
 /* 浅暖底 + 顶部柔光：橙色只做点缀，避免整块色块压屏 */
 .ap-login { position: relative; overflow: hidden; background: linear-gradient(180deg, #FFF7E6 0%, #FAFAFA 40%, #F5F6F8 100%); }
@@ -6756,3 +6780,18 @@ button.apcs-card:hover { border-color: #FFD591; }
 
 .ap-login-help { margin-top: 16px; text-align: center; font-size: 12px; color: #8C8C8C; }
 .ap-login-foot { margin-top: 16px; text-align: center; font-size: 11px; color: #BFBFBF; }
+
+/* 登录身份切换（商家員工 / 平台員工）：分段胶囊，选中项品牌橙渐变，与首页品牌栏同一视觉语言 */
+.ap-login-tabs { display: flex; gap: 6px; padding: 4px; margin-bottom: 18px; background: #F5F6F8; border-radius: 14px; }
+.ap-login-tab { flex: 1; height: 36px; border: none; border-radius: 10px; background: transparent; color: #595959; font-size: 13px; font-weight: 600; letter-spacing: 0.5px; cursor: pointer; transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease; }
+.ap-login-tab:not(.is-active):hover { color: #E8720C; }
+.ap-login-tab.is-active { background: linear-gradient(135deg, #E8720C 0%, #F39C12 100%); color: #FFFFFF; box-shadow: 0 4px 12px rgba(232, 114, 12, 0.24); }
+
+/* 壳内居中确认弹窗：二次确认必须收在手机屏内——antd Modal/Drawer 走 body 传送门会盖住整个浏览器 */
+.ap-screen--dialog-host { position: relative; }
+.ap-dialog-mask { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 0 36px; background: rgba(0, 0, 0, 0.45); }
+.ap-dialog-panel { width: 100%; padding: 22px 20px 18px; background: #FFFFFF; border-radius: 18px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22); }
+.ap-dialog-title { font-size: 16px; font-weight: 600; color: #262626; text-align: center; }
+.ap-dialog-text { margin-top: 10px; font-size: 13px; line-height: 1.6; color: #595959; text-align: center; }
+.ap-dialog-actions { display: flex; gap: 12px; margin-top: 18px; }
+.ap-dialog-actions .ap-btn { flex: 1; margin-left: 0; }

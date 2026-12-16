@@ -81,6 +81,12 @@ public class SysUser {
     /** 当前活跃 JWT Token（单设备登录校验） */
     private String activeToken;
 
+    /**
+     * 当前活跃的商家端 APP 令牌（平台员工登录商家端 APP 用）。
+     * 与 active_token 分列：后台系统与商家端 APP 可以同时在线，两端互不顶下线。
+     */
+    private String activeAppToken;
+
     /** 当前活跃设备登录 IP（被顶下线时展示给旧设备） */
     private String activeLoginIp;
 

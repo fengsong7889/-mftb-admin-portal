@@ -12,6 +12,7 @@ import com.mftb.admin.dto.StoreRequest;
 import com.mftb.admin.dto.StoreVO;
 import com.mftb.admin.service.StoreDataConfigService;
 import com.mftb.admin.service.StoreService;
+import com.mftb.admin.security.StoreScopeGuard;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -36,6 +37,7 @@ public class StoreController {
 
     private final StoreService storeService;
     private final StoreDataConfigService storeDataConfigService;
+    private final StoreScopeGuard storeScopeGuard;
 
     /**
      * 分页查询门店（集团ID/名称、门店ID/名称、资产品牌、业务频道、最后更新人、最后更新时间、创建时间）
@@ -47,8 +49,8 @@ public class StoreController {
     @GetMapping
     @RequirePermission(menu = "store-info-list", anyOf = {"ad-sales", "promotion-sales-config"})
     public Result<PageResult<StoreVO>> list(StoreQuery query) {
-        // 商家会话收敛到关联门店；平台会话为 null 即不过滤
-        query.setStoreIds(com.mftb.admin.security.MerchantDataScope.allowedStoreIds());
+        // 门店范围统一由 StoreScopeGuard 收敛：商家=关联门店；平台员工=授权门店（未配置门店授权时回退授权集团）；超管不限制
+        query.setStoreIds(storeScopeGuard.allowedStoreIds());
         return Result.success(storeService.list(query));
     }
 
@@ -85,8 +87,8 @@ public class StoreController {
     @GetMapping("/bd-options")
     @RequirePermission(menu = "store-info-list", anyOf = "promotion-sales-config")
     public Result<List<OptionVO>> bdOptions(@RequestParam String groupCode) {
-        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(groupCode);
-        return Result.success(storeService.listBdOptionsByGroupCode(groupCode, com.mftb.admin.security.MerchantDataScope.allowedStoreIds()));
+        storeScopeGuard.assertGroupAllowed(groupCode);
+        return Result.success(storeService.listBdOptionsByGroupCode(groupCode, storeScopeGuard.allowedStoreIds()));
     }
 
     /** 新增门店 */

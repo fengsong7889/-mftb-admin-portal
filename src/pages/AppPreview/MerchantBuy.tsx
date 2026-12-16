@@ -37,12 +37,14 @@ import {
   placeAdHotOrder,
   fetchAdSignboardInventory,
   placeAdSignboardOrder,
+  setAdSalesListContext,
   type AdReviveInventoryCell,
   type AdHotInventoryCell,
   type AdSignboardLabelPrice,
   type AdSignboardInventoryCell,
 } from '@/api/adPromotion'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
+import AdExampleBanner from './AdExampleBanner'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import { useMerchant } from './merchantContext'
 import { adTypeName } from './adCatalog'
@@ -92,6 +94,12 @@ export default function MerchantBuy(props: {
   const { algoType, algoId, channel } = props
   const { brand } = useMerchant()
   const backendBrand = UI_TO_BACKEND_BRAND[brand ?? 'mfood']
+
+  // 商家端取價一律走「可售」口徑：已停售的廣告不應在 APP 出現（服務端按卡片級總開關過濾）
+  useEffect(() => {
+    setAdSalesListContext({ salesChannel: channel === 4 ? 2 : 1 })
+    return () => setAdSalesListContext(null)
+  }, [channel])
 
   const [step, setStep] = useState<Step>('store')
   const [store, setStore] = useState<StoreItem | null>(null)
@@ -283,6 +291,8 @@ export default function MerchantBuy(props: {
   if (step === 'store') {
     return (
       <div className="ap-body">
+        {/* 购买界面顶部：活动示例图（图5） */}
+        <AdExampleBanner channel={channel} algoType={algoType} />
         <div className="ap-sec-head">
           <span className="ap-sec-bar" aria-hidden="true" />
           <span className="ap-sec-title">選擇門店</span>

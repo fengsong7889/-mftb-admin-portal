@@ -131,4 +131,40 @@ public class JwtUtil {
     public Long getMerchantAccountId(String token) {
         return parseToken(token).get("accountId", Long.class);
     }
+
+    /**
+     * 令牌通道声明：平台网页令牌不带该 claim，商家端 APP 内的平台员工令牌固定为 {@link #CHANNEL_APP}。
+     * <p>为什么需要它：后台与商家端 APP 要能同时在线（2026-12-15 用户定版），
+     * 服务端必须能从令牌本身判断这次请求走哪条会话通道，不能只看 subject（两端都是平台用户名）。
+     */
+    public static final String CHANNEL_CLAIM = "channel";
+    public static final String CHANNEL_APP = "app";
+
+    /**
+     * 生成商家端 APP 内的平台员工令牌。
+     * <p>账号体系与平台一致（subject 仍是平台用户名、userId 仍是 sys_user.id），
+     * 权限判定也走平台那套；它与网页令牌的唯一区别是会话通道，
+     * 服务端据此把它与 {@code sys_user.active_app_token} 比对，而不是 active_token。
+     */
+    public String generateAppToken(Long userId, String username) {
+        Date now = new Date();
+        Date expireDate = new Date(now.getTime() + expiration);
+        return Jwts.builder()
+                .subject(username)
+                .claim("userId", userId)
+                .claim(CHANNEL_CLAIM, CHANNEL_APP)
+                .issuedAt(now)
+                .expiration(expireDate)
+                .signWith(secretKey)
+                .compact();
+    }
+
+    /** 是否商家端 APP 通道令牌；解析失败一律按「不是」处理（交给平台过滤器按未登录处理） */
+    public boolean isAppToken(String token) {
+        try {
+            return CHANNEL_APP.equals(parseToken(token).get(CHANNEL_CLAIM, String.class));
+        } catch (Exception e) {
+            return false;
+        }
+    }
 }

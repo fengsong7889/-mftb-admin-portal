@@ -8,12 +8,10 @@
  *  - 售價按天計算（MOP/天），等級沿用經典/精選/旗艦/至尊
  */
 import { useState, useEffect } from 'react'
-import { Button, Form, Input, InputNumber, Radio, Select, Space, Switch, Table, Upload, message } from 'antd'
-import type { UploadFile } from 'antd'
+import { Button, Form, Input, InputNumber, Radio, Select, Space, Switch, Table, message } from 'antd'
 import {
   ArrowLeftOutlined,
   SaveOutlined,
-  PlusOutlined,
   SkinOutlined,
   ShopOutlined,
   CheckCircleOutlined,
@@ -55,19 +53,7 @@ import {
   createDefaultLargeSkins,
   getMissingPosterLanguages,
 } from '@/constants/popularSkinTemplates'
-import { svgDataUrl, cardShellStyle, cardTitle, type CancelFeeRule } from './components/shared'
-
-/* ==================== 常量 ==================== */
-
-/** Mock 詳情圖 */
-const MOCK_DETAIL_IMAGE = svgDataUrl(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">`
-  + `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E8720C"/><stop offset="1" stop-color="#FFB347"/></linearGradient></defs>`
-  + `<rect width="400" height="300" fill="url(#g)"/>`
-  + `<text x="200" y="145" font-size="52" text-anchor="middle" font-family="PingFang SC, sans-serif">🏆</text>`
-  + `<text x="200" y="200" font-size="24" font-weight="700" fill="#fff" text-anchor="middle" font-family="PingFang SC, sans-serif">人氣商家詳情圖</text>`
-  + `</svg>`,
-)
+import { cardShellStyle, cardTitle, type CancelFeeRule } from './components/shared'
 
 /* ==================== 组件 ==================== */
 
@@ -101,8 +87,6 @@ export default function PopularSkinPricing() {
   // 退費比例配置
   const [refundEnabled, setRefundEnabled] = useState(false)
   const [cancelFeeRules, setCancelFeeRules] = useState<CancelFeeRule[]>([{ id: 1, maxDays: 3, feePercent: 50 }])
-  // 詳情圖
-  const [detailFileList, setDetailFileList] = useState<UploadFile[]>([])
 
   // APP/頻道選項
   const tAppOptions = APP_OPTIONS.map(o => ({ label: t(o.labelKey), value: o.value }))
@@ -188,7 +172,6 @@ export default function PopularSkinPricing() {
       .catch(() => {
         setGradientEnabled(true)
         setSharedGradients([{ days: 7, discount: 95 }, { days: 15, discount: 90 }, { days: 30, discount: 85 }])
-        setDetailFileList([{ uid: '-1', name: 'detail.svg', status: 'done', url: MOCK_DETAIL_IMAGE }])
         setPresaleDays(30)
         setCancelFeeRules([{ id: 1, maxDays: 1, feePercent: 80 }, { id: 2, maxDays: 3, feePercent: 50 }, { id: 3, maxDays: 7, feePercent: 20 }])
       })
@@ -360,17 +343,6 @@ export default function PopularSkinPricing() {
               <Select placeholder={t('recommend.popularSkin.pleaseSelect')} options={channelOptions} disabled={isEditMode || isDetailMode} />
             </Form.Item>
           </div>
-          <Form.Item label={t('recommend.popularSkin.detailImageLabel')} style={{ marginBottom: 0, marginTop: 16 }}>
-            <Upload disabled={isDetailMode} listType="picture-card" fileList={detailFileList}
-              onChange={({ fileList }) => setDetailFileList(fileList)} beforeUpload={() => false}>
-              {detailFileList.length < 1 && (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-                  <PlusOutlined style={{ fontSize: 20 }} />
-                  <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('recommend.popularSkin.uploadDetailImage')}</span>
-                </div>
-              )}
-            </Upload>
-          </Form.Item>
         </div>
 
         {/* 銷售策略 */}

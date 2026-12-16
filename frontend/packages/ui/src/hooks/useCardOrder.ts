@@ -123,5 +123,6 @@ export function useCardOrder(storageKey: string, defaultTypes: number[], menuKey
     },
   }), [swapCards])
 
-  return { sortCards, getDragProps }
+  // swapCards 對外暴露：供「廣告設置」面板按序號與目標位置的卡片互換（與拖拽同一份持久化）
+  return { sortCards, getDragProps, swapCards }
 }

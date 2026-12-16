@@ -8,6 +8,24 @@ import request, { SILENT_HEADER, isBackendUnavailable } from './request'
 /** 靜默請求頭：不彈全局錯誤提示，由調用方自行處理 */
 const SILENT = { headers: { [SILENT_HEADER]: '1' } }
 
+/**
+ * 廣告銷售 / 商家端取價上下文。
+ *
+ * 設置後，6 個定價列表接口會自動帶上 forSale + salesChannel，由服務端按卡片級銷售總開關過濾；
+ * 銷售定價頁不設置，保持看全量（運營要能維護已停售廣告的定價）。
+ */
+let adSalesListContext: { salesChannel: number } | null = null
+
+export function setAdSalesListContext(context: { salesChannel: number } | null): void {
+  adSalesListContext = context
+}
+
+function withSalesContext<T extends object>(params: T): T & { forSale?: boolean; salesChannel?: number } {
+  return adSalesListContext
+    ? { ...params, forSale: true, salesChannel: adSalesListContext.salesChannel }
+    : { ...params }
+}
+
 /** 推廣廣告統一分頁結果 */
 export interface AdPageResult<T> {
   records: T[]
@@ -347,7 +365,7 @@ export interface AdPricingStarQuery {
 
 /** 計價配置分頁查詢 */
 export function fetchAdPricingList(params: AdPricingStarQuery) {
-  return request.get<unknown, AdPageResult<AdPricingStar>>('/ad/pricing/star', { params, ...SILENT })
+  return request.get<unknown, AdPageResult<AdPricingStar>>('/ad/pricing/star', { params: withSalesContext(params), ...SILENT })
 }
 
 /** 計價配置詳情 */
@@ -794,7 +812,7 @@ export interface AdPricingReviveQuery {
 
 /** 盤活復蘇計價配置分頁查詢 */
 export function fetchAdRevivePricingList(params: AdPricingReviveQuery) {
-  return request.get<unknown, AdPageResult<AdPricingRevive>>('/ad/pricing/revive', { params, ...SILENT })
+  return request.get<unknown, AdPageResult<AdPricingRevive>>('/ad/pricing/revive', { params: withSalesContext(params), ...SILENT })
 }
 
 /** 盤活復蘇計價配置詳情 */
@@ -1040,7 +1058,7 @@ export interface AdPricingHotQuery {
 
 /** 人氣商家計價配置分頁查詢 */
 export function fetchAdHotPricingList(params: AdPricingHotQuery) {
-  return request.get<unknown, AdPageResult<AdPricingHot>>('/ad/pricing/hot', { params, ...SILENT })
+  return request.get<unknown, AdPageResult<AdPricingHot>>('/ad/pricing/hot', { params: withSalesContext(params), ...SILENT })
 }
 
 /** 人氣商家計價配置詳情 */
@@ -1384,7 +1402,7 @@ export interface AdPricingSignboardQuery {
 
 /** 金字招牌計價配置分頁查詢 */
 export function fetchAdSignboardPricingList(params: AdPricingSignboardQuery) {
-  return request.get<unknown, AdPageResult<AdPricingSignboard>>('/ad/pricing/signboard', { params, ...SILENT })
+  return request.get<unknown, AdPageResult<AdPricingSignboard>>('/ad/pricing/signboard', { params: withSalesContext(params), ...SILENT })
 }
 
 /** 金字招牌計價配置詳情 */
@@ -1540,7 +1558,16 @@ export function placeAdTrafficOrder(data: AdTrafficOrderRequest) {
 }
 
 export function fetchAdTrafficPricingList(params: AdPricingTrafficQuery) {
-  return request.get<unknown, AdPageResult<AdPricingTraffic>>('/ad/pricing/traffic', { params, ...SILENT })
+  return request.get<unknown, AdPageResult<AdPricingTraffic>>('/ad/pricing/traffic', { params: withSalesContext(params), ...SILENT })
+}
+
+/**
+ * 讀取廣告類型的支付方式模式（promo_only / gift_only / mixed / switchable）。
+ * <p>走廣告域受限只讀端點而非 /sys-config：商家令牌的可达面不含 sys-config，
+ * 直接讀會 403 後靜默降級到 localStorage，支付方式與平台配置不一致。
+ */
+export function fetchAdPaymentMode(adType: string): Promise<string | null> {
+  return request.get<unknown, string>(`/ad/payment-mode/${encodeURIComponent(adType)}`, SILENT)
 }
 
 /** 投流廣告計價配置詳情（含預設檔位 + 階梯單價） */
@@ -1660,6 +1687,59 @@ export function saveCardOrder(menuKey: string, tabKey: string, order: number[]) 
   return request.put<unknown, void>(`/card-order/${menuKey}/${tabKey}`, { order }, SILENT)
 }
 
+/* ==================== 廣告展示配置（卡片級：廣告類型 × 頻道） ==================== */
+
+/** 卡片級展示配置（與後端 AdDisplayConfigVO 對齊） */
+export interface AdDisplayConfig {
+  algoType: number
+  /** 業務頻道：1=外賣到家 2=團購到店 */
+  channel: number
+  /** 銷售總開關；後端未登記記錄一律回 true */
+  salesEnabled: boolean
+  /** 圖片只存 object_key，前端需經受控接口取字節 */
+  coverImg?: string | null
+  introImg?: string | null
+  exampleImg?: string | null
+  slogan?: string | null
+  updatedBy?: string | null
+  updatedAt?: string | null
+}
+
+/** 讀取某張卡片的展示配置 */
+export function fetchAdDisplayConfig(algoType: number, channel: number) {
+  return request.get<unknown, AdDisplayConfig>(`/ad/display-config/${algoType}/${channel}`, SILENT)
+}
+
+/** 按頻道列出已登記配置（未登記即視為可售，前端不需補默認） */
+export function fetchAdDisplayConfigList(channel?: number) {
+  return request.get<unknown, AdDisplayConfig[]>('/ad/display-config/list', { params: { channel }, ...SILENT })
+}
+
+/** 保存某張卡片的展示配置（總開關 / 三張圖 object_key / 宣傳語） */
+export function saveAdDisplayConfig(algoType: number, channel: number, data: {
+  salesEnabled: boolean
+  coverImg?: string | null
+  introImg?: string | null
+  exampleImg?: string | null
+  slogan?: string | null
+}) {
+  return request.put<unknown, AdDisplayConfig>(`/ad/display-config/${algoType}/${channel}`, data)
+}
+
+/** 上傳展示圖，返回 object_key（業務表只存鍵，不存外鏈） */
+export function uploadAdDisplayImage(file: File) {
+  const form = new FormData()
+  form.append('file', file)
+  return request.post<unknown, { objectKey: string }>('/ad/display-config/upload', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+
+/** 讀取展示圖字節（接口需鑒權，前端以 blob 渲染） */
+export function fetchAdDisplayAsset(objectKey: string) {
+  return request.get<unknown, Blob>('/ad/display-config/asset', { params: { key: objectKey }, responseType: 'blob' })
+}
+
 /* ==================== 時段推薦廣告 - 計價配置（銷售定價） ==================== */
 
 /** 時段推薦計價 - 單個時段明細（VO 回傳） */
@@ -1751,7 +1831,7 @@ export interface AdPricingTimeSlotQuery {
 
 /** 時段推薦計價配置分頁查詢 */
 export function fetchAdTimeSlotPricingList(params: AdPricingTimeSlotQuery) {
-  return request.get<unknown, AdPageResult<AdPricingTimeSlot>>('/ad/pricing/timeslot', { params, ...SILENT })
+  return request.get<unknown, AdPageResult<AdPricingTimeSlot>>('/ad/pricing/timeslot', { params: withSalesContext(params), ...SILENT })
 }
 
 /** 時段推薦計價配置詳情 */

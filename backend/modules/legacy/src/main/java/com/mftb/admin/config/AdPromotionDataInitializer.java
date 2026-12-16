@@ -133,6 +133,9 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
         // 已终态（已退款/已取消）不回溯：金额已定并已入财务账，回溯改写反而是风险。
         runVerified("存量訂單成交定價快照凍結", "adpromo:order_pricing_snapshot_backfill:v1",
                 this::backfillOrderPricingSnapshot, this::verifyOrderPricingSnapshotBackfill);
+        // 广告展示配置（卡片级：广告类型×频道）：销售总开关 + 三张展示图 + 宣传语；未登记记录按可售处理，故不补种子
+        runVerified("廣告展示配置表自動創建", "adpromo:display_config_table:v1",
+                this::ensureAdDisplayConfigTable, this::verifyAdDisplayConfigTable);
         String schema = jdbcTemplate.queryForObject("SELECT DATABASE()", String.class);
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce("adpromo:hot-skin-discount-v1.0",
@@ -1396,5 +1399,34 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
             throw new IllegalStateException("存在挂在停用/缺失父级下的启用子类目，数: " + orphanChild);
         }
         log.info("商品类目参数值定版就绪：一级 {}，二级 {}", level1, level2);
+    }
+
+    /** 广告展示配置表（卡片级：广告类型 × 频道）：CREATE TABLE IF NOT EXISTS 幂等；未登记记录按可售处理，无需种子 */
+    private void ensureAdDisplayConfigTable() {
+        jdbcTemplate.execute(
+                "CREATE TABLE IF NOT EXISTS biz_ad_display_config ("
+                + "id             BIGINT       PRIMARY KEY AUTO_INCREMENT COMMENT '主鍵ID', "
+                + "algo_type      INT          NOT NULL                   COMMENT '廣告類型（與前端 AlgorithmType 一致）', "
+                + "channel        INT          NOT NULL                   COMMENT '業務頻道: 1=外賣到家 2=團購到店', "
+                + "sales_enabled  TINYINT      NOT NULL DEFAULT 1         COMMENT '銷售總開關: 1=可售 0=停售', "
+                + "cover_img      VARCHAR(128) DEFAULT NULL               COMMENT '廣告封面圖 object_key', "
+                + "intro_img      VARCHAR(128) DEFAULT NULL               COMMENT '廣告介紹圖 object_key', "
+                + "example_img    VARCHAR(128) DEFAULT NULL               COMMENT '廣告示例圖 object_key', "
+                + "slogan         VARCHAR(64)  DEFAULT NULL               COMMENT '廣告宣傳語（≤20 字）', "
+                + "updated_by     VARCHAR(64)  DEFAULT NULL               COMMENT '最後修改人', "
+                + "created_at     DATETIME     DEFAULT CURRENT_TIMESTAMP  COMMENT '創建時間', "
+                + "updated_at     DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新時間', "
+                + "UNIQUE KEY uk_ad_display_algo_channel (algo_type, channel)"
+                + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='廣告展示配置（卡片級：廣告類型×頻道）'");
+    }
+
+    /**
+     * 后置校验：整表列一次查全（空回调查询）。缺表或缺列都会抛错，applyOnce 因此不会误记成功；
+     * 不用 INFORMATION_SCHEMA + DATABASE() 探测（该写法在 H2 下恒为 0，见迁移踩坑记录）。
+     */
+    private void verifyAdDisplayConfigTable() {
+        jdbcTemplate.query("SELECT id, algo_type, channel, sales_enabled, cover_img, intro_img, example_img, slogan, updated_by, "
+                + "created_at, updated_at FROM biz_ad_display_config WHERE 1=0", rs -> { });
+        log.info("廣告展示配置表就緒");
     }
 }

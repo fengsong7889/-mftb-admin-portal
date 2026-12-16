@@ -7,6 +7,7 @@ import com.mftb.admin.dto.AdHotOrderRequest;
 import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.AdHotQuoteVO;
 import com.mftb.admin.service.AdSalesHotService;
+import com.mftb.admin.security.StoreScopeGuard;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdSalesHotController {
 
     private final AdSalesHotService salesService;
+    private final StoreScopeGuard storeScopeGuard;
 
     /** 查询可购买格子（皮肤 x 日期, 不限库存；storeCode/groupCode 用于屏蔽商家拦截与已购标记） */
     @GetMapping("/inventory")
@@ -32,8 +34,8 @@ public class AdSalesHotController {
     public Result<AdHotInventoryVO> inventory(@RequestParam Long algoId,
                                               @RequestParam(required = false) String storeCode,
                                               @RequestParam(required = false) String groupCode) {
-        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(storeCode);
-        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(groupCode);
+        storeScopeGuard.assertStoreAllowed(storeCode);
+        storeScopeGuard.assertGroupAllowed(groupCode);
         return Result.success(salesService.inventory(algoId, storeCode, groupCode));
     }
 
@@ -41,8 +43,8 @@ public class AdSalesHotController {
     @PostMapping("/quote")
     @RequirePermission(menu = "ad-sales", action = "create", anyOf = "promotion-sales-config")
     public Result<AdHotQuoteVO> quote(@Valid @RequestBody AdHotOrderRequest request) {
-        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(request.getStoreCode());
-        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(request.getGroupCode());
+        storeScopeGuard.assertStoreAllowed(request.getStoreCode());
+        storeScopeGuard.assertGroupAllowed(request.getGroupCode());
         return Result.success(salesService.quote(request));
     }
 
@@ -50,8 +52,8 @@ public class AdSalesHotController {
     @PostMapping("/order")
     @RequirePermission(menu = "ad-sales", action = "create", anyOf = "promotion-sales-config")
     public Result<AdOrderVO> placeOrder(@Valid @RequestBody AdHotOrderRequest request) {
-        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(request.getStoreCode());
-        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(request.getGroupCode());
+        storeScopeGuard.assertStoreAllowed(request.getStoreCode());
+        storeScopeGuard.assertGroupAllowed(request.getGroupCode());
         return Result.success("下單成功", salesService.placeOrder(request));
     }
 }

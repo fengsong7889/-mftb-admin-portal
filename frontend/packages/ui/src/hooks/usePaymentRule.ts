@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { getSystemRuleValue } from './useSystemRules'
 import { getSystemConfigSilent, updateSystemConfig } from '@/api/systemConfig'
+import { fetchAdPaymentMode } from '@/api/adPromotion'
 
 /** 支付方式模式（4 種互斥） */
 export type PaymentMode = 'promo_only' | 'gift_only' | 'mixed' | 'switchable'
@@ -39,6 +40,9 @@ export function syncPaymentModeToBackend(adType: string, mode: PaymentMode): Pro
 /** 從後端讀取指定廣告類型的支付模式（失敗時回退本地） */
 export async function fetchPaymentMode(adType?: string): Promise<PaymentMode> {
   const t = adType || 'revival'
+  // 優先走廣告域受限只讀端點（商家令牌亦可訪問）；不可用時才回落 sys-config 與本地快取
+  const scoped = await fetchAdPaymentMode(t).catch(() => null)
+  if (isValidPaymentMode(scoped)) return scoped
   // 靜默讀取：本 Hook 已有本地降級，無權限/後端不可用時不該再彈全局錯誤打擾下單流程
   const value = await getSystemConfigSilent(`payment_mode_${t}`)
   if (isValidPaymentMode(value)) return value

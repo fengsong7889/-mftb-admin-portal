@@ -9,7 +9,7 @@
  * 時段推薦廣告 - 選購界面（廣告銷售 → 外賣到家 → 時段推薦廣告）
  *
  * 交互（頂部搜索仿人氣商家；日曆選天復用 dayPickerConstants 共享件，樣式與人氣商家/盤活復蘇一致）：
- *  1. 頂部搜索區：所屬品牌 / 業務頻道 / 時段推薦名稱 / 門店名稱 / 歸屬BD + 查詢/重置；
+ *  1. 頂部搜索區：所屬品牌 / 業務頻道 / 廣告名稱 / 門店名稱 / 歸屬BD +  查詢/重置；
  *  2. 左側：選時段（支持多選）→ 日曆選購買天數（月分頁 + 批量添加 + 每週休息日 + 待開售灰顯）；
  *  3. 右側：當前已選 → 添加到購物車（多時段各自日期，可多次加購）→ 購物車 → 訂單結算 → 支付二次確認。
  *
@@ -318,7 +318,7 @@ export default function TimeSlotAdPicker({ viewOrdersUrl }: { viewOrdersUrl?: st
   }
 
   const handleSearch = () => {
-    if (!searchName) { message.warning('請選擇時段推薦名稱'); return }
+    if (!searchName) { message.warning('請選擇廣告名稱'); return }
     if (!searchStore) { message.warning('請選擇購買門店'); return }
     setHasSearched(true)
     setSelectedSlotKeys([])
@@ -359,8 +359,8 @@ export default function TimeSlotAdPicker({ viewOrdersUrl }: { viewOrdersUrl?: st
               disabled={!searchBrand} onChange={v => { setSearchChannel(v); setSearchName(undefined) }} options={channelOptions} />
           </div>
           <div>
-            <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>時段推薦名稱:</div>
-            <Select allowClear showSearch optionFilterProp="label" placeholder={searchBrand ? '請選擇時段推薦名稱' : '請先選擇所屬品牌'}
+            <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>廣告名稱:</div>
+            <Select allowClear showSearch optionFilterProp="label" placeholder={searchBrand ? '請選擇廣告名稱' : '請先選擇所屬品牌'}
               value={searchName} style={{ width: '100%' }} disabled={!searchBrand} onChange={setSearchName} options={nameOptions}
               notFoundContent={<NoPricingOption channelSelected={searchChannel != null} />} />
           </div>
@@ -384,7 +384,7 @@ export default function TimeSlotAdPicker({ viewOrdersUrl }: { viewOrdersUrl?: st
 
       {!hasSearched || !config ? (
         <Card bodyStyle={{ padding: '48px 24px' }}>
-          <Empty description="請先選擇時段推薦名稱與門店後點擊查詢" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+          <Empty description="請先選擇廣告名稱與門店後點擊查詢" image={Empty.PRESENTED_IMAGE_SIMPLE} />
         </Card>
       ) : (
         <>

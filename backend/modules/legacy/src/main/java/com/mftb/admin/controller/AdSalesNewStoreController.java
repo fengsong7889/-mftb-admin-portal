@@ -6,6 +6,7 @@ import com.mftb.admin.dto.AdNewStoreInventoryVO;
 import com.mftb.admin.dto.AdNewStoreOrderRequest;
 import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.service.AdSalesNewStoreService;
+import com.mftb.admin.security.StoreScopeGuard;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,13 +27,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdSalesNewStoreController {
 
     private final AdSalesNewStoreService salesService;
+    private final StoreScopeGuard storeScopeGuard;
 
     /** 查询门店赠送天数余额（= 可购买库存） */
     @GetMapping("/inventory")
     @RequirePermission(menu = "ad-sales", anyOf = "promotion-sales-config")
     public Result<AdNewStoreInventoryVO> inventory(@RequestParam Long algoId,
                                                    @RequestParam String storeCode) {
-        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(storeCode);
+        storeScopeGuard.assertStoreAllowed(storeCode);
         return Result.success(salesService.inventory(algoId, storeCode));
     }
 
@@ -40,8 +42,8 @@ public class AdSalesNewStoreController {
     @PostMapping("/order")
     @RequirePermission(menu = "ad-sales", action = "create", anyOf = "promotion-sales-config")
     public Result<AdOrderVO> placeOrder(@Valid @RequestBody AdNewStoreOrderRequest request) {
-        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(request.getStoreCode());
-        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(request.getGroupCode());
+        storeScopeGuard.assertStoreAllowed(request.getStoreCode());
+        storeScopeGuard.assertGroupAllowed(request.getGroupCode());
         return Result.success("下單成功", salesService.placeOrder(request));
     }
 }

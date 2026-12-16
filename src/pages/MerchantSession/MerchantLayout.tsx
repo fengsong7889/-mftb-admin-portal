@@ -20,6 +20,8 @@ import {
  * 顶部只放主体信息与退出，其余路径一律回到店鋪隨心推。
  */
 const PromotionSalesConfig = lazy(() => import('@/pages/PromotionSalesConfig'))
+/** 商家端订单列表：与平台同一份组件，范围由后端按授权门店收敛 */
+const PromotionOrderManageStandalone = lazy(() => import('@/pages/PromotionOrderManageStandalone'))
 
 function PageLoading() {
   return (
@@ -79,6 +81,7 @@ export default function MerchantLayout() {
           <Suspense fallback={<PageLoading />}>
             <Routes>
               <Route path="/promotion-sales-config" element={<PromotionSalesConfig />} />
+              <Route path="/promotion-order-manage" element={<PromotionOrderManageStandalone />} />
               <Route path="*" element={<Navigate to="/promotion-sales-config" replace />} />
             </Routes>
           </Suspense>

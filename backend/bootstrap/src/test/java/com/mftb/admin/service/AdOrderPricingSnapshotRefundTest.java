@@ -83,6 +83,14 @@ class AdOrderPricingSnapshotRefundTest {
     /** 餐段時間窗配置源：未 stub 时返回 null，MealSlotWindow 按内置默認值處理 */
     private final SysConfigService sysConfigService = mock(SysConfigService.class);
 
+    private final DataScopeService dataScopeService = mock(DataScopeService.class);
+    {
+        // 退款链路会走订单归属校验；本类只验证成交快照退款，数据范围按超管（null=不限制）stub。
+        // 不 stub 时 Mockito 对集合返回空值，会被当成「无任何授权」而抛 403。
+        when(dataScopeService.resolveAuthorizedGroupCodes()).thenReturn(null);
+        when(dataScopeService.resolveAuthorizedStoreIds()).thenReturn(null);
+    }
+
     private final AdOrderServiceImpl service = new AdOrderServiceImpl(
             orderMapper, itemMapper, cellQuotaService,
             mock(AdOrderItemReviveMapper.class), mock(AdOrderItemNewStoreMapper.class),
@@ -91,7 +99,7 @@ class AdOrderPricingSnapshotRefundTest {
             mock(AdAlgorithmMapper.class), hotPricingMapper, mock(AdPricingHotSkinMapper.class),
             signboardPricingMapper, trafficPricingMapper, mock(FinDetailMapper.class),
             accountService, finWriteChainService, mock(BizSeqService.class), operatorResolver,
-            mock(DataScopeService.class), mock(BizStoreMapper.class), mock(GroupbuyCatalogService.class),
+            dataScopeService, mock(BizStoreMapper.class), mock(GroupbuyCatalogService.class),
             sysConfigService);
 
     /** 构造一笔星星门店订单：明细实付 100，投放日在 2 天后 */

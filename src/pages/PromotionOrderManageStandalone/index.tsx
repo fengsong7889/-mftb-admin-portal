@@ -407,6 +407,8 @@ export default function PromotionOrderManage() {
   const { t } = useTranslation()
   const [searchParams] = useSearchParams()
   const orderType = searchParams.get('type') || ''
+  /** 字段名已統一為「廣告名稱」的訂單類型（與購買頁、銷售定價同口徑） */
+  const isAdNameScope = orderType === '人氣商家' || orderType === '時段推薦廣告'
   // 来源标识：从「廣告銷售」(ad-sales) 进入则返回广告销售，否则返回「店鋪推廣」
   const fromSource = searchParams.get('from') || ''
   const salesBase = fromSource === 'ad-sales' ? '/ad-sales' : '/promotion-sales-config'
@@ -530,7 +532,8 @@ export default function PromotionOrderManage() {
     channel: undefined as RecommendChannel | undefined,
     groupInfo: undefined as string | undefined,
     storeInfo: undefined as string | undefined,
-    algorithmKeyword: '',  // 算法名称/ID搜索关键字
+    algorithmKeyword: '',  // 算法ID/名称搜索关键字
+    adIdKeyword: '',       // 广告ID/名称搜索关键字（成交定价编号 + 广告名称快照；新店无定价不提供）
     region: undefined as Region | undefined,
     status: undefined as OrderStatus | undefined,
     orderTimeRange: undefined as [string, string] | undefined,
@@ -703,6 +706,13 @@ export default function PromotionOrderManage() {
         const matchName = order.promotionName.toLowerCase().includes(kw)
         if (!matchId && !matchName) return false
       }
+      // 广告ID/名称：按成交定价编号与广告名称快照匹配（新店无定价，不提供该维度）
+      if (filters.adIdKeyword) {
+        const kw = filters.adIdKeyword.toLowerCase()
+        const matchId = (order.pricingNo || '').toLowerCase().includes(kw)
+        const matchName = (order.adName || '').toLowerCase().includes(kw)
+        if (!matchId && !matchName) return false
+      }
       if (filters.region !== undefined) {
         const orderRegions = Array.isArray(order.region) ? order.region : [order.region]
         if (!orderRegions.includes(filters.region)) return false
@@ -767,7 +777,9 @@ export default function PromotionOrderManage() {
     { key: 'groupInfo', title: t('promotionOrderManage.colGroupInfo') },
     ...(isGroupBuyScope ? [{ key: 'productInfo', title: t('promotionOrderManage.colProduct') }] : []),
     { key: 'storeInfo', title: isGroupBuyScope ? t('promotionOrderManage.colPromoScope') : t('promotionOrderManage.colStoreInfo') },
-    { key: 'algorithmInfo', title: orderType === '人氣商家' ? '配置ID/人氣商家名稱' : t('promotionOrderManage.colAlgorithmInfo') },
+    { key: 'algorithmInfo', title: isAdNameScope ? '廣告ID/名稱' : t('promotionOrderManage.colAlgorithmInfo') },
+    // 其它广告类型：算法列保留，额外新增广告ID/名称列；新店无定价不提供
+    ...(!isAdNameScope && orderType !== '新店廣告' ? [{ key: 'adInfo', title: '廣告ID/名稱' }] : []),
     { key: 'app', title: t('common.colBrand') },
     { key: 'channel', title: t('common.colChannel') },
     ...(orderType !== '人氣商家' && orderType !== '金字招牌' && orderType !== '投流廣告' ? [{ key: 'region', title: t('promotionOrderManage.colRegion') }] : []),
@@ -965,16 +977,28 @@ export default function PromotionOrderManage() {
       ),
     },
     {
-      title: orderType === '人氣商家' ? '配置ID/人氣商家名稱' : t('promotionOrderManage.colAlgorithmInfo'),
+      title: isAdNameScope ? '廣告ID/名稱' : t('promotionOrderManage.colAlgorithmInfo'),
       key: 'algorithmInfo',
       width: 180,
       render: (_, record) => (
         <Space direction="vertical" size={0}>
-          <span style={{ fontSize: 12, color: '#8C8C8C' }}>{record.algorithmId}</span>
-          <span>{record.promotionName}</span>
+          <span style={{ fontSize: 12, color: '#8C8C8C' }}>{isAdNameScope ? (record.pricingNo || '—') : record.algorithmId}</span>
+          <span>{isAdNameScope ? (record.adName || '—') : record.promotionName}</span>
         </Space>
       ),
     },
+    // 其它广告类型新增广告ID/名称列（新店无定价，不提供）
+    ...(!isAdNameScope && orderType !== '新店廣告' ? [{
+      title: '廣告ID/名稱',
+      key: 'adInfo',
+      width: 180,
+      render: (_: unknown, record: OrderRowModel) => (
+        <Space direction="vertical" size={0}>
+          <span style={{ fontSize: 12, color: '#8C8C8C' }}>{record.pricingNo || '—'}</span>
+          <span>{record.adName || '—'}</span>
+        </Space>
+      ),
+    }] : []),
     {
       title: t('common.colBrand'),
       dataIndex: 'app',
@@ -1510,6 +1534,7 @@ export default function PromotionOrderManage() {
       groupInfo: undefined,
       storeInfo: undefined,
       algorithmKeyword: '',
+      adIdKeyword: '',
       region: undefined,
       status: undefined,
       orderTimeRange: undefined,
@@ -1681,7 +1706,7 @@ export default function PromotionOrderManage() {
                 style={{ width: '100%' }}
               />
             </Form.Item>
-            <Form.Item label={orderType === '人氣商家' ? '人氣商家名稱' : t('promotionOrderManage.colAlgoName')}>
+            <Form.Item label={t('promotionOrderManage.colAlgoName')}>
               <Select
                 showSearch
                 allowClear
@@ -1705,6 +1730,34 @@ export default function PromotionOrderManage() {
                 }
               />
             </Form.Item>
+            {/* 广告ID/名称：按成交定价编号与广告名称快照；新店无定价，不提供 */}
+            {orderType !== '新店廣告' && (
+              <Form.Item label="廣告ID/名稱">
+                <Select
+                  showSearch
+                  allowClear
+                  placeholder={t('promotionOrderManage.placeholderIdName')}
+                  value={filters.adIdKeyword || undefined}
+                  onChange={value => setFilters({ ...filters, adIdKeyword: value || '' })}
+                  filterOption={(input, option) => {
+                    const keyword = input.toLowerCase()
+                    const label = (option?.label ?? '').toString().toLowerCase()
+                    const value = (option?.value ?? '').toString().toLowerCase()
+                    return label.includes(keyword) || value.includes(keyword)
+                  }}
+                  options={orders
+                    .filter(o => !orderType || recommendTypeLabel(o.recommendType) === orderType)
+                    .reduce((acc, o) => {
+                      const key = o.pricingNo || ''
+                      if (key && !acc.find(item => item.value === key)) {
+                        acc.push({ label: `${o.pricingNo} - ${o.adName || '—'}`, value: key })
+                      }
+                      return acc
+                    }, [] as { label: string; value: string }[])
+                  }
+                />
+              </Form.Item>
+            )}
             {orderType !== '人氣商家' && orderType !== '金字招牌' && orderType !== '投流廣告' && (
               <Form.Item label={t('promotionOrderManage.colPromoRegion')}>
                 <TreeSelect

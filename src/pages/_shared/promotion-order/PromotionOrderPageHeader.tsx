@@ -5,7 +5,7 @@
  */
 import { Button } from 'antd'
 import { ArrowLeftOutlined, ShoppingCartOutlined } from '@ant-design/icons'
-import { RECOMMEND_TYPE_ICON, type RecommendType } from './constants'
+import { RECOMMEND_TYPE_ICON, RecommendType } from './constants'
 import type { AlgorithmType } from '@mftb/contracts/recommendConstants'
 
 export interface PromotionOrderPageHeaderProps {
@@ -60,7 +60,11 @@ export function PromotionOrderPageHeader({
                 fontSize: 13, color: 'var(--brand)', fontWeight: 500,
               }}>
                 {orderTypeKey !== undefined && <span style={{ fontSize: 14 }}>{RECOMMEND_TYPE_ICON[orderTypeKey as RecommendType]}</span>}
-                {orderTypeKey !== undefined ? recommendTypeLabel(orderTypeKey) : orderType}
+                {/* 时段推荐在标题标签上显示简称「時段推薦」；recommendTypeLabel 仍保留全称，
+                    因为查询区靠它与 URL 参数 orderType 比对过滤，改全称会让该类型订单筛不出来 */}
+                {orderTypeKey !== undefined
+                  ? (orderTypeKey === RecommendType.TIME_SLOT_AD ? t('recommend:timeSlotAdName') : recommendTypeLabel(orderTypeKey))
+                  : orderType}
               </div>
             )}
           </div>

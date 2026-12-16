@@ -68,6 +68,8 @@ public class AdSalesTimeSlotServiceImpl implements AdSalesTimeSlotService {
     @Transactional(rollbackFor = Exception.class)
     public AdOrderVO placeOrder(AdTimeSlotOrderRequest request) {
         AdPricingTimeSlotVO pricing = requireActivePricing(request.getPricingId());
+        // 卡片级销售总开关：停售时服务端直接拒绝下单（前端禁用只是体验层）
+        AdDisplayConfigHolder.assertSalesEnabled(16, pricing.getChannel(), null);
         List<AdPricingTimeSlotVO.SlotItem> slots = pricing.getSlots();
         if (slots == null || slots.isEmpty()) {
             throw new BusinessException("該定價未配置售卖時段");

@@ -70,6 +70,7 @@ public class SecurityConfig {
     /** 白名单: 无需认证即可访问 */
     private static final String[] WHITE_LIST = {
             "/api/auth/login",
+            "/api/auth/app-login",  // 商家端 APP 登录（平台员工；登录前没有令牌，与后台会话并存）
             "/api/merchant-auth/login",  // 商家员工登录（登录前没有令牌；总开关 merchant.auth.enabled 默认关闭）
             "/api/auth/logout",
             "/api/auth/captcha",  // 滑块安全验证 Token 签发（登录前调用）

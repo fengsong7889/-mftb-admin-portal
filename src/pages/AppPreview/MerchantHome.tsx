@@ -29,7 +29,7 @@
  * 本文件不出现任何按广告类型写死的颜色。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Spin, message } from 'antd'
+import { Spin } from 'antd'
 import {
   fetchAdAlgorithms,
   type AdAlgorithm,
@@ -45,8 +45,6 @@ import { type MerchantScreen, type MobileNavApi } from './nav'
 import {
   CHANNEL_OPTIONS,
   TARGET_OPTIONS,
-  adTypeGradient,
-  adTypeIcon,
   adTypeName,
   adTypeOrder,
   isPendingBackend,
@@ -54,6 +52,7 @@ import {
   type GroupBuyTarget,
   type MerchantChannel,
 } from './adCatalog'
+import { getAdDisplay } from './adDisplay'
 
 /** 金额展示：千分位 + 两位小数，与财务报表口径一致；无数据时由调用方显示 `--` */
 function formatMop(value: number): string {
@@ -61,7 +60,7 @@ function formatMop(value: number): string {
 }
 
 export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen> }) {
-  const { brand, setBrand, setAlgo, store } = useMerchant()
+  const { brand, setBrand, store } = useMerchant()
   const activeBrand = brand ?? 'mfood'
   const backendBrand = UI_TO_BACKEND_BRAND[activeBrand]
 
@@ -145,30 +144,6 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
       }))
       .sort((a, b) => adTypeOrder(a.type) - adTypeOrder(b.type))
   }, [algos, channel])
-
-  const handleBuy = (group: { type: number; list: AdAlgorithm[] }) => {
-    if (isPendingBackend(group.type)) return
-    if (group.type === AlgorithmType.INVINCIBLE_STAR) {
-      // 只有一个可买方案时预选，省掉“选方案”这一步；多方案仍由方案步决定
-      if (group.list.length === 1) setAlgo(group.list[0])
-      nav.push({ key: 'store' })
-      return
-    }
-    // 同类型多算法时取第一个（价格以该算法的定价为准，确认页会显示应付金额）
-    const algo = group.list[0]
-    if (!algo?.id) {
-      message.error('該廣告暫無可購買方案')
-      return
-    }
-    // 业务频道转后端展示频道：外卖到家=2，团购到店=4（与 RecommendChannel 一致）
-    nav.push({
-      key: 'buy',
-      algoType: group.type,
-      algoId: algo.id,
-      algoName: algo.algoName,
-      channel: channel === 2 ? 4 : 2,
-    })
-  }
 
   return (
     <div className="ap-body">
@@ -289,25 +264,44 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
       ) : (
         groups.map((g) => {
           const pending = isPendingBackend(g.type)
-          const gradient = adTypeGradient(g.type)
+          const display = getAdDisplay(channel, g.type)
           return (
             <div key={g.type} className={`ap-adcard${pending ? ' is-pending' : ''}`}>
-              {/* 无色板兜底的类型走浅底深字，避免白字落在白底上 */}
-              <div
-                className={`ap-adcard-hero${gradient ? '' : ' is-plain'}`}
-                style={gradient ? { background: gradient } : undefined}
-              >
-                <div className="ap-adcard-hero-main">
+              {/* 图1 活动封面图：每个广告入口一张；未配置时显示占位，不伪造图片 */}
+              {display.coverImg ? (
+                <img className="ap-adcard-cover" src={display.coverImg} alt={`${adTypeName(g.type)} 活動封面`} />
+              ) : (
+                <div className="ap-img-placeholder" role="img" aria-label="活動封面圖（未配置）">
+                  <span>活動封面圖</span>
+                  <em>1000×600</em>
+                </div>
+              )}
+              <div className="ap-adcard-body">
+                <div className="ap-adcard-head">
                   <div className="ap-adcard-name">
                     {adTypeName(g.type)}
                     {pending && <span className="ap-adcard-pending-tag">待接入後端</span>}
                   </div>
-                  {/* 推荐词：复用后台三菜单共用的文案源（algorithm.desc*），不在 APP 侧另写一份 */}
-                  <div className="ap-adcard-desc">
-                    <AdPromotionDescription type={g.type as AlgorithmType} />
-                  </div>
+                  {/* 图1 点「立即報名」→ 活动介绍页（图2），再进购买动线 */}
+                  <button
+                    type="button"
+                    className="ap-adcard-btn is-primary"
+                    disabled={pending}
+                    onClick={() => nav.push({
+                      key: 'intro',
+                      algoType: g.type,
+                      algoId: g.list[0]?.id ?? 0,
+                      algoName: g.list[0]?.algoName ?? adTypeName(g.type),
+                      channel,
+                    })}
+                  >
+                    立即報名
+                  </button>
                 </div>
-                <span className="ap-adcard-icon" aria-hidden="true">{adTypeIcon(g.type)}</span>
+                {/* 宣传语：后台配置优先，未配置时回落现有 i18n 文案（algorithm.desc*） */}
+                <div className="ap-adcard-desc">
+                  {display.slogan || <AdPromotionDescription type={g.type as AlgorithmType} />}
+                </div>
               </div>
               <div className="ap-adcard-actions">
                 {g.list.length > 1 ? (
@@ -319,14 +313,6 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
                   onClick={() => nav.reset({ key: 'orders', algoType: g.type })}
                 >
                   查看訂單
-                </button>
-                <button
-                  type="button"
-                  className="ap-adcard-btn is-primary"
-                  disabled={pending}
-                  onClick={() => handleBuy(g)}
-                >
-                  購買廣告
                 </button>
               </div>
             </div>

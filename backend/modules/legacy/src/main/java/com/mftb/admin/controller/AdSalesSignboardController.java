@@ -6,6 +6,7 @@ import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.AdSignboardInventoryVO;
 import com.mftb.admin.dto.AdSignboardOrderRequest;
 import com.mftb.admin.service.AdSalesSignboardService;
+import com.mftb.admin.security.StoreScopeGuard;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdSalesSignboardController {
 
     private final AdSalesSignboardService salesService;
+    private final StoreScopeGuard storeScopeGuard;
 
     /** 查询可购买格子（标签 x 日期）+ 标签计价信息 */
     @GetMapping("/inventory")
@@ -33,8 +35,8 @@ public class AdSalesSignboardController {
                                                     @RequestParam(required = false) String groupCode,
                                                     @RequestParam(required = false) Integer channel,
                                                     @RequestParam(required = false) Long pricingId) {
-        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(storeCode);
-        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(groupCode);
+        storeScopeGuard.assertStoreAllowed(storeCode);
+        storeScopeGuard.assertGroupAllowed(groupCode);
         return Result.success(salesService.inventory(algoId, storeCode, groupCode, channel, pricingId));
     }
 
@@ -42,8 +44,8 @@ public class AdSalesSignboardController {
     @PostMapping("/order")
     @RequirePermission(menu = "ad-sales", action = "create", anyOf = "promotion-sales-config")
     public Result<AdOrderVO> placeOrder(@Valid @RequestBody AdSignboardOrderRequest request) {
-        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(request.getStoreCode());
-        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(request.getGroupCode());
+        storeScopeGuard.assertStoreAllowed(request.getStoreCode());
+        storeScopeGuard.assertGroupAllowed(request.getGroupCode());
         return Result.success("下單成功", salesService.placeOrder(request));
     }
 }

@@ -29,9 +29,9 @@ public class AdPricingStarController {
 
     private final AdPricingStarService pricingService;
 
-    /** 计价配置分页查询（channel/targetType 非空时在分页前过滤，团购到店按推广对象分栏时不会跨对象混排） */
+    /** 计价配置分页查询（channel/targetType 非空时在分页前过滤，团购到店按推广对象分栏时不会跨对象混排；店铺随心推以 promotion-sales-config 放行只读） */
     @GetMapping
-    @RequirePermission(menu = "ad-sales")
+    @RequirePermission(menu = "ad-sales", anyOf = "promotion-sales-config")
     public Result<PageResult<AdPricingStarVO>> page(
             @RequestParam(defaultValue = "1") long page,
             @RequestParam(defaultValue = "10") long size,
@@ -39,7 +39,13 @@ public class AdPricingStarController {
             @RequestParam(required = false) String brand,
             @RequestParam(required = false) Integer status,
             @RequestParam(required = false) Integer channel,
-            @RequestParam(required = false) Integer targetType) {
+            @RequestParam(required = false) Integer targetType,
+            @RequestParam(defaultValue = "false") boolean forSale,
+            @RequestParam(required = false) Integer salesChannel) {
+        // 广告销售侧取价：卡片级销售总开关停售时该广告整体不可选（销售定价侧不传 forSale，仍看全量）
+        if (forSale && !com.mftb.admin.service.impl.AdDisplayConfigHolder.isSalesEnabled(1, salesChannel)) {
+            return Result.success(new PageResult<>(java.util.List.of(), 0L));
+        }
         return Result.success(pricingService.page(page, size, algoId, brand, status, channel, targetType));
     }
 

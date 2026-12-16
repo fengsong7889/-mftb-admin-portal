@@ -3,7 +3,7 @@ import { Button, Space, Table, Tag, Badge, Input, Select, Form, Modal, message, 
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
 import BrandTag from '@/components/BrandTag'
-import { PlusOutlined, SearchOutlined, ReloadOutlined, ArrowLeftOutlined, WalletOutlined, ExportOutlined } from '@ant-design/icons'
+import { PlusOutlined, SearchOutlined, ReloadOutlined, ArrowLeftOutlined, WalletOutlined, ExportOutlined, SettingOutlined, DollarOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/contexts/AuthContext'
@@ -22,11 +22,13 @@ import {
 } from '@mftb/contracts/recommendConstants'
 import { StarTarget } from '@mftb/contracts/starAlgorithm'
 import type { WaterfallSlotConfig } from '../types'
-import { fetchAdPricingList, updateAdPricingStatus, deleteAdPricing, fetchAdRevivePricingList, updateAdRevivePricingStatus, deleteAdRevivePricing, fetchAdHotPricingList, updateAdHotPricingStatus, deleteAdHotPricing, updateAdSignboardPricingStatus, deleteAdSignboardPricing, fetchAdSignboardPricingList, fetchAdTrafficPricingList, updateAdTrafficPricingStatus, deleteAdTrafficPricing, fetchAdTimeSlotPricingList, updateAdTimeSlotPricingStatus, deleteAdTimeSlotPricing, fetchAdAlgorithms, brandToAppType, type AdPricingStar, type AdPricingHot, type AdPricingTraffic, type AdPricingTimeSlot, type AdAlgorithm } from '@/api/adPromotion'
+import { fetchAdPricingList, updateAdPricingStatus, deleteAdPricing, fetchAdRevivePricingList, updateAdRevivePricingStatus, deleteAdRevivePricing, fetchAdHotPricingList, updateAdHotPricingStatus, deleteAdHotPricing, updateAdSignboardPricingStatus, deleteAdSignboardPricing, fetchAdSignboardPricingList, fetchAdTrafficPricingList, updateAdTrafficPricingStatus, deleteAdTrafficPricing, fetchAdTimeSlotPricingList, updateAdTimeSlotPricingStatus, deleteAdTimeSlotPricing, fetchAdAlgorithms, brandToAppType, type AdPricingStar, type AdPricingHot, type AdPricingTraffic, type AdPricingTimeSlot, type AdAlgorithm, fetchAdDisplayConfigList, type AdDisplayConfig } from '@/api/adPromotion'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
 import { useCardOrder } from '@/hooks/useCardOrder'
 import { HERO_CARD_STYLES, renderHeroMark, AD_TYPE_ICON } from '../../_shared/ad-promotion/heroCardStyles'
 import AdPromotionDescription from '../../_shared/ad-promotion/AdPromotionDescription'
+import AdCardCover from '../../_shared/ad-promotion/components/AdCardCover'
+import AdDisplayConfigDrawer, { type AdDisplayTarget } from '../../_shared/ad-promotion/AdDisplayConfigDrawer'
 import { TIME_SLOT_AD_LABEL_KEY } from '../../_shared/ad-promotion/types'
 
 /** 投流廣告：後端業務頻道碼(1/2/3) → 列表行業務頻道值 */
@@ -200,6 +202,8 @@ export default function Waterfall() {
   const [detailVisible, setDetailVisible] = useState(false)
   const [editingRecord, setEditingRecord] = useState<WaterfallSlotConfig | null>(null)
   const [viewingRecord, setViewingRecord] = useState<WaterfallSlotConfig | null>(null)
+  /** 正在配展示素材的卡片（三张活动图 + 宣传语）；null 表示抽屉关闭。只在本菜单（平台运营侧）提供入口 */
+  const [displayTarget, setDisplayTarget] = useState<AdDisplayTarget | null>(null)
   const [form] = Form.useForm()
 
   // 卡片拖拽排序（順序持久化到數據庫 + localStorage，每個 Tab 獨立保存）
@@ -211,6 +215,23 @@ export default function Waterfall() {
     AlgorithmType.INVINCIBLE_STAR, AlgorithmType.HOT_REVIVE_AD, AlgorithmType.POPULAR_MERCHANT_KA,
     AlgorithmType.TRAFFIC_AD, AlgorithmType.GOLDEN_SIGNBOARD, AlgorithmType.TIME_SLOT_AD,
   ].map(type => ({ type, icon: AD_TYPE_ICON[type] ?? '' }))
+
+  /** 卡片級銷售總開關（廣告類型 × 頻道）：真源在後端 biz_ad_display_config，服務端在取定價與下單時裁決 */
+  const [displayConfigs, setDisplayConfigs] = useState<AdDisplayConfig[]>([])
+  const reloadDisplayConfigs = useCallback(() => {
+    fetchAdDisplayConfigList()
+      .then(setDisplayConfigs)
+      .catch(() => { /* 靜默請求：失敗時按全部可售處理，服務端仍會裁決 */ })
+  }, [])
+  useEffect(() => { reloadDisplayConfigs() }, [reloadDisplayConfigs])
+  /** 該卡片在本 Tab 是否已被運營停售 */
+  const isSalesOff = (type: number, channel: number) =>
+    displayConfigs.some(c => c.algoType === type && c.channel === channel && c.salesEnabled === false)
+
+  /** 當前 Tab 卡片列表的實際順序（供「廣告設置」面板顯示/直接調整排序序號） */
+  const cardOrderTypes = (tabKey: string) => (tabKey === 'groupBuy' ? groupBuyCardOrder : deliveryCardOrder)
+    .sortCards(ALGORITHM_TYPE_CARDS.filter(card => TAB_ALGORITHM_MAP[tabKey].includes(card.type)), card => card.type)
+    .map(card => card.type)
 
   /** 算法类型标签映射（复用 algorithm 命名空间，依赖 t，定义在组件内以便响应语言切换） */
   const ALGORITHM_TYPE_LABEL: Record<AlgorithmType, string> = {
@@ -584,14 +605,17 @@ export default function Waterfall() {
       width: 220,
       render: (text: string, record) => {
         const code = algoCodeMap.get(record.algorithmId)
+        // 算法ID 在上、名称在下：并排时名称被编码挤成几个字，且两段信息主次不分
         return (
-          <Space size={6}>
-            <strong>{text}</strong>
-            {code && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>({code})</span>}
-            {record.algorithmType === AlgorithmType.INVINCIBLE_STAR && record.starTargetType === 2 && (
-              <Tag color="geekblue">{t('promotionSlotConfig:contentTypeProduct')}</Tag>
-            )}
-          </Space>
+          <div>
+            <div style={{ color: 'var(--text-3)', fontSize: 12 }}>{code || '—'}</div>
+            <div>
+              <strong>{text}</strong>
+              {record.algorithmType === AlgorithmType.INVINCIBLE_STAR && record.starTargetType === 2 && (
+                <Tag color="geekblue" style={{ marginLeft: 6 }}>{t('promotionSlotConfig:contentTypeProduct')}</Tag>
+              )}
+            </div>
+          </div>
         )
       },
     },
@@ -731,20 +755,55 @@ export default function Waterfall() {
                       const enabled = card.type === AlgorithmType.INVINCIBLE_STAR || card.type === AlgorithmType.HOT_REVIVE_AD || card.type === AlgorithmType.POPULAR_MERCHANT_KA || card.type === AlgorithmType.GOLDEN_SIGNBOARD || card.type === AlgorithmType.TRAFFIC_AD || card.type === AlgorithmType.TIME_SLOT_AD
                       /** hero 款：与算法库/广告销售共用同一套渐变/徽记；按钮保持本菜单自身的 查看/調整定價 */
                       const hero = HERO_CARD_STYLES[card.type]
+                      /** 總開關關閉 = 該廣告停售：整卡去色 + 角標；運營仍可進設置把開關打開 */
+                      const salesOff = isSalesOff(card.type, tabKey === 'groupBuy' ? 2 : 1)
+                      /** 本卡片的展示配置（封面/宣傳語）；未登記則回落渐变与 i18n 文案 */
+                      const display = displayConfigs.find(c => c.algoType === card.type && c.channel === (tabKey === 'groupBuy' ? 2 : 1))
                       return (
                         <div
                           key={card.type}
-                          className={`algo-card-wrapper${hero ? ` algo-card-hero algo-card-hero--${hero.variant}` : ` algo-card-wrapper--${ALGO_CARD_COLOR_MAP[card.type]}`}${!enabled ? ' disabled' : ''}`}
+                          className={`algo-card-wrapper${hero ? ` algo-card-hero algo-card-hero--${hero.variant}` : ` algo-card-wrapper--${ALGO_CARD_COLOR_MAP[card.type]}`}${!enabled ? ' disabled' : ''}${salesOff ? ' ad-card-off' : ''}`}
                           onClick={() => enabled && handleSelectType(card.type)}
                           {...cardOrder.getDragProps(card.type)}
                         >
-                          <div className="algo-card-inner" style={hero ? { background: hero.gradient } : undefined}>
+                          {salesOff && <span className="ad-card-off-badge">{t('recommend.adDisplay.offBadge')}</span>}
+                          <div className="algo-card-inner" style={hero ? { background: hero.gradient, ...(salesOff ? { paddingTop: 40 } : {}) } : undefined}>
+                            {/* 封面底圖層：未配置或加載失敗不渲染，渐变底即兜底 */}
+                            <AdCardCover objectKey={display?.coverImg} />
                             <div className="algo-card-icon">{hero ? renderHeroMark(card.type) : card.icon}</div>
                             <h3 className="algo-card-title">{ALGORITHM_TYPE_LABEL[card.type]}</h3>
-                            <AdPromotionDescription type={card.type} />
+                            <AdPromotionDescription type={card.type} text={display?.slogan} />
                             <div className="algo-card-tag">
                               {enabled ? (
-                                <Tag color="blue">{t('waterfall.viewAdjustPricing')}</Tag>
+                                /* 雙入口同權重展示：查看/調整定價 + 廣告設置（總開關/素材/排序） */
+                                <div className="ad-card-actions">
+                                  <Button
+                                    className="ad-card-action-btn"
+                                    size="small"
+                                    icon={<DollarOutlined />}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      handleSelectType(card.type)
+                                    }}
+                                  >
+                                    {t('waterfall.viewAdjustPricing')}
+                                  </Button>
+                                  <Button
+                                    className="ad-card-action-btn"
+                                    size="small"
+                                    icon={<SettingOutlined />}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      setDisplayTarget({
+                                        type: card.type,
+                                        name: ALGORITHM_TYPE_LABEL[card.type],
+                                        channel: tabKey === 'groupBuy' ? 2 : 1,
+                                      })
+                                    }}
+                                  >
+                                    {t('recommend.adDisplay.settingsBtn')}
+                                  </Button>
+                                </div>
                               ) : (
                                 <Tag color="default">{t('waterfall.comingSoon')}</Tag>
                               )}
@@ -758,6 +817,25 @@ export default function Waterfall() {
             }))}
           />
         </Card>
+
+        {/* 廣告設置：銷售總開關 + 三張廣告圖 + 宣傳語 + 排序（排序與卡片列表拖動等價、同一份持久化） */}
+        <AdDisplayConfigDrawer
+          target={displayTarget}
+          onClose={() => setDisplayTarget(null)}
+          orderIndex={displayTarget ? Math.max(1, cardOrderTypes(displayTarget.channel === 2 ? 'groupBuy' : 'delivery').indexOf(displayTarget.type) + 1) : undefined}
+          orderTotal={displayTarget ? cardOrderTypes(displayTarget.channel === 2 ? 'groupBuy' : 'delivery').length : undefined}
+          editable={hasPermission('ad-sales:edit') || hasPermission('promotion-waterfall:edit')}
+          onSaved={() => reloadDisplayConfigs()}
+          onOrderChange={(rank) => {
+            if (!displayTarget) return
+            const tabKey = displayTarget.channel === 2 ? 'groupBuy' : 'delivery'
+            // 面板輸入的是 1 起序位：與該位置上的廣告互換（其餘卡片不動），與拖拽同一份持久化
+            const targetType = cardOrderTypes(tabKey)[rank - 1]
+            if (targetType != null && targetType !== displayTarget.type) {
+              ;(tabKey === 'groupBuy' ? groupBuyCardOrder : deliveryCardOrder).swapCards(displayTarget.type, targetType)
+            }
+          }}
+        />
       </div>
     )
   }

@@ -5,6 +5,7 @@ import com.mftb.admin.common.Result;
 import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.AdTrafficOrderRequest;
 import com.mftb.admin.service.AdSalesTrafficService;
+import com.mftb.admin.security.StoreScopeGuard;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,13 +24,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdSalesTrafficController {
 
     private final AdSalesTrafficService salesService;
+    private final StoreScopeGuard storeScopeGuard;
 
     /** 提交订单并从推广金账户扣款（支持赠送天数抵扣） */
     @PostMapping("/order")
     @RequirePermission(menu = "ad-sales", action = "create", anyOf = "promotion-sales-config")
     public Result<AdOrderVO> placeOrder(@Valid @RequestBody AdTrafficOrderRequest request) {
-        com.mftb.admin.security.MerchantDataScope.assertStoreAllowed(request.getStoreCode());
-        com.mftb.admin.security.MerchantDataScope.assertGroupAllowed(request.getGroupCode());
+        storeScopeGuard.assertStoreAllowed(request.getStoreCode());
+        storeScopeGuard.assertGroupAllowed(request.getGroupCode());
         return Result.success("下單成功", salesService.placeOrder(request));
     }
 }

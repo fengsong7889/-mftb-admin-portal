@@ -61,6 +61,17 @@ public class AuthController {
         return Result.success("登錄成功", authService.login(request, httpRequest));
     }
 
+    /**
+     * 商家端 APP 登录（平台员工）。
+     * <p>与 {@link #login} 同一套账号、口令与安全门槛，区别只在会话通道：
+     * 令牌写 {@code sys_user.active_app_token}，不覆盖后台的 {@code active_token}，
+     * 因此后台系统与商家端 APP 可以同时在线（2026-12-15 用户定版）。
+     */
+    @PostMapping("/app-login")
+    public Result<LoginResponse> appLogin(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+        return Result.success("登錄成功", authService.loginForApp(request, httpRequest));
+    }
+
     /** 签发滑块安全验证 Token（5 分钟有效，一次性使用，登录时随 captchaToken 提交） */
     @GetMapping("/captcha")
     public Result<Map<String, Object>> issueCaptchaToken() {
@@ -90,7 +101,12 @@ public class AuthController {
         // 1. 服务端撤销：失败不阻断日志写入，也不影响前端本地登出
         if (username != null && presentingToken != null) {
             try {
-                authService.revokeActiveToken(username, presentingToken);
+                // 按令牌通道撤销：商家端 APP 令牌只清 active_app_token，后台已登录的会话不受影响
+                if (jwtUtil.isAppToken(presentingToken)) {
+                    authService.revokeAppToken(username, presentingToken);
+                } else {
+                    authService.revokeActiveToken(username, presentingToken);
+                }
             } catch (Exception e) {
                 log.warn("服务端撤销会话失败: {}", e.getMessage());
             }

@@ -18,6 +18,14 @@ public interface AuthService {
     /** 登录 */
     LoginResponse login(LoginRequest request, HttpServletRequest httpRequest);
 
+    /**
+     * 商家端 APP 登录（平台员工）。
+     * <p>账号、口令、状态、失败锁定与滑块门槛与 {@link #login} 完全一致（共用同一套校验），
+     * 区别只在会话通道：令牌写 {@code sys_user.active_app_token}，**不覆盖** {@code active_token}，
+     * 因此后台系统与商家端 APP 可以同时在线、互不顶下线（2026-12-15 用户定版）。
+     */
+    LoginResponse loginForApp(LoginRequest request, HttpServletRequest httpRequest);
+
     /** 获取当前登录用户信息 */
     UserInfoVO getCurrentUser(String username);
 
@@ -38,6 +46,13 @@ public interface AuthService {
      * 不再像旧实现那样允许已登出的 JWT 继续存活到自然过期。
      */
     void revokeActiveToken(String username, String presentingToken);
+
+    /**
+     * 服务端撤销商家端 APP 会话。
+     * <p>仅当 {@code sys_user.active_app_token} 与传入的 presentingToken 完全一致时才写 NULL，
+     * 与 {@link #revokeActiveToken} 同一口径：旧标签页延迟 logout 不会误伤新会话，后台会话也不受影响。
+     */
+    void revokeAppToken(String username, String presentingToken);
 
     /** 节流更新用户最后活跃时间 */
     void throttleUpdateLastActive(String username, long throttleMs, java.util.concurrent.ConcurrentHashMap<String, Long> cache);

@@ -21,6 +21,14 @@ export const SESSION_TYPE_KEY = 'mftb_session_type'
 export const MERCHANT_PROFILE_KEY = 'mftb_merchant_profile'
 
 /**
+ * 商家端 APP 内「平台员工」会话的令牌与主体。
+ * 与门户平台令牌（TOKEN_KEY）互不覆盖：同一浏览器里门户保持原身份，
+ * 商家端 APP 用自己的令牌槽，退出商家端只清这一槽。
+ */
+export const MERCHANT_STAFF_TOKEN_KEY = 'mftb_merchant_staff_token'
+export const MERCHANT_STAFF_PROFILE_KEY = 'mftb_merchant_staff_profile'
+
+/**
  * 自定义请求头：抑制全局错误提示
  * 当请求 config 中携带 { silent: true } 时，响应拦截器不会自动弹出错误 toast，
  * 由调用方自行处理错误提示（如登录接口的 mock 降级场景）。
@@ -51,6 +59,12 @@ export const FORCE_LOGOUT_EVENT = 'auth:force-logout'
 export const ACCOUNT_DISABLED_EVENT = 'auth:account-disabled'
 /** 首次登录/密码被重置：必须先改密，业务接口一律被后端拒绝 */
 export const PASSWORD_CHANGE_REQUIRED_EVENT = 'auth:password-change-required'
+
+/**
+ * 商家端 APP 会话失效事件（商家令牌或 APP 内平台员工令牌过期/被冻结）。
+ * MerchantApp 监听后回到壳内登录屏，不把用户甩到门户登录页。
+ */
+export const APP_SESSION_UNAUTHORIZED_EVENT = 'app:session-unauthorized'
 
 /** 被顶下线事件详情 */
 export interface SessionConflictDetail {
@@ -88,11 +102,14 @@ const request: AxiosInstance = axios.create({
   timeout: 15000,
 })
 
-/** 请求拦截器: 自动携带 JWT Token（按当前标签页的会话类型选平台令牌或商家令牌） */
+/** 请求拦截器: 自动携带 JWT Token（按当前标签页的会话类型选平台 / 商家 / APP 内平台员工令牌） */
 request.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    const isMerchant = sessionStorage.getItem(SESSION_TYPE_KEY) === 'merchant'
-    const token = localStorage.getItem(isMerchant ? MERCHANT_TOKEN_KEY : TOKEN_KEY)
+    const sessionType = sessionStorage.getItem(SESSION_TYPE_KEY)
+    const tokenKey = sessionType === 'merchant'
+      ? MERCHANT_TOKEN_KEY
+      : sessionType === 'merchant-staff' ? MERCHANT_STAFF_TOKEN_KEY : TOKEN_KEY
+    const token = localStorage.getItem(tokenKey)
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
     }
@@ -100,6 +117,17 @@ request.interceptors.request.use(
   },
   (error) => Promise.reject(error),
 )
+
+/**
+ * 登录类端点：账号口令错误、账号被冻结等会以业务码 401（甚至 HTTP 401）返回，
+ * 这类响应**不是**「当前会话过期」，不能触发全局登出——否则在商家端 APP 里输错一次口令，
+ * 就会把本浏览器里门户的平台令牌一起清掉（2026-12 商家端登录接入时实测的隐患）。
+ */
+function isLoginRequest(url: unknown): boolean {
+  if (typeof url !== 'string') return false
+  const path = url.split(/[?#]/)[0]
+  return path.endsWith('/auth/login') || path.endsWith('/auth/app-login')
+}
 
 /** 响应拦截器: 统一处理业务错误与鉴权失效 */
 request.interceptors.response.use(
@@ -116,6 +144,10 @@ request.interceptors.response.use(
     const silent = response.config?.headers?.[SILENT_HEADER] === '1'
     // 未认证: 区分「被顶下线」与「普通 Token 过期」
     if (res.code === UNAUTHORIZED_CODE) {
+      // 登录端点的 401 是「账号或口令错误」，交由登录界面自己提示，不当会话过期处理
+      if (isLoginRequest(response.config?.url)) {
+        return Promise.reject(new Error(res.message || '帳號或口令錯誤'))
+      }
       const data = res.data as { reason?: string; loginIp?: string; loginLocation?: string; operatorName?: string; operatorEmpId?: string } | null
       if (data?.reason === 'SESSION_CONFLICT') {
         // 被顶下线: 发送带设备信息的事件, 由 AuthContext 弹窗展示
@@ -172,6 +204,11 @@ request.interceptors.response.use(
     const status = error?.response?.status
     const silent = error?.config?.headers?.[SILENT_HEADER] === '1'
     if (status === UNAUTHORIZED_CODE) {
+      // 登录端点的 401 同上：不是会话过期，不做全局登出
+      if (isLoginRequest(error?.config?.url)) {
+        const backendMsg = error?.response?.data?.message
+        return Promise.reject(new Error(backendMsg || '帳號或口令錯誤'))
+      }
       // 登录失效一律强制登出（handleUnauthorized 内部已做去重）
       handleUnauthorized()
     } else if (status === FORBIDDEN_CODE) {
@@ -244,13 +281,23 @@ async function friendlyNetworkMessage(error: unknown): Promise<string | null> {
 function handleUnauthorized(customMessage?: string) {
   if (unauthorizedHandled) return
   unauthorizedHandled = true
-  // 商家会话：只清商家令牌并回登录页，平台令牌原样保留（本标签页可以切回平台）
-  if (sessionStorage.getItem(SESSION_TYPE_KEY) === 'merchant') {
-    localStorage.removeItem(MERCHANT_TOKEN_KEY)
-    sessionStorage.removeItem(MERCHANT_PROFILE_KEY)
+  // 商家端 APP 会话（商家员工 / APP 内平台员工）：只清自己的令牌槽，门户平台令牌原样保留
+  const sessionType = sessionStorage.getItem(SESSION_TYPE_KEY)
+  if (sessionType === 'merchant' || sessionType === 'merchant-staff') {
+    if (sessionType === 'merchant-staff') {
+      localStorage.removeItem(MERCHANT_STAFF_TOKEN_KEY)
+      sessionStorage.removeItem(MERCHANT_STAFF_PROFILE_KEY)
+    } else {
+      localStorage.removeItem(MERCHANT_TOKEN_KEY)
+      sessionStorage.removeItem(MERCHANT_PROFILE_KEY)
+    }
     sessionStorage.removeItem(SESSION_TYPE_KEY)
     message.error(customMessage || '登錄校驗已過期，請重新登錄')
-    window.location.hash = '#/login'
+    // 手机壳内由 MerchantApp 接管回登录屏；壳外（如网页端店鋪經營）仍回登录页
+    window.dispatchEvent(new Event(APP_SESSION_UNAUTHORIZED_EVENT))
+    if (!window.location.hash.startsWith('#/app-preview')) {
+      window.location.hash = '#/login'
+    }
     return
   }
   localStorage.removeItem(TOKEN_KEY)

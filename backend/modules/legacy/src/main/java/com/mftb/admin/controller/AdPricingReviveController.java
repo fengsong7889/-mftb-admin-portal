@@ -29,15 +29,21 @@ public class AdPricingReviveController {
 
     private final AdPricingReviveService pricingService;
 
-    /** 计价配置分页查询 */
+    /** 计价配置分页查询（购买页按广告名称选方案；店铺随心推以 promotion-sales-config 放行只读） */
     @GetMapping
-    @RequirePermission(menu = "ad-sales")
+    @RequirePermission(menu = "ad-sales", anyOf = "promotion-sales-config")
     public Result<PageResult<AdPricingReviveVO>> page(
             @RequestParam(defaultValue = "1") long page,
             @RequestParam(defaultValue = "10") long size,
             @RequestParam(required = false) Long algoId,
             @RequestParam(required = false) String brand,
-            @RequestParam(required = false) Integer status) {
+            @RequestParam(required = false) Integer status,
+            @RequestParam(defaultValue = "false") boolean forSale,
+            @RequestParam(required = false) Integer salesChannel) {
+        // 广告销售侧取价：卡片级销售总开关停售时该广告整体不可选（销售定价侧不传 forSale，仍看全量）
+        if (forSale && !com.mftb.admin.service.impl.AdDisplayConfigHolder.isSalesEnabled(3, salesChannel)) {
+            return Result.success(new PageResult<>(java.util.List.of(), 0L));
+        }
         return Result.success(pricingService.page(page, size, algoId, brand, status));
     }
 

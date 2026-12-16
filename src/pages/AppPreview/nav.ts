@@ -16,7 +16,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 /** 商家端屏幕（buy 系列为购买闭环的连续步骤） */
 export type MerchantScreen =
   | { key: 'home' }
-  | { key: 'store' }
+  /** 选门店（无敌星星购买闭环第一步）；channel 用于取该频道的活动示例图（图5） */
+  | { key: 'store'; channel?: number }
   | { key: 'algo' }
   | { key: 'cells' }
   | { key: 'cart' }
@@ -25,6 +26,8 @@ export type MerchantScreen =
   | { key: 'orderDetail'; orderNo: string }
   /** 推广金明细：集团由首页解析后传入，避免详情页重复取数 */
   | { key: 'balanceDetail'; groupCode: string | null }
+  /** 活动介绍页（图2 纯图）：卡片「立即報名」进入，再点「立即報名」进购买动线 */
+  | { key: 'intro'; algoType: number; algoId: number; algoName: string; channel: number }
   /** 非无敌星星类型的选购动线（第 3 批）：组件内部自管步骤，不占用导航栈 */
   | { key: 'buy'; algoType: number; algoId: number; algoName: string; channel: number }
   /** 订单推广数据（第 4 批）：真实回流链路未建，页面为结构占位 */
