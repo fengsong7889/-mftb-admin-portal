@@ -170,6 +170,7 @@ const GroupRoleList = lazy(() => import('@/pages/MerchantGroup/GroupRoleList'))
 const EmployeeAccountList = lazy(() => import('@/pages/MerchantGroup/EmployeeAccountList'))
 const EmployeeAccountFormPage = lazy(() => import('@/pages/MerchantGroup/EmployeeAccountFormPage'))
 const MerchantAuthCenter = lazy(() => import('@/pages/MerchantGroup/MerchantAuthCenter'))
+const MerchantDataAuth = lazy(() => import('@/pages/MerchantGroup/MerchantDataAuth'))
 const GroupRoleFormPage = lazy(() => import('@/pages/MerchantGroup/GroupRoleFormPage'))
 const StoreInfoList = lazy(() => import('@/pages/MerchantGroup/StoreInfoList'))
 const StoreFormPage = lazy(() => import('@/pages/MerchantGroup/StoreFormPage'))
@@ -576,6 +577,7 @@ function AuthenticatedLayout() {
               <Route path="/merchant-role-manage" element={<GroupRoleList />} />
               <Route path="/merchant-role-form" element={<GroupRoleFormPage />} />
               <Route path="/merchant-auth-center" element={<MerchantAuthCenter />} />
+              <Route path="/merchant-data-auth" element={<MerchantDataAuth />} />
               <Route path="/merchant-employee-account" element={<EmployeeAccountList />} />
               <Route path="/merchant-employee-account-form" element={<EmployeeAccountFormPage />} />
               <Route path="/store-list" element={<StoreList />} />

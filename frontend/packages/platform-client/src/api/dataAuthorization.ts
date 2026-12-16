@@ -103,3 +103,56 @@ export function fetchDataAuthDepartmentOptions() {
 export function fetchDataAuthMerchantGroupOptions() {
   return request.get<unknown, DataAuthGroupOption[]>('/data-authorizations/merchant-group-options')
 }
+
+/* ==================== 门店粒度（392 表） ==================== */
+
+/** 门店粒度数据授权记录（后端 VO） */
+export interface DataAuthorizationStoreItem {
+  id: number
+  targetType: string
+  targetId: number
+  targetName?: string
+  storeCode: string
+  storeName?: string
+  groupCode?: string
+  groupName?: string
+  status: number
+  createdBy?: string
+  updatedBy?: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+/** 门店下拉选项（按集团） */
+export interface DataAuthStoreOption {
+  storeCode: string
+  storeName: string
+  groupCode: string
+  groupName: string
+}
+
+/** 查询门店粒度授权列表 */
+export function fetchDataAuthorizationStores(params?: { targetType?: string; targetId?: number }) {
+  return request.get<unknown, DataAuthorizationStoreItem[]>('/data-authorizations/stores', { params })
+}
+
+/** 批量新增门店授权（门店必须属于该对象已授权的集团） */
+export function batchCreateStoreAuthorizations(data: {
+  targetType: string
+  targetId: number
+  storeCodes: string[]
+}) {
+  return request.post<unknown, DataAuthorizationStoreItem[]>('/data-authorizations/stores/batch', data)
+}
+
+/** 批量删除门店授权 */
+export function batchDeleteStoreAuthorizations(ids: number[]) {
+  return request.delete<unknown, void>('/data-authorizations/stores/batch', { data: { ids } })
+}
+
+/** 门店下拉选项（按集团；本入口不套门店范围守卫，配置面需要看到集团下全部门店） */
+export function fetchDataAuthStoreOptions(groupCodes: string[]) {
+  return request.get<unknown, DataAuthStoreOption[]>('/data-authorizations/store-options', {
+    params: { groupCodes: groupCodes.join(',') },
+  })
+}

@@ -91,7 +91,7 @@ public class MerchantAuthServiceImpl implements MerchantAuthService {
         vo.setLoginAccount(account.getLoginAccount());
         vo.setGroupId(account.getGroupId());
         vo.setRoleId(account.getRoleId());
-        vo.setStoreIds(loadStoreIds(account.getId()));
+        vo.setStoreIds(applyRoleDataAuth(account.getRoleId(), loadStoreIds(account.getId())));
         log.info("商家員工登錄成功：{}（集團 {}）", account.getLoginAccount(), account.getGroupId());
         return vo;
     }
@@ -105,7 +105,7 @@ public class MerchantAuthServiceImpl implements MerchantAuthService {
         if (account == null || (account.getStatus() != null && account.getStatus() == STATUS_FROZEN)) {
             return null;
         }
-        List<Long> storeIds = loadStoreIds(accountId);
+        List<Long> storeIds = applyRoleDataAuth(account.getRoleId(), loadStoreIds(accountId));
         StoreScope scope = loadStoreScope(account.getGroupId(), storeIds);
         return new MerchantPrincipal(account.getId(), account.getLoginAccount(), account.getName(),
                 account.getGroupId(), scope.groupCode(), account.getRoleId(), storeIds,
@@ -116,6 +116,51 @@ public class MerchantAuthServiceImpl implements MerchantAuthService {
         return accountStoreMapper.selectList(new QueryWrapper<BizMerchantAccountStore>()
                         .eq("account_id", accountId))
                 .stream().map(BizMerchantAccountStore::getStoreId).toList();
+    }
+
+    /**
+     * 角色数据授权收敛（商家数据授权）：账号关联门店 ∩ 角色被授范围。
+     * <p>口径：
+     * <ul>
+     *   <li>角色未配置任何数据授权 → 沿用现状（账号关联门店），存量行为不变；</li>
+     *   <li>角色配了门店授权 → 只认这些门店（与平台侧 392 口径一致，收窄）；</li>
+     *   <li>角色只配了集团授权 → 账号门店中属于这些集团的门店；</li>
+     *   <li>交集为空 → 无任何门店，范围校验一律拒绝，绝不退化成「全部可见」。</li>
+     * </ul>
+     * <p>账号的集团/门店归属只能来自本账号绑定与角色数据授权的交集，不得由前端传参决定。
+     */
+    private List<Long> applyRoleDataAuth(Long roleId, List<Long> storeIds) {
+        if (roleId == null || storeIds.isEmpty()) {
+            return storeIds;
+        }
+        List<String> roleStoreCodes = jdbcTemplate.queryForList(
+                "SELECT store_code FROM sys_data_authorization_store "
+                        + "WHERE target_type = 'role' AND target_id = ? AND status = 1 AND deleted = 0",
+                String.class, roleId);
+        List<String> roleGroupCodes = jdbcTemplate.queryForList(
+                "SELECT group_code FROM sys_data_authorization "
+                        + "WHERE target_type = 'role' AND target_id = ? AND status = 1 AND deleted = 0",
+                String.class, roleId);
+        if (roleStoreCodes.isEmpty() && roleGroupCodes.isEmpty()) {
+            return storeIds;
+        }
+        String idMarks = storeIds.stream().map(id -> "?").collect(Collectors.joining(","));
+        List<Object> args = new ArrayList<>(storeIds);
+        String sql;
+        if (!roleStoreCodes.isEmpty()) {
+            String codeMarks = roleStoreCodes.stream().map(code -> "?").collect(Collectors.joining(","));
+            sql = "SELECT id FROM biz_store WHERE deleted = 0 AND id IN (" + idMarks + ") "
+                    + "AND store_code IN (" + codeMarks + ")";
+            args.addAll(roleStoreCodes);
+        } else {
+            String groupMarks = roleGroupCodes.stream().map(code -> "?").collect(Collectors.joining(","));
+            sql = "SELECT s.id FROM biz_store s JOIN biz_merchant_group g ON g.id = s.group_id AND g.deleted = 0 "
+                    + "WHERE s.deleted = 0 AND s.id IN (" + idMarks + ") AND g.group_code IN (" + groupMarks + ")";
+            args.addAll(roleGroupCodes);
+        }
+        List<Long> allowed = jdbcTemplate.queryForList(sql, Long.class, args.toArray());
+        log.debug("商家帳號門店範圍按角色數據授權收斂：role={}，帳號門店 {} → 生效 {}", roleId, storeIds.size(), allowed.size());
+        return allowed;
     }
 
     /** 数据范围维度：集团编码 + 关联门店的编码与品牌（去重、保持顺序） */

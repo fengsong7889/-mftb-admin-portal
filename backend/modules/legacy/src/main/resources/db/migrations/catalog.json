@@ -534,6 +534,15 @@
       "comment": "時段推薦訂單明細表自動建表（CREATE TABLE IF NOT EXISTS 幂等），附結構后置校驗。參考 SQL: sql/328_time_slot_order_item.sql"
     },
     {
+      "versionKey": "adpromo:display_config_table:v1",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adPromotionDataInitializer",
+      "status": "ACTIVE",
+      "comment": "廣告展示配置表（卡片級：廣告類型×頻道）自動建表，附結構后置校驗。承載銷售定價卡片「廣告設置」的銷售總開關、三張展示圖 object_key 與宣傳語；未登記記錄一律按可售處理，故不補種子，存量廣告無需數據回填。參考 SQL: sql/393_ad_display_config.sql"
+    },
+    {
       "versionKey": "adpromo:similar_recommendation_tables:v1",
       "module": "adpromo",
       "phase": "MODULE_STRUCTURE",
@@ -5383,6 +5392,19 @@
       "comment": "拆分的实际意义是权限面：旧口径里改角色名字与改角色能看哪些菜单共用一个 merchant-role-list 锚点，只能改名字的运营顺手就能改权限面。命名统一加「商家」前缀，因为平台侧已有「角色管理/授權中心/數據授權」，同名子菜单会让人以为同一功能做了两遍。父级必须 type=1、子菜单必须 type=2：门户入口与侧栏可达性只认 type=2 且带路由的节点。商家数据授权本次不种——它的授权表与查询层过滤属 S4，先种菜单会留下能配但不生效的假功能。后置校验三项：父级已降级、两个子菜单存在且为页面类型、子菜单没有非页面节点。"
     },
     {
+      "versionKey": "iam:merchant-data-auth-menu-v1",
+      "module": "iam",
+      "phase": "MENU_SEED",
+      "executionType": "JAVA",
+      "executor": "dataInitializer",
+      "dependencies": ["iam:merchant-perm-menus-v1", "iam:data-auth-store-v1"],
+      "status": "ACTIVE",
+      "scriptFiles": [],
+      "intent": "商家权限配置新增第三个子菜单「商家數據授權」（S4）：角色 → 集团 → 门店，接口 /api/merchant-data-authorizations 与页面 /merchant-data-auth 同批落地",
+      "author": "fengsong7889",
+      "comment": "S2 时刻意不种这个菜单（授权表与查询层过滤属 S4，先种菜单会留下能配但不生效的假功能）；本轮门店授权读写接口、商家会话按角色数据授权取交集、页面全部就绪后才补种。actions 与前端 MENU_ACTIONS_MAP 逐字一致（view,create,edit,delete），图标 DeploymentUnitOutlined 与两个兄弟菜单不重复；type=2 且 system_code=iam。后置校验 fail-closed：菜单不存在、父级不是 merchant-role-list、类型/归属不符或动作集为空均不记版本，下次启动重试。回滚=回退代码，菜单行留着无害（不被授权即不可达）。"
+    },
+    {
       "versionKey": "core:rule-meal-slot-menu-v1",
       "module": "core",
       "phase": "MENU_SEED",
@@ -5511,6 +5533,32 @@
       "intent": "门店等级口径由 Lv.1~Lv.5 改为 7 档单选（大KA／充值大户／A~E，2026-12-14 用户定版）：列改可空无默认值，存量 1~5 作废清空",
       "author": "fengsong7889",
       "comment": "原 Lv.1~5 与算法配置侧的门店等级（KA/RECHARGE/A~E）不是一个口径，两套等级会让同一门店在不同页面归属不同层级；统一后沿用整型列，1=大KA 2=充值大户 3=A 4=B 5=C 6=D 7=E。存量 1~5 无法映射到新口径（Lv 与经营层级无对应关系），故清空由运营重选，不做猜测性换算。列必须同时改可空：界面允许清空，而原列是 NOT NULL DEFAULT 1。持迁移命名锁 + 后置校验（列可空且不再有 1~5 存量）才记版本。参考 SQL: sql/390_store_level_reset.sql"
+    },
+    {
+      "versionKey": "core:app-token-v1",
+      "module": "core",
+      "phase": "BASE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "dataInitializer",
+      "dependencies": ["core:schema-v10"],
+      "status": "ACTIVE",
+      "scriptFiles": ["391_sys_user_active_app_token.sql"],
+      "intent": "平台员工账号可后台系统与商家端 APP 同时在线（2026-12-15 用户定版）：sys_user.active_app_token 列，与 active_token 分列，两端互不顶下线",
+      "author": "fengsong7889",
+      "comment": "与 ai_settings 同一模式：SysUser 实体已带该字段，MyBatis-Plus 显式列清单会 SELECT 它，缺列让全部用户查询报错，故必须位于任何 sys_user 查询之前。addColumnIfAbsent 幂等 + 后置校验 columnExists，缺列不记版本下次重试。391 脚本仅作参照文档。回滚=回退代码，列留着无害（不被读写不影响存量查询）。"
+    },
+    {
+      "versionKey": "iam:data-auth-store-v1",
+      "module": "iam",
+      "phase": "BASE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "dataInitializer",
+      "dependencies": ["core:app-token-v1"],
+      "status": "ACTIVE",
+      "scriptFiles": ["392_sys_data_authorization_store.sql"],
+      "intent": "数据授权新增门店粒度（店鋪随心推：员工账号只能看到和操作被授权的门店，2026-12-15 用户定版）",
+      "author": "fengsong7889",
+      "comment": "与 sys_data_authorization 并列而非加列：集团授权唯一键是 (target_type,target_id,group_code)，加 store_code 列会让「授权多个集团」与「授权多个门店」互相污染唯一键语义。口径：门店授权非空 → 只认门店（收窄，忽略集团授权）；为空 → 回退到已授权集团下的全部门店，存量行为不变；超管不限制。建表幂等 + 后置校验表存在才记版本，缺表不记版本下次重试。回滚=回退代码，表留着无害（不被读写不影响存量查询）。参考 SQL: sql/392_sys_data_authorization_store.sql"
     }
   ]
 }

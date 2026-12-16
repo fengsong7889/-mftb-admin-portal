@@ -3,8 +3,10 @@ package com.mftb.admin.controller;
 import com.mftb.admin.annotation.RequirePermission;
 import com.mftb.admin.common.Result;
 import com.mftb.admin.dto.BatchDataAuthorizationRequest;
+import com.mftb.admin.dto.BatchDataAuthorizationStoreRequest;
 import com.mftb.admin.dto.BatchIdsDTO;
 import com.mftb.admin.dto.DataAuthorizationRequest;
+import com.mftb.admin.dto.DataAuthorizationStoreVO;
 import com.mftb.admin.dto.DataAuthorizationVO;
 import com.mftb.admin.service.DataAuthorizationService;
 import jakarta.validation.Valid;
@@ -104,5 +106,39 @@ public class DataAuthorizationController {
     public Result<Void> batchDelete(@RequestBody BatchIdsDTO dto) {
         dataAuthorizationService.batchDelete(dto.getIds());
         return Result.success();
+    }
+
+    // ---------------- 门店粒度（392 表；门店非空 → 只认门店，为空 → 回退集团下全部门店） ----------------
+
+    /** 查询门店粒度授权列表 */
+    @GetMapping("/stores")
+    @RequirePermission(menu = "data-permission")
+    public Result<List<DataAuthorizationStoreVO>> listStores(
+            @RequestParam(required = false) String targetType,
+            @RequestParam(required = false) Long targetId) {
+        return Result.success(dataAuthorizationService.listStores(targetType, targetId));
+    }
+
+    /** 批量新增门店授权（门店必须属于该对象已授权的集团） */
+    @PostMapping("/stores/batch")
+    @RequirePermission(menu = "data-permission", action = "create")
+    public Result<List<DataAuthorizationStoreVO>> batchCreateStores(
+            @Valid @RequestBody BatchDataAuthorizationStoreRequest request) {
+        return Result.success("批量門店授權創建成功", dataAuthorizationService.batchCreateStores(request));
+    }
+
+    /** 批量删除门店授权 */
+    @DeleteMapping("/stores/batch")
+    @RequirePermission(menu = "data-permission", action = "delete")
+    public Result<Void> batchDeleteStores(@RequestBody BatchIdsDTO dto) {
+        dataAuthorizationService.batchDeleteStores(dto.getIds());
+        return Result.success();
+    }
+
+    /** 门店下拉选项（按集团；本入口不套门店范围守卫，配置面需要看到集团下全部门店） */
+    @GetMapping("/store-options")
+    @RequirePermission(menu = "data-permission")
+    public Result<List<Map<String, Object>>> storeOptions(@RequestParam List<String> groupCodes) {
+        return Result.success(dataAuthorizationService.storeOptions(groupCodes));
     }
 }

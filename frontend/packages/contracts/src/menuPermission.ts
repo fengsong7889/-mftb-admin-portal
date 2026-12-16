@@ -266,6 +266,13 @@ export const MENU_ACTIONS_MAP: Record<string, Array<{ key: string; label: string
     { key: 'view', label: '查看' },
     { key: 'edit', label: '編輯' },
   ],
+  // 商家数据授权（S4）：角色 → 集团 → 门店；动作集与后端种子逐字一致
+  'merchant-data-auth': [
+    { key: 'view', label: '查看' },
+    { key: 'create', label: '新增' },
+    { key: 'edit', label: '編輯' },
+    { key: 'delete', label: '刪除' },
+  ],
   // 商家中台 · 員工賬號管理（S3a）：凍結登錄用 disable 动作，不另设按钮权限点
   'merchant-employee-account': [
     { key: 'view', label: '查看' },
@@ -2036,7 +2043,7 @@ export const CONTROLLED_MENU_KEYS: string[] = [
   'merchant-settle-list',
   'merchant-unsettled-list',
   'merchant-feedback-list',
-  'merchant-role-manage', 'merchant-auth-center', 'merchant-employee-account',
+  'merchant-role-manage', 'merchant-auth-center', 'merchant-data-auth', 'merchant-employee-account',
   'store-info-list',
   'brand-list',
   'contract-list',
@@ -2419,6 +2426,7 @@ export const ROUTE_MENU_KEY_MAP: Record<string, string> = {
   '/merchant-role-manage': 'merchant-role-manage',
   '/merchant-role-form': 'merchant-role-manage',
   '/merchant-auth-center': 'merchant-auth-center',
+  '/merchant-data-auth': 'merchant-data-auth',
   '/merchant-employee-account': 'merchant-employee-account',
   '/merchant-employee-account-form': 'merchant-employee-account',
   '/store-info-list': 'store-info-list',

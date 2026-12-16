@@ -377,6 +377,11 @@ public class MerchantRoleServiceImpl implements MerchantRoleService {
         List<SysUser> users = sysUserMapper.selectList(
                 new LambdaQueryWrapper<SysUser>().select(SysUser::getFunctionRoles));
         for (SysUser user : users) {
+            // MyBatis 对「本次只选的那一列全为 NULL」的行会返回 null（function_roles 为空的账号），
+            // 不跳过就会 NPE 整页 500（前端只看到「系統繁忙」）
+            if (user == null) {
+                continue;
+            }
             for (Long roleId : JsonUtils.parseLongList(user.getFunctionRoles())) {
                 if (roleIds.contains(roleId)) {
                     counts.merge(roleId, 1L, Long::sum);

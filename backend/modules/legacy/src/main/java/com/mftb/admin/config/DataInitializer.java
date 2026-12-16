@@ -212,6 +212,16 @@ public class DataInitializer implements CommandLineRunner {
         //      MyBatis-Plus 生成的显式列清单会 SELECT 它，缺列会让全部用户查询报错。
         versionTracker.applyOnce("core:workbench-layout-v1",
                 this::migrateWorkbenchLayoutColumn, this::verifyWorkbenchLayoutColumn);
+        // 391: 商家端 APP 会话列 sys_user.active_app_token（后台与 APP 可同时在线，2026-12-15 用户定版）。
+        //      与 workbench_layout 同一陷阱：SysUser 实体已带该字段，MyBatis-Plus 生成的显式列清单会 SELECT 它，
+        //      缺列会让全部用户查询报错，故必须位于任何 sys_user 查询之前。
+        versionTracker.applyOnce("core:app-token-v1",
+                this::migrateAppTokenColumn, this::verifyAppTokenColumn);
+        // 392: 数据授权门店粒度表 sys_data_authorization_store（店鋪随心推：员工只能看到和操作被授权的门店）。
+        //      独立版本键：存量环境不会重跑 migrateSchema()；建表幂等 + 后置校验表存在才记版本。
+        //      与 sys_data_authorization 并列而非加列，避免污染集团授权的唯一键语义。
+        versionTracker.applyOnce("iam:data-auth-store-v1",
+                this::createDataAuthorizationStoreTable, this::verifyDataAuthorizationStoreTable);
         // 246: sys_role.self_service_requestable——門戶「系統權限申請」参考角色目录的开放开关。
         //      与 portal_favorites 同一陷阱：SysRole 实体已带该字段，MyBatis-Plus 生成的显式列清单
         //      会 SELECT 它，故必须位于任何 sys_role 实体查询之前，否则启动期报 Unknown column。
@@ -239,6 +249,10 @@ public class DataInitializer implements CommandLineRunner {
         // 平台侧已有「角色管理/授權中心/數據授權」，商家侧同名会被误认为重复功能，因此统一加「商家」前缀。
         versionTracker.applyOnce("iam:merchant-perm-menus-v1", this::seedMerchantPermMenus,
                 this::verifyMerchantPermMenus);
+        // 商家权限配置第三个子菜单「商家數據授權」（S4）：角色 → 集团 → 门店。
+        //      依赖 392 门店授权表与本批接口/页面同批落地，避免先种菜单留下能配但不生效的假功能。
+        versionTracker.applyOnce("iam:merchant-data-auth-menu-v1", this::seedMerchantDataAuthMenu,
+                this::verifyMerchantDataAuthMenu);
         // 批次6 第二步 S3a：「員工賬號管理」从集团列表行操作拆成商家中台下的独立菜单。
         // 拆分理由：行操作只能按集团逐个进入，而运营真实的用法是「全量检索某个员工账号」。
         versionTracker.applyOnce("biz:merchant-employee-menu-v1", this::seedMerchantEmployeeMenu,
@@ -2264,6 +2278,24 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
     }
 
     /**
+     * 391: 商家端 APP 会话列。与 active_token 分列：后台系统与商家端 APP 可以同时在线，
+     * 两端互不顶下线。长度与 active_token 一致（VARCHAR(512)），JWT 长度同源。
+     */
+    private void migrateAppTokenColumn() {
+        addColumnIfAbsent("sys_user", "active_app_token",
+                "ALTER TABLE sys_user ADD COLUMN active_app_token VARCHAR(512) NULL "
+                        + "COMMENT '当前活跃的商家端APP令牌（平台员工登录商家端APP用，与active_token分列）' "
+                        + "AFTER active_token");
+    }
+
+    /** 后置校验：列没真的建出来就不记成功版本，下次启动重试 */
+    private void verifyAppTokenColumn() {
+        if (!columnExists("sys_user", "active_app_token")) {
+            throw new IllegalStateException("sys_user.active_app_token 列未就绪");
+        }
+    }
+
+    /**
      * 246: sys_role 补 self_service_requestable 列（是否开放员工自助申请）。
      * <p>语义：1 = 该角色会出现在門戶「系統權限申請」页的参考角色目录里（仍需已持目标系统准入、
      * 启用中、非内置 admin）；0 = 不开放。它<b>不授予任何权限</b>，只决定角色在自助目录里是否可见；
@@ -2593,6 +2625,40 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
                 Long.class);
         if (parentStillPage != null && parentStillPage > 0) {
             throw new IllegalStateException("商家權限配置父级未降级为目录，会与子菜单路由重复");
+        }
+    }
+
+    /**
+     * 商家数据授权菜单（批次6 第二步 S4）。
+     * <p>与「商家授權中心」「商家角色管理」并列，三者权限面分开：角色管理只管角色本身，
+     * 授权中心管能进哪些系统/看哪些菜单，数据授权管能看哪些门店。
+     * <p>actions 与前端 MENU_ACTIONS_MAP 逐字一致（view,create,edit,delete），否则授权中心勾不到。
+     * <p>图标与兄弟菜单不重复（商家授權中心=UserSwitchOutlined、商家角色管理=IdcardOutlined）。
+     */
+    private void seedMerchantDataAuthMenu() {
+        Long parentId = queryMenuIdByKey("merchant-role-list");
+        if (parentId == null) {
+            throw new IllegalStateException("商家權限配置父菜單 merchant-role-list 不存在，無法掛子菜單");
+        }
+        // {menuKey, 名称, 父级, 排序, 图标, systemCode, 可授动作 CSV, 菜单类型}
+        Object[][] menus = {
+                {"merchant-data-auth", "商家數據授權", "merchant-role-list", "3", "DeploymentUnitOutlined", "iam",
+                        "view,create,edit,delete", "2"},
+        };
+        Map<String, String[]> grantKeys = new LinkedHashMap<>();
+        seedVerticalMenus(menus, grantKeys, "商家數據授權");
+    }
+
+    /** 后置校验：菜单存在、为页面类型、挂在商家權限配置下、归属 iam 且动作集未被清空 */
+    private void verifyMerchantDataAuthMenu() {
+        Long count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu m JOIN sys_menu p ON m.parent_id = p.id "
+                        + "WHERE m.menu_key = 'merchant-data-auth' AND m.deleted = 0 AND m.type = 2 "
+                        + "AND m.system_code = 'iam' AND p.menu_key = 'merchant-role-list' "
+                        + "AND m.actions IS NOT NULL AND m.actions <> '' AND m.actions <> '[]'",
+                Long.class);
+        if (count == null || count == 0) {
+            throw new IllegalStateException("商家數據授權菜單 merchant-data-auth 未就緒");
         }
     }
 
@@ -3670,6 +3736,45 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         log.info("已自动创建数据授权表 sys_data_authorization");
     }
 
+    /**
+     * 392: 门店粒度数据授权表：不存在则创建（角色/部门 → 可见门店）。
+     * <p>口径：门店授权非空 → 只认门店（收窄）；为空 → 回退到已授权集团下的全部门店。
+     */
+    private void createDataAuthorizationStoreTable() {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.TABLES "
+                        + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_data_authorization_store'",
+                Integer.class);
+        if (count != null && count > 0) {
+            return;
+        }
+        jdbcTemplate.execute(
+                "CREATE TABLE sys_data_authorization_store ("
+                        + "id BIGINT AUTO_INCREMENT PRIMARY KEY, "
+                        + "target_type VARCHAR(20) NOT NULL COMMENT '授权对象类型: role / department', "
+                        + "target_id BIGINT NOT NULL COMMENT '角色ID 或 部门ID', "
+                        + "store_code VARCHAR(32) NOT NULL COMMENT '授权门店编码 (biz_store.store_code)', "
+                        + "status TINYINT DEFAULT 1 COMMENT '1=启用 0=停用', "
+                        + "created_by VARCHAR(64) NULL COMMENT '创建人', "
+                        + "updated_by VARCHAR(64) NULL COMMENT '最后更新人', "
+                        + "deleted TINYINT DEFAULT 0 COMMENT '逻辑删除', "
+                        + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP, "
+                        + "updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, "
+                        + "UNIQUE KEY uk_target_store (target_type, target_id, store_code)"
+                        + ") COMMENT='数据授权表：角色/部门 → 可见门店范围'");
+        log.info("已创建门店数据授权表 sys_data_authorization_store");
+    }
+
+    private void verifyDataAuthorizationStoreTable() {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.TABLES "
+                        + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_data_authorization_store'",
+                Integer.class);
+        if (count == null || count == 0) {
+            throw new IllegalStateException("门店数据授权表 sys_data_authorization_store 未就绪");
+        }
+    }
+
     /** 将 sys_role.permissions 旧 JSON 迁移到 sys_role_menu (按角色幂等) */
     private void migrateRolePermissions() {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
@@ -3986,6 +4091,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         // 商家权限配置下挂两个页面（批次6 第二步拆锚点）；平台侧同名菜单不加前缀，靠这里区分受众
         menus.put("merchant-auth-center", new String[]{"商家授權中心", "merchant-role-list", "1"});
         menus.put("merchant-role-manage", new String[]{"商家角色管理", "merchant-role-list", "2"});
+        menus.put("merchant-data-auth",  new String[]{"商家數據授權", "merchant-role-list", "3"});
         // ── 平台配置 / 權限中心（原 system-config 壳已退役；菜單配置属 iam 治理面）──
         menus.put("menu-config",         new String[]{"菜單配置",         null,      "6"});
         menus.put("translation-manage",  new String[]{"翻譯工作台",         null,        "1"});

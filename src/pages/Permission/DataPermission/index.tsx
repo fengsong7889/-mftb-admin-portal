@@ -14,12 +14,18 @@ import {
   fetchDataAuthRoleOptions,
   fetchDataAuthDepartmentOptions,
   fetchDataAuthMerchantGroupOptions,
+  fetchDataAuthorizationStores,
+  batchCreateStoreAuthorizations,
+  batchDeleteStoreAuthorizations,
+  fetchDataAuthStoreOptions,
 } from '@/api/dataAuthorization'
 import type {
   DataAuthorizationItem,
+  DataAuthorizationStoreItem,
   DataAuthRoleOption,
   DataAuthDeptOption,
   DataAuthGroupOption,
+  DataAuthStoreOption,
 } from '@/api/dataAuthorization'
 import { useAuth } from '@/contexts/AuthContext'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
@@ -34,6 +40,9 @@ interface GroupedAuthRow {
   userCount: number
   groups: { id: number; groupCode: string; groupName?: string; status: number; updatedAt?: string }[]
   groupCount: number
+  /** 门店粒度授权（同一 target 聚合）；为空表示回退为已授权集团下全部门店 */
+  stores: { id: number; storeCode: string; storeName?: string; groupCode?: string; status: number; updatedAt?: string }[]
+  storeCount: number
   latestUpdatedAt?: string | number
   latestUpdatedBy?: string
 }
@@ -87,6 +96,7 @@ export default function DataPermission() {
   const [merchantGroups, setMerchantGroups] = useState<DataAuthGroupOption[]>([])
   const [loading, setLoading] = useState(false)
   const [authorizations, setAuthorizations] = useState<DataAuthorizationItem[]>([])
+  const [storeAuthorizations, setStoreAuthorizations] = useState<DataAuthorizationStoreItem[]>([])
   const [activeTab, setActiveTab] = useState<DataTargetType>(DATA_TARGET_TYPE.ROLE)
 
   // 新增/编辑授权弹窗
@@ -94,6 +104,12 @@ export default function DataPermission() {
   const [editingTargetId, setEditingTargetId] = useState<number | null>(null) // null=新增, number=编辑某target
   const [targetId, setTargetId] = useState<number>()
   const [groupCodes, setGroupCodes] = useState<string[]>([])
+  /** 授权门店（store_code）：非空 → 只认门店（收窄）；为空 → 回退为已授权集团下全部门店 */
+  const [storeCodes, setStoreCodes] = useState<string[]>([])
+  const [storeOptionGroups, setStoreOptionGroups] = useState<
+    { groupCode: string; groupName: string; stores: DataAuthStoreOption[] }[]
+  >([])
+  const [loadingStores, setLoadingStores] = useState(false)
   const [_existingAuthIds, setExistingAuthIds] = useState<number[]>([]) // 编辑时已有记录的ID
   const [submitting, setSubmitting] = useState(false)
 
@@ -119,11 +135,15 @@ export default function DataPermission() {
     }
   }, [])
 
-  /** 加载数据授权列表 */
+  /** 加载数据授权列表（集团 + 门店两个粒度） */
   const loadAuthorizations = useCallback(async () => {
     try {
-      const list = await fetchDataAuthorizations()
-      setAuthorizations(list)
+      const [groupList, storeList] = await Promise.all([
+        fetchDataAuthorizations(),
+        fetchDataAuthorizationStores(),
+      ])
+      setAuthorizations(groupList)
+      setStoreAuthorizations(storeList)
     } catch {
       // 错误提示由请求层统一处理
     }
@@ -133,6 +153,59 @@ export default function DataPermission() {
     fetchList()
     loadAuthorizations()
   }, [fetchList, loadAuthorizations])
+
+  /**
+   * 门店选项只来自已选集团：集团变更即重拉，并剔除已不属于所选集团的门店，
+   * 避免把上一家集团的门店带进本次授权。
+   */
+  useEffect(() => {
+    if (!modalVisible) return
+    if (groupCodes.length === 0) {
+      setStoreOptionGroups([])
+      setStoreCodes([])
+      return
+    }
+    let cancelled = false
+    setLoadingStores(true)
+    fetchDataAuthStoreOptions(groupCodes)
+      .then(list => {
+        if (cancelled) return
+        const byGroup = new Map<string, { groupCode: string; groupName: string; stores: DataAuthStoreOption[] }>()
+        groupCodes.forEach(code => {
+          const group = merchantGroups.find(item => item.groupCode === code)
+          byGroup.set(code, { groupCode: code, groupName: group?.groupName || code, stores: [] })
+        })
+        const options = list ?? []
+        options.forEach(store => {
+          byGroup.get(store.groupCode)?.stores.push(store)
+        })
+        setStoreOptionGroups([...byGroup.values()])
+        const allowed = new Set(options.map(store => store.storeCode))
+        setStoreCodes(prev => prev.filter(code => allowed.has(code)))
+      })
+      .catch(() => { if (!cancelled) setStoreOptionGroups([]) })
+      .finally(() => { if (!cancelled) setLoadingStores(false) })
+    return () => { cancelled = true }
+  }, [modalVisible, groupCodes, merchantGroups])
+
+  /** 门店授权按 target 聚合，供列表行与详情弹窗复用 */
+  const storeRowsByTarget = useMemo(() => {
+    const map = new Map<string, GroupedAuthRow['stores']>()
+    storeAuthorizations.forEach(store => {
+      const key = `${store.targetType}_${store.targetId}`
+      const list = map.get(key) ?? []
+      list.push({
+        id: store.id,
+        storeCode: store.storeCode,
+        storeName: store.storeName,
+        groupCode: store.groupCode,
+        status: store.status,
+        updatedAt: store.updatedAt,
+      })
+      map.set(key, list)
+    })
+    return map
+  }, [storeAuthorizations])
 
   /** 按授权对象分组：一个角色/部门 = 一行，聚合其下所有商家集团 */
   const groupedRoleRows = useMemo<GroupedAuthRow[]>(() => {
@@ -151,6 +224,8 @@ export default function DataPermission() {
             userCount: role?.userCount ?? 0,
             groups: [],
             groupCount: 0,
+            stores: [],
+            storeCount: 0,
           }
           map.set(key, group)
         }
@@ -166,9 +241,13 @@ export default function DataPermission() {
           group.latestUpdatedBy = a.updatedBy
         }
       })
-    return Array.from(map.values()).map(g => ({ ...g, groupCount: g.groups.length }))
+    return Array.from(map.values())
+      .map(g => {
+        const stores = storeRowsByTarget.get(`${g.targetType}_${g.targetId}`) ?? []
+        return { ...g, groupCount: g.groups.length, stores, storeCount: stores.length }
+      })
       .sort((a, b) => String(b.latestUpdatedAt || '').localeCompare(String(a.latestUpdatedAt || '')))
-  }, [authorizations, roles, t])
+  }, [authorizations, roles, storeRowsByTarget, t])
 
   const groupedDeptRows = useMemo<GroupedAuthRow[]>(() => {
     const map = new Map<string, GroupedAuthRow>()
@@ -187,6 +266,8 @@ export default function DataPermission() {
             userCount: dept?.userCount ?? 0,
             groups: [],
             groupCount: 0,
+            stores: [],
+            storeCount: 0,
           }
           map.set(key, group)
         }
@@ -202,9 +283,13 @@ export default function DataPermission() {
           group.latestUpdatedBy = a.updatedBy
         }
       })
-    return Array.from(map.values()).map(g => ({ ...g, groupCount: g.groups.length }))
+    return Array.from(map.values())
+      .map(g => {
+        const stores = storeRowsByTarget.get(`${g.targetType}_${g.targetId}`) ?? []
+        return { ...g, groupCount: g.groups.length, stores, storeCount: stores.length }
+      })
       .sort((a, b) => String(b.latestUpdatedAt || '').localeCompare(String(a.latestUpdatedAt || '')))
-  }, [authorizations, departments, isNonZh, t]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [authorizations, departments, storeRowsByTarget, isNonZh, t]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** 新增授权时可选的角色（后端已只返回启用状态） */
   const availableRoles = roles
@@ -214,6 +299,7 @@ export default function DataPermission() {
     setEditingTargetId(null)
     setTargetId(undefined)
     setGroupCodes([])
+    setStoreCodes([])
     setExistingAuthIds([])
     setModalVisible(true)
   }
@@ -223,6 +309,7 @@ export default function DataPermission() {
     setEditingTargetId(record.targetId)
     setTargetId(record.targetId)
     setGroupCodes(record.groups.map(g => g.groupCode))
+    setStoreCodes(record.stores.map(s => s.storeCode))
     setExistingAuthIds(record.groups.map(g => g.id))
     setModalVisible(true)
   }
@@ -235,6 +322,15 @@ export default function DataPermission() {
     }
     if (groupCodes.length === 0) {
       message.warning(t('dataPermission.selectGroup'))
+      return
+    }
+    // 门店选项未就绪时绝不能算 diff：否则「可选门店集合为空」会被当成「用户一个都没选」，
+    // 一次保存就把该对象已有的门店授权全删掉。
+    const optionsReady = !loadingStores
+      && groupCodes.every(code => storeOptionGroups.some(group => group.groupCode === code))
+    if (!optionsReady) {
+      // 不新增文案键（翻译库收录基线为 0，多一个未入库的键会直接判红）：复用既有「操作失敗，請重試」
+      message.warning(t('common.operationFailed'))
       return
     }
 
@@ -254,16 +350,42 @@ export default function DataPermission() {
         .filter(a => a.targetType === activeTab && a.targetId === targetId && !newCodes.has(a.groupCode))
         .map(a => a.id)
 
-      const ops: Promise<unknown>[] = []
+      // 门店 diff：只提交「当前选项里仍存在」的门店，避免把已被剔除的旧门店写回去
+      const allowedStoreCodes = new Set(
+        storeOptionGroups.flatMap(group => group.stores.map(store => store.storeCode))
+      )
+      const oldStoreCodes = new Set(
+        storeAuthorizations
+          .filter(s => s.targetType === activeTab && s.targetId === targetId)
+          .map(s => s.storeCode)
+      )
+      const nextStoreCodes = storeCodes.filter(code => allowedStoreCodes.has(code))
+      const storesToCreate = nextStoreCodes.filter(code => !oldStoreCodes.has(code))
+      const storeIdsToDelete = storeAuthorizations
+        .filter(s => s.targetType === activeTab && s.targetId === targetId && !nextStoreCodes.includes(s.storeCode))
+        .map(s => s.id)
+
+      // 顺序有讲究：先补集团 → 再撤集团（后端级联清掉该集团下的门店行）→ 再写门店。
+      // 门店必须属于「当前已授权集团」，顺序反了会被后端 422 拒绝。
+      let changed = false
       if (toCreate.length > 0) {
-        ops.push(batchCreateAuthorizations({ targetType: activeTab, targetId, groupCodes: toCreate }))
+        await batchCreateAuthorizations({ targetType: activeTab, targetId, groupCodes: toCreate })
+        changed = true
       }
       if (toDeleteIds.length > 0) {
-        ops.push(batchDeleteAuthorizations(toDeleteIds))
+        await batchDeleteAuthorizations(toDeleteIds)
+        changed = true
+      }
+      if (storeIdsToDelete.length > 0) {
+        await batchDeleteStoreAuthorizations(storeIdsToDelete)
+        changed = true
+      }
+      if (storesToCreate.length > 0) {
+        await batchCreateStoreAuthorizations({ targetType: activeTab, targetId, storeCodes: storesToCreate })
+        changed = true
       }
 
-      if (ops.length > 0) {
-        await Promise.all(ops)
+      if (changed) {
         message.success(
           editingTargetId != null
             ? t('dataPermission.authUpdated')
@@ -283,8 +405,11 @@ export default function DataPermission() {
   /** 删除某角色/部门的全部授权 */
   const handleDeleteAll = async (record: GroupedAuthRow) => {
     try {
-      const ids = record.groups.map(g => g.id)
-      await batchDeleteAuthorizations(ids)
+      const storeIds = record.stores.map(s => s.id)
+      if (storeIds.length > 0) {
+        await batchDeleteStoreAuthorizations(storeIds)
+      }
+      await batchDeleteAuthorizations(record.groups.map(g => g.id))
       message.success(t('common.deleteSuccess'))
       loadAuthorizations()
     } catch {
@@ -332,6 +457,23 @@ export default function DataPermission() {
     </Space>
   )
 
+  /** 授权门店列（为空表示回退为已授权集团下全部门店） */
+  const renderStoreSummary = (_: unknown, record: GroupedAuthRow) => (
+    record.storeCount === 0 ? (
+      <Tag color="default">{t('dataPermission.storeAllInGroups')}</Tag>
+    ) : (
+      <Space wrap size={[4, 4]}>
+        <Tag color="blue">{t('dataPermission.storeCountLabel', { count: record.storeCount })}</Tag>
+        {record.stores.slice(0, 3).map(s => (
+          <Tag key={s.id} color="geekblue">{s.storeName || s.storeCode}</Tag>
+        ))}
+        {record.storeCount > 3 && (
+          <Tag color="default">+{record.storeCount - 3}</Tag>
+        )}
+      </Space>
+    )
+  )
+
   /** 状态列 */
   const _renderStatus = (status: number) => (
     <Tag color={status === 1 ? 'green' : 'default'}>
@@ -342,6 +484,7 @@ export default function DataPermission() {
   const roleColumns: TableColumnsType<GroupedAuthRow> = [
     { title: t('dataPermission.colRoleName'), dataIndex: 'targetName', key: 'targetName', width: 180 },
     { title: t('dataPermission.colGroupName'), key: 'groupName', width: 200, render: renderGroupSummary },
+    { title: t('dataPermission.storeLabel'), key: 'stores', width: 220, render: renderStoreSummary },
     { title: t('dataPermission.colUserCount'), dataIndex: 'userCount', key: 'userCount', width: 110, render: (v: number) => t('dataPermission.personCount', { count: v }) },
     { title: t('dataPermission.colUpdatedBy'), dataIndex: 'latestUpdatedBy', key: 'latestUpdatedBy', width: 120, render: (v: string) => v || '-' },
     {
@@ -358,6 +501,7 @@ export default function DataPermission() {
     { title: t('dataPermission.colDeptName'), dataIndex: 'targetName', key: 'targetName', width: 180 },
     { title: t('organization.colParentDept'), dataIndex: 'parentName', key: 'parentName', width: 150, render: (v: string) => v || '-' },
     { title: t('dataPermission.colGroupName'), key: 'groupName', width: 200, render: renderGroupSummary },
+    { title: t('dataPermission.storeLabel'), key: 'stores', width: 220, render: renderStoreSummary },
     { title: t('dataPermission.colUserCount'), dataIndex: 'userCount', key: 'userCount', width: 110, render: (v: number) => t('dataPermission.personCount', { count: v }) },
     { title: t('dataPermission.colUpdatedBy'), dataIndex: 'latestUpdatedBy', key: 'latestUpdatedBy', width: 120, render: (v: string) => v || '-' },
     {
@@ -453,6 +597,7 @@ export default function DataPermission() {
         okText={t('common.save')}
         cancelText={t('common.cancel')}
         confirmLoading={submitting}
+        okButtonProps={{ disabled: loadingStores }}
         width={680}
         destroyOnClose
       >
@@ -513,6 +658,31 @@ export default function DataPermission() {
             }
           />
         </div>
+        {/* 授权门店 — 多选，选项只来自已选集团 */}
+        <div className="data-auth-field">
+          <span className="data-auth-label">{t('dataPermission.storeLabel')}</span>
+          <Select
+            mode="multiple"
+            className="data-auth-group-select"
+            placeholder={groupCodes.length
+              ? t('dataPermission.storePlaceholder')
+              : t('dataPermission.pickGroupFirst')}
+            disabled={groupCodes.length === 0}
+            loading={loadingStores}
+            showSearch
+            optionFilterProp="label"
+            value={storeCodes}
+            onChange={(codes) => setStoreCodes(codes)}
+            options={storeOptionGroups.map(group => ({
+              label: group.groupName,
+              options: group.stores.map(store => ({ value: store.storeCode, label: store.storeName })),
+            }))}
+            maxTagCount="responsive"
+          />
+        </div>
+        <div className="data-auth-tip">
+          {t('dataPermission.storeScopeTip', { count: storeCodes.length })}
+        </div>
         <div className="data-auth-tip">
           {editingTargetId != null
             ? t('dataPermission.editGroupTip', { count: groupCodes.length })
@@ -540,6 +710,19 @@ export default function DataPermission() {
                   {g.groupName || g.groupCode}
                 </Tag>
               ))}
+            </div>
+            <div className="data-auth-field" style={{ marginTop: 16 }}>
+              <span className="data-auth-label">{t('dataPermission.storeLabel')}</span>
+              <Tag color="blue">{t('dataPermission.storeCountLabel', { count: detailGroup.storeCount })}</Tag>
+            </div>
+            <div className="data-auth-group-list">
+              {detailGroup.stores.length
+                ? detailGroup.stores.map(s => (
+                  <Tag key={s.id} color="geekblue" className="data-auth-group-tag">
+                    {s.storeName || s.storeCode}
+                  </Tag>
+                ))
+                : <span style={{ color: 'var(--text-4)' }}>{t('dataPermission.storeAllInGroups')}</span>}
             </div>
             <div className="data-auth-field" style={{ marginTop: 16 }}>
               <span className="data-auth-label">{t('dataPermission.colUpdatedBy')}</span>

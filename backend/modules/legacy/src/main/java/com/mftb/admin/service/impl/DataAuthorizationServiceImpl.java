@@ -3,13 +3,17 @@ package com.mftb.admin.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.dto.BatchDataAuthorizationRequest;
+import com.mftb.admin.dto.BatchDataAuthorizationStoreRequest;
 import com.mftb.admin.dto.DataAuthorizationRequest;
+import com.mftb.admin.dto.DataAuthorizationStoreVO;
 import com.mftb.admin.dto.DataAuthorizationVO;
 import com.mftb.admin.entity.BizMerchantGroup;
 import com.mftb.admin.entity.SysDataAuthorization;
+import com.mftb.admin.entity.SysDataAuthorizationStore;
 import com.mftb.admin.entity.SysRole;
 import com.mftb.admin.mapper.BizMerchantGroupMapper;
 import com.mftb.admin.mapper.SysDataAuthorizationMapper;
+import com.mftb.admin.mapper.SysDataAuthorizationStoreMapper;
 import com.mftb.admin.mapper.SysRoleMapper;
 import com.mftb.admin.service.DataAuthorizationService;
 import com.mftb.admin.service.DataScopeService;
@@ -24,8 +28,10 @@ import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -37,6 +43,7 @@ import java.util.stream.Collectors;
 public class DataAuthorizationServiceImpl implements DataAuthorizationService {
 
     private final SysDataAuthorizationMapper dataAuthMapper;
+    private final SysDataAuthorizationStoreMapper storeAuthMapper;
     private final BizMerchantGroupMapper merchantGroupMapper;
     private final SysRoleMapper roleMapper;
     private final DepartmentService departmentService;
@@ -127,6 +134,8 @@ public class DataAuthorizationServiceImpl implements DataAuthorizationService {
         }
         entity.setUpdatedBy(operatorResolver.currentOperatorName());
         dataAuthMapper.updateById(entity);
+        // 集团被改写后，旧集团下的门店行会变成「不属于任何已授权集团」的孤儿，必须清掉
+        pruneOrphanStores(entity.getTargetType(), entity.getTargetId());
         dataScopeService.evictAll();
         log.info("更新数据授权#{}: {}#{} → {}", id, request.getTargetType(), request.getTargetId(), request.getGroupCode());
         return enrichSingle(entity);
@@ -139,6 +148,7 @@ public class DataAuthorizationServiceImpl implements DataAuthorizationService {
             throw new BusinessException("數據授權記錄不存在");
         }
         dataAuthMapper.deleteById(id);
+        pruneOrphanStores(entity.getTargetType(), entity.getTargetId());
         dataScopeService.evictAll();
         log.info("删除数据授权#{}: {}#{} → {}", id, entity.getTargetType(), entity.getTargetId(), entity.getGroupCode());
     }
@@ -189,9 +199,272 @@ public class DataAuthorizationServiceImpl implements DataAuthorizationService {
         if (ids == null || ids.isEmpty()) {
             return;
         }
+        List<SysDataAuthorization> targets = dataAuthMapper.selectBatchIds(ids);
         int deleted = dataAuthMapper.deleteBatchIds(ids);
+        // 集团授权撤销后必须级联清理门店行：门店行非空时只认门店，残留行等于绕过集团撤销继续生效
+        Set<TargetKey> keys = new LinkedHashSet<>();
+        for (SysDataAuthorization entity : targets) {
+            keys.add(new TargetKey(entity.getTargetType(), entity.getTargetId()));
+        }
+        for (TargetKey key : keys) {
+            pruneOrphanStores(key.type(), key.id());
+        }
         dataScopeService.evictAll();
         log.info("批量删除数据授权: {} 条, ids={}", deleted, ids);
+    }
+
+    /* ==================== 门店粒度 ==================== */
+
+    @Override
+    public List<DataAuthorizationStoreVO> listStores(String targetType, Long targetId) {
+        LambdaQueryWrapper<SysDataAuthorizationStore> wrapper = new LambdaQueryWrapper<>();
+        if (StringUtils.hasText(targetType)) {
+            wrapper.eq(SysDataAuthorizationStore::getTargetType, targetType);
+        }
+        if (targetId != null) {
+            wrapper.eq(SysDataAuthorizationStore::getTargetId, targetId);
+        }
+        wrapper.orderByDesc(SysDataAuthorizationStore::getUpdatedAt);
+        List<SysDataAuthorizationStore> records = storeAuthMapper.selectList(wrapper);
+        if (records.isEmpty()) {
+            return List.of();
+        }
+        Map<String, StoreMeta> storeMetaMap = loadStoreMeta(
+                records.stream().map(SysDataAuthorizationStore::getStoreCode).distinct().toList());
+        Map<Long, String> roleNameMap = loadTargetNames("role",
+                records.stream().filter(r -> "role".equals(r.getTargetType()))
+                        .map(SysDataAuthorizationStore::getTargetId).distinct().toList());
+        Map<Long, String> deptNameMap = loadTargetNames("department",
+                records.stream().filter(r -> "department".equals(r.getTargetType()))
+                        .map(SysDataAuthorizationStore::getTargetId).distinct().toList());
+
+        return records.stream().map(entity -> {
+            DataAuthorizationStoreVO vo = DataAuthorizationStoreVO.from(entity);
+            StoreMeta meta = storeMetaMap.get(entity.getStoreCode());
+            if (meta != null) {
+                vo.setStoreName(meta.storeName());
+                vo.setGroupCode(meta.groupCode());
+                vo.setGroupName(meta.groupName());
+            }
+            if ("role".equals(entity.getTargetType())) {
+                vo.setTargetName(roleNameMap.getOrDefault(entity.getTargetId(), "角色#" + entity.getTargetId()));
+            } else if ("department".equals(entity.getTargetType())) {
+                vo.setTargetName(deptNameMap.getOrDefault(entity.getTargetId(), "部门#" + entity.getTargetId()));
+            }
+            return vo;
+        }).toList();
+    }
+
+    @Override
+    public List<DataAuthorizationStoreVO> batchCreateStores(BatchDataAuthorizationStoreRequest request) {
+        String targetType = request.getTargetType();
+        Long targetId = request.getTargetId();
+        Set<String> authorizedGroups = loadAuthorizedGroupCodes(targetType, targetId);
+        if (authorizedGroups.isEmpty()) {
+            throw new BusinessException(422, "請先為該授權對象配置商家集團，再授權門店");
+        }
+        List<String> storeCodes = request.getStoreCodes().stream()
+                .filter(StringUtils::hasText).map(String::trim).distinct().toList();
+        Map<String, StoreMeta> storeMetaMap = loadStoreMeta(storeCodes);
+        String operator = operatorResolver.currentOperatorName();
+        int status = request.getStatus() != null ? request.getStatus() : 1;
+
+        List<DataAuthorizationStoreVO> created = new ArrayList<>();
+        for (String storeCode : storeCodes) {
+            StoreMeta meta = storeMetaMap.get(storeCode);
+            if (meta == null) {
+                throw new BusinessException(422, "門店不存在或已刪除：" + storeCode);
+            }
+            if (meta.groupCode() == null || !authorizedGroups.contains(meta.groupCode())) {
+                throw new BusinessException(422, "門店「" + storeCode + "」不屬於該授權對象已授權的集團");
+            }
+            SysDataAuthorizationStore existing = findStoreByUniqueKey(targetType, targetId, storeCode);
+            if (existing != null) {
+                if (existing.getDeleted() != null && existing.getDeleted() == 1) {
+                    restoreStoreRecord(existing, status, operator);
+                    created.add(enrichStoreSingle(existing, meta));
+                } else {
+                    log.debug("批量创建门店授权跳过已存在: {}#{} → {}", targetType, targetId, storeCode);
+                }
+                continue;
+            }
+            SysDataAuthorizationStore entity = new SysDataAuthorizationStore();
+            entity.setTargetType(targetType);
+            entity.setTargetId(targetId);
+            entity.setStoreCode(storeCode);
+            entity.setStatus(status);
+            entity.setCreatedBy(operator);
+            entity.setUpdatedBy(operator);
+            storeAuthMapper.insert(entity);
+            created.add(enrichStoreSingle(entity, meta));
+        }
+
+        if (!created.isEmpty()) {
+            dataScopeService.evictAll();
+            log.info("批量新增门店授权: {}#{} → {} 条", targetType, targetId, created.size());
+        }
+        return created;
+    }
+
+    @Override
+    public void batchDeleteStores(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return;
+        }
+        int deleted = storeAuthMapper.deleteBatchIds(ids);
+        dataScopeService.evictAll();
+        log.info("批量删除门店授权: {} 条, ids={}", deleted, ids);
+    }
+
+    @Override
+    public List<Map<String, Object>> storeOptions(List<String> groupCodes) {
+        if (groupCodes == null || groupCodes.isEmpty()) {
+            return List.of();
+        }
+        List<String> codes = groupCodes.stream().filter(StringUtils::hasText).map(String::trim).distinct().toList();
+        if (codes.isEmpty()) {
+            return List.of();
+        }
+        String marks = codes.stream().map(code -> "?").collect(Collectors.joining(","));
+        List<Map<String, Object>> result = new ArrayList<>();
+        jdbcTemplate.query(
+                "SELECT s.store_code, s.store_name, g.group_code, g.group_name FROM biz_store s "
+                        + "JOIN biz_merchant_group g ON g.id = s.group_id AND g.deleted = 0 "
+                        + "WHERE s.deleted = 0 AND g.group_code IN (" + marks + ") ORDER BY g.group_code, s.id",
+                rs -> {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("storeCode", rs.getString("store_code"));
+                    map.put("storeName", rs.getString("store_name"));
+                    map.put("groupCode", rs.getString("group_code"));
+                    map.put("groupName", rs.getString("group_name"));
+                    result.add(map);
+                },
+                codes.toArray());
+        return result;
+    }
+
+    /**
+     * 集团授权撤销/改写后，清理该对象下已不属于任何授权集团的门店行。
+     * <p>不做这一步，残留门店行会按「门店非空 → 只认门店」继续生效，等于绕过集团撤销。
+     */
+    private void pruneOrphanStores(String targetType, Long targetId) {
+        List<SysDataAuthorizationStore> stores = storeAuthMapper.selectList(
+                new LambdaQueryWrapper<SysDataAuthorizationStore>()
+                        .eq(SysDataAuthorizationStore::getTargetType, targetType)
+                        .eq(SysDataAuthorizationStore::getTargetId, targetId));
+        if (stores.isEmpty()) {
+            return;
+        }
+        Set<String> groups = loadAuthorizedGroupCodes(targetType, targetId);
+        Map<String, StoreMeta> metaMap = loadStoreMeta(
+                stores.stream().map(SysDataAuthorizationStore::getStoreCode).distinct().toList());
+        List<Long> orphanIds = stores.stream()
+                .filter(store -> {
+                    StoreMeta meta = metaMap.get(store.getStoreCode());
+                    return meta == null || meta.groupCode() == null || !groups.contains(meta.groupCode());
+                })
+                .map(SysDataAuthorizationStore::getId)
+                .toList();
+        if (!orphanIds.isEmpty()) {
+            storeAuthMapper.deleteBatchIds(orphanIds);
+            log.info("集团授权变更后级联清理门店授权 {} 条: {}#{}", orphanIds.size(), targetType, targetId);
+        }
+    }
+
+    /** 该授权对象当前启用中的集团编码集合 */
+    private Set<String> loadAuthorizedGroupCodes(String targetType, Long targetId) {
+        List<String> codes = jdbcTemplate.queryForList(
+                "SELECT group_code FROM sys_data_authorization "
+                        + "WHERE target_type = ? AND target_id = ? AND status = 1 AND deleted = 0",
+                String.class, targetType, targetId);
+        return new LinkedHashSet<>(codes);
+    }
+
+    /** 门店编码 → 名称与所属集团（含逻辑删除过滤） */
+    private Map<String, StoreMeta> loadStoreMeta(List<String> storeCodes) {
+        if (storeCodes == null || storeCodes.isEmpty()) {
+            return Map.of();
+        }
+        String marks = storeCodes.stream().map(code -> "?").collect(Collectors.joining(","));
+        Map<String, StoreMeta> result = new HashMap<>();
+        jdbcTemplate.query(
+                "SELECT s.store_code, s.store_name, g.group_code, g.group_name FROM biz_store s "
+                        + "LEFT JOIN biz_merchant_group g ON g.id = s.group_id AND g.deleted = 0 "
+                        + "WHERE s.deleted = 0 AND s.store_code IN (" + marks + ")",
+                rs -> {
+                    result.put(rs.getString("store_code"), new StoreMeta(
+                            rs.getString("store_name"), rs.getString("group_code"), rs.getString("group_name")));
+                },
+                storeCodes.toArray());
+        return result;
+    }
+
+    /** 查找唯一键匹配的门店授权记录（包含逻辑删除记录，绕过 @TableLogic 过滤） */
+    private SysDataAuthorizationStore findStoreByUniqueKey(String targetType, Long targetId, String storeCode) {
+        List<SysDataAuthorizationStore> records = jdbcTemplate.query(
+                "SELECT id, target_type, target_id, store_code, status, created_by, updated_by, deleted, created_at, updated_at "
+                        + "FROM sys_data_authorization_store "
+                        + "WHERE target_type = ? AND target_id = ? AND store_code = ? LIMIT 1",
+                (rs, rowNum) -> {
+                    SysDataAuthorizationStore e = new SysDataAuthorizationStore();
+                    e.setId(rs.getLong("id"));
+                    e.setTargetType(rs.getString("target_type"));
+                    e.setTargetId(rs.getLong("target_id"));
+                    e.setStoreCode(rs.getString("store_code"));
+                    e.setStatus(rs.getInt("status"));
+                    e.setCreatedBy(rs.getString("created_by"));
+                    e.setUpdatedBy(rs.getString("updated_by"));
+                    e.setDeleted(rs.getInt("deleted"));
+                    return e;
+                },
+                targetType, targetId, storeCode);
+        return records.isEmpty() ? null : records.get(0);
+    }
+
+    /** 恢复逻辑删除的门店授权记录 */
+    private void restoreStoreRecord(SysDataAuthorizationStore entity, Integer status, String operator) {
+        jdbcTemplate.update(
+                "UPDATE sys_data_authorization_store SET deleted = 0, status = ?, updated_by = ?, updated_at = NOW() WHERE id = ?",
+                status != null ? status : 1, operator, entity.getId());
+        entity.setDeleted(0);
+        entity.setStatus(status != null ? status : 1);
+        entity.setUpdatedBy(operator);
+    }
+
+    private DataAuthorizationStoreVO enrichStoreSingle(SysDataAuthorizationStore entity, StoreMeta meta) {
+        DataAuthorizationStoreVO vo = DataAuthorizationStoreVO.from(entity);
+        if (meta != null) {
+            vo.setStoreName(meta.storeName());
+            vo.setGroupCode(meta.groupCode());
+            vo.setGroupName(meta.groupName());
+        }
+        Map<Long, String> names = loadTargetNames(entity.getTargetType(), List.of(entity.getTargetId()));
+        vo.setTargetName(names.get(entity.getTargetId()));
+        return vo;
+    }
+
+    /** 授权对象名称（角色走 sys_role，部门走部门服务） */
+    private Map<Long, String> loadTargetNames(String targetType, List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        if ("role".equals(targetType)) {
+            return roleMapper.selectBatchIds(ids).stream()
+                    .collect(Collectors.toMap(SysRole::getId, SysRole::getName, (a, b) -> a));
+        }
+        if ("department".equals(targetType)) {
+            return departmentService.list().stream().filter(d -> ids.contains(d.getId()))
+                    .collect(Collectors.toMap(DepartmentVO::getId, DepartmentVO::getName, (a, b) -> a));
+        }
+        return Map.of();
+    }
+
+    /** 门店展示元信息 */
+    private record StoreMeta(String storeName, String groupCode, String groupName) {
+    }
+
+    /** 授权对象复合键（级联清理用） */
+    private record TargetKey(String type, Long id) {
     }
 
     /* ==================== 内部方法 ==================== */

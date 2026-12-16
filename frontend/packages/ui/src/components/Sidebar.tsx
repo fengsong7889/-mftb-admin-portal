@@ -450,6 +450,7 @@ const keyToIcon: Record<string, ReactNode> = {
   'merchant-role-list': <TeamOutlined />,
   'merchant-role-manage': <IdcardOutlined />,
   'merchant-auth-center': <UserSwitchOutlined />,
+  'merchant-data-auth': <DeploymentUnitOutlined />,
   'store-info-list': <DatabaseOutlined />,
   'contract-list': <FileTextOutlined />,
   'brand-list': <TrademarkOutlined />,
