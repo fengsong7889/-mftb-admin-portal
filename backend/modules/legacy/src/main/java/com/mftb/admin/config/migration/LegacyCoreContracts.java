@@ -53,6 +53,11 @@ public class LegacyCoreContracts implements SchemaContractProvider {
         // 订单成交定价快照：退款/取消/金额重算的唯一依据，缺列会把下单写入与退款裁决打成 Unknown column，
         // 更会让“读快照”退化成读不到列报错，因此列为关键写入路径、必须启动自愈
         combined.addAll(orderPricingSnapshotContracts());
+        // 商家权限配置与门店级数据授权（iam）：实体已带 active_app_token 字段，MyBatis-Plus 的显式列清单
+        // 会 SELECT 它，缺列会把包括登录在内的全部用户查询打成 Unknown column；门店授权表缺失则会把
+        // 数据授权读写打成 500。两者原本只走 applyOnce，一旦版本记账与 DDL 落地脱节就没人兜底，
+        // 必须进契约层（每次启动自愈，不受 applyOnce 门控）。2026-12-16 生产已实错。
+        combined.addAll(merchantPermDataAuthContracts());
         combined.addAll(com.mftb.admin.config.DocNativeSchema.contracts());
         // 文檔中心 P0 知識庫地基：分類/標籤/資產/主體 ACL/密級/統一檢索
         combined.addAll(com.mftb.admin.config.DocKnowledgeSchema.contracts());
@@ -952,9 +957,33 @@ public class LegacyCoreContracts implements SchemaContractProvider {
     }
 
     /**
+     * 商家权限配置与门店级数据授权的两处关键结构。
+     * <p>DDL 与 DataInitializer 的 core:app-token-v1 / iam:data-auth-store-v1 迁移逐字一致
+     * （由脚本从迁移源码抽取生成，避免两侧手写漂移），谁先执行都不会同列两形、同表两形。
+     */
+    public static List<ContractSpec> merchantPermDataAuthContracts() {
+        return List.of(
+                new ContractSpec("sys-user-active-app-token", "sys_user", null,
+                        List.of(new ContractSpec.ColumnSpec("active_app_token",
+                                "ALTER TABLE sys_user ADD COLUMN active_app_token VARCHAR(512) NULL COMMENT "
+                                + "'当前活跃的商家端APP令牌（平台员工登录商家端APP用，与active_token分列）' AFTER active_token"))),
+                new ContractSpec("sys-data-authorization-store", "sys_data_authorization_store",
+                        "CREATE TABLE IF NOT EXISTS sys_data_authorization_store (id BIGINT AUTO_INCREMENT PRIMARY KEY, "
+                                + "target_type VARCHAR(20) NOT NULL COMMENT '授权对象类型: role / department', target_id BIGINT NOT NULL "
+                                + "COMMENT '角色ID 或 部门ID', store_code VARCHAR(32) NOT NULL COMMENT '授权门店编码 (biz_store.store_code)', "
+                                + "status TINYINT DEFAULT 1 COMMENT '1=启用 0=停用', created_by VARCHAR(64) NULL COMMENT '创建人', "
+                                + "updated_by VARCHAR(64) NULL COMMENT '最后更新人', deleted TINYINT DEFAULT 0 COMMENT '逻辑删除', "
+                                + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON "
+                                + "UPDATE CURRENT_TIMESTAMP, UNIQUE KEY uk_target_store (target_type, target_id, store_code)) "
+                                + "COMMENT='数据授权表：角色/部门 → 可见门店范围'",
+                        List.of()));
+    }
+
+    /**
      * 星星定价推广对象快照列契约（DDL 与 sql/342_star_product_pricing.sql 逐字一致）：
      * 表自早期脚本全环境存在，只声明补列自愈；存量记录默认 1=门店与历史语义一致。
      */
+
     public static List<ContractSpec> starPricingTargetContracts() {
         return List.of(new ContractSpec(
                 "star-pricing-target-type",
