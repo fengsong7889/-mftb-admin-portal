@@ -38,13 +38,14 @@ public class AdPricingHotController {
             @RequestParam(required = false) Long algoId,
             @RequestParam(required = false) String brand,
             @RequestParam(required = false) Integer status,
+            @RequestParam(required = false) Integer channel,
             @RequestParam(defaultValue = "false") boolean forSale,
             @RequestParam(required = false) Integer salesChannel) {
         // 广告销售侧取价：卡片级销售总开关停售时该广告整体不可选（销售定价侧不传 forSale，仍看全量）
         if (forSale && !com.mftb.admin.service.impl.AdDisplayConfigHolder.isSalesEnabled(5, salesChannel)) {
             return Result.success(new PageResult<>(java.util.List.of(), 0L));
         }
-        return Result.success(pricingService.page(page, size, algoId, brand, status));
+        return Result.success(pricingService.page(page, size, algoId, brand, status, channel));
     }
 
     /** 计价配置详情 */

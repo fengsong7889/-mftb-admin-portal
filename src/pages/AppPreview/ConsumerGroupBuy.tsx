@@ -184,7 +184,7 @@ export default function ConsumerGroupBuy({
       {/* 橙色头部：可折叠吸顶（滚动后仅保留 搜索行+訂單，图4） */}
       <div className={`apg-header${scrolled ? ' is-scrolled' : ''}`}>
         <div className="apg-header-top">
-          <button type="button" className="apg-back" onClick={onBack} aria-label={t('appConsumer.common.back', { defaultValue: '返回' })}>←</button>
+          <button type="button" className="apg-back" onClick={onBack} aria-label={t('appConsumer.common.back', { defaultValue: '返回' })}><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg></button>
           <span className="apg-title">{t('appConsumer.groupBuy.title', { defaultValue: '特惠團購' })}</span>
           <span className="apg-loc">
             <span aria-hidden="true">📍</span>{LOCATION} <i aria-hidden="true">›</i>
@@ -192,7 +192,7 @@ export default function ConsumerGroupBuy({
         </div>
         <div className="apg-header-search">
           {scrolled && (
-            <button type="button" className="apg-back apg-back-inline" onClick={onBack} aria-label={t('appConsumer.common.back', { defaultValue: '返回' })}>←</button>
+            <button type="button" className="apg-back apg-back-inline" onClick={onBack} aria-label={t('appConsumer.common.back', { defaultValue: '返回' })}><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg></button>
           )}
           <button type="button" className="apg-searchrow" onClick={onSearch}>
             <span className="apc-search-ico" aria-hidden="true">🔍</span>

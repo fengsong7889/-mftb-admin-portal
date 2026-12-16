@@ -43,14 +43,12 @@ import { BRAND_OPTIONS } from './constants'
 import { useMerchant } from './merchantContext'
 import { type MerchantScreen, type MobileNavApi } from './nav'
 import {
-  CHANNEL_OPTIONS,
   TARGET_OPTIONS,
   adTypeName,
   adTypeOrder,
   isPendingBackend,
   isTypeInChannel,
   type GroupBuyTarget,
-  type MerchantChannel,
 } from './adCatalog'
 import { getAdDisplay } from './adDisplay'
 
@@ -60,11 +58,10 @@ function formatMop(value: number): string {
 }
 
 export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen> }) {
-  const { brand, setBrand, store } = useMerchant()
+  const { brand, setBrand, store, channel } = useMerchant()
   const activeBrand = brand ?? 'mfood'
   const backendBrand = UI_TO_BACKEND_BRAND[activeBrand]
 
-  const [channel, setChannel] = useState<MerchantChannel>(1)
   /** 团购频道的推广对象：门店推广 / 商品推广（对应后台 groupBuyStarTarget） */
   const [target, setTarget] = useState<GroupBuyTarget>('store')
   const [algos, setAlgos] = useState<AdAlgorithm[]>([])
@@ -164,22 +161,7 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
         ))}
       </div>
 
-      {/* 业务频道：图标 chip 组（次级） */}
-      <div className="ap-chanbar" role="tablist" aria-label="業務頻道">
-        {CHANNEL_OPTIONS.map((c) => (
-          <button
-            key={c.value}
-            type="button"
-            role="tab"
-            aria-selected={channel === c.value}
-            className={`ap-chanbar-item${channel === c.value ? ' is-active' : ''}`}
-            onClick={() => setChannel(c.value)}
-          >
-            <span className="ap-chanbar-icon" aria-hidden="true">{c.icon}</span>
-            {c.label}
-          </button>
-        ))}
-      </div>
+      {/* 业务频道不在本页切换：由「外賣管理 · 到家商戶通」与「團購核銷 · 團購推廣(商戶通)」两个入口决定 */}
 
       {/* 推广金余额：单行、弱化（不是本页重点），金额只来自真实接口 */}
       <div className="ap-balance">
@@ -258,7 +240,7 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
         <div className="ap-empty">
           <div className="ap-empty-icon" aria-hidden="true">📢</div>
           <div className="ap-empty-title">該品牌當前頻道暫無可購買廣告</div>
-          <div className="ap-empty-sub">可切換品牌或業務頻道後再查看</div>
+          <div className="ap-empty-sub">可切換品牌後再查看</div>
           <button type="button" className="ap-retry" onClick={loadAlgos}>重新載入</button>
         </div>
       ) : (
@@ -310,7 +292,7 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
                 <button
                   type="button"
                   className="ap-adcard-btn"
-                  onClick={() => nav.reset({ key: 'orders', algoType: g.type })}
+                  onClick={() => nav.push({ key: 'orders', algoType: g.type })}
                 >
                   查看訂單
                 </button>

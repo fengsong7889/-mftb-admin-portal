@@ -7,8 +7,8 @@
  */
 /**
  * 商家入駐（商家中台系统 · 商戶集團管理）
- * 筛选项与列照搬源系统「商家入駐」：店鋪名稱/聯繫人筛选，12 列 + 複製/跟進行操作。
- * 数据由门店派生（settle_status=1），接口 /api/merchant-settlements。
+ * 筛选项与列照搬源系统「商家入駐」：店鋪名稱/聯繫人筛选，12 列 + 複製/跟进行操作。
+ * 数据由门店派生（settle_status=1 已入駐 + 3 申請中），接口 /api/merchant-settlements。
  */
 import { useState, useCallback, useEffect } from 'react'
 import { Button, Space, Form, Input, Table, message, Tag } from 'antd'
@@ -147,7 +147,9 @@ export default function MerchantSettleList() {
       key: 'settleStatus',
       width: 100,
       render: (val: number) => (
-        <Tag color={val === SETTLE_STATUS.SETTLED ? 'green' : 'orange'}>{SETTLE_STATUS_TEXT[val] ?? '-'}</Tag>
+        <Tag color={val === SETTLE_STATUS.SETTLED ? 'green' : val === SETTLE_STATUS.APPLYING ? 'blue' : 'orange'}>
+          {SETTLE_STATUS_TEXT[val] ?? '-'}
+        </Tag>
       ),
     },
     { title: t('colRemark'), dataIndex: 'remark', key: 'remark', width: 200, ellipsis: true, render: (v: string) => v || '-' },

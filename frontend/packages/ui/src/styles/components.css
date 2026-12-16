@@ -907,6 +907,10 @@
 .search-actions {
   display: flex;
   gap: 8px;
+  /* 搜索区是 grid 且 align-items: start，按钮行若不处理会顶在行首、与条件标题齐平，
+     而不是与下方输入框对齐。贴底即与输入框底边齐平（与 .ant-form-item:last-child 的
+     padding-top: 26px 是同一目的的两种写法）。 */
+  align-self: end;
 }
 .action-section {
   margin-bottom: 16px;

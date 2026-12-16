@@ -15,6 +15,8 @@ import {
   ScoreMode,
   type CouponScoreConfig,
   type OrganicScoreRule,
+  type PopularSkinScoreConfig,
+  type TrafficBalanceConfig,
 } from '../organicTrafficConfig'
 
 /**
@@ -29,7 +31,7 @@ import {
  * 展開區使用的編輯器：與外賣同名計分項一一對應。
  * 距離衰減在團購到店不分時段（外賣為五餐段滿分），因此獨立用「單一滿分 + 單一衰減係數」面板。
  */
-export type GroupBuyScorePanel = 'coupon' | 'distance' | 'priceLevel' | 'businessState' | 'starTier' | 'activity'
+export type GroupBuyScorePanel = 'coupon' | 'distance' | 'priceLevel' | 'businessState' | 'starTier' | 'activity' | 'popularSkin' | 'newStore' | 'trafficBalance'
 
 export interface GroupBuyOrganicRule extends OrganicScoreRule {
   /** 外賣到家同口徑計分項編碼；複製項才有值，新增項為空 */
@@ -40,6 +42,10 @@ export interface GroupBuyOrganicRule extends OrganicScoreRule {
   panel?: GroupBuyScorePanel
   /** 券類計分 v1 配置（僅平台官方神券；未保存時由面板回落到外賣默認檔位） */
   couponConfig?: CouponScoreConfig
+  /** 人氣商家皮膚計分配置（僅 GB_COM_01；未保存時由面板回落到空清單，未配置的格子不計分） */
+  popularSkinConfig?: PopularSkinScoreConfig
+  /** 流量均衡配置（僅 GB_PLT_03；未保存時由面板回落到外賣默認口徑，與外賣同構） */
+  trafficBalanceConfig?: TrafficBalanceConfig
 }
 
 interface Seed {
@@ -56,19 +62,17 @@ interface Seed {
  *
  * 編碼規範沿用外賣的「維度前綴 + 兩位數序號」，但團購到店是獨立計分體系：各維度從 01 起連續編號，
  * 不接續外賣號位；GB_ 前綴區分頻道，避免與外賣全局計分項編碼重複（sourceRuleId 仍記錄外賣同項編碼供對照）。
+ * 已下線項讓出的號位不重排：重排會讓存量草稿因編碼對不上而被整條丟棄，配置隨之消失。
  */
 const SEEDS: Seed[] = [
   // ===== 商業維度 =====
-  { id: 'GB_COM_01', dimension: ScoreDimension.COMMERCIAL, name: '人氣商家', description: '人氣商家計分口徑待確認後接入' },
-  { id: 'GB_COM_02', dimension: ScoreDimension.COMMERCIAL, name: '連鎖商家', description: '連鎖商家計分口徑待確認後接入' },
-  { id: 'GB_COM_03', dimension: ScoreDimension.COMMERCIAL, name: '店標-新店', description: '店標-新店計分口徑待確認後接入' },
+  { id: 'GB_COM_01', sourceRuleId: 'COM_POPULAR', dimension: ScoreDimension.COMMERCIAL, name: '人氣商家', description: '', panel: 'popularSkin' },
+  // 店标-新店：團購自有可配置項，配置內容只有「新店加分」一個固定加分
+  { id: 'GB_COM_03', dimension: ScoreDimension.COMMERCIAL, name: '店标-新店', description: '門店帶新店店標時的固定加分', panel: 'newStore' },
   { id: 'GB_COM_04', sourceRuleId: 'COM_07', dimension: ScoreDimension.COMMERCIAL, name: '平台官方神券', description: '', panel: 'coupon' },
-  // 神券補貼原在店鋪維度，按需求歸入商業維度（與平台官方神券同屬神券類投入）
-  { id: 'GB_COM_05', dimension: ScoreDimension.COMMERCIAL, name: '神券補貼', description: '神券補貼計分口徑待確認後接入' },
 
   // ===== 店鋪維度 =====
-  { id: 'GB_STB_01', dimension: ScoreDimension.STORE, name: '店鋪月銷', description: '店鋪月銷計分口徑待確認後接入' },
-  { id: 'GB_STB_02', dimension: ScoreDimension.STORE, name: '店鋪年銷', description: '店鋪年銷計分口徑待確認後接入' },
+  // 店鋪月銷／年銷已取消：改為平台維度的流量均衡（GB_PLT_03），本維度不再保留該兩項
   { id: 'GB_STB_03', sourceRuleId: 'STB_03', dimension: ScoreDimension.STORE, name: '店鋪綜合分', description: '', panel: 'starTier' },
   { id: 'GB_STB_04', sourceRuleId: 'STB_02', dimension: ScoreDimension.STORE, name: '營業狀態', description: '', panel: 'businessState' },
   { id: 'GB_STB_05', sourceRuleId: 'STB_09', dimension: ScoreDimension.STORE, name: '活動加分', description: '', panel: 'activity' },
@@ -76,7 +80,9 @@ const SEEDS: Seed[] = [
   // ===== 平台維度 =====
   // 團購到店不分時段：滿分與衰減係數各只有一個，與外賣的五餐段滿分不同
   { id: 'GB_PLT_01', sourceRuleId: 'PLT_01', dimension: ScoreDimension.PLATFORM, name: '距離衰減', description: '得分 = 滿分 - 衰減係數 × 距離，距離越遠得分越低；本項不分時段，滿分與衰減係數各只有一個配置', panel: 'distance' },
-  { id: 'GB_PLT_02', sourceRuleId: 'PLT_PRICE', dimension: ScoreDimension.PLATFORM, name: '全澳格價', description: '商家團購價格與全澳同類商家比價，當前檔位命中已配置的至低／持平即得該檔加分，命中一檔即停不累加；未配置的檔位不加分', panel: 'priceLevel' },
+  { id: 'GB_PLT_02', sourceRuleId: 'PLT_02', dimension: ScoreDimension.PLATFORM, name: '全澳格價', description: '商家團購價格與全澳同類商家比價，當前檔位命中已配置的至低／持平即得該檔加分，命中一檔即停不累加；未配置的檔位不加分', panel: 'priceLevel' },
+  // 流量均衡：與外賣同構的「訂單量上限 → 固定加分」梯度（低於多少單加多少分，超過末檔不加分）
+  { id: 'GB_PLT_03', sourceRuleId: 'PLT_03', dimension: ScoreDimension.PLATFORM, name: '流量均衡', description: '', panel: 'trafficBalance' },
 ]
 
 /** 複製外賣同名計分項的配置：文案、計分方式、檔位與面板全部沿用外賣，不重新設計 */
@@ -121,9 +127,24 @@ function pendingRule(seed: Seed): GroupBuyOrganicRule {
   }
 }
 
+/** 團購自有可配置項（無外賣來源）：不帶外賣檔位，只按自身面板配置（如店标-新店的固定加分） */
+function standaloneRule(seed: Seed): GroupBuyOrganicRule {
+  return {
+    id: seed.id,
+    dimension: seed.dimension,
+    name: seed.name,
+    description: seed.description,
+    mode: ScoreMode.RULE_BONUS,
+    score: 0,
+    status: ServiceStatus.ENABLED,
+    builtin: true,
+    panel: seed.panel,
+  }
+}
+
 /** 門店計分 tab 的計分項真源（順序與需求清單一致） */
 export const GROUP_BUY_ORGANIC_RULES: GroupBuyOrganicRule[] = SEEDS.map(seed =>
-  seed.sourceRuleId ? fromDelivery(seed) : pendingRule(seed),
+  seed.sourceRuleId ? fromDelivery(seed) : seed.panel ? standaloneRule(seed) : pendingRule(seed),
 )
 
 /** 目錄自帶、運營不可改的字段：保存的草稿只能覆寫可編輯部分 */

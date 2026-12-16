@@ -7,16 +7,19 @@
  */
 import request from './request'
 
-/** 入驻状态（后端整型存储，前端常量对象） */
+/** 入驻状态（后端整型存储，前端常量对象；真源 SettleStatus.java） */
 export const SETTLE_STATUS = {
   SETTLED: 1,
   UNSETTLED: 2,
+  /** 申請中：商家端 APP 免登提交的入驻申请，等运营在本菜单跟进 */
+  APPLYING: 3,
 } as const
 
 /** 入驻状态 → 展示文案 */
 export const SETTLE_STATUS_TEXT: Record<number, string> = {
   [SETTLE_STATUS.SETTLED]: '已入駐',
   [SETTLE_STATUS.UNSETTLED]: '未入駐',
+  [SETTLE_STATUS.APPLYING]: '申請中',
 }
 
 /** 商家入驻视图条目（由门店派生） */
@@ -46,7 +49,7 @@ export interface MerchantSettlementPageResult {
   total: number
 }
 
-/** 已入驻门店查询参数（商家入駐菜单） */
+/** 已入驻门店查询参数（商家入駐菜单：收已入驻 + 申請中） */
 export interface SettledQueryParams {
   page?: number
   size?: number

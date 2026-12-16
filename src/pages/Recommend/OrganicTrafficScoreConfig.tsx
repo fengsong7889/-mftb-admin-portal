@@ -12,6 +12,7 @@ import SignboardScorePanel from './SignboardScorePanel'
 import StoreLabelScorePanel from './StoreLabelScorePanel'
 import TimePeriodScorePanel from './TimePeriodScorePanel'
 import PriceLevelScorePanel from './PriceLevelScorePanel'
+import PopularSkinScorePanel from './PopularSkinScorePanel'
 import DistanceDecayScorePanel, { DecayPeriodRowsEditor } from './DistanceDecayScorePanel'
 import TrafficBalancePanel from './TrafficBalancePanel'
 import { ServiceStatus, AppType } from '@mftb/contracts/recommendConstants'
@@ -30,6 +31,7 @@ import {
   REGION_KEYS, REGION_LABELS, REGION_COLORS,
   isCouponScoreRule,
   isSignboardScoreRule, DEFAULT_SIGNBOARD_SCORE_CONFIG,
+  isPopularScoreRule, DEFAULT_POPULAR_SKIN_SCORE_CONFIG, normalizePopularSkinScoreConfig, type PopularSkinScoreConfig,
   isStoreLabelScoreRule, normalizeStoreLabelScoreConfig, normalizeOrganicRuleId,
   isTimePeriodScoreRule, normalizeTimePeriodScoreConfig, DEFAULT_TIME_PERIOD_SCORE_CONFIG,
   isPriceLevelScoreRule, DEFAULT_PRICE_LEVEL_SCORE_CONFIG, normalizePriceLevelScoreConfig,
@@ -162,6 +164,8 @@ function voToRule(vo: OrganicRuleVO): OrganicScoreRule {
   const decayPeriodConfig = vo.decayPeriodConfig ? normalizeTimePeriodScoreConfig(vo.decayPeriodConfig) : undefined
   // 全澳格價分價格檔位配置（PLT_PRICE）：与主營時段同机制，后端只透传 JSON，读取时 normalize 过滤非法行
   const priceLevelConfig = vo.priceLevelConfig ? normalizePriceLevelScoreConfig(vo.priceLevelConfig) : undefined
+  // 人氣商家皮膚計分配置（COM_POPULAR）：后端只透传 JSON，读取时 normalize 过滤非法格子
+  const popularSkinConfig = vo.popularSkinConfig ? normalizePopularSkinScoreConfig(vo.popularSkinConfig) : undefined
   return {
     // 舊語義編碼收编到數字編碼（STB_LABEL→STB_04、STB_ACT→STB_09）：後端遷移未生效的窗口内仍能按現行口径渲染
     id: normalizeOrganicRuleId(vo.ruleCode) ?? vo.ruleCode,
@@ -196,6 +200,7 @@ function voToRule(vo: OrganicRuleVO): OrganicScoreRule {
     timePeriodConfig,
     decayPeriodConfig,
     priceLevelConfig,
+    popularSkinConfig,
     trafficBalanceConfig: vo.trafficBalanceConfig ? normalizeTrafficBalanceConfig(vo.trafficBalanceConfig) : undefined,
     status: vo.status as ServiceStatus,
     builtin: vo.builtin === 1,
@@ -261,8 +266,9 @@ const RULE_TYPE_TAG_CONFIG: Record<string, { color: string; label: string }> = {
   COM_07: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '固定加分' },
   COM_10: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '固定加分' },
   COM_SLOT: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '固定加分' },
+  COM_POPULAR: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '皮膚等級計分' },
   STB_01: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '分時段加分' },
-  PLT_PRICE: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '分檔位加分' },
+  PLT_02: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '分檔位加分' },
   STB_02: { color: 'purple', label: '四檔狀態計分' },
   STB_03: { color: 'purple', label: '分數梯度加分' },
   STB_05: { color: 'purple', label: '準時率梯度' },
@@ -401,8 +407,8 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
           // 計分項更名：後端舊名稱帶「-按金額」後綴或舊品牌名，前端保底統一為新名稱
           if (r.id === 'COM_06') r.name = '平台會員紅包'
           if (r.id === 'COM_07') r.name = '平台官方神券'
-          // 計分項更名：後端舊名稱「購買廣告-金字招牌」統一為「金字招牌(廣告)」
-          if (r.id === 'COM_10') r.name = '金字招牌(廣告)'
+          // 計分項更名：後端舊名稱（購買廣告-金字招牌 / 金字招牌(廣告)）統一為「金字招牌」
+          if (r.id === 'COM_10') r.name = '金字招牌'
           // 计分项名称保底：后端尚未种子本项时，界面口径仍以模板为准
           if (r.id === 'STB_04') {
             r.name = '門店標籤'
@@ -416,13 +422,19 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
             // 本质为「购买即给分」，后端缺 prerequisites 时补默认值，看库与界面口径一致
             if (!r.prerequisites) r.prerequisites = TIME_SLOT_AD_PREREQUISITE
           }
+          // 人氣商家：後端尚未種子本項時，界面口徑仍以模板為準
+          if (r.id === 'COM_POPULAR') {
+            r.name = '人氣商家'
+            r.dimension = ScoreDimension.COMMERCIAL
+          }
         })
         // 保底：模板已收但后端尚未种子的计分项，按锚点插入（只读展示不影响写库）
         const MISSING_RULE_FALLBACKS: Array<{ id: string; anchor?: string }> = [
           { id: 'STB_09' },
           { id: 'STB_04', anchor: 'STB_01' },
           { id: 'COM_SLOT', anchor: 'COM_10' },
-          { id: 'PLT_PRICE', anchor: 'PLT_01' },
+          { id: 'COM_POPULAR', anchor: 'COM_SLOT' },
+          { id: 'PLT_02', anchor: 'PLT_01' },
         ]
         MISSING_RULE_FALLBACKS.forEach(({ id, anchor }) => {
           if (loaded.some(r => r.id === id)) return
@@ -526,6 +538,8 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
   const [schemeDrafts, setSchemeDrafts] = useState<Record<string, CouponScoreConfig>>({})
   /** 金字招牌標籤計分（COM_10）頁面草稿 */
   const [signboardDrafts, setSignboardDrafts] = useState<Record<string, SignboardScoreConfig>>({})
+  /** 人氣商家皮膚計分（COM_POPULAR）頁面草稿：保存中與失敗回滾用，成功後以落庫結果為準 */
+  const [popularDrafts, setPopularDrafts] = useState<Record<string, { config: PopularSkinScoreConfig; description: string }>>({})
   /** 门店标签计分（STB_04）页面草稿 */
   const [storeLabelDrafts, setStoreLabelDrafts] = useState<Record<string, StoreLabelScoreConfig>>({})
   /** 主營時段分時段配置草稿（STB_01）：与門店標籤同一机制，本阶段仅页面草稿，落库随 time_period_config 列一并接 */
@@ -689,6 +703,9 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
       : undefined,
     priceLevelConfig: (values as any).priceLevelConfig
       ? JSON.stringify((values as any).priceLevelConfig as PriceLevelScoreConfig)
+      : undefined,
+    popularSkinConfig: (values as any).popularSkinConfig
+      ? JSON.stringify((values as any).popularSkinConfig as PopularSkinScoreConfig)
       : undefined,
     trafficBalanceConfig: (values as any).trafficBalanceConfig
       ? JSON.stringify((values as any).trafficBalanceConfig as TrafficBalanceConfig)
@@ -962,6 +979,31 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
     if (readOnly) return
     setSignboardDrafts(prev => ({ ...prev, [rule.id]: next }))
     await savePanelDescription(rule, description, '標籤分值')
+  }
+
+  /**
+   * 人氣商家面板保存（COM_POPULAR）：格子分值随规则落库（popularSkinConfig），评分说明同步写库；
+   * 沿用门店标签的错误回滚口径——写库失败只回滚页面草稿，避免未落库的配置被读成已保存。
+   */
+  const handleSavePopularPanel = async (rule: OrganicScoreRule, next: PopularSkinScoreConfig, description: string) => {
+    if (readOnly) return
+    setPopularDrafts(prev => ({ ...prev, [rule.id]: { config: next, description } }))
+    try {
+      const vo = await updateOrganicRule(ruleIdentifier(rule),
+        buildRulePayload({ ...rule, description, popularSkinConfig: next }))
+      setRules(prev => prev.map(r => (r.id === rule.id ? {
+        ...r,
+        description,
+        popularSkinConfig: next,
+        updatedBy: vo?.updatedBy ?? r.updatedBy,
+        updatedAt: vo?.updateTime ?? r.updatedAt,
+      } : r)))
+      setPopularDrafts(prev => { const n = { ...prev }; delete n[rule.id]; return n })
+      message.success('人氣商家皮膚計分配置已保存')
+    } catch {
+      // request 層已彈錯，這裡只回滾頁面草稿，避免未落庫的配置被讀成已保存
+      setPopularDrafts(prev => { const n = { ...prev }; delete n[rule.id]; return n })
+    }
   }
 
   /** 门店标签面板保存：四选一标签分值清单随规则落库（storeLabelConfig），评分说明同步写库 */
@@ -1644,6 +1686,24 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
                       </div>
                     )
                   }
+                  // 人氣商家（COM_POPULAR）：按當前生效訂單所持皮膚的「展示模式 × 皮膚等級」計分，命中取最高一檔不累加
+                  if (isPopularScoreRule(rule.id)) {
+                    const draft = popularDrafts[rule.id]
+                    return (
+                      <div className="algorithm-form__rule-body">
+                        <PopularSkinScorePanel
+                          ruleName={rule.name}
+                          config={draft?.config ?? (rule.popularSkinConfig ?? DEFAULT_POPULAR_SKIN_SCORE_CONFIG)}
+                          hasSavedConfig={!!rule.popularSkinConfig?.items?.length}
+                          description={draft?.description ?? rule.description}
+                          updatedBy={rule.updatedBy}
+                          updatedAt={rule.updatedAt}
+                          readOnly={readOnly}
+                          onSave={(next, desc) => { void handleSavePopularPanel(rule, next, desc) }}
+                        />
+                      </div>
+                    )
+                  }
                   // 门店标签（STB_04）：按门店当前标签（独家/品牌/连锁/金牌）命中一档即停
                   if (isStoreLabelScoreRule(rule.id)) {
                     const draft = storeLabelDrafts[rule.id]
@@ -1775,7 +1835,7 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
                     {!isEditingInline ? (
                       /* 顯示模式 */
                       <AlgorithmSection title="計分明細" icon={<SettingOutlined />} tone={tone}>
-                        {!['COM_01', 'COM_SLOT', 'STB_02', 'STB_03', 'STB_05', 'STB_06', 'STB_07', 'STB_08', 'STB_09', 'PLT_01', 'PLT_03', 'PLT_04', 'PLT_PRICE'].includes(rule.id)
+                        {!['COM_01', 'COM_SLOT', 'STB_02', 'STB_03', 'STB_05', 'STB_06', 'STB_07', 'STB_08', 'STB_09', 'PLT_01', 'PLT_03', 'PLT_04', 'PLT_02'].includes(rule.id)
                           && [ScoreMode.RULE_BONUS, ScoreMode.RULE_DEDUCTION, ScoreMode.DECAY, ScoreMode.AMOUNT_MULTIPLIER].includes(rule.mode) && (
                           <div className="organic-score-panel">
                             <ScoreRow label={rule.name} score={rule.score}
@@ -2820,7 +2880,7 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
                         {/* STB_01 已改走 TimePeriodScorePanel（分時段配分），不再需要固定加分编辑器；
                             原同位置的 STB_04「店鋪標籤-金牌」已下架，该编码现由門店標籤使用 */}
                         {/* 非 STB_02/STB_03/PLT_03/PLT_04/STB_05/STB_06/STB_07/STB_08/PLT_01/STB_01/STB_09/COM_01/PLT_PRICE 顯示標準計分方式 */}
-                        {(rule.id !== 'STB_02' && rule.id !== 'STB_03' && rule.id !== 'PLT_03' && rule.id !== 'PLT_04' && rule.id !== 'STB_05' && rule.id !== 'STB_06' && rule.id !== 'STB_07' && rule.id !== 'STB_08' && rule.id !== 'PLT_01' && rule.id !== 'STB_01' && rule.id !== 'STB_09' && rule.id !== 'COM_01' && rule.id !== 'COM_SLOT' && rule.id !== 'PLT_PRICE') && (
+                        {(rule.id !== 'STB_02' && rule.id !== 'STB_03' && rule.id !== 'PLT_03' && rule.id !== 'PLT_04' && rule.id !== 'STB_05' && rule.id !== 'STB_06' && rule.id !== 'STB_07' && rule.id !== 'STB_08' && rule.id !== 'PLT_01' && rule.id !== 'STB_01' && rule.id !== 'STB_09' && rule.id !== 'COM_01' && rule.id !== 'COM_SLOT' && rule.id !== 'PLT_02') && (
                           <div className="organic-score-fields">
                             <div>
                               <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 4 }}>計分方式</div>

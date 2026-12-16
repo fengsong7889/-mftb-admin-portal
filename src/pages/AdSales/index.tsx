@@ -8,6 +8,7 @@ import DateTimeGrid from './DateTimeGrid'
 import DayPicker from './DayPicker'
 import NewStoreDayPicker from './NewStoreDayPicker'
 import PopularSkinPicker from './PopularSkinPicker'
+import PopularSkinPickerGb from './PopularSkinPickerGb'
 import GoldenSignboardLabelPicker from './GoldenSignboardLabelPicker'
 import TrafficPackagePicker from './TrafficPackagePicker'
 import TimeSlotAdPicker from './TimeSlotAdPicker'
@@ -156,6 +157,7 @@ export default function AdSales() {
         currentStep={currentStep}
         selectedAlgorithmType={selectedAlgorithmType}
         selectedLabelKey={AD_SALES_TYPE_CONFIGS.find(c => c.type === selectedAlgorithmType)?.labelKey}
+        description={currentStep === 0 ? t('adSalesDesc') : undefined}
         onGoBack={handleGoBack}
         onViewOrders={() => {
           const typeName = RECOMMEND_TYPE_CONFIGS.find(c => c.type === selectedAlgorithmType)?.name || ''
@@ -222,7 +224,7 @@ export default function AdSales() {
       {/* Step 2: 选择皮肤套件并购买 - 人氣商家 */}
       {currentStep === 1 && selectedAlgorithmType === AlgorithmType.POPULAR_MERCHANT_KA && (
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 24px' }}>
-          <PopularSkinPicker viewOrdersUrl={viewOrdersUrl} />
+          {selectedTab === 'groupBuy' ? <PopularSkinPickerGb viewOrdersUrl={viewOrdersUrl} /> : <PopularSkinPicker viewOrdersUrl={viewOrdersUrl} />}
         </Card>
       )}
 

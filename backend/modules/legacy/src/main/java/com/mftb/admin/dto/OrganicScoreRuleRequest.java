@@ -106,6 +106,9 @@ public class OrganicScoreRuleRequest {
     /** 全澳格價分價格檔位計分配置 JSON 字符串（仅 PLT_PRICE 使用：[{levelValue, levelName, score}]） */
     private String priceLevelConfig;
 
+    /** 人氣商家皮膚計分配置 JSON 字符串（仅 COM_POPULAR 使用：[{displayMode, tier, score}]） */
+    private String popularSkinConfig;
+
     /** 服务状态: 1=启用 2=停用 */
     @NotNull(message = "狀態不能為空")
     private Integer status;

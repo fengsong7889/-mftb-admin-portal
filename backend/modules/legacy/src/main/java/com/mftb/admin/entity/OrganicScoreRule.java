@@ -126,6 +126,14 @@ public class OrganicScoreRule {
      */
     private String priceLevelConfig;
 
+    /**
+     * 人氣商家皮膚計分配置 JSON（[{displayMode, tier, score}]，僅 COM_POPULAR 使用）。
+     * 展示模式（small 小圖 / large 大圖）× 皮膚等級（classic/premium/flagship/ultimate）的二維格子分值；
+     * 商家當前生效訂單所持皮膚命中已配置格子後只取最高一檔、不累加，未配置的格子不計分。
+     * 本項得分只由本列決定，固定分 score 置 0，避免外部計分引擎重複累加。
+     */
+    private String popularSkinConfig;
+
     /** 服务状态: 1=启用 2=停用 */
     private Integer status;
 

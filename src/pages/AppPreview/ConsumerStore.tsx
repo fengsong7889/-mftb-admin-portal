@@ -47,7 +47,7 @@ export default function ConsumerStore({
     return (
       <>
         <div className="ap-navbar">
-          <button type="button" className="ap-navbar-back" onClick={onBack}>‹ {t('appConsumer.common.back', { defaultValue: '返回' })}</button>
+          <button type="button" className="ap-navbar-back ap-back-icon" aria-label={t('appConsumer.common.back', { defaultValue: '返回' })} onClick={onBack}><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg></button>
           <span className="ap-navbar-title">{t('appConsumer.store.title', { defaultValue: '店鋪' })}</span>
         </div>
         <div className="ap-body">
@@ -79,7 +79,7 @@ export default function ConsumerStore({
   return (
     <>
       <div className="apst-header">
-        <button type="button" className="apg-back" onClick={onBack} aria-label={t('appConsumer.common.back', { defaultValue: '返回' })}>‹</button>
+        <button type="button" className="apg-back" onClick={onBack} aria-label={t('appConsumer.common.back', { defaultValue: '返回' })}><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg></button>
         <span className="apst-title">{merchant.name}</span>
         <button type="button" className="apst-more" aria-label={t('appConsumer.common.more', { defaultValue: '更多' })}>⋯</button>
       </div>

@@ -1,14 +1,9 @@
 /**
  * 商家端 APP 根组件
  *
- * 承载底部 Tab（首頁 / 我的訂單）与购买闭环的屏幕栈，并在最外层套 MerchantProvider
- * 共享下单状态。各屏幕按职责拆分：
- * - 首页（推廣中心）→ MerchantHome
- * - 无敌星星购买闭环（store/algo/cells/cart/success）→ MerchantPurchase
- * - 其它类型选购 → MerchantBuy
- * - 订单列表 / 订单详情 → MerchantOrders
- * - 推广金明细 / 推广数据 → MerchantBalanceDetail / MerchantPromoData
- * 本文件只保留外壳（导航栏、屏幕分发、底部 Tab），不承载业务实现。
+ * 2026-12-16 起底部改为门店经营五 tab（外賣訂單 / 外賣管理 / 團購核銷 / 團購管理 / 我的），
+ * 门店选择确认后落在「外賣訂單」。推广业务（推廣中心首页 + 广告购买闭环 + 广告订单）
+ * 本轮先隐藏：组件与样式都保留在仓库里，等找到入口位置再接线。
  *
  * ⚠️ 例外登记（对 .qoder/rules/frontend-ui-design-spec.md §B.3「提交类必须 Modal.confirm」）：
  *   原因：antd Modal.confirm / Drawer 走 body 传送门，会盖住整个浏览器视口（2026-12-15 用户实测反馈），
@@ -18,9 +13,27 @@
  *   补偿：范围限定 .ap-dialog-mask / .ap-dialog-panel；正式立项时随设计稿统一为移动端确认组件。
  *   负责人：产品/前端（本原型发起人）。到期：随 APP 正式立项、原型下线即移除。
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { MerchantProvider } from './merchantContext'
 import MerchantLogin from './MerchantLogin'
+import MerchantStorePicker, { clearCurrentStore, readCurrentStore } from './MerchantStorePicker'
+import MerchantGroupPicker from './MerchantGroupPicker'
+import MerchantApply from './MerchantApply'
+import DeliveryOrders from './DeliveryOrders'
+import DeliveryManage from './DeliveryManage'
+import GroupbuyVerify from './GroupbuyVerify'
+import MerchantProfile from './MerchantProfile'
+import StoreBasicInfo from './StoreBasicInfo'
+import MerchantHome from './MerchantHome'
+import MerchantIntro from './MerchantIntro'
+import MerchantBuy from './MerchantBuy'
+import MerchantBalanceDetail from './MerchantBalanceDetail'
+import MerchantPromoData from './MerchantPromoData'
+import { OrdersScreen, OrderDetailScreen } from './MerchantOrders'
+import { StoreStep, AlgoStep, CellsStep, CartStep, SuccessStep } from './MerchantPurchase'
+import { useMerchant } from './merchantContext'
+import type { MerchantChannel } from './adCatalog'
+import type { MerchantGroupItem } from '@/api/merchantGroup'
 import {
   clearAppLoggedOut,
   getSessionType,
@@ -33,16 +46,26 @@ import {
 } from '@/api/merchantAuth'
 import { APP_SESSION_UNAUTHORIZED_EVENT } from '@/api/request'
 import { useMobileNav, MERCHANT_ROOT, type MerchantScreen } from './nav'
-import MerchantHome from './MerchantHome'
-import MerchantBalanceDetail from './MerchantBalanceDetail'
-import MerchantBuy from './MerchantBuy'
-import MerchantPromoData from './MerchantPromoData'
-import MerchantIntro from './MerchantIntro'
-import { OrdersScreen, OrderDetailScreen } from './MerchantOrders'
-import { StoreStep, AlgoStep, CellsStep, CartStep, SuccessStep } from './MerchantPurchase'
+import {
+  FileTextOutlined,
+  AppstoreOutlined,
+  ScanOutlined,
+  ShopOutlined,
+  UserOutlined,
+  LeftOutlined,
+} from '@ant-design/icons'
 
-/** 各屏幕的导航栏标题 */
-const NAV_TITLE: Record<MerchantScreen['key'], string> = {
+/** 底部五 tab（根屏）；图标用线条风格与参考图一致 */
+const TABS: { key: MerchantScreen['key']; label: string; icon: ReactNode }[] = [
+  { key: 'deliveryOrders', label: '外賣訂單', icon: <FileTextOutlined /> },
+  { key: 'deliveryManage', label: '外賣管理', icon: <AppstoreOutlined /> },
+  { key: 'groupbuyVerify', label: '團購核銷', icon: <ScanOutlined /> },
+  { key: 'groupbuyManage', label: '堂食取號', icon: <ShopOutlined /> },
+  { key: 'profile', label: '我的', icon: <UserOutlined /> },
+]
+
+/** 推广业务子屏的导航栏标题；五个 tab 根屏自带头部，不需要标题 */
+const NAV_TITLE: Partial<Record<MerchantScreen['key'], string>> = {
   home: '推廣中心',
   store: '選擇門店',
   algo: '選擇方案',
@@ -55,18 +78,51 @@ const NAV_TITLE: Record<MerchantScreen['key'], string> = {
   intro: '活動介紹',
   buy: '選購廣告',
   promoData: '推廣數據',
+  storeInfo: '基礎信息',
 }
 
-/* ───────────────── 根：导航栏 + 屏幕 + Tab ───────────────── */
-function MerchantShell({ onLoggedOut }: { onLoggedOut: () => void }) {
-  const nav = useMobileNav<MerchantScreen>(MERCHANT_ROOT.home)
+/** 空屏占位：本轮尚未做界面的 tab（堂食取號） */
+function Placeholder({ title }: { title: string }) {
+  return (
+    <div className="ap-placeholder">
+      <div className="ap-placeholder-title">{title}</div>
+      <div className="ap-placeholder-desc">功能建設中</div>
+    </div>
+  )
+}
+
+/* ───────────────── 根：屏幕 + 底部 Tab ───────────────── */
+function MerchantShell({ onLoggedOut, onSwitchStore }: {
+  onLoggedOut: () => void
+  onSwitchStore: () => void
+}) {
+  const nav = useMobileNav<MerchantScreen>(MERCHANT_ROOT.deliveryOrders)
   const { current, canGoBack } = nav
-  const isRoot = current.key === 'home' || current.key === 'orders'
+  const { setChannel } = useMerchant()
   const [logoutOpen, setLogoutOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+  /**
+   * 最近一次停留的 tab。推广子屏下单成功后会 reset 到栈底（栈深 1），此时没有可退的上一屏，
+   * 返回按钮改回这个 tab，否则用户会被困在推广首页里出不来。
+   */
+  const [lastTab, setLastTab] = useState<MerchantScreen['key']>('deliveryOrders')
+
+  /** 当前是否停在五个 tab 根屏上（决定是否显示导航栏与底部 tab） */
+  const isTabRoot = TABS.some(t => t.key === current.key)
 
   /** 当前会话通道：决定退出走哪条清理路径（不展示身份信息，2026-12-15 用户定版） */
   const isStaff = getSessionType() === 'merchant-staff'
+
+  /** 进入推广中心：入口已经决定了卖哪一边（外賣/團購），屏内不再提供频道切换 */
+  const openAds = (channel: MerchantChannel) => {
+    setChannel(channel)
+    nav.push({ key: 'home' })
+  }
+
+  const handleBack = () => {
+    if (canGoBack) { nav.back(); return }
+    nav.reset(MERCHANT_ROOT[lastTab as keyof typeof MERCHANT_ROOT])
+  }
 
   const confirmLogout = async () => {
     if (loggingOut) return
@@ -87,6 +143,19 @@ function MerchantShell({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   const renderScreen = () => {
     switch (current.key) {
+      case 'deliveryOrders': return <DeliveryOrders />
+      case 'deliveryManage': return <DeliveryManage onOpenAds={() => openAds(1)} />
+      case 'groupbuyVerify': return <GroupbuyVerify onOpenAds={() => openAds(2)} />
+      case 'groupbuyManage': return <Placeholder title="堂食取號" />
+      case 'profile': return (
+        <MerchantProfile
+          onSwitchStore={onSwitchStore}
+          onLogout={() => setLogoutOpen(true)}
+          onOpenStoreInfo={() => nav.push({ key: 'storeInfo' })}
+        />
+      )
+      case 'storeInfo': return <StoreBasicInfo />
+      /* ── 推广业务：由两个「商戶通」入口进入，外賣/團購由入口决定 ── */
       case 'home': return <MerchantHome nav={nav} />
       case 'store': return <StoreStep nav={nav} channel={current.channel} />
       case 'algo': return <AlgoStep nav={nav} />
@@ -94,7 +163,7 @@ function MerchantShell({ onLoggedOut }: { onLoggedOut: () => void }) {
       case 'cart': return <CartStep nav={nav} />
       case 'success': return <SuccessStep nav={nav} orderNo={current.orderNo} amount={current.amount} />
       case 'orders': return <OrdersScreen nav={nav} algoType={current.algoType} />
-      case 'orderDetail': return <OrderDetailScreen orderNo={current.orderNo} nav={nav} />
+      case 'orderDetail': return <OrderDetailScreen nav={nav} orderNo={current.orderNo} />
       case 'balanceDetail': return <MerchantBalanceDetail groupCode={current.groupCode} />
       case 'intro': return (
         <MerchantIntro
@@ -113,49 +182,44 @@ function MerchantShell({ onLoggedOut }: { onLoggedOut: () => void }) {
           channel={current.channel}
         />
       )
-      case 'promoData': return (
-        <MerchantPromoData orderNo={current.orderNo} algoType={current.algoType} />
-      )
-      default: return null
+      case 'promoData': return <MerchantPromoData orderNo={current.orderNo} algoType={current.algoType} />
+      default: return <DeliveryOrders />
     }
   }
 
   return (
     <div className="ap-screen ap-screen--dialog-host">
-      <div className="ap-navbar">
-        {canGoBack && !isRoot ? (
-          <button type="button" className="ap-navbar-back" onClick={nav.back}>‹ 返回</button>
-        ) : <span style={{ width: 8 }} />}
-        <span className="ap-navbar-title">{NAV_TITLE[current.key]}</span>
-        {isRoot && (
+      {/* 推广子屏才需要导航栏；tab 根屏各自有头部（状态区/门店卡） */}
+      {!isTabRoot && (
+        <div className="ap-navbar">
           <button
             type="button"
-            className="ap-navbar-action"
-            onClick={() => setLogoutOpen(true)}
+            className="ap-navbar-back ap-back-icon"
+            aria-label="返回"
+            onClick={handleBack}
           >
-            退出登錄
+            <LeftOutlined />
           </button>
-        )}
-      </div>
+          <span className="ap-navbar-title">{NAV_TITLE[current.key] ?? ''}</span>
+          <span style={{ width: 8 }} />
+        </div>
+      )}
+
       {renderScreen()}
-      {isRoot && (
+
+      {isTabRoot && (
         <div className="ap-tabbar">
-          <button
-            type="button"
-            className={`ap-tab${current.key === 'home' ? ' is-active' : ''}`}
-            onClick={() => nav.reset(MERCHANT_ROOT.home)}
-          >
-            <span className="ap-tab-icon">🏠</span>
-            <span>首頁</span>
-          </button>
-          <button
-            type="button"
-            className={`ap-tab${current.key === 'orders' ? ' is-active' : ''}`}
-            onClick={() => nav.reset(MERCHANT_ROOT.orders)}
-          >
-            <span className="ap-tab-icon">📋</span>
-            <span>我的訂單</span>
-          </button>
+          {TABS.map(tab => (
+            <button
+              key={tab.key}
+              type="button"
+              className={`ap-tab${current.key === tab.key ? ' is-active' : ''}`}
+              onClick={() => { setLastTab(tab.key); nav.reset(MERCHANT_ROOT[tab.key as keyof typeof MERCHANT_ROOT]) }}
+            >
+              <span className="ap-tab-icon">{tab.icon}</span>
+              <span>{tab.label}</span>
+            </button>
+          ))}
         </div>
       )}
 
@@ -203,7 +267,7 @@ export default function MerchantApp() {
 
   // 会话失效（令牌过期 / 账号被冻结）：拦截器只清 APP 自己的令牌槽并发事件，这里回登录屏
   useEffect(() => {
-    const handleUnauthorized = () => setAuthed(false)
+    const handleUnauthorized = () => { clearCurrentStore(); setAuthed(false) }
     window.addEventListener(APP_SESSION_UNAUTHORIZED_EVENT, handleUnauthorized)
     return () => window.removeEventListener(APP_SESSION_UNAUTHORIZED_EVENT, handleUnauthorized)
   }, [])
@@ -211,13 +275,66 @@ export default function MerchantApp() {
   // 离开 APP 页时清掉「已主动退出」标记：下次再进来仍按默认口径继承门户会话
   useEffect(() => () => { clearAppLoggedOut() }, [])
 
-  if (!authed) {
-    return <MerchantLogin onSuccess={() => setAuthed(true)} />
+  /**
+   * 集团员工必须先选集团（账号按「集团 + 门店」授权），商家账号本身挂在集团下、直接选门店。
+   * 判定只看会话通道，不看界面选择：继承门户会话进来的也是集团员工。
+   */
+  const isStaff = getSessionType() === 'merchant-staff'
+
+  /** 集团员工已选的集团；商家账号始终为空 */
+  const [group, setGroup] = useState<MerchantGroupItem | null>(null)
+
+  // 登录后的选择链：仅本次会话有效，每次登录成功都要重选（刷新页面保留本次已选）
+  const [stage, setStage] = useState<'login' | 'apply' | 'group' | 'store' | 'app'>(() => {
+    if (!authed) return 'login'
+    if (readCurrentStore()) return 'app'
+    return isStaff ? 'group' : 'store'
+  })
+  useEffect(() => {
+    if (!authed) { setStage('login'); return }
+    if (readCurrentStore()) { setStage('app'); return }
+    setStage(isStaff ? 'group' : 'store')
+  }, [authed, isStaff])
+
+  if (stage === 'apply') {
+    return <MerchantApply onBack={() => setStage('login')} />
+  }
+
+  if (stage === 'login') {
+    return (
+      <MerchantLogin
+        onApply={() => setStage('apply')}
+        onSuccess={() => { clearCurrentStore(); setGroup(null); setAuthed(true) }}
+      />
+    )
+  }
+
+  if (stage === 'group') {
+    return (
+      <MerchantGroupPicker
+        onBack={() => setAuthed(false)}
+        onSelect={picked => { setGroup(picked); setStage('store') }}
+      />
+    )
+  }
+
+  if (stage === 'store') {
+    return (
+      <MerchantStorePicker
+        groupId={group?.id}
+        groupName={group?.groupName}
+        onBack={() => { if (isStaff) setStage('group'); else setAuthed(false) }}
+        onConfirm={() => setStage('app')}
+      />
+    )
   }
 
   return (
     <MerchantProvider>
-      <MerchantShell onLoggedOut={() => setAuthed(false)} />
+      <MerchantShell
+        onLoggedOut={() => setAuthed(false)}
+        onSwitchStore={() => { clearCurrentStore(); setStage(isStaff ? 'group' : 'store') }}
+      />
     </MerchantProvider>
   )
 }

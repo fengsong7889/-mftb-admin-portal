@@ -32,11 +32,32 @@ export type MerchantScreen =
   | { key: 'buy'; algoType: number; algoId: number; algoName: string; channel: number }
   /** 订单推广数据（第 4 批）：真实回流链路未建，页面为结构占位 */
   | { key: 'promoData'; orderNo: string; algoType: number }
+  /* ── 2026-12-16 新增：门店经营五 tab（推广业务本轮先隐藏，类型保留）── */
+  | { key: 'deliveryOrders' }
+  | { key: 'deliveryManage' }
+  | { key: 'groupbuyVerify' }
+  | { key: 'groupbuyManage' }
+  | { key: 'profile' }
+  /** 门店基础信息（外賣門店 / 團購門店 两个页签） */
+  | { key: 'storeInfo' }
 
-/** 底部主 Tab（决定首页/订单两个根屏之间切换时把栈重置到根） */
-export const MERCHANT_ROOT: Record<'home' | 'orders', MerchantScreen> = {
+/**
+ * 底部主 Tab（切 tab 时把栈重置到对应根屏）。
+ *
+ * <p>`home` / `orders` 是推广业务的两个旧根，2026-12-16 起底部改成了门店经营五 tab，
+ * 推广业务暂时不接线（组件与类型都保留，等找到入口位置再放出来），因此这里仍保留它们。
+ */
+export const MERCHANT_ROOT: Record<
+  'home' | 'orders' | 'deliveryOrders' | 'deliveryManage' | 'groupbuyVerify' | 'groupbuyManage' | 'profile',
+  MerchantScreen
+> = {
   home: { key: 'home' },
   orders: { key: 'orders' },
+  deliveryOrders: { key: 'deliveryOrders' },
+  deliveryManage: { key: 'deliveryManage' },
+  groupbuyVerify: { key: 'groupbuyVerify' },
+  groupbuyManage: { key: 'groupbuyManage' },
+  profile: { key: 'profile' },
 }
 
 /** 单栈导航对外 API（供各屏幕组件接收 nav prop） */

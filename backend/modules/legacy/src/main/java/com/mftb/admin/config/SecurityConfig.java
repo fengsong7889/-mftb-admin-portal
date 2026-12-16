@@ -74,6 +74,9 @@ public class SecurityConfig {
             "/api/merchant-auth/login",  // 商家员工登录（登录前没有令牌；总开关 merchant.auth.enabled 默认关闭）
             "/api/auth/logout",
             "/api/auth/captcha",  // 滑块安全验证 Token 签发（登录前调用）
+            // 商家端 APP 免登入驻申请：白名单只解决「没有 JWT 也能访问」，不等于放行；
+            // 入口自带的 IP 限流 + 一次性安全验证 Token + 业务幂等才是防线（见 MerchantApplyController）
+            "/api/merchant-apply",
             "/api/auth/check",  // 前端轮询会话状态（内部自行校验 Token）
             "/api/sign-page/**",  // 钉钉签署页（内部凭 HMAC 令牌校验身份）
             // 会议免登签到页（凭 HMAC 令牌校验身份，令牌绑人且会议结束 2 小时后失效）：

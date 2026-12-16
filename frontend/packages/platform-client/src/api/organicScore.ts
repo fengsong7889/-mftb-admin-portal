@@ -46,6 +46,8 @@ export interface OrganicRuleVO {
   decayPeriodConfig?: string
   /** 全澳格價分價格檔位计分配置 JSON（[{levelValue,levelName,score}]，仅 PLT_PRICE） */
   priceLevelConfig?: string
+  /** 人氣商家皮膚計分配置 JSON（[{displayMode,tier,score}]，仅 COM_POPULAR） */
+  popularSkinConfig?: string
   status: number
   builtin: number
   sortOrder: number
@@ -95,6 +97,8 @@ export interface OrganicRulePayload {
   decayPeriodConfig?: string
   /** 全澳格價分價格檔位计分配置 JSON（[{levelValue,levelName,score}]，仅 PLT_PRICE） */
   priceLevelConfig?: string
+  /** 人氣商家皮膚計分配置 JSON（[{displayMode,tier,score}]，仅 COM_POPULAR） */
+  popularSkinConfig?: string
   status: number
 }
 

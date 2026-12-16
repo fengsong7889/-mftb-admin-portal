@@ -48,13 +48,15 @@ public class AdPricingHotServiceImpl extends
     /* ==================== 接口方法 — 签名各异不能提至基类 ==================== */
 
     @Override
-    public PageResult<AdPricingHotVO> page(long page, long size, Long algoId, String brand, Integer status) {
+    public PageResult<AdPricingHotVO> page(long page, long size, Long algoId, String brand, Integer status, Integer channel) {
         page = PageResult.normalizePage(page);
         size = PageResult.normalizeSize(size);
         LambdaQueryWrapper<AdPricingHot> wrapper = new LambdaQueryWrapper<>();
         if (algoId != null) wrapper.eq(AdPricingHot::getAlgoId, algoId);
         if (StringUtils.hasText(brand)) wrapper.eq(AdPricingHot::getBrand, brand);
         if (status != null) wrapper.eq(AdPricingHot::getStatus, status);
+        // 業務頻道隔离：團購到店（channel=4）与外賣到店同表共存，按頻道切片避免分页上限把另一侧记录挤掉
+        if (channel != null) wrapper.eq(AdPricingHot::getChannel, channel);
         wrapper.orderByDesc(AdPricingHot::getId);
 
         Page<AdPricingHot> result = pricingMapper.selectPage(new Page<>(page, size), wrapper);

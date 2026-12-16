@@ -1,0 +1,1523 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+/**
+ * 人氣商家選購界面 — 團購到店專用副本（複製而非共用，與外賣到家的 PopularSkinPicker 各自獨立維護）。
+ * 業務頻道鎖定團購到店：定價、庫存與訂單都以 channel=GROUP_BUY 與外賣到家隔離（同表按頻道隔離）。
+ */
+import { useState, useMemo, useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { ReactNode, CSSProperties } from 'react'
+import { Button, Card, DatePicker, Empty, Form, Modal, Select, Space, Tag, message, InputNumber, Radio } from 'antd'
+import {
+  SearchOutlined,
+  ReloadOutlined,
+  CheckCircleFilled,
+  SkinOutlined,
+  CalendarOutlined,
+  ShoppingCartOutlined,
+  DeleteOutlined,
+} from '@ant-design/icons'
+import { useNavigate } from 'react-router-dom'
+import GradientDiscountBanner from './GradientDiscountBanner'
+import NoRefundBadge from './NoRefundBadge'
+import SkinTemplatePreview from '../Recommend/WaterfallAdd/SkinTemplatePreview'
+import {
+  SMALL_SKIN_TEMPLATES, LARGE_SKIN_TEMPLATES, getSmallTemplate, getLargeTemplate,
+  type DisplayMode, type LargeLayout, type SkinSaleConfig,
+} from '@/constants/popularSkinTemplates'
+import dayjs from 'dayjs'
+import type { Dayjs } from 'dayjs'
+import { fetchGiftAvailableDays } from '@/api/gift'
+import { usePaymentRule } from '@/hooks/usePaymentRule'
+import { isPricingBlockedForStore } from '../_shared/ad-promotion/pricingBlockFilter'
+import {
+  fetchAdHotPricingList,
+  fetchAdHotInventory,
+  fetchAdHotQuote,
+  placeAdHotOrder,
+  type AdHotInventoryVO,
+  type AdHotInventoryCell,
+  type AdHotQuote,
+} from '@/api/adPromotion'
+import { fetchStores, type StoreItem } from '@/api/store'
+import { fetchFinAccountBalance } from '@/api/finance'
+import { RecommendChannel } from '@mftb/contracts/recommendConstants'
+/* 團購到店專用副本：頻道候選已鎖定為團購到店，不再引用外賣的頻道候選常量 */
+import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
+import { MAX_BUY_DAYS, PRESALE_OPEN_HOUR, MONTHS_PER_PAGE, parseDayTiers, getPresaleOpenTime, MonthTabBar, PickerPresaleInfoModal, PickerPaymentSuccessModal } from './components/pickerShared'
+import { readWeekdayShort } from '../_shared/ad-promotion/weekdayLabels'
+
+/** 人氣商家廣告類型標識（與後端一致） */
+const GIFT_AD_TYPE_POPULAR = 'popular_merchant'
+
+const { RangePicker } = DatePicker
+
+/**
+ * 人氣商家 - 購買廣告（皮膚售賣）
+ * 對應銷售定價「人氣商家」皮膚定價配置：業務配置多套皮膚（邊框 + 大圖 + 菜品展示佈局）並按天定價，
+ * 商家在此選擇皮膚套件 + 購買時長完成下單，購買後 APP 瀑布流店鋪卡片按所選皮膚展示。
+ *
+ * 風格不售賣給商家：一套皮膚可支持多種菜品展示佈局（大圖拼列 / 階梯輪播），
+ * 商家僅選擇大圖模式圖片與邊框風格，具體展示哪種佈局、在瀑布流第幾個位置展示，
+ * 由系統配置瀑布流策略時決定，商家不可選擇。
+ */
+
+/** 菜品展示佈局（同銷售定價配置）：大圖拼列 / 階梯輪播 — 移入組件內使用 t() */
+type DishLayout = LargeLayout
+
+// 旧接口缺少模板标识时，按定价页固定名称识别；显式模式始终优先。
+function getInventorySkinTemplate(cell: AdHotInventoryCell) {
+  if (cell.templateKey) return getSmallTemplate(cell.templateKey) ?? getLargeTemplate(cell.templateKey)
+  return [...SMALL_SKIN_TEMPLATES, ...LARGE_SKIN_TEMPLATES].find(template => template.defaultName === cell.skinName)
+}
+
+function getInventorySkinMode(cell: AdHotInventoryCell): DisplayMode {
+  const template = getInventorySkinTemplate(cell)
+  return cell.displayMode ?? (template && 'layout' in template ? 'large' : 'small')
+}
+
+/** 銷售中的皮膚套件（來自銷售定價-人氣商家配置） */
+interface SaleSkin {
+  id: number
+  /** 皮膚名稱 */
+  name: string
+  /** 售價（MOP/天），來自定價配置 */
+  pricePerDay: number
+  /** 邊框類型（同定價配置：無邊框/選擇配色/上傳邊框，Mock 統一以配色呈現） */
+  borderType: 'none' | 'color'
+  /** 邊框配色 */
+  borderColor?: string
+  /** 皮膚主色漸變（大圖模式左側主圖示意） */
+  tagBg: string
+  /** 菜品展示佈局（定價配置單選：grid=大圖拼列 / carousel=階梯輪播） */
+  dishLayout: DishLayout
+  /** 皮膚段位（經典/精選/旗艦/至尊） */
+  tier: 'classic' | 'premium' | 'flagship' | 'ultimate'
+  /** 展示模式（新版定價返回，舊數據默認 small） */
+  displayMode?: DisplayMode
+  templateKey?: string
+  gradientType?: string
+  gradientColor?: string
+  /** 賣點描述 */
+  desc: string
+  /** 已售套數（氛圍數據） */
+  sold: number
+}
+
+/** 皮膚段位配置（同定價頁，購買頁卡片展示用）—— 等級越高視覺越華麗 */
+const SKIN_TIER_CONFIG: Record<string, {
+  labelKey: string; color: string; bg: string;
+  /** 卡片段位標籤的完整樣式 */
+  badge: CSSProperties;
+  /** 標籤前缀圖標（至尊帶星） */
+  icon?: string;
+}> = {
+  classic: {
+    labelKey: 'recommend.popularSkin.skinTierClassic', color: '#08979C', bg: '#E6FFFB',
+    badge: {
+      fontSize: 9, fontWeight: 600, color: '#08979C',
+      background: 'linear-gradient(135deg, #E6FFFB, #B5F5EC)',
+      borderRadius: 4, padding: '1px 7px', whiteSpace: 'nowrap',
+      border: '1px solid #87E8DE',
+      boxShadow: '0 1px 2px rgba(8,151,156,0.12)',
+    },
+  },
+  premium: {
+    labelKey: 'recommend.popularSkin.skinTierPremium', color: '#2F54EB', bg: '#F0F5FF',
+    badge: {
+      fontSize: 9, fontWeight: 600, color: '#2F54EB',
+      background: 'linear-gradient(135deg, #F0F5FF, #D6E4FF)',
+      borderRadius: 4, padding: '1px 7px', whiteSpace: 'nowrap',
+      border: '1px solid #ADC6FF',
+      boxShadow: '0 1px 2px rgba(47,84,235,0.15)',
+    },
+  },
+  flagship: {
+    labelKey: 'recommend.popularSkin.skinTierFlagship', color: '#722ED1', bg: '#F9F0FF',
+    badge: {
+      fontSize: 9, fontWeight: 700, color: '#fff',
+      background: 'linear-gradient(135deg, #722ED1, #9254DE)',
+      borderRadius: 4, padding: '1px 7px', whiteSpace: 'nowrap',
+      border: '1px solid rgba(255,255,255,0.3)',
+      boxShadow: '0 2px 6px rgba(114,46,209,0.35)',
+      textShadow: '0 1px 2px rgba(0,0,0,0.15)',
+    },
+  },
+  ultimate: {
+    labelKey: 'recommend.popularSkin.skinTierUltimate', color: '#D48806', bg: '#FFFBE6',
+    icon: '✦',
+    badge: {
+      fontSize: 9, fontWeight: 700, color: '#fff',
+      background: 'linear-gradient(135deg, #D48806, #FFC53D, #D48806)',
+      backgroundSize: '200% 200%',
+      borderRadius: 4, padding: '1px 8px', whiteSpace: 'nowrap',
+      border: '1px solid rgba(255,255,255,0.35)',
+      boxShadow: '0 2px 8px rgba(212,136,6,0.4), inset 0 1px 0 rgba(255,255,255,0.2)',
+      textShadow: '0 1px 3px rgba(0,0,0,0.2)',
+      animation: 'tierShimmer 2.5s ease-in-out infinite',
+    },
+  },
+}
+const getSaleTierConfig = (tier: string) => SKIN_TIER_CONFIG[tier] ?? SKIN_TIER_CONFIG.classic
+
+/** 段位排序權重：經典 → 精選 → 旗艦 → 至尊 */
+const TIER_ORDER: Record<string, number> = { classic: 0, premium: 1, flagship: 2, ultimate: 3 }
+
+/** Mock：銷售定價已上架的皮膚套件 */
+const SALE_SKINS: SaleSkin[] = [
+  {
+    id: 1, name: '紅運當頭', pricePerDay: 28, borderType: 'color', borderColor: '#FF4D4F',
+    tagBg: 'linear-gradient(135deg, #FF4D4F, #FF7A45)', desc: '喜慶紅框，節慶檔期首選', sold: 386, dishLayout: 'grid', tier: 'classic',
+  },
+  {
+    id: 2, name: '橙意滿滿', pricePerDay: 18, borderType: 'color', borderColor: '#E8720C',
+    tagBg: 'linear-gradient(135deg, #E8720C, #F59432)', desc: '品牌橙框，醒目聚焦高轉化', sold: 512, dishLayout: 'grid', tier: 'classic',
+  },
+  {
+    id: 3, name: '紫氣東來', pricePerDay: 22, borderType: 'color', borderColor: '#722ED1',
+    tagBg: 'linear-gradient(135deg, #722ED1, #9254DE)', desc: '高級紫框，品質商家氛圍感', sold: 208, dishLayout: 'carousel', tier: 'premium',
+  },
+  {
+    id: 4, name: '簡約無框', pricePerDay: 8, borderType: 'none',
+    tagBg: 'linear-gradient(135deg, #8C8C8C, #BFBFBF)', desc: '無邊框輕量款，入門首選', sold: 655, dishLayout: 'grid', tier: 'classic',
+  },
+  {
+    id: 5, name: '金碧輝煌', pricePerDay: 32, borderType: 'color', borderColor: '#FAAD14',
+    tagBg: 'linear-gradient(135deg, #FAAD14, #FFC53D)', desc: '土豪金框，旺鋪氣場拉滿', sold: 173, dishLayout: 'grid', tier: 'premium',
+  },
+  {
+    id: 6, name: '碧海藍天', pricePerDay: 20, borderType: 'color', borderColor: '#1890FF',
+    tagBg: 'linear-gradient(135deg, #1890FF, #40A9FF)', desc: '清爽藍框，飲品甜品百搭', sold: 294, dishLayout: 'carousel', tier: 'premium',
+  },
+  {
+    id: 7, name: '翠綠生機', pricePerDay: 20, borderType: 'color', borderColor: '#52C41A',
+    tagBg: 'linear-gradient(135deg, #52C41A, #73D13D)', desc: '健康綠框，輕食沙拉首選', sold: 231, dishLayout: 'grid', tier: 'classic',
+  },
+  {
+    id: 8, name: '青峰翡翠', pricePerDay: 24, borderType: 'color', borderColor: '#13C2C2',
+    tagBg: 'linear-gradient(135deg, #13C2C2, #36CFC9)', desc: '青碧色框，清新耳目一新', sold: 156, dishLayout: 'grid', tier: 'premium',
+  },
+  {
+    id: 9, name: '粉黛甜心', pricePerDay: 26, borderType: 'color', borderColor: '#EB2F96',
+    tagBg: 'linear-gradient(135deg, #EB2F96, #F759AB)', desc: '少女粉框，甜品烘焙拉滿好感', sold: 342, dishLayout: 'carousel', tier: 'flagship',
+  },
+  {
+    id: 10, name: '暗夜黑金', pricePerDay: 30, borderType: 'color', borderColor: '#8B6D3B',
+    tagBg: 'linear-gradient(135deg, #1A1A2E, #3D2E1A, #8B6D3B)', desc: '暗夜黑底+暗金邊框，西餐日料高級質感', sold: 128, dishLayout: 'grid', tier: 'flagship',
+  },
+  {
+    id: 11, name: '橘光暮色', pricePerDay: 25, borderType: 'color', borderColor: '#FA541C',
+    tagBg: 'linear-gradient(135deg, #FA541C, #FF7A45)', desc: '暮色橘框，宵夜燒烤氛圍感', sold: 267, dishLayout: 'grid', tier: 'flagship',
+  },
+  {
+    id: 12, name: '極光幻彩', pricePerDay: 36, borderType: 'color', borderColor: '#2F54EB',
+    tagBg: 'linear-gradient(135deg, #2F54EB, #722ED1)', desc: '幻彩漸變框，旗艦頂級曝光款', sold: 95, dishLayout: 'carousel', tier: 'ultimate',
+  },
+]
+
+/** 梯度折扣（同銷售定價配置） */
+const DISCOUNT_TIERS = [
+  { minDays: 7, discount: 95 },
+  { minDays: 15, discount: 90 },
+  { minDays: 30, discount: 85 },
+]
+
+
+/** 人氣商家定價選項（從銷售定價配置加載，value=算法ID） */
+/** 皮膚配色兜底（後端庫存僅含名稱+價格，視覺配色以此兜底） */
+const SKIN_COLOR_PALETTE = [
+  { borderColor: '#FF4D4F', tagBg: 'linear-gradient(135deg, #FF4D4F, #FF7A45)' },
+  { borderColor: '#E8720C', tagBg: 'linear-gradient(135deg, #E8720C, #F59432)' },
+  { borderColor: '#722ED1', tagBg: 'linear-gradient(135deg, #722ED1, #9254DE)' },
+  { borderColor: '#1890FF', tagBg: 'linear-gradient(135deg, #1890FF, #40A9FF)' },
+  { borderColor: '#52C41A', tagBg: 'linear-gradient(135deg, #52C41A, #73D13D)' },
+  { borderColor: '#13C2C2', tagBg: 'linear-gradient(135deg, #13C2C2, #36CFC9)' },
+  { borderColor: '#EB2F96', tagBg: 'linear-gradient(135deg, #EB2F96, #F759AB)' },
+  { borderColor: '#FAAD14', tagBg: 'linear-gradient(135deg, #FAAD14, #FFC53D)' },
+]
+
+export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { storeMode?: boolean; viewOrdersUrl?: string }) {
+  const { t } = useTranslation('adSales')
+  const { t: tr } = useTranslation() // 默認 translation 命名空間，用於 recommend.popularSkin.* 鍵
+  const WEEKDAY_LABELS = readWeekdayShort(t)
+  
+  const navigate = useNavigate()
+
+  // 查詢條件（算法名稱 / 所屬品牌 / 門店名稱 / 歸屬BD，與其它購買界面保持一致）
+  const [searchAlgorithm, setSearchAlgorithm] = useState<string | null>(null)
+  const [searchBrand, setSearchBrand] = useState<string | null>(null)
+  /** 業務頻道（查询区第二位，先選頻道再選名稱）：定價按「算法×頻道」配置 */
+  const [searchChannel, setSearchChannel] = useState<number | null>(null)
+  /**
+   * 團購到店專用：頻道候選鎖定為團購到店，與外賣到家的定價/庫存資料互不影響（同表按 channel 隔離）。
+   * 「該頻道沒有定價」仍由廣告名稱下拉的空態文案承擔。
+   */
+  const allowedChannelCodes = [RecommendChannel.GROUP_BUY]
+  const [searchStoreName, setSearchStoreName] = useState<string | null>(null)
+  const [searchBD, setSearchBD] = useState<string | null>(null)
+  const [hasSearched, setHasSearched] = useState(false)
+
+  // 皮膚模式篩選（新版：小圖/大圖 Tab）
+  const [skinModeFilter, setSkinModeFilter] = useState<DisplayMode>('small')
+
+  // 選購狀態
+  const [selectedSkinId, setSelectedSkinId] = useState<number | null>(null)
+  // 自選日期狀態：已選日期 / 日曆當前月 / 批量添加範圍 / 每週休息日
+  const [customDates, setCustomDates] = useState<string[]>([])
+  const [calMonth, setCalMonth] = useState<Dayjs>(dayjs().add(1, 'day').startOf('month'))
+  const [monthPage, setMonthPage] = useState(0)
+  const [batchRange, setBatchRange] = useState<[Dayjs | null, Dayjs | null] | null>(null)
+  const [excludedWeekdays, setExcludedWeekdays] = useState<number[]>([])
+  // 待開售提醒彈窗（同盤活復蘇規範）
+  const [presaleInfo, setPresaleInfo] = useState<{ date: string; weekday: string; openTime: string } | null>(null)
+  /** 推廣金餘額：null = 未取到（無權限/無數據權限/後端不可用），展示 '--' 且跳過前端預校驗 */
+  const [merchantBalance, setMerchantBalance] = useState<number | null>(null)
+  const [isPaymentModalVisible, setIsPaymentModalVisible] = useState(false)
+  const [isSuccessModalVisible, setIsSuccessModalVisible] = useState(false)
+
+  // 贈送天數抵扣：人氣商家支持贈送天數抵扣
+  const [giftDaysBalance, setGiftDaysBalance] = useState(0)
+  const [giftDaysUsed, setGiftDaysUsed] = useState(0)
+  // 支付成功彈窗展示的贈送天數抵扣
+  const [paidGiftDays, setPaidGiftDays] = useState(0)
+  // 支付成功彈窗展示的推廣金花費
+  const [paidPromoAmount, setPaidPromoAmount] = useState(0)
+  // 支付成功彈窗時的支付模式（用於區分展示）
+  const [paidPaymentMode, setPaidPaymentMode] = useState<'promo' | 'gift' | 'mixed'>('promo')
+  // 支付規則：根據規則配置決定推廣金與贈送天數是否可混合使用
+  const { mixedPayment, switchable, mode } = usePaymentRule(GIFT_AD_TYPE_POPULAR)
+  // 非混合支付時的選擇模式：'promo' = 推廣金支付, 'gift' = 贈送天數抵扣
+  const [paymentMode, setPaymentMode] = useState<'promo' | 'gift'>('promo')
+  // 強制模式：僅推廣金/僅贈送天數時固定支付方式，否則跟隨用戶切換
+  const activeMode: 'promo' | 'gift' = mode === 'promo_only' ? 'promo' : mode === 'gift_only' ? 'gift' : paymentMode
+  // 試算結果（來自後端權威計價）
+  const [quoteResult, setQuoteResult] = useState<AdHotQuote | null>(null)
+  const [quoteError, setQuoteError] = useState(false)
+  const quoteAbortRef = useRef<AbortController | null>(null)
+
+  // ===== 真實接口接線 =====
+  // 廣告名稱下拉（從銷售定價配置加載，value=algoId）
+  const [pricingOptions, setPricingOptions] = useState<Array<{ label: string; value: string }>>([])
+  // 門店下拉（真實門店，value=storeCode）
+  const [storeOptions, setStoreOptions] = useState<Array<{ label: string; value: string }>>([])
+  const [storeMap, setStoreMap] = useState<Record<string, StoreItem>>({})
+  const [bdOptions, setBdOptions] = useState<Array<{ label: string; value: string }>>([])
+  // 真實庫存（查詢後加載：皮膚 x 日期格子 + 預售窗口 + 折扣梯度 + 退款開關）
+  const [inventoryData, setInventoryData] = useState<AdHotInventoryVO | null>(null)
+  const [paying, setPaying] = useState(false)
+
+  const selectedStore = searchStoreName ? storeMap[searchStoreName] : undefined
+
+  // 皮膚列表：優先從庫存 API 返回的 cells 提取真實皮膚（名稱+價格+邊框配置+段位+菜品佈局+銷量），後端不可用時兜底 Mock
+  const effectiveSkins: SaleSkin[] = useMemo(() => {
+    let skins: SaleSkin[]
+    if (inventoryData?.cells && inventoryData.cells.length > 0) {
+      // 從庫存 cells 中提取去重的皮膚列表（保持定價配置順序）
+      const seen = new Set<string>()
+      const list: SaleSkin[] = []
+      inventoryData.cells.forEach(cell => {
+        if (seen.has(cell.skinName)) return
+        seen.add(cell.skinName)
+        const idx = list.length
+        const palette = SKIN_COLOR_PALETTE[idx % SKIN_COLOR_PALETTE.length]
+        // 邊框配置以定價配置為準：配色邊框用真實顏色；無邊框/上傳邊框圖無顏色數據時以色板兜底
+        const useRealColor = cell.borderType === 'color' && !!cell.borderColor
+        const template = getInventorySkinTemplate(cell)
+        list.push({
+          id: idx + 1,
+          name: cell.skinName,
+          pricePerDay: cell.price,
+          borderType: cell.borderType === 'none' ? 'none' : 'color',
+          borderColor: useRealColor ? cell.borderColor : palette.borderColor,
+          tagBg: palette.tagBg,
+          // 菜品展示佈局：讀取定價配置的單選值（grid/carousel）
+          dishLayout: template && 'layout' in template ? template.layout
+            : (cell.dishLayout === 'carousel' || cell.dishLayout === 'triple' || cell.dishLayout === 'hero' ? cell.dishLayout : 'grid'),
+          displayMode: getInventorySkinMode(cell),
+          templateKey: cell.templateKey ?? template?.key,
+          gradientType: cell.gradientType,
+          gradientColor: cell.gradientColor,
+          tier: (cell.tier === 'classic' || cell.tier === 'premium' || cell.tier === 'flagship' || cell.tier === 'ultimate') ? cell.tier : 'classic',
+          desc: cell.skinName,
+          sold: inventoryData.skinSoldCounts?.[cell.skinName] ?? 0,
+        })
+      })
+      skins = list
+    } else {
+      skins = inventoryData ? [] : [...SALE_SKINS]
+    }
+    // 按段位排序：經典 → 精選 → 旗艦 → 至尊
+    return skins.sort((a, b) => (TIER_ORDER[a.tier] ?? 0) - (TIER_ORDER[b.tier] ?? 0))
+  }, [inventoryData])
+
+  const visibleSkins = effectiveSkins.filter(skin => (skin.displayMode ?? 'small') === skinModeFilter)
+  const selectedSkin = visibleSkins.find(s => s.id === selectedSkinId) || null
+
+  const handleSkinModeChange = (mode: DisplayMode) => {
+    if (mode === skinModeFilter) return
+    setSkinModeFilter(mode)
+    // 防止隐藏的旧模式皮肤继续参与预览和结算，已选投放日期保留。
+    setSelectedSkinId(null)
+    quoteAbortRef.current?.abort()
+    setQuoteResult(null)
+    setQuoteError(false)
+  }
+
+  // 可售天數：真實庫存以預售天數為準，否則兜底 MAX_BUY_DAYS 天
+  const sellableDays = inventoryData ? inventoryData.presaleDays : MAX_BUY_DAYS
+  // 梯度折扣（來自定價配置，同盤活復蘇使用 parseDayTiers 解析 + 排序）
+  const discountTiers = useMemo(() => {
+    const parsed = parseDayTiers(inventoryData?.discountTiers)
+    return parsed.length > 0 ? parsed : DISCOUNT_TIERS
+  }, [inventoryData])
+  // 退款開關（來自定價配置）
+  const currentAlgorithmRefundEnabled = inventoryData ? inventoryData.refundEnabled === 1 : null
+  // 贈送天數每日現金價值（來自定價配置，0 或未配置時視為未啟用）
+  const giftCashValue = inventoryData?.giftCashValue ?? 0
+
+  // 皮膚真實價格映射（來自庫存 API）
+  const skinPriceMap = useMemo(() => {
+    if (!inventoryData?.cells) return {} as Record<string, number>
+    const map: Record<string, number> = {}
+    inventoryData.cells.forEach(c => { if (!map[c.skinName]) map[c.skinName] = c.price })
+    return map
+  }, [inventoryData])
+  // 所選皮膚的真實日單價（庫存有則用真實價，否則用 Mock 價）
+  const effectiveSkinPricePerDay = selectedSkin
+    ? (skinPriceMap[selectedSkin.name] ?? selectedSkin.pricePerDay)
+    : 0
+
+  // 切換到贈送天數支付模式時，若已選皮膚日單價 > 現金價值，自動取消選擇
+  useEffect(() => {
+    if (!mixedPayment && activeMode === 'gift' && giftCashValue > 0 && selectedSkin) {
+      const price = skinPriceMap[selectedSkin.name] ?? selectedSkin.pricePerDay
+      if (price > giftCashValue) {
+        setSelectedSkinId(null)
+        message.warning(t('skinAutoDeselected', { value: giftCashValue }))
+      }
+    }
+  }, [activeMode, mixedPayment, giftCashValue, selectedSkin, skinPriceMap])
+
+  // 自選日期可選範圍：最早次日生效，最晚 sellableDays 天內
+  const customMinDate = dayjs().add(1, 'day').startOf('day')
+  const customMaxDate = dayjs().add(sellableDays, 'day').startOf('day')
+  // 自選日期：可切換的月份列表（覆蓋整個可選範圍，補齊至整頁，補出的月份整月待開售）
+  const calMonths: Dayjs[] = []
+  for (let m = customMinDate.startOf('month'); !m.isAfter(customMaxDate, 'month'); m = m.add(1, 'month')) calMonths.push(m)
+  while (calMonths.length % MONTHS_PER_PAGE !== 0) calMonths.push(calMonths[calMonths.length - 1].add(1, 'month'))
+  // 月份分頁：每頁 6 個，超出用上下頁按鈕切換
+  const monthPageCount = Math.ceil(calMonths.length / MONTHS_PER_PAGE)
+  const visibleMonths = calMonths.slice(monthPage * MONTHS_PER_PAGE, (monthPage + 1) * MONTHS_PER_PAGE)
+  // 生效購買天數：取已選日期數
+  const effectiveDays = customDates.length
+  // 投放時段文案（結算欄 / 支付彈窗）：首末日期區間
+  // periodText / periodTextFull 目前未使用，保留供后续扩展
+  // const periodText = customDates.length > 0
+  //   ? `${dayjs(customDates[0]).format('MM-DD')} ~ ${dayjs(customDates[customDates.length - 1]).format('MM-DD')}（${t('selfSelectDays', { count: customDates.length })}）`
+  //   : t('notSelected')
+  // const periodTextFull = customDates.length > 0
+  //   ? `${customDates[0]} ~ ${customDates[customDates.length - 1]}（${t('selfSelectDays', { count: customDates.length })}）`
+  //   : t('notSelected')
+
+  // 命中折扣檔位（優先使用後端試算結果，否則用本地梯度匹配）
+  const currentTier = useMemo(() => {
+    if (quoteResult && quoteResult.discountPercent > 0) {
+      return { minDays: quoteResult.matchedMinDays ?? 0, discount: quoteResult.discountPercent }
+    }
+    for (let i = discountTiers.length - 1; i >= 0; i--) {
+      if (effectiveDays >= discountTiers[i].minDays) return discountTiers[i]
+    }
+    return null
+  }, [effectiveDays, discountTiers, quoteResult])
+
+  // 初始化：加載門店下拉（真實門店，含集團編碼與BD）
+  useEffect(() => {
+    fetchStores({ page: 1, size: 100 }).then(res => {
+      const map: Record<string, StoreItem> = {}
+      const options = res.records.map(s => {
+        map[s.storeCode] = s
+        return { label: `${s.storeName}（ID：${s.storeCode}）`, value: s.storeCode }
+      })
+      setStoreOptions(options)
+      setStoreMap(map)
+    }).catch(() => {})
+  }, [])
+
+  // 廣告名稱下拉：從銷售定價配置加載（按品牌過濾，僅顯示啟用且有皮膚的定價）
+  const [allPricingOptions, setAllPricingOptions] = useState<Array<{ label: string; value: string; channel?: number }>>([])
+  useEffect(() => {
+    if (!searchBrand) {
+      setAllPricingOptions([])
+      return
+    }
+    const UI_TO_BACKEND_BRAND: Record<string, string> = { shanfeng: 'flashBee', mfood: 'mFood' }
+    const backendBrand = UI_TO_BACKEND_BRAND[searchBrand]
+    fetchAdHotPricingList({ page: 1, size: 200, brand: backendBrand, status: 1, channel: RecommendChannel.GROUP_BUY })
+      .then(res => {
+        if (!res) return
+        const options = (res.records ?? [])
+          .filter(p => p.skins && p.skins.length > 0)
+          // 屏蔽商家跟隨定價走：A 定價屏蔽了該門店就選不到 A，B 定價沒屏蔽就選得到 B
+          .filter(p => !isPricingBlockedForStore(p, searchStoreName ? storeMap[searchStoreName] : undefined))
+          // 廣告名稱後追加配置ID（定價編號，如 DJRQxxxxxxxx）；存量行無廣告名稱時回落算法名稱
+          .map(p => {
+            const name = p.adName || p.algoName
+            return {
+              label: name && p.pricingNo ? `${name}(${p.pricingNo})` : (name || p.pricingNo || '-'),
+              value: String(p.id),
+              channel: p.channel,
+            }
+          })
+        setAllPricingOptions(options)
+      }).catch(() => setAllPricingOptions([]))
+  }, [searchBrand])
+
+  /* 頻道失效時重置；只剩唯一候選時自動帶出 */
+  useEffect(() => {
+    if (searchChannel != null && !allowedChannelCodes.includes(searchChannel)) setSearchChannel(null)
+    if (searchChannel == null && allowedChannelCodes.length === 1) setSearchChannel(allowedChannelCodes[0])
+  }, [allowedChannelCodes, searchChannel])
+
+  const channelSelectOptions = useMemo(() => allowedChannelCodes.map(code => ({
+    label: code === RecommendChannel.SUPERMARKET ? tr('recommend.channelSupermarket')
+      : code === RecommendChannel.GROUP_BUY ? tr('recommend.channelGroupBuy')
+        : code === RecommendChannel.HOME ? tr('recommend.channelHome')
+          : tr('recommend.channelDelivery'),
+    value: code,
+  })), [allowedChannelCodes, tr])
+
+  /* 名稱下拉只列出所选頻道下的定價 */
+  useEffect(() => {
+    setPricingOptions(searchChannel == null ? [] : allPricingOptions.filter(o => o.channel === searchChannel))
+  }, [allPricingOptions, searchChannel])
+
+  // 贈送天數餘額：選擇門店後加載
+  useEffect(() => {
+    if (!searchStoreName || !storeMap[searchStoreName]) {
+      setGiftDaysBalance(0)
+      setGiftDaysUsed(0)
+      return
+    }
+    const store = storeMap[searchStoreName]
+    fetchGiftAvailableDays(store.id, GIFT_AD_TYPE_POPULAR).then(setGiftDaysBalance).catch(() => setGiftDaysBalance(0))
+    setGiftDaysUsed(0)
+  }, [searchStoreName, storeMap])
+
+  // 基礎費用計算（使用真實皮膚日單價）
+  const basePriceSummary = useMemo(() => {
+    if (!selectedSkin) return { original: 0, sale: 0, saved: 0 }
+    const original = effectiveSkinPricePerDay * effectiveDays
+    const sale = currentTier ? Math.round(original * (currentTier.discount > 10 ? currentTier.discount : currentTier.discount * 10) / 100) : original
+    return { original, sale, saved: original - sale }
+  }, [selectedSkin, effectiveSkinPricePerDay, effectiveDays, currentTier])
+
+  // 贈送天數抵扣計算（基於現金價值）
+  const maxGiftDaysUsable = Math.min(giftDaysBalance, effectiveDays)
+  // 非混合支付選擇贈送天數抵扣時自動全部抵扣（無需用戶操作）；混合支付時才允許用戶手動選擇抵扣天數
+  const effectiveGiftDays = !mixedPayment && activeMode === 'gift'
+    ? maxGiftDaysUsable
+    : Math.min(giftDaysUsed, maxGiftDaysUsable)
+
+  // 權威試算：所選皮膚、日期或贈送天數變化時請求後端試算，取消過期請求
+  useEffect(() => {
+    quoteAbortRef.current?.abort()
+    if (!selectedSkin || customDates.length === 0 || !searchAlgorithm || !searchStoreName) {
+      setQuoteResult(null)
+      setQuoteError(false)
+      return
+    }
+    const store = storeMap[searchStoreName]
+    if (!store) return
+    const ctrl = new AbortController()
+    quoteAbortRef.current = ctrl
+    const algoId = Number(searchAlgorithm)
+    const orderReq = {
+      algoId,
+      groupCode: store.groupCode || '',
+      storeCode: store.storeCode,
+      bdEmpId: searchBD ?? undefined,
+      giftDays: effectiveGiftDays > 0 ? effectiveGiftDays : undefined,
+      cells: customDates.map(d => ({ bizDate: d, skinName: selectedSkin.name })),
+    }
+    fetchAdHotQuote(orderReq, ctrl.signal)
+      .then(res => {
+        if (!ctrl.signal.aborted) {
+          setQuoteResult(res)
+          setQuoteError(false)
+        }
+      })
+      .catch(err => {
+        if (!ctrl.signal.aborted) {
+          setQuoteResult(null)
+          setQuoteError(true)
+        }
+      })
+    return () => ctrl.abort()
+  }, [selectedSkin, customDates, searchAlgorithm, searchStoreName, searchBD, storeMap, effectiveGiftDays])
+  // 每日折後單價（用於計算現金價值抵扣上限）
+  const dailySalePrice = effectiveDays > 0 ? Math.round(basePriceSummary.sale / effectiveDays) : 0
+  // 每日贈送抵扣額：有現金價值配置時取 min(日單價, 現金價值)；未配置時回退全額抵扣
+  const dailyGiftCover = giftCashValue > 0 ? Math.min(dailySalePrice, giftCashValue) : dailySalePrice
+  const giftDeduction = useMemo(() => {
+    // 非混合支付且選擇推廣金模式時，不使用贈送天數抵扣
+    if (!mixedPayment && activeMode === 'promo') return 0
+    if (effectiveGiftDays <= 0 || effectiveDays === 0) return 0
+    return effectiveGiftDays * dailyGiftCover
+  }, [effectiveGiftDays, effectiveDays, dailyGiftCover, mixedPayment, activeMode])
+  // 每日需補差價（混合支付時，皮膚日單價超過現金價值的部分）
+  const dailySupplement = giftCashValue > 0 ? Math.max(0, dailySalePrice - giftCashValue) : 0
+
+  // 最終費用計算（含贈送天數抵扣）
+  const priceSummary = useMemo(() => {
+    return {
+      ...basePriceSummary,
+      giftDeduction,
+      payable: basePriceSummary.sale - giftDeduction,
+    }
+  }, [basePriceSummary, giftDeduction])
+
+  // 自選日期：當前月日曆網格（週日開頭，含首尾空位）
+  const customCalendarGrid = useMemo(() => {
+    const firstDay = calMonth.startOf('month')
+    const daysInMonth = calMonth.daysInMonth()
+    const weeks: (Dayjs | null)[][] = []
+    let week: (Dayjs | null)[] = []
+    for (let i = 0; i < firstDay.day(); i++) week.push(null)
+    for (let d = 1; d <= daysInMonth; d++) {
+      week.push(firstDay.date(d))
+      if (week.length === 7) { weeks.push(week); week = [] }
+    }
+    if (week.length > 0) { while (week.length < 7) week.push(null); weeks.push(week) }
+    return weeks
+  }, [calMonth])
+
+  // 自選日期：按月分組摘要（customDates 有序，分組後天然按時間排列）
+  const customDatesByMonth = useMemo(() => {
+    const grouped: Record<string, number[]> = {}
+    customDates.forEach(ds => {
+      const d = dayjs(ds)
+      const key = d.format('YYYY年M月')
+      ;(grouped[key] = grouped[key] || []).push(d.date())
+    })
+    return Object.entries(grouped).map(([month, days]) => ({ month, days }))
+  }, [customDates])
+
+  // 算法變更：自動帶出品牌
+  // 品牌变更处理：清空已选算法与頻道候选
+  const handleBrandChange = (value: string | null) => {
+    setSearchBrand(value)
+    setSearchAlgorithm(null)
+    setSearchChannel(null)
+    setPricingOptions([])
+  }
+
+  /** 頻道變更：重算名稱候选並清空已選 */
+  const handleChannelChange = (value: number | null) => {
+    setSearchChannel(value)
+    setSearchAlgorithm(null)
+  }
+
+  const handleAlgorithmChange = (value: string | null) => {
+    setSearchAlgorithm(value)
+  }
+  // 門店變更：自動帶出BD
+  const handleStoreChange = (value: string | null) => {
+    setSearchStoreName(value)
+    const store = value ? storeMap[value] : undefined
+    const bds = (store?.bdList ?? []).map(b => ({ label: b.bdName || b.bdEmpId, value: b.bdEmpId }))
+    setBdOptions(bds)
+    setSearchBD(bds[0]?.value ?? null)
+  }
+
+  const handleSearch = () => {
+    if (!searchAlgorithm) { message.warning(t('selectAlgorithm')); return }
+    if (!searchBrand) { message.warning(t('selectBrand')); return }
+    if (searchChannel == null) { message.warning(t('channelRequired')); return }
+    if (!searchStoreName) { message.warning(t('selectStore')); return }
+    const store = storeMap[searchStoreName]
+    const algoId = Number(searchAlgorithm)
+    // 加載人氣商家庫存（皮膚 x 日期）
+    fetchAdHotInventory(algoId, store?.storeCode, store?.groupCode)
+      .then(inv => {
+        setInventoryData(inv)
+        setHasSearched(true)
+        setSkinModeFilter(inv.cells.length > 0 && inv.cells.every(cell => getInventorySkinMode(cell) === 'large') ? 'large' : 'small')
+        setSelectedSkinId(null)
+        setCustomDates([])
+        // 推廣金餘額（集團+品牌）：取不到時保持 null 顯示 '--', 不得降為 0 而誤擋下單
+        const backendBrand = searchBrand === 'shanfeng' ? 'flashBee' : searchBrand === 'mfood' ? 'mFood' : searchBrand
+        fetchFinAccountBalance(store?.groupCode, backendBrand)
+          .then(bal => setMerchantBalance(bal ? Number(bal.virtualBalance) : null))
+      })
+      .catch(err => message.error(err instanceof Error ? err.message : t('inventoryQueryFailed')))
+  }
+  const handleReset = () => {
+    setSearchAlgorithm(null); setSearchBrand(null)
+    setSearchChannel(null); setAllPricingOptions([])
+    setSearchStoreName(null); setSearchBD(null)
+    setHasSearched(false); setSelectedSkinId(null)
+    setSkinModeFilter('small')
+    setInventoryData(null); setCustomDates([])
+    setPricingOptions([])
+  }
+
+  // 自選日期：點擊日曆單日選中/取消
+  const handleCustomDateClick = (date: Dayjs | null) => {
+    if (!date) return
+    if (date.isBefore(customMinDate, 'day')) { message.warning(t('earliestDateWarning')); return }
+    if (date.isAfter(customMaxDate, 'day')) {
+      // 待開售日期：彈窗提示開售時間（同盤活復蘇規範）
+      setPresaleInfo({
+        date: date.format('YYYY-MM-DD'),
+        weekday: WEEKDAY_LABELS[date.day()],
+        openTime: getPresaleOpenTime(date, sellableDays).format(t('presaleDateFormat')),
+      })
+      return
+    }
+    const key = date.format('YYYY-MM-DD')
+    setCustomDates(prev => prev.includes(key) ? prev.filter(d => d !== key) : [...prev, key].sort())
+  }
+  // 自選日期：切換每週休息日（批量添加時自動跳過）
+  const handleToggleWeekday = (day: number) => {
+    setExcludedWeekdays(prev => prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day])
+  }
+  // 自選日期：按範圍批量添加（自動跳過休息日與不可選日期）
+  const handleBatchAdd = () => {
+    if (!batchRange || !batchRange[0] || !batchRange[1]) { message.warning(t('selectDateRangeFirst')); return }
+    const merged = new Set(customDates)
+    let added = 0
+    for (let d = batchRange[0].startOf('day'); !d.isAfter(batchRange[1], 'day'); d = d.add(1, 'day')) {
+      if (d.isBefore(customMinDate, 'day') || d.isAfter(customMaxDate, 'day')) continue
+      if (excludedWeekdays.includes(d.day())) continue
+      const key = d.format('YYYY-MM-DD')
+      if (!merged.has(key)) { merged.add(key); added++ }
+    }
+    if (added === 0) { message.info(t('noDatesInRange')); return }
+    setCustomDates([...merged].sort())
+    message.success(excludedWeekdays.length > 0 ? t('batchAddSkipRest', { count: added }) : t('batchAddSuccess', { count: added }))
+  }
+  const handleClearCustomDates = () => setCustomDates([])
+
+  // 訂單支付
+  const handlePayment = () => {
+    if (!selectedSkin) { message.warning(t('selectSkinFirst')); return }
+    if (customDates.length === 0) { message.warning(t('selectDatesInCalendar')); return }
+    // 試算未完成或失敗時禁止支付
+    if (!quoteResult && !quoteError) {
+      message.warning(t('quoteCalculating', { defaultValue: '正在計算金額，請稍候' }))
+      return
+    }
+    if (quoteError || !quoteResult) {
+      message.error(t('quoteFailed', { defaultValue: '金額計算失敗，請重試' }))
+      return
+    }
+    // 校驗餘額是否充足（merchantBalance 為 null 時表示未取到餘額，跳過前端預校驗，交由後端下單校驗兜底）
+    if (!mixedPayment && activeMode === 'promo') {
+      // 單獨使用推廣金：全額需推廣金覆蓋
+      if (merchantBalance != null && basePriceSummary.sale > merchantBalance) {
+        message.error('推廣金餘額不足，請充值後再試')
+        return
+      }
+    } else if (!mixedPayment && activeMode === 'gift') {
+      // 單獨使用贈送天數：天數需覆蓋購買天數
+      if (giftDaysBalance < effectiveDays) {
+        message.error('贈送天數餘額不足，無法抵扣')
+        return
+      }
+      // 皮膚日單價不得超過現金價值
+      if (giftCashValue > 0 && effectiveSkinPricePerDay > giftCashValue) {
+        message.error(t('skinExceedCashValue', { value: giftCashValue }))
+        return
+      }
+    } else if (mixedPayment) {
+      // 混合支付：抵扣後應付金額不得超過推廣金餘額
+      if (merchantBalance != null && priceSummary.payable > merchantBalance) {
+        message.error('推廣金餘額不足，請充值後再試')
+        return
+      }
+    }
+    setIsPaymentModalVisible(true)
+  }
+  const handleConfirmPayment = async () => {
+    if (!selectedSkin || !searchAlgorithm || !searchStoreName) return
+    const store = storeMap[searchStoreName]
+    const algoId = Number(searchAlgorithm)
+    const skinName = selectedSkin.name
+    setPaying(true)
+    try {
+      const orderResp = await placeAdHotOrder({
+        algoId,
+        groupCode: store?.groupCode || '',
+        storeCode: store?.storeCode,
+        bdEmpId: searchBD ?? undefined,
+        giftDays: effectiveGiftDays > 0 ? effectiveGiftDays : undefined,
+        expectedAmount: quoteResult?.actualAmount,
+        cells: customDates.map(d => ({ bizDate: d, skinName })),
+      })
+      setIsPaymentModalVisible(false)
+      setPaidGiftDays(effectiveGiftDays)
+      // 使用訂單實際金額更新展示，而非本地估算
+      setPaidPromoAmount(orderResp?.actualAmount ?? priceSummary.payable)
+      setPaidPaymentMode(mixedPayment ? 'mixed' : activeMode)
+      // 刷新餘額（從服務端獲取最新值，而非本地減扣）；取不到時回到 '--'
+      const balanceBrand = searchBrand === 'shanfeng' ? 'flashBee' : searchBrand === 'mfood' ? 'mFood' : searchBrand
+      fetchFinAccountBalance(store?.groupCode, balanceBrand)
+        .then(bal => setMerchantBalance(bal ? Number(bal.virtualBalance) : null))
+      setIsSuccessModalVisible(true)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : t('orderFailed'))
+    } finally {
+      setPaying(false)
+    }
+  }
+  const handleViewOrder = () => {
+    setIsSuccessModalVisible(false)
+    navigate(viewOrdersUrl || `/promotion-order-manage?type=${encodeURIComponent('人氣商家')}&from=ad-sales`)
+  }
+  const handleContinuePurchase = () => {
+    setIsSuccessModalVisible(false)
+    setSelectedSkinId(null)
+    message.success(t('continuePurchaseHint'))
+  }
+
+  // 列表和右侧效果共用定价画布，避免购买时展示另一套样式。
+  const renderSkinPreview = (skin: SaleSkin, autoPlay = false) => {
+    const displayMode = skin.displayMode ?? 'small'
+    const template = getSmallTemplate(skin.templateKey ?? '')
+      ?? (!skin.templateKey ? SMALL_SKIN_TEMPLATES.find(item => item.defaultName === skin.name) : undefined)
+    const previewSkin: SkinSaleConfig = {
+      templateKey: skin.templateKey ?? template?.key ?? `legacy_${skin.id}`,
+      displayMode,
+      saleEnabled: true,
+      name: skin.name,
+      price: skin.pricePerDay,
+      tier: skin.tier,
+      layout: skin.dishLayout,
+      // 当前接口尚未返回海报配置，沿用定价页默认兜底图。
+      fallbackPosterKey: 'poster_red',
+    }
+    const appearance = displayMode === 'small' && !template ? {
+      borderColor: skin.borderType === 'none' ? 'transparent' : skin.borderColor,
+      backgroundImage: skin.gradientType === 'color' && skin.gradientColor
+        ? `linear-gradient(180deg, ${skin.gradientColor}66, ${skin.gradientColor}18 55%, #fff)` : 'none',
+    } : undefined
+    return <SkinTemplatePreview key={skin.id} skin={previewSkin} autoPlay={autoPlay}
+      merchantName={selectedStore?.storeName} appearance={appearance} />
+  }
+
+  /** 默認樣式店鋪卡（無皮膚，用作瀑布流上下列對比） */
+  const renderNormalCard = (storeName: string, emoji: string, rating: string) => (
+    <div style={{
+      background: '#fff', borderRadius: 10, padding: '10px 12px', border: '1px solid #f0f0f0',
+    }}>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{
+          width: 44, height: 44, borderRadius: 8, background: '#f0f0f0', flexShrink: 0,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18,
+        }}>{emoji}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{
+            fontSize: 12, fontWeight: 600, color: '#262626',
+            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+          }}>{storeName}</div>
+          <div style={{ fontSize: 10, color: '#8C8C8C', marginTop: 3 }}>{rating}</div>
+        </div>
+      </div>
+    </div>
+  )
+
+  /** 瀑布流對比包裝：上下為模糊的普通店鋪，中間突出當前所選皮膚效果 */
+  const renderWaterfallCompare = (skinCard: ReactNode) => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ filter: 'blur(0.5px)', opacity: 0.8, transform: 'scale(0.97)', pointerEvents: 'none' }}>
+        {renderNormalCard('老友記茶餐廳', '🍜', '★4.2 月售 866')}
+      </div>
+      <div style={{ position: 'relative' }}>
+        <span style={{
+          position: 'absolute', top: -9, right: 10, zIndex: 1,
+          fontSize: 10, color: '#fff', fontWeight: 600,
+          background: 'linear-gradient(135deg, #E8720C, #F59432)',
+          borderRadius: 8, padding: '1px 8px', lineHeight: '16px',
+          boxShadow: '0 2px 6px rgba(232,114,12,0.35)',
+        }}>{t('yourStore')}</span>
+        {skinCard}
+      </div>
+      <div style={{ filter: 'blur(0.5px)', opacity: 0.8, transform: 'scale(0.97)', pointerEvents: 'none' }}>
+        {renderNormalCard('街角咖啡', '☕', '★4.6 月售 1024')}
+      </div>
+    </div>
+  )
+
+  return (
+    <div className="skin-purchase">
+      {/* 查詢區域 - 與其它購買界面保持一致 */}
+      <div className="search-section" style={{ marginBottom: 16 }}>
+        <Form layout="inline" style={{ display: 'grid', gridTemplateColumns: storeMode ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)', gap: '16px 12px' }}>
+          <Form.Item label={t('brandLabel')}>
+            <Select placeholder={t('brandAutoHint')} value={searchBrand} onChange={handleBrandChange} allowClear
+              options={[{ label: '閃蜂', value: 'shanfeng' }, { label: 'mFood', value: 'mfood' }]} />
+          </Form.Item>
+          <Form.Item label={t('channelLabel')}>
+            <Select placeholder={searchBrand ? t('channelLabel') : t('selectBrandFirst')} value={searchChannel} onChange={handleChannelChange}
+              options={channelSelectOptions} disabled />
+          </Form.Item>
+          <Form.Item label={t('adNameLabel')}>
+            <Select placeholder={searchBrand ? t('adNameLabel') : t('selectBrandFirst')} value={searchAlgorithm} onChange={handleAlgorithmChange} allowClear showSearch optionFilterProp="label"
+              options={pricingOptions} disabled={!searchBrand || searchChannel == null}
+              notFoundContent={<NoPricingOption channelSelected={searchChannel != null} />} />
+          </Form.Item>
+          {!storeMode && (
+            <Form.Item label={t('storeNameLabel')}>
+              <Select placeholder={t('storeSearchHint')} value={searchStoreName} onChange={handleStoreChange} allowClear showSearch optionFilterProp="label" options={storeOptions} />
+            </Form.Item>
+          )}
+          {!storeMode && (
+            <Form.Item label={t('bdLabel')}>
+              <Select placeholder={t('bdAutoHint')} value={searchBD} onChange={v => setSearchBD(v)} allowClear showSearch optionFilterProp="label" options={bdOptions} />
+            </Form.Item>
+          )}
+          <Form.Item>
+            <div className="search-actions">
+              <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch}>{t('searchQuery')}</Button>
+              <Button icon={<ReloadOutlined />} onClick={handleReset}>{t('reset')}</Button>
+            </div>
+          </Form.Item>
+        </Form>
+      </div>
+
+      {!hasSearched ? (
+        <Card bodyStyle={{ padding: '48px 24px' }}>
+          <Empty description={t('pspEmptyHint')} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+        </Card>
+      ) : (
+        <div className="skin-purchase__layout">
+          {/* 左側：選皮膚 + 選時長 */}
+          <div className="skin-purchase__main">
+            {/* ① 選擇皮膚套件（簡化卡片：色块示意 + 名稱 + 價格，每行 4 個） */}
+            <Card
+              title={
+                <div>
+                  <Space wrap><SkinOutlined style={{ color: '#E8720C' }} /><span>{t('selectSkinKit')}</span><span style={{ fontSize: 12, color: '#8C8C8C', fontWeight: 400 }}>{t('skinSelectHint')}</span></Space>
+                  {/* 購買規則說明：生效時間 / 唯一生效 / 到期恢復 */}
+                  <div style={{
+                    display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
+                    marginTop: 8, padding: '6px 12px', borderRadius: 6,
+                    background: '#FFF9F0', border: '1px solid #FFE0B2',
+                  }}>
+                    <span style={{ fontSize: 12, fontWeight: 400, color: '#8C6E00' }}>{t('ruleAutoEffective')}</span>
+                    <span style={{ color: '#FFD591' }}>|</span>
+                    <span style={{ fontSize: 12, fontWeight: 400, color: '#8C6E00' }}>{t('ruleUniqueSkin')}</span>
+                    <span style={{ color: '#FFD591' }}>|</span>
+                    <span style={{ fontSize: 12, fontWeight: 400, color: '#8C6E00' }}>{t('ruleAutoRevert')}</span>
+                  </div>
+                </div>
+              }
+              style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 20px' }}
+            >
+              {/* 模式篩選 Tab（新版定價支持小圖/大圖分離售賣） */}
+              <div className="skin-gallery-toolbar">
+                <div className="skin-gallery-modes" role="group" aria-label={t('selectSkinKit')}>
+                  {(['small', 'large'] as const).map(mode => (
+                    <Button key={mode} type={skinModeFilter === mode ? 'primary' : 'default'}
+                      aria-pressed={skinModeFilter === mode} onClick={() => handleSkinModeChange(mode)}>
+                      {t(mode === 'small' ? 'smallMode' : 'bigMode')}
+                      {' '}({effectiveSkins.filter(skin => (skin.displayMode ?? 'small') === mode).length})
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              <div key={skinModeFilter} className={`skin-gallery-scroll skin-purchase__gallery skin-purchase__gallery--${skinModeFilter}`} role="region"
+                aria-label={t(skinModeFilter === 'small' ? 'smallMode' : 'bigMode')} tabIndex={0}>
+                {visibleSkins.length === 0 ? (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={tr('common.noData')} />
+                ) : (
+                  <div className={`skin-gallery skin-gallery--${skinModeFilter}`}>
+                    {visibleSkins.map((skin, index) => {
+                      const isSelected = selectedSkinId === skin.id
+                      const skinRealPrice = skinPriceMap[skin.name] ?? skin.pricePerDay
+                      const isDisabled = !mixedPayment && activeMode === 'gift' && giftCashValue > 0 && skinRealPrice > giftCashValue
+                      const tier = getSaleTierConfig(skin.tier)
+                      return (
+                        <div key={skin.id}
+                          className={`skin-gallery-card${isSelected ? ' skin-gallery-card--selected' : ''}${isDisabled ? ' skin-purchase__card--disabled' : ''}`}
+                          title={isDisabled ? t('skinExceedCashValue', { value: giftCashValue }) : skin.desc}>
+                          <button type="button" className="skin-gallery-card__select" disabled={isDisabled}
+                            aria-pressed={isSelected} aria-label={tr('recommend.popularSkin.gallerySelect', { name: skin.name })}
+                            onClick={() => setSelectedSkinId(skin.id)}>
+                            <span className="skin-gallery-card__header">
+                              <span className="skin-gallery-card__index">{index + 1}</span>
+                              <span className="skin-gallery-card__heading">
+                                <span className="skin-gallery-card__name" title={skin.name}>{skin.name}</span>
+                                <Tag className="skin-tier-badge" style={tier.badge}>{tier.icon}{tr(tier.labelKey)}</Tag>
+                              </span>
+                              {isSelected && <CheckCircleFilled className="skin-gallery-card__check" />}
+                            </span>
+                            <div className="skin-gallery-card__preview" aria-hidden="true">{renderSkinPreview(skin)}</div>
+                            <span className="skin-gallery-card__footer">
+                              <span className="skin-purchase__sold">{t('soldCount', { count: skin.sold })}</span>
+                              <span className="skin-gallery-card__spacer" />
+                              <span className="skin-purchase__price">${skinRealPrice} <span className="skin-gallery-card__price-unit">{t('perDay')}</span></span>
+                            </span>
+                          </button>
+                          {isDisabled && <span className="skin-purchase__disabled-hint">{t('exceedCashValueTag')}</span>}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </Card>
+
+            {/* ② 選擇購買時長：自選日期（日曆跳選），滿足打烊、休息日等靈活投放需求 */}
+            <Card
+              title={<Space><CalendarOutlined style={{ color: '#1890FF' }} /><span>{t('selectDurationTitle')}</span><span style={{ fontSize: 12, color: '#8C8C8C', fontWeight: 400 }}>{t('durationPricingHint')}</span></Space>}
+              extra={currentAlgorithmRefundEnabled === false && <NoRefundBadge />}
+              bodyStyle={{ padding: '16px 20px' }}
+            >
+              {/* 梯度折扣橫幅：常駐展示折扣規則（同盤活復蘇） */}
+              <GradientDiscountBanner
+                tiers={discountTiers.map((tier: { minDays: number; discount: number }) => ({ threshold: tier.minDays, discount: tier.discount }))}
+                unitLabel={t('unitDay')}
+                currentCount={customDates.length}
+              />
+
+              <div>
+                  {/* 月份橫向選擇器（樣式同盤活復蘇購買界面）：一排 6 個月，超出用上下頁按鈕切換（同無敵星星風格） */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                    <Button
+                      size="small"
+                      disabled={monthPage === 0}
+                      onClick={() => setMonthPage(p => Math.max(0, p - 1))}
+                    >
+                      ◀
+                    </Button>
+                    <MonthTabBar
+                      months={visibleMonths}
+                      current={calMonth}
+                      isPresaleMonth={m => m.startOf('month').isAfter(customMaxDate, 'day')}
+                      hasSelectedDates={m => customDates.some(d => dayjs(d).isSame(m, 'month'))}
+                      onChange={m => {
+                        // 整月待開售：彈窗提示首日開售時間（同盤活復蘇規範）
+                        if (m.startOf('month').isAfter(customMaxDate, 'day')) {
+                          const firstDay = m.startOf('month')
+                          setPresaleInfo({
+                            date: firstDay.format('YYYY-MM-DD'),
+                            weekday: WEEKDAY_LABELS[firstDay.day()],
+                            openTime: getPresaleOpenTime(firstDay, sellableDays).format(t('presaleDateFormat')),
+                          })
+                          return
+                        }
+                        setCalMonth(m)
+                      }}
+                      labelOf={m => (m.year() === dayjs().year() ? m.format(t('monthFormat')) : m.format(t('yearMonthFormat')))}
+                      presaleTag={t('presaleTag')}
+                    />
+                    <Button
+                      size="small"
+                      disabled={monthPage >= monthPageCount - 1}
+                      onClick={() => setMonthPage(p => Math.min(monthPageCount - 1, p + 1))}
+                    >
+                      ▶
+                    </Button>
+                  </div>
+
+                  {/* 批量添加工具欄：日期範圍 + 每週休息日排除 */}
+                  <div style={{ background: '#FAFAFA', borderRadius: 8, padding: '10px 12px', marginBottom: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 13, color: '#595959' }}>{t('batchAddLabel')}</span>
+                      <RangePicker
+                        size="small"
+                        value={batchRange}
+                        onChange={v => setBatchRange(v)}
+                        disabledDate={d => d.isBefore(customMinDate, 'day') || d.isAfter(customMaxDate, 'day')}
+                      />
+                      <Button size="small" type="primary" onClick={handleBatchAdd}>{t('addToCalendar')}</Button>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                      <span style={{ fontSize: 12, color: '#8C8C8C' }}>{t('weeklyRestDays')}</span>
+                      {WEEKDAY_LABELS.map((label, i) => {
+                        const isExcluded = excludedWeekdays.includes(i)
+                        return (
+                          <div
+                            key={label}
+                            onClick={() => handleToggleWeekday(i)}
+                            style={{
+                              padding: '2px 10px', borderRadius: 4, cursor: 'pointer', fontSize: 12,
+                              border: isExcluded ? '1px solid #FF4D4F' : '1px solid #d9d9d9',
+                              background: isExcluded ? '#FFF1F0' : '#fff',
+                              color: isExcluded ? '#FF4D4F' : '#595959',
+                              textDecoration: isExcluded ? 'line-through' : 'none',
+                              transition: 'all 0.2s',
+                            }}
+                          >{t('weekdayPrefix')}{label}</div>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+
+
+                  {/* 日曆網格：週日開頭，綠色選中樣式與逐日購買日曆保持一致 */}
+                  <div style={{ border: '1px solid #f0f0f0', borderRadius: 8, overflow: 'hidden' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', background: '#FAFAFA', borderBottom: '1px solid #f0f0f0' }}>
+                      {WEEKDAY_LABELS.map((w, i) => (
+                        <div key={w} style={{ padding: '8px 0', textAlign: 'center', fontSize: 12, fontWeight: 600, color: i === 0 || i === 6 ? '#FA8C16' : '#595959' }}>{t('weekdayPrefix')}{w}</div>
+                      ))}
+                    </div>
+                    {customCalendarGrid.map((week, wi) => (
+                      <div key={wi} style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)' }}>
+                        {week.map((date, di) => {
+                          if (!date) return <div key={di} style={{ minHeight: 56, margin: 2, borderRadius: 6, background: '#fafafa' }} />
+                          const dateKey = date.format('YYYY-MM-DD')
+                          const isPast = date.isBefore(customMinDate, 'day')
+                          // 待開售：超出可購窗口的日期，標記待開售（同盤活復蘇）
+                          const isPresale = date.isAfter(customMaxDate, 'day')
+                          const isSelected = customDates.includes(dateKey)
+                          const isToday = date.isSame(dayjs(), 'day')
+                          const isAvailable = !isPast && !isPresale
+                          return (
+                            <div
+                              key={di}
+                              onClick={() => handleCustomDateClick(date)}
+                              style={{
+                                minHeight: 56, margin: 2, borderRadius: 6, padding: '4px 2px',
+                                display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1,
+                                cursor: isPast ? 'not-allowed' : 'pointer',
+                                // 单元格样式同盤活復蘇日曆：可購買白底灰邊易辨識，選中綠邊綠底，待開售虛線灰底（人氣無庫存數據）
+                                border: isSelected ? '2px solid #52c41a' : isPresale ? '1px dashed #d9d9d9' : isPast ? '1px solid #e8e8e8' : '1px solid #e8e8e8',
+                                background: isSelected ? '#f6ffed' : isPast || isPresale ? '#fafafa' : '#fff',
+                                color: isPast ? '#D9D9D9' : isPresale ? '#bfbfbf' : isSelected ? '#52c41a' : '#333',
+                                transition: 'all 0.2s',
+                              }}
+                            >
+                              <span style={{ fontSize: 14, fontWeight: isSelected ? 700 : isToday ? 600 : 400, position: 'relative', lineHeight: 1.2 }}>
+                                {date.date()}
+                                {isToday && !isSelected && <span style={{ position: 'absolute', bottom: -3, left: '50%', transform: 'translateX(-50%)', width: 4, height: 4, borderRadius: '50%', background: '#1890ff' }} />}
+                              </span>
+                              {isPresale && (
+                                <span style={{ fontSize: 9, lineHeight: '12px', color: '#8c8c8c', border: '1px solid #d9d9d9', borderRadius: 3, padding: '0 3px', background: '#f5f5f5' }}>{t('presaleTag')}</span>
+                              )}
+                              {isAvailable && (isSelected
+                                ? <span style={{ fontSize: 9, lineHeight: 1, color: '#E8720C', fontWeight: 600 }}>{t('selectedTag')}</span>
+                                : <span style={{ fontSize: 9, lineHeight: 1, color: '#52c41a' }}>{t('availableTag')}</span>
+                              )}
+                              {isAvailable && selectedSkin && (
+                                <span style={{ fontSize: 9, lineHeight: 1.2, color: '#ff4d4f', fontWeight: 500 }}>${effectiveSkinPricePerDay}</span>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+            </Card>
+          </div>
+
+          {/* 右側：效果預覽 + 當前所選 + 訂單結算 */}
+          <div className="skin-purchase__sidebar">
+            {/* 效果預覽：瀑布流對比視角，上下模糊普通店鋪卡，突出當前所選皮膚 */}
+            <Card className="skin-purchase__effect" size="small" title={<Space><span>📱</span><span>{t('previewTitle')}</span></Space>} bodyStyle={{ padding: '12px 16px', background: '#F5F5F5' }}>
+              {selectedSkin ? (
+                <div>
+                  <div className="skin-purchase__preview-label">
+                    {t((selectedSkin.displayMode ?? 'small') === 'small' ? 'smallMode' : 'bigMode')} · {selectedSkin.name}
+                  </div>
+                  {renderWaterfallCompare(renderSkinPreview(selectedSkin, true))}
+                  <div className="skin-preview-modal__hint">{tr('recommend.popularSkin.previewDataHint')}</div>
+
+                </div>
+              ) : (
+                <Empty description={t('skinEmptyHint')} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+              )}
+            </Card>
+
+            {/* 當前所選（參考無敵星星當前所選模塊） */}
+            <Card size="small" title={<Space><CalendarOutlined /><span>{t('currentSelection')}</span></Space>}
+              extra={customDates.length > 0 && <Button type="link" size="small" danger onClick={handleClearCustomDates} icon={<DeleteOutlined />}>{t('clearAction')}</Button>}>
+              {customDates.length > 0 ? (
+                <div>
+                  {/* 按日期展示已選日期（參考無敵星星樣式） */}
+                  {customDatesByMonth.map(({ month, days }) => (
+                    <div key={month} style={{ marginBottom: 12, border: '1px solid #d9f7be', borderRadius: 8, overflow: 'hidden', background: '#fcfff5' }}>
+                      <div style={{ 
+                        padding: '8px 12px', background: '#f6ffed', borderBottom: '1px solid #d9f7be',
+                      }}>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: '#389e0d' }}>📅 {month}</span>
+                      </div>
+                      <div style={{ padding: '8px 12px' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                          {days.map(d => (
+                            <Tag key={d} color="orange" style={{ fontSize: 11, margin: 0 }}>{d}日</Tag>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  
+                  {/* 天數合計和享受折扣橫幅（並排展示） */}
+                  <div style={{ 
+                    padding: '10px 12px', borderRadius: 8, marginBottom: 12,
+                    background: 'linear-gradient(135deg, #fff7e6, #fff1cc)',
+                    border: '1px solid #ffe58f',
+                    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 13, color: '#595959' }}>{t('totalDaysSelected')}：</span>
+                      <span style={{ fontSize: 14, fontWeight: 600, color: '#52c41a' }}>{t('dayCount', { count: customDates.length })}</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 13, color: '#595959' }}>{t('discount')}：</span>
+                      {currentTier ? (
+                        <Tag color="orange" style={{ fontSize: 13, fontWeight: 600 }}>{currentTier.discount > 10 ? currentTier.discount / 10 : currentTier.discount}{t('discountUnit')}</Tag>
+                      ) : (
+                        <span style={{ fontSize: 13, color: '#bfbfbf' }}>{t('noDiscount')}</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <Empty description={t('selectDateInCalendar')} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+              )}
+            </Card>
+
+            {/* 訂單結算（與新店廣告購買頁訂單結算同款風格） */}
+            <Card size="small" title={t('orderSettlement')}>
+              {/* 支付方式選擇（可切換模式時顯示） */}
+              {switchable && (
+                <div style={{ marginBottom: 12, padding: '10px 12px', background: '#F6FFED', border: '1px solid #B7EB8F', borderRadius: 6 }}>
+                  <div style={{ fontSize: 12, color: '#595959', marginBottom: 8, fontWeight: 500 }}>支付方式選擇</div>
+                  <Radio.Group value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}>
+                      <Radio value="promo">推廣金支付</Radio>
+                      <Radio value="gift">贈送天數抵扣</Radio>
+                    </Radio.Group>
+                </div>
+              )}
+              {/* 推廣金餘額（混合支付時或非混合支付選擇推廣金時顯示） */}
+              {(mixedPayment || activeMode === 'promo') && (
+                <div style={{ padding: '12px 16px', marginBottom: 12, background: 'linear-gradient(135deg, #E8720C 0%, #F39C12 100%)', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 13, color: '#fff', opacity: 0.9 }}>{t('promoBalance')}</span>
+                  <span style={{ fontSize: 22, fontWeight: 700, color: '#fff' }}>{merchantBalance == null ? '--' : `$${merchantBalance.toLocaleString()}`}</span>
+                </div>
+              )}
+              {/* 贈送天數抵扣：橙色橫幅 */}
+              {(mixedPayment || activeMode === 'gift') && (
+                <div style={{ padding: '12px 16px', marginBottom: 12, background: 'linear-gradient(135deg, #E8720C 0%, #F39C12 100%)', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 13, color: '#fff', opacity: 0.9 }}>{t('remainingGiftDays')}</span>
+                  <span style={{ fontSize: 22, fontWeight: 700, color: '#fff' }}>{giftDaysBalance} {t('dayUnitCount')}</span>
+                </div>
+              )}
+              {/* 價格明細（無敵星星風格：flex 左右佈局） */}
+              <div style={{ background: '#fafafa', padding: 16, borderRadius: 8, marginBottom: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span style={{ color: '#595959' }}>{t('orderOriginal')}：</span>
+                  <span style={{ fontWeight: 600 }}>${priceSummary.original}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span style={{ color: '#595959' }}>享受折扣：</span>
+                  {currentTier ? (
+                    <span style={{ fontWeight: 600, color: '#52C41A' }}>{currentTier.discount > 10 ? currentTier.discount / 10 : currentTier.discount}折</span>
+                  ) : (
+                    <span style={{ color: '#BFBFBF' }}>{t('noDiscount')}</span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
+                  <span>{t('orderDiscount')}：</span>
+                  <span style={{ fontWeight: 600 }}>-${priceSummary.saved}</span>
+                </div>
+                {/* 赠送天数抵扣金额（非混合支付时显示，混合支付在下方块内展示） */}
+                {effectiveGiftDays > 0 && giftDeduction > 0 && !mixedPayment && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
+                    <span>{t('giftDaysDeductLabel')}：</span>
+                    <span style={{ fontWeight: 600 }}>-${giftDeduction}</span>
+                  </div>
+                )}
+                {/* 混合支付：抵扣天數 + 現金價值抵扣明細 + 補差價 */}
+                {mixedPayment && (
+                  <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
+                    <span style={{ fontWeight: 600 }}>抵扣天數：</span>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      {giftDaysBalance === 0 || effectiveDays === 0 ? (
+                        <span style={{ fontWeight: 700 }}>{effectiveGiftDays}天</span>
+                      ) : (
+                        <>
+                          <InputNumber
+                            size="small" min={0} max={maxGiftDaysUsable} value={effectiveGiftDays} precision={0}
+                            onChange={(v) => setGiftDaysUsed(typeof v === 'number' ? v : 0)}
+                            style={{ width: 64 }}
+                          />
+                          <span style={{ fontSize: 12, color: '#8c8c8c' }}>天</span>
+                          <Button size="small" type="link" style={{ padding: 0, fontSize: 12 }}
+                            onClick={() => setGiftDaysUsed(maxGiftDaysUsable)}>{t('deductAll')}</Button>
+                        </>
+                      )}
+                    </span>
+                  </div>
+                  {/* 現金價值抵扣明細（有配置時展示） */}
+                  {giftCashValue > 0 && effectiveGiftDays > 0 && (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, marginTop: 8, fontSize: 12, color: '#595959' }}>
+                        <span>每日抵扣（{t('giftCashValueShort')}）：</span>
+                        <span style={{ fontWeight: 600, color: '#E8720C' }}>${dailyGiftCover}/天</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
+                        <span>{t('giftDaysDeductLabel')}：</span>
+                        <span style={{ fontWeight: 600 }}>-${giftDeduction}</span>
+                      </div>
+                      {dailySupplement > 0 && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 12, color: '#FF4D4F' }}>
+                          <span>{t('supplementHint')}：</span>
+                          <span style={{ fontWeight: 600 }}>${dailySupplement}/天 × {effectiveGiftDays}天 = ${dailySupplement * effectiveGiftDays}</span>
+                        </div>
+                      )}
+                    </>
+                  )}
+                  </>
+                )}
+                {/* 赠送天数抵扣（borderTop 之後，同實付總額樣式） */}
+                {activeMode === 'gift' && !mixedPayment && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
+                    <span style={{ fontWeight: 600 }}>抵扣天數：</span>
+                    <span style={{ fontWeight: 700 }}>{effectiveGiftDays}天</span>
+                  </div>
+                )}
+                {/* 實付總額（推廣金 / 混合支付顯示） */}
+                {(mixedPayment || activeMode === 'promo') && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
+                    <span style={{ fontWeight: 600 }}>{t('totalPayable')}：</span>
+                    <span style={{ fontWeight: 700 }}>${priceSummary.payable}</span>
+                  </div>
+                )}
+              </div>
+              <Button
+                type="primary" block size="large" icon={<ShoppingCartOutlined />}
+                disabled={!selectedSkin}
+                onClick={handlePayment}
+                style={{
+                  background: selectedSkin ? '#ff4d4f' : '#d9d9d9', borderColor: selectedSkin ? '#ff4d4f' : '#d9d9d9',
+                  height: 44, fontSize: 16, fontWeight: 600,
+                }}
+              >
+                {t('payButton')}
+              </Button>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {/* 支付確認彈窗（對齊盤活復蘇三分支 + 2列表結構） */}
+      <Modal
+        title={t('confirmOrder')} open={isPaymentModalVisible}
+        onOk={handleConfirmPayment} onCancel={() => setIsPaymentModalVisible(false)}
+        okText={t('confirmPay')} cancelText={tr('common.cancel')}
+        confirmLoading={paying}
+        okButtonProps={{ style: { background: '#ff4d4f', borderColor: '#ff4d4f' } }}
+        width={600}
+      >
+        {selectedSkin && (
+          <div>
+            <div style={{ background: '#F5F5F5', borderRadius: 8, padding: 12, marginBottom: 16 }}>
+              {renderSkinPreview(selectedSkin, true)}
+            </div>
+
+            {/* ===== 推廣金支付：2列單行日期表 + 結算區同風格字段 ===== */}
+            {activeMode === 'promo' && !mixedPayment && (
+              <>
+                <div style={{ maxHeight: 300, overflowY: 'auto', marginBottom: 16 }}>
+                  <h4 style={{ marginBottom: 12, fontSize: 14, color: '#595959' }}>{t('purchaseDetail')}</h4>
+                  <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+                    <thead><tr style={{ background: '#fafafa' }}>
+                      <th style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'left' }}>{t('purchaseDateCol')}</th>
+                      <th style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'right' }}>{t('salePriceCol')}</th>
+                    </tr></thead>
+                    <tbody>{customDates.map(date => (
+                      <tr key={date}>
+                        <td style={{ padding: '8px', border: '1px solid #e8e8e8' }}>{date}</td>
+                        <td style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'right', color: '#ff4d4f', fontWeight: 600 }}>
+                          ${effectiveSkinPricePerDay}
+                        </td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+                <div style={{ background: '#fafafa', padding: 16, borderRadius: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <span style={{ color: '#595959' }}>{t('orderOriginal')}：</span>
+                    <span style={{ fontWeight: 600 }}>${priceSummary.original}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <span style={{ color: '#595959' }}>享受折扣：</span>
+                    {currentTier ? (
+                      <span style={{ fontWeight: 600, color: '#52C41A' }}>{currentTier.discount > 10 ? currentTier.discount / 10 : currentTier.discount}折</span>
+                    ) : (
+                      <span style={{ color: '#BFBFBF' }}>{t('noDiscount')}</span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
+                    <span>{t('orderDiscount')}：</span>
+                    <span style={{ fontWeight: 600 }}>-${priceSummary.saved}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
+                    <span style={{ fontWeight: 600 }}>{t('totalPayable')}：</span>
+                    <span style={{ fontWeight: 700 }}>${priceSummary.payable}</span>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* ===== 贈送天數抵扣：2列單行日期表 + 結算區同風格字段 ===== */}
+            {activeMode === 'gift' && !mixedPayment && (
+              <>
+                <div style={{ maxHeight: 300, overflowY: 'auto', marginBottom: 16 }}>
+                  <h4 style={{ marginBottom: 12, fontSize: 14, color: '#595959' }}>{t('purchaseDetail')}</h4>
+                  <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+                    <thead><tr style={{ background: '#fafafa' }}>
+                      <th style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'left' }}>{t('purchaseDateCol')}</th>
+                      <th style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'right' }}>{t('salePriceCol')}</th>
+                    </tr></thead>
+                    <tbody>{customDates.map(date => (
+                      <tr key={date}>
+                        <td style={{ padding: '8px', border: '1px solid #e8e8e8' }}>{date}</td>
+                        <td style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'right', color: '#ff4d4f', fontWeight: 600 }}>
+                          ${effectiveSkinPricePerDay}
+                        </td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+                <div style={{ background: '#fafafa', padding: 16, borderRadius: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <span style={{ color: '#595959' }}>{t('orderOriginal')}：</span>
+                    <span style={{ fontWeight: 600 }}>${priceSummary.original}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <span style={{ color: '#595959' }}>享受折扣：</span>
+                    {currentTier ? (
+                      <span style={{ fontWeight: 600, color: '#52C41A' }}>{currentTier.discount > 10 ? currentTier.discount / 10 : currentTier.discount}折</span>
+                    ) : (
+                      <span style={{ color: '#BFBFBF' }}>{t('noDiscount')}</span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
+                    <span>{t('orderDiscount')}：</span>
+                    <span style={{ fontWeight: 600 }}>-${priceSummary.saved}</span>
+                  </div>
+                  {/* 赠送天数抵扣金额 */}
+                  {effectiveGiftDays > 0 && giftDeduction > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
+                      <span>{t('giftDaysDeductLabel')}：</span>
+                      <span style={{ fontWeight: 600 }}>-${giftDeduction}</span>
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
+                    <span style={{ fontWeight: 600 }}>抵扣天數：</span>
+                    <span style={{ fontWeight: 700 }}>{effectiveGiftDays}天</span>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* ===== 混合支付：2列單行日期表 + 結算區同風格字段 ===== */}
+            {mixedPayment && (
+              <>
+                <div style={{ maxHeight: 300, overflowY: 'auto', marginBottom: 16 }}>
+                  <h4 style={{ marginBottom: 12, fontSize: 14, color: '#595959' }}>{t('purchaseDetail')}</h4>
+                  <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+                    <thead><tr style={{ background: '#fafafa' }}>
+                      <th style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'left' }}>{t('purchaseDateCol')}</th>
+                      <th style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'right' }}>{t('salePriceCol')}</th>
+                    </tr></thead>
+                    <tbody>{customDates.map(date => (
+                      <tr key={date}>
+                        <td style={{ padding: '8px', border: '1px solid #e8e8e8' }}>{date}</td>
+                        <td style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'right', color: '#ff4d4f', fontWeight: 600 }}>
+                          ${effectiveSkinPricePerDay}
+                        </td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+                <div style={{ background: '#fafafa', padding: 16, borderRadius: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <span style={{ color: '#595959' }}>{t('orderOriginal')}：</span>
+                    <span style={{ fontWeight: 600 }}>${priceSummary.original}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <span style={{ color: '#595959' }}>享受折扣：</span>
+                    {currentTier ? (
+                      <span style={{ fontWeight: 600, color: '#52C41A' }}>{currentTier.discount > 10 ? currentTier.discount / 10 : currentTier.discount}折</span>
+                    ) : (
+                      <span style={{ color: '#BFBFBF' }}>{t('noDiscount')}</span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
+                    <span>{t('orderDiscount')}：</span>
+                    <span style={{ fontWeight: 600 }}>-${priceSummary.saved}</span>
+                  </div>
+                  {/* 赠送天数抵扣金额（非混合支付时显示，混合支付在下方块内展示） */}
+                  {effectiveGiftDays > 0 && giftDeduction > 0 && !mixedPayment && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
+                      <span>{t('giftDaysDeductLabel')}：</span>
+                      <span style={{ fontWeight: 600 }}>-${giftDeduction}</span>
+                    </div>
+                  )}
+                  {/* 現金價值抵扣明細（在前） */}
+                  {giftCashValue > 0 && effectiveGiftDays > 0 && (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 12, color: '#595959' }}>
+                        <span>每日抵扣（{t('giftCashValueShort')}）：</span>
+                        <span style={{ fontWeight: 600, color: '#E8720C' }}>${dailyGiftCover}/天</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
+                        <span>{t('giftDaysDeductLabel')}：</span>
+                        <span style={{ fontWeight: 600 }}>-${giftDeduction}</span>
+                      </div>
+                      {dailySupplement > 0 && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 12, color: '#FF4D4F' }}>
+                          <span>{t('supplementHint')}：</span>
+                          <span style={{ fontWeight: 600 }}>${dailySupplement}/天 × {effectiveGiftDays}天 = ${dailySupplement * effectiveGiftDays}</span>
+                        </div>
+                      )}
+                    </>
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
+                    <span style={{ fontWeight: 600 }}>抵扣天數：</span>
+                    <span style={{ fontWeight: 700 }}>{effectiveGiftDays}天</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
+                    <span style={{ fontWeight: 600 }}>{t('totalPayable')}：</span>
+                    <span style={{ fontWeight: 700 }}>${priceSummary.payable}</span>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* 支付成功彈窗 */}
+      <PickerPaymentSuccessModal
+        visible={isSuccessModalVisible}
+        onClose={() => setIsSuccessModalVisible(false)}
+        onViewOrder={handleViewOrder}
+        onContinuePurchase={handleContinuePurchase}
+        paidAmount={paidPromoAmount}
+        paidGiftDays={paidGiftDays}
+        paidPaymentMode={paidPaymentMode}
+        successMessage={t('skinPurchaseSuccess')}
+      />
+
+      {/* 待開售日期提醒彈窗 */}
+      <PickerPresaleInfoModal
+        presaleInfo={presaleInfo}
+        onClose={() => setPresaleInfo(null)}
+      />
+    </div>
+  )
+}

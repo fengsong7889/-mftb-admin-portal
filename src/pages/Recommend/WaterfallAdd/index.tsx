@@ -35,6 +35,7 @@ import {
 import { AdBusinessType, StarTarget } from '@mftb/contracts/starAlgorithm'
 import dayjs from 'dayjs'
 import PopularSkinPricing from './PopularSkinPricing'
+import PopularSkinPricingGb from './PopularSkinPricingGb'
 import GoldenSignboardPricing from './GoldenSignboardPricing'
 import TrafficPackagePricing from './TrafficPackagePricing'
 import TimeSlotAdPricing from './TimeSlotAdPricing'
@@ -176,9 +177,9 @@ export default function WaterfallAdd() {
       subTitle={t('recommend.invalidStarTargetSubTitle')}
       extra={<Button onClick={() => navigate('/promotion-waterfall?module=groupBuy')}>{t('common:back')}</Button>} /></div>
   }
-  // 人氣商家：獨立的皮膚定價界面（賣皮膚模式，上傳皮膚樣式並配售價）
+  // 人氣商家：獨立的皮膚定價界面（賣皮膚模式，上傳皮膚樣式並配售價）；團購到店走獨立副本，兩側各自維護
   if (typeParam && Number(typeParam) === AlgorithmType.POPULAR_MERCHANT_KA) {
-    return <PopularSkinPricing />
+    return searchParams.get('module') === 'groupBuy' ? <PopularSkinPricingGb /> : <PopularSkinPricing />
   }
   // 金字招牌：基礎信息同人氣商家
   if (typeParam && Number(typeParam) === AlgorithmType.GOLDEN_SIGNBOARD) {

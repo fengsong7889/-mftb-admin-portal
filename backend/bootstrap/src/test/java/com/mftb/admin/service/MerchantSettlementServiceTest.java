@@ -7,8 +7,13 @@
  */
 package com.mftb.admin.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.constant.SettleStatus;
 import com.mftb.admin.dto.MerchantSettlementVO;
 import com.mftb.admin.dto.PageResult;
 import com.mftb.admin.entity.BizMerchantGroup;
@@ -23,10 +28,13 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -35,8 +43,8 @@ import static org.mockito.Mockito.when;
 
 /**
  * 商家入驻视图的特征回归（批次 1 切片 D）。
- * <p>锁住「入驻由门店派生」的状态机：跟进只能对已入驻门店、标记入驻不可重复、
- * 未入驻商家页禁止删除已入驻门店——这三条一旦放宽，两个菜单就会出现互相看不到的数据。
+ * <p>锁住「入驻由门店派生」的状态机：跟进只能对已入驻/申請中门店、标记入驻不可重复、
+ * 未入驻商家页禁止删除已入驻与申請中门店——这几条一旦放宽，两个菜单就会出现互相看不到的数据。
  */
 class MerchantSettlementServiceTest {
 
@@ -47,10 +55,14 @@ class MerchantSettlementServiceTest {
 
     @BeforeEach
     void setUp() {
+        // 单测没有 MyBatis 启动流程，lambda 列名缓存不会自己建立；
+        // 不初始化就去读 wrapper 的条件会抛 "can not find lambda cache for this entity"。
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), BizStore.class);
         storeMapper = mock(BizStoreMapper.class);
         groupMapper = mock(BizMerchantGroupMapper.class);
         operatorResolver = mock(OperatorResolver.class);
         when(operatorResolver.currentOperatorName()).thenReturn("運營主管");
+        when(operatorResolver.operatorSignature(any())).thenReturn("運營主管(MF00001)");
         service = new MerchantSettlementServiceImpl(storeMapper, groupMapper, operatorResolver);
     }
 
@@ -98,7 +110,7 @@ class MerchantSettlementServiceTest {
     }
 
     @Test
-    @DisplayName("跟进写备注+操作人+时间，且只作用于已入驻门店")
+    @DisplayName("跟进写备注+操作人（姓名(工号)）+时间，且只作用于已入驻门店")
     void followRecordsOperatorAndTime() {
         BizStore settled = store(1L, 1);
         when(storeMapper.selectById(1L)).thenReturn(settled);
@@ -108,8 +120,22 @@ class MerchantSettlementServiceTest {
         ArgumentCaptor<BizStore> captor = ArgumentCaptor.forClass(BizStore.class);
         verify(storeMapper).updateById(captor.capture());
         assertEquals("已補齊登記證", captor.getValue().getSettleRemark());
-        assertEquals("運營主管", captor.getValue().getSettleOperator());
+        // 操作人写「姓名(工号)」，不是裸姓名
+        assertEquals("運營主管(MF00001)", captor.getValue().getSettleOperator());
         assertNotNull(captor.getValue().getSettleAt());
+    }
+
+    @Test
+    @DisplayName("申請中的门店可以跟进：免登申请就是等运营在这里写跟进")
+    void followAllowsApplyingStore() {
+        when(storeMapper.selectById(9L)).thenReturn(store(9L, SettleStatus.APPLYING));
+
+        service.follow(9L, "已致電確認");
+
+        ArgumentCaptor<BizStore> captor = ArgumentCaptor.forClass(BizStore.class);
+        verify(storeMapper).updateById(captor.capture());
+        assertEquals("已致電確認", captor.getValue().getSettleRemark());
+        assertEquals(SettleStatus.APPLYING, captor.getValue().getSettleStatus());
     }
 
     @Test
@@ -131,8 +157,18 @@ class MerchantSettlementServiceTest {
         MerchantSettlementVO vo = service.settle(3L);
 
         assertEquals(1, vo.getSettleStatus());
-        assertEquals("運營主管", vo.getOperator());
+        assertEquals("運營主管(MF00001)", vo.getOperator());
         assertNotNull(vo.getOperatedAt());
+    }
+
+    @Test
+    @DisplayName("申請中的门店可被标记为已入驻：申请通过即入驻")
+    void settleAcceptsApplyingStore() {
+        when(storeMapper.selectById(9L)).thenReturn(store(9L, SettleStatus.APPLYING));
+
+        MerchantSettlementVO vo = service.settle(9L);
+
+        assertEquals(SettleStatus.SETTLED, vo.getSettleStatus());
     }
 
     @Test
@@ -153,6 +189,51 @@ class MerchantSettlementServiceTest {
         BusinessException error = assertThrows(BusinessException.class, () -> service.deleteUnsettled(1L));
         assertEquals(422, error.getCode());
         verify(storeMapper, never()).deleteById(1L);
+    }
+
+    @Test
+    @DisplayName("申請中的门店不能从「未入驻商家」删除：删掉等于把待跟进的申请静默丢弃")
+    void deleteBlocksApplyingStore() {
+        when(storeMapper.selectById(9L)).thenReturn(store(9L, SettleStatus.APPLYING));
+
+        BusinessException error = assertThrows(BusinessException.class, () -> service.deleteUnsettled(9L));
+        assertEquals(422, error.getCode());
+        verify(storeMapper, never()).deleteById(9L);
+    }
+
+    @Test
+    @DisplayName("商家入驻视图同时收已入驻与申請中；未入驻视图只收未入驻")
+    void listViewsSplitByStatus() {
+        when(storeMapper.selectPage(any(), any())).thenAnswer(invocation -> {
+            Page<BizStore> page = invocation.getArgument(0);
+            page.setRecords(List.of());
+            page.setTotal(0L);
+            return page;
+        });
+
+        service.listSettled(null, null, 1, 10);
+        ArgumentCaptor<LambdaQueryWrapper<BizStore>> settledCaptor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(storeMapper).selectPage(any(), settledCaptor.capture());
+        // 必须先求值 SQL 片段：MyBatis-Plus 的条件参数是懒落位的，
+        // 直接读 getParamNameValuePairs() 会拿到空 map（曾据此误判成「条件写错了」）。
+        String settledSql = settledCaptor.getValue().getSqlSegment();
+        Map<String, Object> settledParams = settledCaptor.getValue().getParamNameValuePairs();
+        assertTrue(settledSql.contains("settle_status IN"), "商家入驻视图应按状态集合取数，实际 SQL=" + settledSql);
+        assertTrue(settledParams.containsValue(SettleStatus.SETTLED),
+                "商家入驻视图必须含已入驻，实际参数=" + settledParams);
+        assertTrue(settledParams.containsValue(SettleStatus.APPLYING),
+                "商家入驻视图必须含申請中，实际参数=" + settledParams);
+
+        service.listUnsettled(null, null, 1, 10);
+        ArgumentCaptor<LambdaQueryWrapper<BizStore>> unsettledCaptor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(storeMapper, org.mockito.Mockito.times(2)).selectPage(any(), unsettledCaptor.capture());
+        String unsettledSql = unsettledCaptor.getValue().getSqlSegment();
+        Map<String, Object> unsettledParams = unsettledCaptor.getValue().getParamNameValuePairs();
+        assertTrue(unsettledSql.contains("settle_status ="), "未入驻视图应按单一状态取数，实际 SQL=" + unsettledSql);
+        assertTrue(unsettledParams.containsValue(SettleStatus.UNSETTLED),
+                "未入驻视图必须含未入驻，实际参数=" + unsettledParams);
+        assertFalse(unsettledParams.containsValue(SettleStatus.APPLYING),
+                "申請中不得流进未入驻商家视图，实际参数=" + unsettledParams);
     }
 
     @Test

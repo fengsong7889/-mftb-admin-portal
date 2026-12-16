@@ -11,8 +11,12 @@ import java.util.List;
  */
 public interface AdPricingHotService {
 
-    /** 计价配置分页查询 */
-    PageResult<AdPricingHotVO> page(long page, long size, Long algoId, String brand, Integer status);
+    /**
+     * 计价配置分页查询。
+     * <p>channel 非空时按業務頻道过滤：團購到店與外賣到店的定價同表共存（按 channel 隔离），
+     * 不传则返回全部頻道（外賣到店 tab 需同时看美食外賣与超市百货两个頻道）。
+     */
+    PageResult<AdPricingHotVO> page(long page, long size, Long algoId, String brand, Integer status, Integer channel);
 
     /** 计价配置详情 */
     AdPricingHotVO detail(Long id);

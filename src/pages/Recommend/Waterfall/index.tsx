@@ -49,6 +49,7 @@ const TAB_ALGORITHM_MAP: Record<string, AlgorithmType[]> = {
   delivery: [
     AlgorithmType.INVINCIBLE_STAR,
     AlgorithmType.HOT_REVIVE_AD,
+    AlgorithmType.NEW_STORE_AD,
     AlgorithmType.POPULAR_MERCHANT_KA,
     AlgorithmType.TRAFFIC_AD,
     AlgorithmType.GOLDEN_SIGNBOARD,
@@ -57,11 +58,13 @@ const TAB_ALGORITHM_MAP: Record<string, AlgorithmType[]> = {
   groupBuy: [
     AlgorithmType.INVINCIBLE_STAR,
     AlgorithmType.TRAFFIC_AD,
+    AlgorithmType.POPULAR_MERCHANT_KA,
   ],
 }
 
 // 注：团购到店的盤活復甦入口已下线（2026-11-18 用户拍板），不要把 HOT_REVIVE_AD 加回此数组；
 // 投流广告按同日用户要求加入团购 tab（与算法库/广告销售同口径）。
+// 新店廣告在「廣告銷售」可售但定價不在本菜單維護，故此卡片為「純設置卡」（不進定價列表，只開廣告設置）。
 
 /** 各業務類型（tab）對應的業務频道：外賣到家=美食外賣+超市百貨，團購到店=團購到店 */
 const TAB_BIZ_CHANNELS: Record<string, string[]> = {
@@ -170,13 +173,15 @@ export default function Waterfall() {
   const [searchParams, setSearchParams] = useSearchParams()
   const bizTypeTab = searchParams.get('module') === 'groupBuy' ? 'groupBuy' : 'delivery'
   const urlType = searchParams.get('type') ? Number(searchParams.get('type')) as AlgorithmType : null
-  const selectedAlgorithmType = urlType != null && TAB_ALGORITHM_MAP[bizTypeTab].includes(urlType) ? urlType : null
+  const selectedAlgorithmType = urlType != null && urlType !== AlgorithmType.NEW_STORE_AD && TAB_ALGORITHM_MAP[bizTypeTab].includes(urlType) ? urlType : null
   const isGroupBuyStar = bizTypeTab === 'groupBuy' && selectedAlgorithmType === AlgorithmType.INVINCIBLE_STAR
   const targetTab = isGroupBuyStar && searchParams.get('target') === 'product' ? 'product' : 'store'
   const [searchForm] = Form.useForm()
   const [dataList, setDataList] = useState<WaterfallSlotConfig[]>([])
   /** 团购到店·无敌星星的定价行：由服务端按「頻道+推廣對象」切片，独立于六路合并的 dataList */
   const [groupBuyStarRows, setGroupBuyStarRows] = useState<WaterfallSlotConfig[]>([])
+  /** 团购到店·人氣商家的定价行：由服务端按頻道切片，避免 200 条上限把团购记录挤掉（同表按 channel 隔离） */
+  const [groupBuyHotRows, setGroupBuyHotRows] = useState<WaterfallSlotConfig[]>([])
   const [searchValues, setSearchValues] = useState<Record<string, unknown>>({})
   const [pagination, setPagination] = useState({ page: 1, size: 10 })
 
@@ -189,7 +194,12 @@ export default function Waterfall() {
 
   // 团购星星取服务端切片的行，其余沿用六路合并结果；客户端再过滤一次作为防御（接口未升级时也不会混排）。
   const scopedData = useMemo(() => {
-    const base = isGroupBuyStar ? groupBuyStarRows : dataList
+    // 团购 tab 的人氣商家行走服务端按頻道切片的结果（其余类型仍走六路合并），避免分页上限把团购记录挤掉
+    const base = isGroupBuyStar
+      ? groupBuyStarRows
+      : bizTypeTab === 'groupBuy'
+        ? [...dataList.filter(item => item.algorithmType !== AlgorithmType.POPULAR_MERCHANT_KA), ...groupBuyHotRows]
+        : dataList
     const allowed = TAB_BIZ_CHANNELS[bizTypeTab]
     return base.filter(item =>
       (selectedAlgorithmType == null || item.algorithmType === selectedAlgorithmType) &&
@@ -197,7 +207,7 @@ export default function Waterfall() {
       (!isGroupBuyStar || (item.starTargetType ?? StarTarget.STORE) ===
         (targetTab === 'product' ? StarTarget.PRODUCT : StarTarget.STORE))
     )
-  }, [dataList, groupBuyStarRows, bizTypeTab, selectedAlgorithmType, isGroupBuyStar, targetTab])
+  }, [dataList, groupBuyStarRows, groupBuyHotRows, bizTypeTab, selectedAlgorithmType, isGroupBuyStar, targetTab])
   const [modalVisible, setModalVisible] = useState(false)
   const [detailVisible, setDetailVisible] = useState(false)
   const [editingRecord, setEditingRecord] = useState<WaterfallSlotConfig | null>(null)
@@ -212,7 +222,7 @@ export default function Waterfall() {
 
   /** 广告类型卡片配置（依赖 t，定义在组件内以便响应语言切换） */
   const ALGORITHM_TYPE_CARDS: { type: AlgorithmType; icon: string }[] = [
-    AlgorithmType.INVINCIBLE_STAR, AlgorithmType.HOT_REVIVE_AD, AlgorithmType.POPULAR_MERCHANT_KA,
+    AlgorithmType.INVINCIBLE_STAR, AlgorithmType.HOT_REVIVE_AD, AlgorithmType.NEW_STORE_AD, AlgorithmType.POPULAR_MERCHANT_KA,
     AlgorithmType.TRAFFIC_AD, AlgorithmType.GOLDEN_SIGNBOARD, AlgorithmType.TIME_SLOT_AD,
   ].map(type => ({ type, icon: AD_TYPE_ICON[type] ?? '' }))
 
@@ -324,6 +334,19 @@ export default function Waterfall() {
     if (!isGroupBuyStar) { setGroupBuyStarRows([]); return }
     reloadGroupBuyStarRows()
   }, [isGroupBuyStar, reloadGroupBuyStarRows])
+
+  // 团购人气商家定价同样由服务端按频道切片（与外卖同表按 channel 隔离）
+  const reloadGroupBuyHotRows = useCallback(() => {
+    fetchAdHotPricingList({ page: 1, size: 500, channel: RecommendChannel.GROUP_BUY })
+      .then(res => setGroupBuyHotRows((res.records ?? [])
+        .map(vo => toPricingRow(vo as unknown as AdPricingStar, AlgorithmType.POPULAR_MERCHANT_KA))))
+      .catch(() => { /* 静默请求：失败保留上一次结果，错误由统一拦截器提示 */ })
+  }, [])
+
+  useEffect(() => {
+    if (bizTypeTab !== 'groupBuy') { setGroupBuyHotRows([]); return }
+    reloadGroupBuyHotRows()
+  }, [bizTypeTab, reloadGroupBuyHotRows])
 
   // 业务频道选项（根据业务类型过滤）
   const bizChannelOptions = useMemo(() => {
@@ -752,7 +775,9 @@ export default function Waterfall() {
                     card => card.type,
                   ).map(card => {
                       const cardOrder = tabKey === 'delivery' ? deliveryCardOrder : groupBuyCardOrder
-                      const enabled = card.type === AlgorithmType.INVINCIBLE_STAR || card.type === AlgorithmType.HOT_REVIVE_AD || card.type === AlgorithmType.POPULAR_MERCHANT_KA || card.type === AlgorithmType.GOLDEN_SIGNBOARD || card.type === AlgorithmType.TRAFFIC_AD || card.type === AlgorithmType.TIME_SLOT_AD
+                      const enabled = card.type === AlgorithmType.INVINCIBLE_STAR || card.type === AlgorithmType.HOT_REVIVE_AD || card.type === AlgorithmType.NEW_STORE_AD || card.type === AlgorithmType.POPULAR_MERCHANT_KA || card.type === AlgorithmType.GOLDEN_SIGNBOARD || card.type === AlgorithmType.TRAFFIC_AD || card.type === AlgorithmType.TIME_SLOT_AD
+                      /** 新店廣告的定價不在本菜單維護：卡片只提供「廣告設置」，不進定價列表 */
+                      const settingsOnly = card.type === AlgorithmType.NEW_STORE_AD
                       /** hero 款：与算法库/广告销售共用同一套渐变/徽记；按钮保持本菜单自身的 查看/調整定價 */
                       const hero = HERO_CARD_STYLES[card.type]
                       /** 總開關關閉 = 該廣告停售：整卡去色 + 角標；運營仍可進設置把開關打開 */
@@ -763,7 +788,13 @@ export default function Waterfall() {
                         <div
                           key={card.type}
                           className={`algo-card-wrapper${hero ? ` algo-card-hero algo-card-hero--${hero.variant}` : ` algo-card-wrapper--${ALGO_CARD_COLOR_MAP[card.type]}`}${!enabled ? ' disabled' : ''}${salesOff ? ' ad-card-off' : ''}`}
-                          onClick={() => enabled && handleSelectType(card.type)}
+                          onClick={() => {
+                            if (settingsOnly) {
+                              setDisplayTarget({ type: card.type, name: ALGORITHM_TYPE_LABEL[card.type], channel: tabKey === 'groupBuy' ? 2 : 1 })
+                              return
+                            }
+                            if (enabled) handleSelectType(card.type)
+                          }}
                           {...cardOrder.getDragProps(card.type)}
                         >
                           {salesOff && <span className="ad-card-off-badge">{t('recommend.adDisplay.offBadge')}</span>}
@@ -777,17 +808,19 @@ export default function Waterfall() {
                               {enabled ? (
                                 /* 雙入口同權重展示：查看/調整定價 + 廣告設置（總開關/素材/排序） */
                                 <div className="ad-card-actions">
-                                  <Button
-                                    className="ad-card-action-btn"
-                                    size="small"
-                                    icon={<DollarOutlined />}
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      handleSelectType(card.type)
-                                    }}
-                                  >
-                                    {t('waterfall.viewAdjustPricing')}
-                                  </Button>
+                                  {!settingsOnly && (
+                                    <Button
+                                      className="ad-card-action-btn"
+                                      size="small"
+                                      icon={<DollarOutlined />}
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        handleSelectType(card.type)
+                                      }}
+                                    >
+                                      {t('waterfall.viewAdjustPricing')}
+                                    </Button>
+                                  )}
                                   <Button
                                     className="ad-card-action-btn"
                                     size="small"

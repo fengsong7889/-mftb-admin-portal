@@ -39,7 +39,7 @@ export default function SimilarMerchantView({
     <div className="ap-screen ap-similar-screen">
       <div className="ap-body ap-similar-body">
         <header className="ap-similar-header">
-          <button type="button" className="ap-similar-back" aria-label="返回" onClick={onBack}>←</button>
+          <button type="button" className="ap-similar-back" aria-label="返回" onClick={onBack}><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg></button>
           <div className="ap-similar-heading">
             <b>查找相似</b>
             <span title={anchorName}>{anchorName}</span>

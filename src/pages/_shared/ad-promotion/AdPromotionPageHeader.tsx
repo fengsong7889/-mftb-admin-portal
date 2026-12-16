@@ -12,6 +12,7 @@ export function AdPromotionPageHeader({
   currentStep,
   selectedAlgorithmType,
   selectedLabelKey,
+  description,
   onGoBack,
   onViewOrders,
   t,
@@ -19,6 +20,8 @@ export function AdPromotionPageHeader({
   currentStep: number
   selectedAlgorithmType: number | null
   selectedLabelKey?: string
+  /** 标题下方的一行说明文字（与算法库/销售定价菜单保持一致），不传则不渲染 */
+  description?: string
   onGoBack: () => void
   onViewOrders: () => void
   t: (key: string, opts?: Record<string, unknown>) => string
@@ -52,22 +55,27 @@ export function AdPromotionPageHeader({
               <div style={{ width: 1, height: 20, background: '#E8E8E8' }} />
             </>
           )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--info)' }}>
-              {currentStep >= 1 && selectedAlgorithmType
-                ? t('buyAd')
-                : t('adSalesTitle')}
-            </h2>
-            {currentStep >= 1 && selectedAlgorithmType && (
-              <div style={{
-                display: 'flex', alignItems: 'center', gap: 6,
-                padding: '3px 12px', background: 'var(--warning-soft)',
-                border: '1px solid var(--warning-border)', borderRadius: 4,
-                fontSize: 13, color: 'var(--brand)', fontWeight: 500,
-              }}>
-                <span style={{ fontSize: 14 }}>{RECOMMEND_TYPE_CONFIGS.find(c => c.type === selectedAlgorithmType)?.icon}</span>
-                {selectedLabelKey ? t(selectedLabelKey) : RECOMMEND_TYPE_CONFIGS.find(c => c.type === selectedAlgorithmType)?.name}
-              </div>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--info)' }}>
+                {currentStep >= 1 && selectedAlgorithmType
+                  ? t('buyAd')
+                  : t('adSalesTitle')}
+              </h2>
+              {currentStep >= 1 && selectedAlgorithmType && (
+                <div style={{
+                  display: 'flex', alignItems: 'center', gap: 6,
+                  padding: '3px 12px', background: 'var(--warning-soft)',
+                  border: '1px solid var(--warning-border)', borderRadius: 4,
+                  fontSize: 13, color: 'var(--brand)', fontWeight: 500,
+                }}>
+                  <span style={{ fontSize: 14 }}>{RECOMMEND_TYPE_CONFIGS.find(c => c.type === selectedAlgorithmType)?.icon}</span>
+                  {selectedLabelKey ? t(selectedLabelKey) : RECOMMEND_TYPE_CONFIGS.find(c => c.type === selectedAlgorithmType)?.name}
+                </div>
+              )}
+            </div>
+            {description && (
+              <p style={{ margin: '6px 0 0', color: 'var(--text-3)', fontSize: 12 }}>{description}</p>
             )}
           </div>
         </div>

@@ -628,7 +628,7 @@ export default function ConsumerSearch({
           runSearch(input)
         }}
       >
-        <button type="button" className="apcs-back" aria-label={t('appConsumer.common.back', { defaultValue: '返回' })} onClick={handleCancel}>‹</button>
+        <button type="button" className="apcs-back" aria-label={t('appConsumer.common.back', { defaultValue: '返回' })} onClick={handleCancel}><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg></button>
         <div className="apcs-box">
           <span className="apcs-box-ico" aria-hidden="true">🔍</span>
           <input

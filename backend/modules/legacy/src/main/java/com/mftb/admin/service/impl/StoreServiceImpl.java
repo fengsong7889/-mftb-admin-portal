@@ -3,6 +3,7 @@ package com.mftb.admin.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.constant.SettleStatus;
 import com.mftb.admin.constant.StoreCategory;
 import com.mftb.admin.dto.OptionVO;
 import com.mftb.admin.dto.PageResult;
@@ -73,9 +74,9 @@ public class StoreServiceImpl implements StoreService {
     /** 门店币种白名单：MOP=澳門幣 / HKD=港幣 / CNY=人民幣 */
     private static final Set<String> CURRENCIES = Set.of("MOP", "HKD", "CNY");
 
-    /** 入驻状态白名单：1=已入驻 2=未入驻 */
-    private static final Set<Integer> SETTLE_STATUSES = Set.of(1, 2);
-    private static final int SETTLE_STATUS_UNSETTLED = 2;
+    /** 入驻状态白名单：1=已入驻 2=未入驻 3=申請中（真源见 SettleStatus） */
+    private static final Set<Integer> SETTLE_STATUSES = SettleStatus.ALL;
+    private static final int SETTLE_STATUS_UNSETTLED = SettleStatus.UNSETTLED;
 
     /** 门店状态 / 营业状态白名单：两者语义不同（合作与否 vs 当天是否开门），各自 1/2 */
     private static final Set<Integer> STORE_STATUSES = Set.of(1, 2);
@@ -411,7 +412,10 @@ public class StoreServiceImpl implements StoreService {
         }
         if (settleStatus != null) {
             store.setSettleStatus(settleStatus);
-            store.setSettleOperator(operatorResolver.currentOperatorName());
+            // 操作人统一写「姓名(工号)」，与商家入驻跟进同一口径
+            String signature = operatorResolver.operatorSignature(operatorResolver.currentUser());
+            store.setSettleOperator(StringUtils.hasText(signature)
+                    ? signature : operatorResolver.currentOperatorName());
             store.setSettleAt(LocalDateTime.now());
         }
     }

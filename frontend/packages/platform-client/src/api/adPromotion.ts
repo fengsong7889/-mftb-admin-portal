@@ -1054,6 +1054,8 @@ export interface AdPricingHotQuery {
   algoId?: number
   brand?: string
   status?: number
+  /** 業務頻道（RecommendChannel 編碼）：團購到店與外賣到店同表按頻道隔離，不傳則返回全部頻道 */
+  channel?: number
 }
 
 /** 人氣商家計價配置分頁查詢 */

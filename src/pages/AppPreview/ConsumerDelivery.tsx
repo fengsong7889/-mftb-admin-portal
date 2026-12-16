@@ -188,14 +188,14 @@ export default function ConsumerDelivery({
         <div className="ap-body apdl-body" ref={bodyRef} onScroll={handleScroll}>
           {/* 黄色头部：标题行（随滚动离场） */}
           <div className="apdl-head-top">
-            <button type="button" className="apdl-back" onClick={onBack} aria-label={t('appConsumer.common.back', { defaultValue: '返回' })}>←</button>
+            <button type="button" className="apdl-back" onClick={onBack} aria-label={t('appConsumer.common.back', { defaultValue: '返回' })}><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg></button>
             <span className="apdl-title">美食外賣</span>
             <span className="apdl-loc">📍 {LOCATION} <i aria-hidden="true">›</i></span>
           </div>
 
           {/* 搜索行：sticky 吸顶（滚动后白底+返回/定位入场，图4） */}
           <div className={`apdl-sticky-search${scrolled ? ' is-scrolled' : ''}`}>
-            <button type="button" className={`apdl-back-inline${scrolled ? ' is-visible' : ''}`} onClick={onBack} aria-label={t('appConsumer.common.back', { defaultValue: '返回' })}>←</button>
+            <button type="button" className={`apdl-back-inline${scrolled ? ' is-visible' : ''}`} onClick={onBack} aria-label={t('appConsumer.common.back', { defaultValue: '返回' })}><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg></button>
             <button type="button" className="apdl-searchrow" onClick={() => onSearch?.(KEYWORD)}>
               <span className="apdl-search-ico" aria-hidden="true">🔍</span>
               <span className="apdl-search-word">{KEYWORD}</span>

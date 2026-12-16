@@ -164,6 +164,7 @@ public class OrganicScoreServiceImpl implements OrganicScoreService {
         entity.setTimePeriodConfig(request.getTimePeriodConfig());
         entity.setDecayPeriodConfig(request.getDecayPeriodConfig());
         entity.setPriceLevelConfig(request.getPriceLevelConfig());
+        entity.setPopularSkinConfig(request.getPopularSkinConfig());
         entity.setPrerequisites(request.getPrerequisites());
         entity.setStatus(request.getStatus());
         entity.setBuiltin(0);
@@ -213,6 +214,7 @@ public class OrganicScoreServiceImpl implements OrganicScoreService {
         entity.setTimePeriodConfig(request.getTimePeriodConfig());
         entity.setDecayPeriodConfig(request.getDecayPeriodConfig());
         entity.setPriceLevelConfig(request.getPriceLevelConfig());
+        entity.setPopularSkinConfig(request.getPopularSkinConfig());
         entity.setPrerequisites(request.getPrerequisites());
         entity.setStatus(request.getStatus());
         entity.setUpdatedBy(operatorResolver.currentOperatorName());
@@ -455,6 +457,7 @@ public class OrganicScoreServiceImpl implements OrganicScoreService {
         vo.setTimePeriodConfig(entity.getTimePeriodConfig());
         vo.setDecayPeriodConfig(entity.getDecayPeriodConfig());
         vo.setPriceLevelConfig(entity.getPriceLevelConfig());
+        vo.setPopularSkinConfig(entity.getPopularSkinConfig());
         vo.setStatus(entity.getStatus());
         vo.setBuiltin(entity.getBuiltin());
         vo.setSortOrder(entity.getSortOrder());

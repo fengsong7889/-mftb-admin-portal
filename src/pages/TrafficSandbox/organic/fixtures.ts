@@ -55,7 +55,8 @@ export const RULE_CATALOG: { code: string; name: string; dimension: Dimension; s
   { code: 'COM_05', name: '收藏送券', dimension: 'commercial', source: '收藏券活動', metric: '報名、門檻與優惠力度', window: '活動有效期' },
   { code: 'COM_06', name: '平台會員紅包', dimension: 'commercial', source: '會員紅包活動', metric: '商家額外出資與最高命中檔位', window: '活動有效期' },
   { code: 'COM_07', name: '平台官方神券', dimension: 'commercial', source: '官方券活動', metric: '品牌適用、報名、門檻與優惠力度', window: '活動有效期' },
-  { code: 'COM_10', name: '金字招牌(廣告)', dimension: 'commercial', source: '購買標籤與投放期', metric: '有效標籤去重、投放有效期', window: '投放有效期' },
+  { code: 'COM_10', name: '金字招牌', dimension: 'commercial', source: '購買標籤與投放期', metric: '有效標籤去重、投放有效期', window: '投放有效期' },
+  { code: 'COM_POPULAR', name: '人氣商家', dimension: 'commercial', source: '人氣商家皮膚訂單（待接）', metric: '生效訂單所持皮膚的展示模式與等級，同時持有取最高一檔', window: '訂單有效期' },
   { code: 'COM_SLOT', name: '時段推薦', dimension: 'commercial', source: '時段推薦購買記錄（待接）', metric: '購買狀態與投放有效期', window: '投放有效期' },
   { code: 'STB_01', name: '主營時段加分', dimension: 'store', source: '算法庫分時段配置與業務系統當前時段', metric: '當前時段與該時段配置分值', window: '2026-10-30 午餐' },
   { code: 'STB_04', name: '門店標籤', dimension: 'store', source: '門店標籤購買訂單（待接）', metric: '門店當前標籤與命中檔位', window: '評估時刻' },
@@ -67,7 +68,7 @@ export const RULE_CATALOG: { code: string; name: string; dimension: Dimension; s
   { code: 'STB_08', name: '訂單取消率', dimension: 'store', source: '外賣訂單統計', metric: '取消率1%；120筆外賣樣本（不含自取）', window: '2026-09-30 ～ 2026-10-30' },
   { code: 'STB_09', name: '活動加分', dimension: 'store', source: '真實活動/報名（待接）', metric: '進行中活動；按活動獨立累加', window: '活動有效期' },
   { code: 'PLT_01', name: '距離衰減', dimension: 'platform', source: '用戶點與門店點', metric: 'WGS84示例球面距離（公里）', window: '評估時刻' },
-  { code: 'PLT_PRICE', name: '全澳格價', dimension: 'platform', source: '算法庫分檔位配置與業務系統當前價格檔位', metric: '當前價格檔位與該檔配置分值', window: '評估時刻' },
+  { code: 'PLT_02', name: '全澳格價', dimension: 'platform', source: '算法庫分檔位配置與業務系統當前價格檔位', metric: '當前價格檔位與該檔配置分值', window: '評估時刻' },
   { code: 'PLT_03', name: '流量均衡', dimension: 'platform', source: '訂單統計與大區梯度', metric: '外賣＋自取；取消及退款不納入；未被排除', window: '2026-10-23 ～ 2026-10-30' },
 ]
 
@@ -200,7 +201,7 @@ function baseStore(index: number, brand: AppType): StoreResult {
     expression: '當前時段命中午餐檔 +60；命中一檔即停不累加，未配置的時段不加分',
   })
   // 全澳格價：与主營時段同构——按算法库默认档位（至低 30 / 持平 10）演示，当前价格档位由业务系统比价后传入、命中一檔即停不累加。
-  const priceLevel = rules.find(r => r.ruleCode === 'PLT_PRICE')!
+  const priceLevel = rules.find(r => r.ruleCode === 'PLT_02')!
   Object.assign(priceLevel, {
     parts: [{ label: '至低（當前檔位）', score: 30, reference: '算法庫已配置：至低 30 分／持平 10 分；當前比價檔位為至低' }],
     metric: '當前價格檔位 → 至低（全澳最低）；該檔已配置加分', rawScore: 30, effectiveMax: 100,

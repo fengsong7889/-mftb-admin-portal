@@ -18,6 +18,8 @@ export const DELIVERY_CARD_TYPES: AlgorithmType[] = [
 export const GROUP_BUY_CARD_TYPES: AlgorithmType[] = [
   AlgorithmType.INVINCIBLE_STAR,
   AlgorithmType.TRAFFIC_AD,
+  // 人氣商家：團購到店獨立副本（PopularSkinPickerGb / PopularSkinPricingGb），定價與訂單以 channel=GROUP_BUY 隔離
+  AlgorithmType.POPULAR_MERCHANT_KA,
 ]
 
 // 注：团购到店的盤活復甦入口已下线（2026-11-18 用户拍板），不要把 HOT_REVIVE_AD 加回此数组；

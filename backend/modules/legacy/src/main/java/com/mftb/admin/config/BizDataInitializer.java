@@ -1,6 +1,7 @@
 package com.mftb.admin.config;
 
 import com.mftb.admin.config.migration.MigrationLock;
+import com.mftb.admin.constant.MerchantGroupCodes;
 import com.mftb.admin.dto.StoreDataConfigDTO;
 import com.mftb.admin.service.StoreDataConfigService;
 import com.mftb.admin.util.BizSeqService;
@@ -98,6 +99,9 @@ public class BizDataInitializer implements CommandLineRunner {
 
     /** 批次4：超市百貨频道演示数据（复用 biz_delivery_* 表，不建第二套商品/订单真值） */
     private static final String V_SUPERMARKET_DEMO = "biz:supermarket-demo-seed-v1";
+
+    /** 待分配集團占位（商家端 APP 免登入驻申请的集团挂靠点） */
+    private static final String V_PENDING_ASSIGN_GROUP = "biz:merchant-pending-group-v1.0";
 
     /** 演示数据时间字面量格式 */
     private static final DateTimeFormatter DEMO_TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -220,6 +224,10 @@ public class BizDataInitializer implements CommandLineRunner {
         // 门店等级口径重置：结构（列改可空）+ 数据（存量 Lv.1~5 作废）一起做，持迁移锁 + 后置校验。
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce(V_STORE_LEVEL_RESET, this::resetStoreLevel, this::verifyStoreLevelReset));
+        // 待分配集團占位：数据种子（不改结构），持迁移锁 + 后置校验。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_PENDING_ASSIGN_GROUP, this::seedPendingAssignGroup,
+                        this::verifyPendingAssignGroup));
         versionTracker.applyOnce(V_LEGACY, () -> {
             migrateLegacyGroupCodes();
             migrateLegacyStoreCodes();
@@ -1261,6 +1269,34 @@ public class BizDataInitializer implements CommandLineRunner {
             if (!columnExists("biz_store", column)) {
                 throw new IllegalStateException("biz_store." + column + " 列未就绪");
             }
+        }
+    }
+
+    /**
+     * 待分配集團占位：商家端 APP 免登入驻申请的集团挂靠点。
+     * <p>biz_store.group_id 为 NOT NULL，而申请人提交时还没有集团，因此固定挂在这条
+     * 保留集团上，运营在「商家入驻」跟进后再改挂真实集团。group_code 取 JT000000，
+     * 落在 BizSeqService 自增起点之前，不会与真实集团撞号。
+     * <p>幂等靠 NOT EXISTS + uk_group_code 唯一键双保险；后置校验查不到即抛异常，
+     * 交给 applyOnce 不记版本、下次启动重试。
+     */
+    private void seedPendingAssignGroup() {
+        int inserted = jdbcTemplate.update(
+                "INSERT INTO biz_merchant_group (group_code, group_name, source_channel, deleted) "
+                        + "SELECT ?, ?, ?, 0 FROM DUAL "
+                        + "WHERE NOT EXISTS (SELECT 1 FROM biz_merchant_group WHERE group_code = ?)",
+                MerchantGroupCodes.PENDING_ASSIGN, MerchantGroupCodes.PENDING_ASSIGN_NAME,
+                MerchantGroupCodes.SOURCE_PLATFORM, MerchantGroupCodes.PENDING_ASSIGN);
+        log.info("待分配集團占位已就緒（本次新增 {} 条）", inserted);
+    }
+
+    /** 后置校验：占位集团必须真的在库里（唯一键冲突后的重跑也要能查到） */
+    private void verifyPendingAssignGroup() {
+        List<Long> ids = jdbcTemplate.queryForList(
+                "SELECT id FROM biz_merchant_group WHERE group_code = ? AND deleted = 0",
+                Long.class, MerchantGroupCodes.PENDING_ASSIGN);
+        if (ids.isEmpty()) {
+            throw new IllegalStateException("待分配集團 " + MerchantGroupCodes.PENDING_ASSIGN + " 未就绪");
         }
     }
 

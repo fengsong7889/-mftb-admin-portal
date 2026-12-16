@@ -25,6 +25,7 @@ import type { StoreItem, StorePayload } from '@/api/store'
 import { createStore, updateStore } from '@/api/store'
 import type { MerchantGroupItem } from '@/api/merchantGroup'
 import { fetchAllMerchantGroups } from '@/api/merchantGroup'
+import { SETTLE_STATUS } from '@/api/merchantSettlement'
 import { STORE_CATEGORY_OPTIONS } from '@/constants/storeCategory'
 import { groupbuyCategoryApi, groupbuyDistrictApi, groupbuyFacilityApi } from '@/api/groupbuyStore'
 import type { GroupbuyCategoryItem, GroupbuyDistrictItem, GroupbuyFacilityItem } from '@/api/groupbuyStore'
@@ -136,6 +137,8 @@ export default function StoreFormPage() {
   const [gbFacilities, setGbFacilities] = useState<GroupbuyFacilityItem[]>([])
   const [legacyConflict, setLegacyConflict] = useState(false)
   const [fileLists, setFileLists] = useState<Record<string, UploadFile[]>>({})
+  /** 编辑前的入驻状态：申請中的门店在本页保存时不得被派生值覆盖（见 handleSubmit） */
+  const [originSettleStatus, setOriginSettleStatus] = useState<number | undefined>(undefined)
 
   const mainBizType = Form.useWatch('mainBizType', form)
   const channels = Form.useWatch('channels', form) ?? []
@@ -189,6 +192,7 @@ export default function StoreFormPage() {
       const recordChannels = parseChannels(record.bizChannel)
       const recordBrands = record.brand ? record.brand.split(',').map(s => s.trim()).filter(Boolean) : []
       const unknownBrands = recordBrands.filter(b => !KNOWN_BRAND_VALUES.includes(b))
+      setOriginSettleStatus(record.settleStatus)
       form.setFieldsValue({
         groupId: record.groupId,
         storeName: record.storeName,
@@ -228,6 +232,7 @@ export default function StoreFormPage() {
     } else {
       form.resetFields()
       setLegacyConflict(false)
+      setOriginSettleStatus(undefined)
     }
   }, [isEdit, form])
 
@@ -260,6 +265,8 @@ export default function StoreFormPage() {
       const brandList = (brand ?? []).map(b => (b === 'other' ? (brandOther?.trim() || 'other') : b))
       // 门店分组/币种/老闆電話/經緯度/证照編號已随 374 迁移入库，随接口一并提交
       // 入驻状态由「主業務類型」派生：选未入駐商家 → settle_status=2，否则 1（376 迁移）
+      // 例外：申請中的门店（免登申请落库）在本页一律不传状态——否则保存基础信息会把
+      // 「申請中」静默改成「已入驻/未入驻」，还顺手覆盖掉跟进人与跟进时间。改状态只能走商家入驻菜单。
       const payload: StorePayload = {
         ...rest,
         brand: brandList.join(','),
@@ -268,7 +275,9 @@ export default function StoreFormPage() {
         secondaryPeriods: showPeriods ? (secondaryPeriods ?? []) : [],
         longitude: lng,
         latitude: lat,
-        settleStatus: _mainBizType === 'unsettled' ? 2 : 1,
+        settleStatus: originSettleStatus === SETTLE_STATUS.APPLYING
+          ? undefined
+          : (_mainBizType === 'unsettled' ? 2 : 1),
       }
       if (isEdit && editId) {
         await updateStore(Number(editId), payload)

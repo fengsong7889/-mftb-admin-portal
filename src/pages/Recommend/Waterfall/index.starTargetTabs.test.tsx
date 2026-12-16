@@ -20,7 +20,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import PricingList from './index'
-import { RecommendChannel, ServiceStatus } from '@mftb/contracts/recommendConstants'
+import { AlgorithmType, RecommendChannel, ServiceStatus } from '@mftb/contracts/recommendConstants'
 import { StarTarget } from '@mftb/contracts/starAlgorithm'
 import type { AdPricingStar } from '@/api/adPromotion'
 
@@ -190,5 +190,19 @@ describe('团购到店·无敌星星定价分栏', () => {
     renderList('/promotion-waterfall?module=groupBuy&type=1&target=bogus')
     await waitFor(() => expect(screen.getByText('團購星星門店')).toBeInTheDocument())
     expect(screen.queryByText('團購星星商品')).not.toBeInTheDocument()
+  })
+
+  it('团购到店人氣商家按頻道向服务端取数，外卖记录不会把团购记录挤掉', async () => {
+    const GB_HOT = { id: 21, pricingNo: 'HT000021', adName: '團購人氣商家', algoName: '人氣商家', brand: 'flashBee', channel: RecommendChannel.GROUP_BUY, status: ServiceStatus.ENABLED }
+    const DL_HOT = { id: 22, pricingNo: 'HT000022', adName: '外賣人氣商家', algoName: '人氣商家', brand: 'flashBee', channel: RecommendChannel.DELIVERY, status: ServiceStatus.ENABLED }
+    // 服务端按頻道切片：带 channel=4 只回团购记录，不带则回外卖记录（模拟分页上限把另一侧挤掉）
+    api.hotList.mockImplementation((params?: { channel?: number }) =>
+      Promise.resolve({ records: params?.channel === RecommendChannel.GROUP_BUY ? [GB_HOT] : [DL_HOT], total: 1 }))
+
+    renderList(`/promotion-waterfall?module=groupBuy&type=${AlgorithmType.POPULAR_MERCHANT_KA}`)
+
+    await waitFor(() => expect(screen.getByText('團購人氣商家')).toBeInTheDocument())
+    expect(screen.queryByText('外賣人氣商家')).not.toBeInTheDocument()
+    expect(api.hotList).toHaveBeenCalledWith(expect.objectContaining({ channel: RecommendChannel.GROUP_BUY }))
   })
 })

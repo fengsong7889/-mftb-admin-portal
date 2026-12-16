@@ -122,11 +122,18 @@ request.interceptors.request.use(
  * 登录类端点：账号口令错误、账号被冻结等会以业务码 401（甚至 HTTP 401）返回，
  * 这类响应**不是**「当前会话过期」，不能触发全局登出——否则在商家端 APP 里输错一次口令，
  * 就会把本浏览器里门户的平台令牌一起清掉（2026-12 商家端登录接入时实测的隐患）。
+ *
+ * <p>必须把 {@code /merchant-auth/login} 一并算进来：商家端 APP 登录屏先用商户账号体系试一次，
+ * 再回退到平台员工体系（{@code /auth/app-login}）。用平台账号（如 admin）登录时第一步必然 401，
+ * 若不认作登录端点，这里就会走 handleUnauthorized → 清掉门户的 mftb_token 并把整个浏览器
+ * 弹回总后台登录页，用户看到的是「在 APP 里登了一次，门户被登出了」。
  */
 function isLoginRequest(url: unknown): boolean {
   if (typeof url !== 'string') return false
   const path = url.split(/[?#]/)[0]
-  return path.endsWith('/auth/login') || path.endsWith('/auth/app-login')
+  return path.endsWith('/auth/login')
+    || path.endsWith('/auth/app-login')
+    || path.endsWith('/merchant-auth/login')
 }
 
 /** 响应拦截器: 统一处理业务错误与鉴权失效 */

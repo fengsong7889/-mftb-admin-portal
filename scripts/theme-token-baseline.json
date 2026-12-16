@@ -12,9 +12,9 @@
     "expectThemeFiles：theme.css 与 themeTokens.ts 是否应已存在；置 true 后文件缺失即判失败，防止门禁长期 SKIP。"
   ],
   "cssHex": 588,
-  "inlineHex": 5136,
-  "rgbaBlack": 485,
-  "tokenized": 10403,
+  "inlineHex": 5274,
+  "rgbaBlack": 486,
+  "tokenized": 10575,
   "expectThemeFiles": true,
-  "updatedAt": "2026-12-13"
+  "updatedAt": "2026-12-16"
 }

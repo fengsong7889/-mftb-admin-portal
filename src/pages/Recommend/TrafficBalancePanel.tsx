@@ -47,10 +47,13 @@ function validateBands(t: Translate, region: RegionKey, bands: TrafficBalanceBan
     if (index > 0) {
       const previous = bands[index - 1]
       if (previous.maxOrders !== null && band.maxOrders <= previous.maxOrders) {
-        return Promise.reject(new Error(t('organicTrafficScore.trafficBalance.errNotIncreasing', { label })))
+        // 點名是哪一檔、兩檔各是多少：只說「必須嚴格遞增」運營看不出該改哪一格
+        return Promise.reject(new Error(
+          `${label}第 ${index + 1} 檔的訂單量上限（${band.maxOrders} 單）必須大於第 ${index} 檔（${previous.maxOrders} 單）：每檔從上一檔上限 +1 開始，後面的檔位不能比前面的低`))
       }
       if (previous.score !== null && band.score > previous.score) {
-        return Promise.reject(new Error(t('organicTrafficScore.trafficBalance.errScoreReversed', { label })))
+        return Promise.reject(new Error(
+          `${label}第 ${index + 1} 檔的加分（${band.score} 分）不得高於第 ${index} 檔（${previous.score} 分）：訂單量越高，加分只能越少或持平`))
       }
     }
   }
@@ -84,9 +87,17 @@ export default function TrafficBalancePanel({ config, readOnly = false, stores, 
     try {
       values = await form.validateFields()
     } catch {
-      const invalidRegion = REGION_KEYS.find(region => form.getFieldError(['regions', region]).length > 0)
-      if (invalidRegion) setActiveRegion(invalidRegion)
-      message.warning(tb('checkAll'))
+      const invalidRegions = REGION_KEYS.filter(region => form.getFieldError(['regions', region]).length > 0)
+      if (invalidRegions.length > 0) {
+        setActiveRegion(invalidRegions[0])
+        // 點名未配置完整的區域並帶上具體原因：只說「請檢查兩個區域」運營不知道是哪一區、缺什麼
+        const detail = invalidRegions
+          .map(region => `${REGION_LABELS[region]}：${form.getFieldError(['regions', region])[0]}`)
+          .join('；')
+        message.warning(`以下區域的梯度配置未完成，請補齊後再保存 —— ${detail}`)
+      } else {
+        message.warning(tb('checkAll'))
+      }
       return
     }
     setSaving(true)
@@ -194,7 +205,7 @@ export default function TrafficBalancePanel({ config, readOnly = false, stores, 
           {REGION_KEYS.map(region => {
             const bands = isEditing ? draftRegions?.[region] ?? config.regions[region] : config.regions[region]
             const lastUpper = bands[bands.length - 1]?.maxOrders
-            const tailLabel = lastUpper == null ? tb('tailAbove') : tb('tailAtLeast', { n: lastUpper + 1 })
+            const tailLabel = lastUpper == null ? '末檔上限未配置（補上後，超過末檔不加分）' : tb('tailAtLeast', { n: lastUpper + 1 })
             return <div key={region} hidden={activeRegion !== region}>
               {isEditing ? <Form.List name={['regions', region]} rules={[{ validator: (_, value: TrafficBalanceBand[] | undefined) => validateBands(t, region, value) }]}>
                 {(fields, { add, remove }, { errors }) => <>
@@ -228,7 +239,8 @@ export default function TrafficBalancePanel({ config, readOnly = false, stores, 
                   const ready = band.maxOrders !== null && (index === 0 || previousUpper != null)
                   const lower = index === 0 ? 0 : (previousUpper ?? 0) + 1
                   return <ScoreRow key={index} index={index} score={band.score ?? 0}
-                    label={ready ? tb('rangeLabel', { lower, upper: band.maxOrders }) : tb('pendingBandLabel')} hint={ready ? undefined : tb('pendingBandHint')} />
+                    label={ready ? tb('rangeLabel', { lower, upper: band.maxOrders }) : `第 ${index + 1} 檔：訂單量上限未配置`}
+                    hint={ready ? undefined : `本檔已填 ${band.score ?? 0} 分，但訂單量上限還沒填，暫不參與計分；點擊「編輯」補上上限後，按「低於該上限加對應分」生效`} />
                 })}
                 <ScoreRow label={tailLabel} score={0} hint={tb('tailFixedNote')} />
               </div>}

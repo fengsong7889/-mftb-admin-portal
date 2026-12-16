@@ -3,7 +3,7 @@
  * 本文件属「MFTB 企业一体化管理平台软件」专有代码，完整许可见根目录 LICENSE。
  */
 import { useState } from 'react'
-import { Input, Modal, message } from 'antd'
+import { Checkbox, Input, Modal } from 'antd'
 import { LockOutlined, UserOutlined } from '@ant-design/icons'
 import GroupLogo from '@/components/GroupLogo'
 import SliderCaptcha from '@/components/SliderCaptcha'
@@ -13,72 +13,54 @@ import { merchantLogin, merchantStaffLogin, clearAppLoggedOut } from '@/api/merc
 /**
  * 商家端 APP 登录屏（手机外壳内）。
  *
- * 两种身份（2026-12-15 用户定版）：
- * - 商戶登錄：账号与网页端同一套（/merchant-auth/login），令牌走商家域，数据范围按门店/集团；
- * - 集團員工：走商家端专用端点 /auth/app-login，令牌存商家端自己的槽（不覆盖门户平台令牌），
- *   权限由平台菜单权限裁决；服务端写的是 active_app_token，后台已登录的会话不会被顶下线。
+ * 2026-12-16 用户定版：
+ * - 右上角加「我要开店」入口，进入商家入驻申请；
+ * - 登录失败统一弹「帳號密碼錯誤」提示（冻结逻辑本轮不做）；
+ * - LOGO / 名称 / 配色保持现状，不照搬参考图。
  *
- * 登录成功后本标签页切成对应会话，退出登录或返回企业门户时再切回平台会话。
- *
- * 视觉：浅暖色背景 + 顶部柔光 + 居中品牌区（复用网页登录页同一枚 GroupLogo 徽章）+
- * 悬浮白卡表单。橙色只出现在按钮、聚焦环与投影上，避免整块色块压屏。
- *
- * 输入框沿用 antd Input（保留密码可见切换与回车提交），只做壳内样式覆盖，
- * 不自造输入组件，避免丢失 autoComplete / 无障碍等既有能力。
+ * 身份切换（2026-12-16 用户加回）：
+ * - 「商戶 / 集團員工」两套账号体系重新可切换，但不做成两个大按钮——
+ *   卡片顶部只放一枚小号胶囊开关，避免与下方「登入」主按钮抢视觉；
+ * - 选中哪个就只打哪个端点，不再「先商户后员工」连试两次
+ *   （连试会让失败次数被重复计数，也曾因此把门户会话误判为过期）。
  */
 
-/** 登录身份：商户登录（默认）/ 集团员工 */
-type Identity = 'merchant' | 'staff'
-
-/** 后端业务码：连续失败达阈值后必须先完成滑块安全验证（与网页登录页同一口径） */
+/** 后端业务码：连续失败达阈值后必须先完成滑块安全验证 */
 const CAPTCHA_REQUIRED_CODE = 1005
 
-/** 统一取后端文案：HTTP 层错误读 response.data.message，业务码错误读 Error.message */
-function readErrorMessage(err: unknown, fallback: string): string {
-  const serverMessage = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
-  if (serverMessage) return serverMessage
-  const message = err instanceof Error ? err.message : ''
-  return message || fallback
-}
+/** 登录身份：商戶走商户账号体系，集團員工走平台员工体系 */
+type Identity = 'merchant' | 'staff'
 
-export default function MerchantLogin({ onSuccess }: { onSuccess: () => void }) {
-  const [identity, setIdentity] = useState<Identity>('merchant')
+export default function MerchantLogin({ onSuccess, onApply }: { onSuccess: () => void; onApply: () => void }) {
   const [account, setAccount] = useState('')
   const [password, setPassword] = useState('')
+  const [agreed, setAgreed] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [errorOpen, setErrorOpen] = useState(false)
   const [captchaOpen, setCaptchaOpen] = useState(false)
+  const [identity, setIdentity] = useState<Identity>('merchant')
 
-  const canSubmit = !!account.trim() && !!password.trim()
-
-  /** 切换身份清空输入：两套账号体系不同，残留的账号会被送到另一个端点，白白触发失败计数 */
-  const switchIdentity = (next: Identity) => {
-    if (next === identity) return
-    setIdentity(next)
-    setAccount('')
-    setPassword('')
-  }
+  const canSubmit = !!account.trim() && !!password.trim() && agreed
 
   const submit = async (captchaToken?: string) => {
     if (!canSubmit || loading) return
     setLoading(true)
     try {
+      // 选中哪个身份就只打哪个端点：两套账号体系连试会让失败次数被重复计数，
+      // 也让「输错一次口令」变成两个 401。第二阶段换统一端点后这里只改调用处。
       if (identity === 'merchant') {
-        // 静默请求：错误提示由本屏统一给出，避免与全局拦截器重复弹
         await merchantLogin(account.trim(), password, { silent: true })
       } else {
         await merchantStaffLogin(account.trim(), password, captchaToken)
       }
-      message.success('登入成功')
-      // 重新登录成功：清掉「已主动退出」标记，恢复默认的门户会话继承口径
       clearAppLoggedOut()
       onSuccess()
     } catch (err) {
-      // 平台登录连续失败达阈值：后端要求一次性安全验证令牌，弹滑块后带令牌重试
-      if (identity === 'staff' && (err as { code?: number })?.code === CAPTCHA_REQUIRED_CODE) {
+      if ((err as { code?: number })?.code === CAPTCHA_REQUIRED_CODE) {
         setCaptchaOpen(true)
         return
       }
-      message.error(readErrorMessage(err, '登入失敗，請檢查帳號或密碼'))
+      setErrorOpen(true)
     } finally {
       setLoading(false)
     }
@@ -92,18 +74,18 @@ export default function MerchantLogin({ onSuccess }: { onSuccess: () => void }) 
       await submit(token)
     } catch {
       setCaptchaOpen(false)
-      message.error('驗證服務暫時不可用，請稍後重試')
+      setErrorOpen(true)
     }
   }
 
-  const isStaff = identity === 'staff'
-
   return (
     <div className="ap-screen ap-login">
-      {/* 顶部柔光装饰：纯视觉，不参与交互 */}
       <div className="ap-login-glow" aria-hidden="true" />
 
-      {/* 品牌区：与网页登录页同一枚徽章 */}
+      {/* 我要开店：进入商家入驻申请 */}
+      <button type="button" className="ap-login-apply" onClick={onApply}>我要开店</button>
+
+      {/* 品牌区：与网页登录页同一枚徽章（LOGO / 名称保持现状） */}
       <div className="ap-login-head">
         <GroupLogo size={56} style={{ margin: '0 auto' }} />
         <div className="ap-login-brand">MFTB 商家中心</div>
@@ -112,41 +94,34 @@ export default function MerchantLogin({ onSuccess }: { onSuccess: () => void }) 
 
       <div className="ap-login-body">
         <div className="ap-login-card">
-          {/* 登录身份切换：商户登录 / 集团员工（两套账号体系，同一入口） */}
-          <div className="ap-login-tabs" role="tablist" aria-label="登錄身份">
+          {/* 身份切换：小号胶囊开关，不做成两个大按钮 */}
+          <div className="ap-login-identity" role="tablist" aria-label="登入身份">
             <button
               type="button"
               role="tab"
-              aria-selected={!isStaff}
-              className={`ap-login-tab${!isStaff ? ' is-active' : ''}`}
-              onClick={() => switchIdentity('merchant')}
+              aria-selected={identity === 'merchant'}
+              className={`ap-login-identity-item${identity === 'merchant' ? ' is-active' : ''}`}
+              onClick={() => setIdentity('merchant')}
             >
-              商戶登錄
+              商戶
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={isStaff}
-              className={`ap-login-tab${isStaff ? ' is-active' : ''}`}
-              onClick={() => switchIdentity('staff')}
+              aria-selected={identity === 'staff'}
+              className={`ap-login-identity-item${identity === 'staff' ? ' is-active' : ''}`}
+              onClick={() => setIdentity('staff')}
             >
               集團員工
             </button>
           </div>
 
-          <div className="ap-login-title">{isStaff ? '集團員工登錄' : '商戶登錄'}</div>
-          <div className="ap-login-sub">
-            {isStaff
-              ? '使用集團員工帳號登入，可查看與代客購買推廣廣告'
-              : '使用商戶帳號登入，即可購買推廣廣告'}
-          </div>
-
           <label className="ap-login-field" htmlFor="ap-login-account">
-            <span className="ap-login-label">{isStaff ? '集團員工帳號' : '登入帳號'}</span>
+            <span className="ap-login-label">帳戶</span>
             <Input
               id="ap-login-account"
               size="large"
-              placeholder={isStaff ? '請輸入集團員工帳號' : '請輸入登入帳號'}
+              placeholder="請輸入帳戶"
               autoComplete="username"
               prefix={<UserOutlined />}
               value={account}
@@ -169,6 +144,13 @@ export default function MerchantLogin({ onSuccess }: { onSuccess: () => void }) 
             />
           </label>
 
+          <label className="ap-login-agree">
+            <Checkbox checked={agreed} onChange={e => setAgreed(e.target.checked)} />
+            <span>
+              我已閱讀並同意 <span className="ap-login-agree-link">《用戶協議》</span> 和 <span className="ap-login-agree-link">《隱私政策》</span>
+            </span>
+          </label>
+
           <button
             type="button"
             className="ap-login-submit"
@@ -178,15 +160,26 @@ export default function MerchantLogin({ onSuccess }: { onSuccess: () => void }) 
             {loading ? '登入中…' : '登入'}
           </button>
 
-          <div className="ap-login-help">
-            {isStaff ? '忘記密碼？請聯繫系統管理員' : '忘記密碼？請聯繫您的集團管理員'}
-          </div>
+          <div className="ap-login-help">忘記密碼？請聯繫您的集團管理員</div>
         </div>
-
-        <div className="ap-login-foot">登入即表示您同意遵守平台服務條款與隱私政策</div>
       </div>
 
-      {/* 滑块安全验证：与网页登录页同一组件，仅集团员工连续失败达阈值时出现 */}
+      {/* 登录失败提示：本轮只做错误提醒，冻结逻辑后续再定 */}
+      <Modal
+        open={errorOpen}
+        centered
+        closable={false}
+        maskClosable={false}
+        footer={null}
+        width={300}
+        className="ap-login-alert"
+        destroyOnClose
+      >
+        <div className="ap-login-alert-title">帳號密碼錯誤</div>
+        <div className="ap-login-alert-desc">請在企業微信聯繫商服或相對BD</div>
+        <button type="button" className="ap-login-alert-btn" onClick={() => setErrorOpen(false)}>我知道了</button>
+      </Modal>
+
       <Modal
         open={captchaOpen}
         centered

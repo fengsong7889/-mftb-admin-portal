@@ -13,6 +13,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { StoreItem } from '@/api/store'
 import type { AdAlgorithm, AdInventoryVO } from '@/api/adPromotion'
 import type { MobileBrand } from './constants'
+import type { MerchantChannel } from './adCatalog'
 
 /** 购物车格子：字段命名与后端下单请求 cells 对齐（bizDate / region / mealSlot） */
 export interface ChosenCell {
@@ -78,10 +79,18 @@ interface MerchantState {
   algo: AdAlgorithm | null
   inventory: AdInventoryVO | null
   cart: ChosenCell[]
+  /**
+   * 当前推广入口的业务频道：1=外賣到家 2=團購到店。
+   * <p>由「外賣管理 · 到家商戶通」与「團購核銷 · 團購推廣(商戶通)」两个入口分别写入，
+   * 推广屏内不再提供频道切换（入口已经区分了，再摆一层筛选只会让人以为能混着买）。
+   * 放 Context 而不是路由参数：下单成功页会 reset 回推广首页，参数会丢而频道不能丢。
+   */
+  channel: MerchantChannel
   setBrand: (b: MobileBrand | null) => void
   setStore: (s: StoreItem | null) => void
   setAlgo: (a: AdAlgorithm | null) => void
   setInventory: (i: AdInventoryVO | null) => void
+  setChannel: (c: MerchantChannel) => void
   toggleCell: (cell: ChosenCell) => void
   removeCell: (cell: ChosenCell) => void
   clearCart: () => void
@@ -101,6 +110,7 @@ export function MerchantProvider({ children }: { children: ReactNode }) {
   const [algo, setAlgo] = useState<AdAlgorithm | null>(draft.algo)
   const [inventory, setInventory] = useState<AdInventoryVO | null>(null)
   const [cart, setCart] = useState<ChosenCell[]>(draft.cart)
+  const [channel, setChannel] = useState<MerchantChannel>(1)
 
   /** 动线草稿跟随选择结果落盘（库存是取数结果，不参与持久化） */
   useEffect(() => {
@@ -140,8 +150,8 @@ export function MerchantProvider({ children }: { children: ReactNode }) {
   )
 
   const value: MerchantState = {
-    brand, store, algo, inventory, cart,
-    setBrand, setStore, setAlgo, setInventory,
+    brand, store, algo, inventory, cart, channel,
+    setBrand, setStore, setAlgo, setInventory, setChannel,
     toggleCell, removeCell, clearCart, reset, cartTotal, isInCart,
   }
 

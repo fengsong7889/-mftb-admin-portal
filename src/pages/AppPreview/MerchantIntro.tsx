@@ -34,7 +34,9 @@ export default function MerchantIntro({
       nav.push({ key: 'store', channel })
       return
     }
-    nav.push({ key: 'buy', algoType, algoId, algoName, channel })
+    // MerchantBuy 吃的是后端展示频道（RecommendChannel：外卖到家=2 / 团购到店=4），
+    // 本页拿到的是业务频道（1/2）；不换算的话团购会按外卖口径取数与查库存。
+    nav.push({ key: 'buy', algoType, algoId, algoName, channel: channel === 2 ? 4 : 2 })
   }
 
   return (

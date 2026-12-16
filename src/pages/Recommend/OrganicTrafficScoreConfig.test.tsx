@@ -181,7 +181,7 @@ describe('通用计分项：模块卡片与减免运费开关', () => {
   it('金字招牌计分项走标签计分面板，不再是单一固定分', async () => {
     await mount()
     fireEvent.click(screen.getByText('COM_10'))
-    const panel = within(screen.getByLabelText('金字招牌(廣告)計分配置'))
+    const panel = within(screen.getByLabelText('金字招牌計分配置'))
     expect(panel.getByText('標籤計分 · 已購買且投放期內逐個累加')).toBeInTheDocument()
     expect(panel.getByText('標籤分值明細')).toBeInTheDocument()
     // 旧的单一固定分展示不再出现
@@ -190,7 +190,7 @@ describe('通用计分项：模块卡片与减免运费开关', () => {
 
   it('時段推薦走商業維度固定加分，後端未種子時保底插在金字招牌之後', async () => {
     api.fetch.mockResolvedValue({ dimensions: [], rules: [
-      { id: 31, ruleCode: 'COM_10', dimension: 1, name: '金字招牌(廣告)', description: '標籤逐個累加', mode: 1, score: 100, status: 1, builtin: 1 },
+      { id: 31, ruleCode: 'COM_10', dimension: 1, name: '金字招牌', description: '標籤逐個累加', mode: 1, score: 100, status: 1, builtin: 1 },
       { id: 32, ruleCode: 'COM_01', dimension: 1, name: '滿額立減', description: '券類力度計分', mode: 5, score: 0, status: 1, builtin: 1 },
     ] })
     await mount()
@@ -449,7 +449,7 @@ describe('计分项名称与品牌可见性', () => {
       { id: 10, ruleCode: 'COM_10', dimension: 1, name: '購買廣告-金字招牌', description: '購買金字招牌廣告投放期內加分', mode: 1, score: 100, status: 1, builtin: 1 },
     ] })
     await mount(false, AppType.SHANFENG)
-    expect(screen.getByText('金字招牌(廣告)')).toBeInTheDocument()
+    expect(screen.getByText('金字招牌')).toBeInTheDocument()
     expect(screen.queryByText('購買廣告-金字招牌')).not.toBeInTheDocument()
   })
 
@@ -479,8 +479,8 @@ describe('自然流量计分展示一致性', () => {
       fireEvent.click(screen.getByText(rule.id))
       const body = screen.getByText(rule.id).parentElement?.parentElement?.querySelector('.algorithm-form__rule-body')
       expect(body, rule.id).toBeTruthy()
-      if (rule.id === 'STB_09' || rule.id === 'COM_10' || rule.id === 'STB_04') {
-        // 三者都靠运营自行增删条目，未配置时以空态引导而非统一行结构；STB_04 空态文案已接 i18n
+      if (rule.id === 'STB_09' || rule.id === 'COM_10' || rule.id === 'STB_04' || rule.id === 'COM_POPULAR') {
+        // 四者都靠运营自行增删条目，未配置时以空态引导而非统一行结构；STB_04 空态文案已接 i18n
         expect(body, rule.id).toHaveTextContent(rule.id === 'STB_04' ? SL('empty') : '尚未配置')
       } else {
         const rows = body!.querySelectorAll('.organic-score-row')
@@ -644,6 +644,10 @@ describe('流量均衡：统一口径持久化到 PLT_03', () => {
   // 本文件多数重用例已显式放宽到 120000ms，唯独这条漏带参数会落回全局 60s：
   // 全量并发下整文件耗时膨胀到数百秒（实测 429s），必然假红；串行单跑全绿。
   // 只放宽等待上限，断言口径一字不动。
+  //
+  // 递增/反向两条错误文案已改为一句话点名「第几檔、两檔各是多少」（TrafficBalancePanel 内硬编码长句，
+  // 跟「长句业务口径保留硬编码、只给短标签接 i18n」的既定口径一致），因此这里按文案片段匹配，
+  // 不再查 i18n key；拦截强度不变：仍然要求报错可见且 api.update 一次都没被调用。
   it('拒绝门槛重复与分值反向，修正后合法输入可提交', async () => {
     mockBalanceUpdate()
     const panel = await openBalanceEditor()
@@ -651,12 +655,12 @@ describe('流量均衡：统一口径持久化到 PLT_03', () => {
     fillBalanceThresholds(panel, '氹仔區域')
     const save = () => fireEvent.click(panel.getByRole('button', { name: /trafficBalance\.save$/ }))
     save()
-    expect(await panel.findByText(TB('errNotIncreasing'))).toBeVisible()
+    expect(await panel.findByText(/第 2 檔的訂單量上限（0 單）必須大於第 1 檔/)).toBeVisible()
     expect(api.update).not.toHaveBeenCalled()
     fireEvent.change(panel.getByLabelText('澳門區域第 2 檔訂單上限'), { target: { value: '50' } })
     fireEvent.change(panel.getByLabelText('澳門區域第 2 檔加分'), { target: { value: '90' } })
     save()
-    expect(await panel.findByText(TB('errScoreReversed'))).toBeVisible()
+    expect(await panel.findByText(/第 2 檔的加分（90 分）不得高於第 1 檔/)).toBeVisible()
     expect(api.update).not.toHaveBeenCalled()
     fireEvent.change(panel.getByLabelText('澳門區域第 2 檔加分'), { target: { value: '60' } })
     save()

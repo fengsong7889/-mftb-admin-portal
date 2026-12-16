@@ -1,4 +1,5 @@
 import { AppType, ServiceStatus } from '@mftb/contracts/recommendConstants'
+import { SKIN_TIER_ORDER, type DisplayMode, type SkinTier } from '@/constants/popularSkinTemplates'
 
 /**
  * 自然流量算法評分配置
@@ -487,6 +488,8 @@ export const RETIRED_ORGANIC_RULE_IDS: string[] = ['COM_09', 'PLT_04', 'PLT_02A'
 export const LEGACY_ORGANIC_RULE_ID_ALIASES: Record<string, string> = {
   STB_LABEL: 'STB_04',
   STB_ACT: 'STB_09',
+  // 全澳格價：語義編碼收编為數字編碼 PLT_02（後端遷移未生效的窗口內仍能按現行口徑渲染與寫庫）
+  PLT_PRICE: 'PLT_02',
 }
 
 /** 後端下发的編碼 → 界面口徑編碼：命中別名則歸一到現行數字編碼，否則原樣返回 */
@@ -1052,6 +1055,127 @@ export function validateSignboardScoreConfig(cfg: SignboardScoreConfig): string 
   return null
 }
 
+/* ============================ 人氣商家皮膚計分（COM_POPULAR） ============================ */
+
+/**
+ * 使用人氣商家皮膚計分面板的規則編碼。
+ * 編碼用語義後綴而非 COM_11/COM_12：後端自動編號只取現有行最大序號 +1，數字編碼會與運營自建計分項撞車
+ * （同 COM_SLOT / PLT_PRICE 先例）；COM_08、COM_11 兩個數字號位已被 51_organic_score_code_normalization.sql 刪除。
+ */
+export const POPULAR_SCORE_RULE_IDS = ['COM_POPULAR'] as const
+export type PopularScoreRuleId = typeof POPULAR_SCORE_RULE_IDS[number]
+
+/** 判斷該計分項是否走人氣商家皮膚計分面板 */
+export const isPopularScoreRule = (id?: string): boolean =>
+  !!id && (POPULAR_SCORE_RULE_IDS as readonly string[]).includes(id)
+
+/** 展示模式順序（小圖在前、大圖在後）：與銷售定價同一枚舉，禁止在本檔另立一套 */
+export const POPULAR_DISPLAY_MODES: DisplayMode[] = ['small', 'large']
+
+/** 單格配置：展示模式 × 皮膚等級 → 分值 */
+export interface PopularSkinScoreItem {
+  /** 展示模式：small=小圖（邊框+漸變）/ large=大圖（版式），取銷售定價 display_mode */
+  displayMode: DisplayMode
+  /** 皮膚等級：classic/premium/flagship/ultimate，取銷售定價 tier */
+  tier: SkinTier
+  /** 該格分值：商家當前生效訂單持有該皮膚即成為候選，取最高一檔 */
+  score: number
+}
+
+/** 人氣商家皮膚計分配置（與其它面板互斥，不共用結構） */
+export interface PopularSkinScoreConfig {
+  items: PopularSkinScoreItem[]
+}
+
+/** 默認配置：空清單，格子與分值全部由運營自行增刪（未配置的格子不計分） */
+export const DEFAULT_POPULAR_SKIN_SCORE_CONFIG: PopularSkinScoreConfig = { items: [] }
+
+/** 商家當前生效訂單持有的皮膚（由業務系統傳值，本倉只配分值） */
+export interface PopularSkinHolding {
+  displayMode: DisplayMode
+  tier: SkinTier
+}
+
+/** 人氣商家計分結果 */
+export interface PopularSkinScoreResult {
+  /** 持有且已配置分值的格子（保持配置順序） */
+  matched: PopularSkinScoreItem[]
+  /** 持有但未配置分值的格子（不計分，供界面提示補配） */
+  unconfigured: PopularSkinHolding[]
+  /** 得分最高的一檔：同時持有多套皮膚只取最高、不累加；無命中為 null */
+  best: PopularSkinScoreItem | null
+  total: number
+}
+
+/** 格子鍵：同一（展示模式 × 等級）只能配一檔分值 */
+export const popularSkinCellKey = (displayMode: DisplayMode, tier: SkinTier): string => `${displayMode}:${tier}`
+
+/**
+ * 算分：以商家「當前生效訂單」所持皮膚為準，命中已配置的格子後只取分值最高的一檔，不累加；
+ * 未配置分值的格子不計分（同 COM_10「未配置的標籤不計分」口徑），不設兜底分。
+ * 同分時取配置順序在前的一檔，避免結果隨持有順序漂移。
+ */
+export function computePopularSkinScore(cfg: PopularSkinScoreConfig, holdings: PopularSkinHolding[]): PopularSkinScoreResult {
+  const owned = new Map<string, PopularSkinHolding>()
+  for (const holding of holdings) owned.set(popularSkinCellKey(holding.displayMode, holding.tier), holding)
+  const matched = cfg.items.filter(item => owned.has(popularSkinCellKey(item.displayMode, item.tier)))
+  const matchedKeys = new Set(matched.map(item => popularSkinCellKey(item.displayMode, item.tier)))
+  const unconfigured = Array.from(owned.values())
+    .filter(holding => !matchedKeys.has(popularSkinCellKey(holding.displayMode, holding.tier)))
+  const best = matched.reduce<PopularSkinScoreItem | null>(
+    (top, item) => (top === null || item.score > top.score ? item : top), null)
+  return { matched, unconfigured, best, total: best?.score ?? 0 }
+}
+
+/** 配置校驗：返回錯誤文案，null 表示通過（同一格不得重複，分值必須是 0～1000 整數） */
+export function validatePopularSkinScoreConfig(cfg: PopularSkinScoreConfig): string | null {
+  const seen = new Set<string>()
+  for (let i = 0; i < cfg.items.length; i++) {
+    const item = cfg.items[i]
+    const name = `${item.displayMode === 'large' ? '大圖' : '小圖'}·${item.tier}`
+    const key = popularSkinCellKey(item.displayMode, item.tier)
+    if (seen.has(key)) return `「${name}」重複配置，同一格只能有一檔分值`
+    seen.add(key)
+    if (!Number.isInteger(item.score) || item.score < 0 || item.score > 1000) {
+      return `「${name}」的分值必須是 0～1000 的整數`
+    }
+  }
+  return null
+}
+
+/**
+ * 讀取歸一化：後端只透傳 JSON（字符串或已解析物件），非法行（未知展示模式／等級、非整數或越界分值、重複格子）一律丟棄，
+ * 不猜未寫入的格子該配多少分。
+ */
+export function normalizePopularSkinScoreConfig(
+  raw: Partial<PopularSkinScoreConfig> | string | undefined | null,
+): PopularSkinScoreConfig {
+  let parsed: Partial<PopularSkinScoreConfig> | null = null
+  if (typeof raw === 'string') {
+    try { parsed = JSON.parse(raw) as Partial<PopularSkinScoreConfig> } catch { parsed = null }
+  } else if (raw && typeof raw === 'object') {
+    parsed = raw
+  }
+  const rows = parsed?.items
+  if (!Array.isArray(rows)) return { items: [] }
+  const seen = new Set<string>()
+  const items: PopularSkinScoreItem[] = []
+  for (const row of rows) {
+    const item = row as Partial<PopularSkinScoreItem> | null | undefined
+    const displayMode = item?.displayMode
+    const tier = item?.tier
+    if (displayMode !== 'small' && displayMode !== 'large') continue
+    if (!tier || !(SKIN_TIER_ORDER as readonly string[]).includes(tier)) continue
+    const score = item?.score
+    if (typeof score !== 'number' || !Number.isInteger(score) || score < 0 || score > 1000) continue
+    const key = popularSkinCellKey(displayMode, tier as SkinTier)
+    if (seen.has(key)) continue
+    seen.add(key)
+    items.push({ displayMode, tier: tier as SkinTier, score })
+  }
+  return { items }
+}
+
 /* ============================ 門店標籤計分（STB_04） ============================ */
 
 /**
@@ -1294,7 +1418,7 @@ export const priceLevelMeta = (value?: string) => PRICE_LEVELS.find(item => item
 export const priceLevelText = (value?: string): string => priceLevelMeta(value)?.label ?? value ?? ''
 
 /** 使用全澳格價計分面板的规则编码 */
-export const PRICE_LEVEL_SCORE_RULE_IDS = ['PLT_PRICE'] as const
+export const PRICE_LEVEL_SCORE_RULE_IDS = ['PLT_02'] as const
 export type PriceLevelScoreRuleId = typeof PRICE_LEVEL_SCORE_RULE_IDS[number]
 
 /** 判断该计分项是否走全澳格價分檔位计分面板 */
@@ -1542,8 +1666,10 @@ export interface OrganicScoreRule {
   timePeriodConfig?: TimePeriodScoreConfig
   /** 距離衰減分時段滿分配置（僅 PLT_01 使用：時段 → 滿分清單；衰減係數全局單一，住 decayCoefficient） */
   decayPeriodConfig?: TimePeriodScoreConfig
-  /** 全澳格價分價格檔位計分配置（僅 PLT_PRICE 使用：價格檔位 → 分值清單，當前檔位命中一檔即停） */
+  /** 全澳格價分價格檔位計分配置（僅 PLT_02 使用：價格檔位 → 分值清單，當前檔位命中一檔即停） */
   priceLevelConfig?: PriceLevelScoreConfig
+  /** 人氣商家皮膚計分配置（僅 COM_POPULAR 使用：展示模式 × 皮膚等級 → 分值，同時持有取最高一檔、不累加） */
+  popularSkinConfig?: PopularSkinScoreConfig
   /** 流量均衡合併配置（僅 PLT_03 使用：統一商家扶持與訂單過熱調控，統計口徑 + 區域梯度） */
   trafficBalanceConfig?: TrafficBalanceConfig
   status: ServiceStatus
@@ -1607,9 +1733,15 @@ export const DEFAULT_ORGANIC_SCORE_RULES: OrganicScoreRule[] = [
   { id: 'COM_05', dimension: ScoreDimension.COMMERCIAL, name: '收藏送券', description: '商家設置收藏送券：報名分 + 門檻分（門檻 ÷ 門店客單價） + 力度分（券面 ÷ 計價基數）', mode: ScoreMode.AMOUNT_MULTIPLIER, score: 2, status: ENABLED, builtin: true },
   { id: 'COM_06', dimension: ScoreDimension.COMMERCIAL, name: '平台會員紅包', description: '商家報名平台會員紅包：報名分 + 加碼分（按商家額外加碼出資金額梯度計分）', mode: ScoreMode.AMOUNT_MULTIPLIER, score: 2, status: ENABLED, builtin: true },
   { id: 'COM_07', dimension: ScoreDimension.COMMERCIAL, name: '平台官方神券', description: '商家設置平台官方神券：報名分 + 門檻分（門檻 ÷ 門店客單價） + 力度分（券面 ÷ 計價基數）', mode: ScoreMode.AMOUNT_MULTIPLIER, score: 2, status: ENABLED, builtin: true },
-  { id: 'COM_10', dimension: ScoreDimension.COMMERCIAL, name: '金字招牌(廣告)', description: '商家購買金字招牌標籤後，按已購買且在投放期內的標籤逐個累加計分', mode: ScoreMode.RULE_BONUS, score: 100, status: ENABLED, builtin: true },
+  { id: 'COM_10', dimension: ScoreDimension.COMMERCIAL, name: '金字招牌', description: '商家購買金字招牌標籤後，按已購買且在投放期內的標籤逐個累加計分', mode: ScoreMode.RULE_BONUS, score: 100, status: ENABLED, builtin: true },
   // 时段推荐：与 STB_06/STB_07 同型的「购买即给固定分」计分项，不分购买时段数量、不累加
   { id: 'COM_SLOT', dimension: ScoreDimension.COMMERCIAL, name: '時段推薦', description: '商家購買時段推薦廣告，投放期內即得固定加分，不區分購買時段數量、不累加；未購買或已過期不加分', mode: ScoreMode.RULE_BONUS, score: TIME_SLOT_AD_DEFAULT_SCORE, status: ENABLED, builtin: true, prerequisites: TIME_SLOT_AD_PREREQUISITE },
+  // 人氣商家（COM_POPULAR）：按商家當前生效訂單所持皮膚的「展示模式（小圖／大圖）× 皮膚等級」配分，
+  // 同時持有多套皮膚時只取得分最高的一檔、不累加；未配置的格子不計分（不設兜底分）。
+  // score 置 0：本項得分只由面板配置決定，保留固定分會讓外部計分引擎把固定分與格子分重複累加；
+  // 字段仍保留以兼容後端 mode=1（規則加分）score 不得為負的通用校驗。
+  // 第一階段僅前端 UI：配置走頁面草稿，落庫隨新增配置列一併接（第二階段）。
+  { id: 'COM_POPULAR', dimension: ScoreDimension.COMMERCIAL, name: '人氣商家', description: '商家購買人氣商家皮膚後，按當前生效訂單所持皮膚的展示模式（小圖／大圖）與等級（經典／精選／旗艦／至尊）計分，同時持有多套時只取得分最高的一檔、不累加；未配置的格子不計分', mode: ScoreMode.RULE_BONUS, score: 0, status: ENABLED, builtin: true },
 
   // ===== 店鋪維度（基礎信息 + 店鋪運營） =====
   // 口径改造：原「固定加分 60」改为按五餐段独立配分，当前时段由业务系统传入，命中一檔即停不累加。
@@ -1645,7 +1777,7 @@ export const DEFAULT_ORGANIC_SCORE_RULES: OrganicScoreRule[] = [
   // 全澳格價（PLT_PRICE）：商家外賣價格與全澳同類商家比價後的檔位（至低／持平），由業務系統傳入當前檔位，
   // 命中一檔即停不累加；與主營時段（STB_01）同構，score 置 0，本項得分只由 priceLevelConfig 決定。
   // 第一阶段仅前端 UI：数据走页面草稿，落库随 price_level_config 列一并接（第二阶段）。
-  { id: 'PLT_PRICE', dimension: ScoreDimension.PLATFORM, name: '全澳格價', description: '商家外賣價格與全澳同類商家比價，當前檔位命中已配置的至低／持平即得該檔加分，命中一檔即停不累加；未配置的檔位不加分', mode: ScoreMode.RULE_BONUS, score: 0, status: ENABLED, builtin: true, priceLevelConfig: structuredClone(DEFAULT_PRICE_LEVEL_SCORE_CONFIG) },
+  { id: 'PLT_02', dimension: ScoreDimension.PLATFORM, name: '全澳格價', description: '商家外賣價格與全澳同類商家比價，當前檔位命中已配置的至低／持平即得該檔加分，命中一檔即停不累加；未配置的檔位不加分', mode: ScoreMode.RULE_BONUS, score: 0, status: ENABLED, builtin: true, priceLevelConfig: structuredClone(DEFAULT_PRICE_LEVEL_SCORE_CONFIG) },
   // PLT_02A「配送範圍」已下架：從默認計分項目錄移除並登記進 RETIRED_ORGANIC_RULE_IDS（讀取側過濾歷史庫），
   // 庫內殘留行由後端遷移 organic:retire-plt02a-v1 邏輯刪除；timeRangeScores 列與 DTO 字段保留（不改表結構、不影響其它規則）。
 ]

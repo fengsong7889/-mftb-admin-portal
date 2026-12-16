@@ -16,7 +16,10 @@ import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
 import ScoreRow from '../AlgorithmForm/ScoreRow'
 import CouponScorePanel from '../CouponScorePanel'
 import PriceLevelScorePanel from '../PriceLevelScorePanel'
+import PopularSkinScorePanel from '../PopularSkinScorePanel'
+import TrafficBalancePanel from '../TrafficBalancePanel'
 import { fetchAdAlgorithms, type AdAlgorithm } from '@/api/adPromotion'
+import { fetchStores } from '@/api/store'
 import { ServiceStatus } from '@mftb/contracts/recommendConstants'
 import {
   BUSINESS_STATE_ITEMS,
@@ -24,6 +27,7 @@ import {
   DECAY_DEFAULT_MAX_SCORE,
   DECAY_MAX_SCORE_LIMIT,
   DEFAULT_STAR_TIER_BANDS,
+  DEFAULT_POPULAR_SKIN_SCORE_CONFIG,
   SCORE_DIMENSION_COLOR,
   SCORE_DIMENSION_ICON,
   SCORE_MODE_COLOR,
@@ -32,7 +36,7 @@ import {
   STAR_TIER_STEP,
   ScoreDimension,
   ScoreMode,
-  isFilteredBusinessState,
+  normalizeTrafficBalanceConfig,
   readStarTierBands,
   toStarTierConditionItems,
   type ActivityScoreItem,
@@ -77,6 +81,9 @@ const PANEL_TYPE_TAG: Partial<Record<GroupBuyScorePanel, { color: string; label:
   starTier: { color: 'purple', label: '分數梯度加分' },
   activity: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '固定加分' },
   distance: { color: 'blue', label: '距離衰減' },
+  popularSkin: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '皮膚等級計分' },
+  newStore: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '固定加分' },
+  trafficBalance: { color: 'purple', label: '梯度均衡加分' },
 }
 
 /** 計分項取數口徑提示：沿用外賣既有 i18n 鍵，不新增鍵 */
@@ -118,6 +125,14 @@ export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, on
     fetchAdAlgorithms({ page: 1, size: 200 })
       .then(res => setAlgoOptions(res?.records ?? []))
       .catch(() => { /* 靜默請求：候選拿不到只影響活動下拉，不阻斷頁面 */ })
+  }, [])
+
+  /** 流量均衡的「屏蔽商家」候選：與外賣同一接口；失敗只影響該下拉，不阻斷頁面 */
+  const [dbStores, setDbStores] = useState<{ storeCode: string; storeName: string }[]>([])
+  useEffect(() => {
+    fetchStores({ page: 1, size: 500 })
+      .then(res => setDbStores(res.records.map(s => ({ storeCode: s.storeCode, storeName: s.storeName }))))
+      .catch(() => { /* 靜默請求：候選拿不到只影響屏蔽商家下拉 */ })
   }, [])
 
   /** 維度標籤（依賴 t，定義在組件內以便響應語言切換） */
@@ -219,6 +234,11 @@ export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, on
       if (!(form.score > 0)) { message.warning('請配置滿分'); return }
       if (!(form.decayCoefficient && form.decayCoefficient > 0)) { message.warning('請配置衰減係數'); return }
     }
+    if (form.panel === 'newStore') {
+      if (!Number.isInteger(form.score) || form.score < 0 || form.score > 1000) {
+        message.warning('店标-新店加分需為 0～1000 的整數'); return
+      }
+    }
     if (form.panel === 'activity') {
       const items: ActivityScoreItem[] = form.activityItems || []
       if (items.length === 0) { message.warning('請至少配置一個活動'); return }
@@ -286,6 +306,33 @@ export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, on
       )
     }
 
+    if (rule.panel === 'popularSkin') {
+      return (
+        <div className="algorithm-form__rule-body">
+          <PopularSkinScorePanel
+            ruleName={rule.name}
+            config={rule.popularSkinConfig ?? DEFAULT_POPULAR_SKIN_SCORE_CONFIG}
+            hasSavedConfig={!!rule.popularSkinConfig?.items?.length}
+            description={rule.description}
+            readOnly={readOnly}
+            onSave={(next, desc) => savePanel(rule.id, { popularSkinConfig: next, description: desc })} />
+        </div>
+      )
+    }
+
+    if (rule.panel === 'trafficBalance') {
+      return (
+        <div className="algorithm-form__rule-body">
+          <TrafficBalancePanel
+            config={rule.trafficBalanceConfig ?? normalizeTrafficBalanceConfig(null)}
+            readOnly={readOnly}
+            stores={dbStores}
+            status={rule.status}
+            onSave={next => savePanel(rule.id, { trafficBalanceConfig: next })} />
+        </div>
+      )
+    }
+
     const isEditingInline = !!inlineEditing[rule.id]
     const form = inlineForm[rule.id] ?? rule
     const tone = rule.dimension === ScoreDimension.COMMERCIAL ? 'strategy' : rule.dimension === ScoreDimension.PLATFORM ? 'advanced' : 'info'
@@ -327,49 +374,27 @@ export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, on
               </div>
             )}
             {rule.panel === 'businessState' && (() => {
+              // 只展示「營業中」加分：其餘狀態不參與本項加減分，界面不再展示
               const items = rule.conditionItems?.length ? rule.conditionItems : []
+              const operatingIndex = BUSINESS_STATE_ITEMS.findIndex(item => item.key === 'operating')
+              const operating = BUSINESS_STATE_ITEMS[operatingIndex]
+              const condItem = items[operatingIndex] || { condition: 'bonus', score: 0 }
               return (
                 <div className="organic-score-panel">
                   <div className="organic-score-list">
-                    {BUSINESS_STATE_ITEMS.map((item, idx) => {
-                      const condItem = items[idx] || { condition: 'bonus', score: 0 }
-                      // 系统过滤档不参与计分，因此不展示分值，避免被误读成“打烊只扣 N 分”
-                      if (isFilteredBusinessState(item, condItem)) return (
-                        <div key={item.key} className="organic-score-row">
-                          <div className="organic-score-row__condition">
-                            <div className="organic-score-row__label">{item.label}</div>
-                          </div>
-                          <span className="organic-score-value organic-score-value--disabled">
-                            <span className="organic-score-value__badge">瀑布流</span>
-                            <span className="organic-score-value__number">直接過濾</span>
-                          </span>
-                          <div className="organic-score-row__hint">{item.desc}，系統直接過濾不加載到瀑布流，也不參與排名計分</div>
-                        </div>
-                      )
-                      // 墊底档不参与加减分：直接告诉业务系统如何排序，不给分值避免被误读成“休息只扣 N 分”
-                      if (item.bottom) return (
-                        <div key={item.key} className="organic-score-row">
-                          <div className="organic-score-row__condition">
-                            <div className="organic-score-row__label">{item.label}</div>
-                          </div>
-                          <span className="organic-score-value organic-score-value--disabled">
-                            <span className="organic-score-value__badge">排序</span>
-                            <span className="organic-score-value__number">自動墊底</span>
-                          </span>
-                          <div className="organic-score-row__hint">
-                            {item.desc}；暫停期間不參與加減分，系統自動排在正常參與排序的商家之後
-                          </div>
-                        </div>
-                      )
-                      // 營業中固定為加分：歷史數據若被配成減分，界面仍按加分口徑展示，與編輯態鎖定一致
-                      const isBonus = item.key === 'operating' ? true : condItem.condition !== 'deduction'
-                      return <ScoreRow key={item.key} label={item.label} hint={item.desc}
-                        score={condItem.score} kind={isBonus ? 'bonus' : 'deduction'} />
-                    })}
+                    <ScoreRow label={operating.label} hint={operating.desc} score={condItem.score} kind="bonus" />
                   </div>
+                  <div className="organic-score-note">本項只對「營業中」狀態計固定加分。</div>
                 </div>
               )
             })()}
+            {rule.panel === 'newStore' && (
+              <div className="organic-score-panel">
+                <div className="organic-score-list">
+                  <ScoreRow label="店标-新店加分" score={rule.score} hint="門店帶新店店標時的固定加分" />
+                </div>
+              </div>
+            )}
             {rule.panel === 'starTier' && (() => {
               const bands = readStarTierBands(rule.conditionItems)
               const view = bands.length ? bands : DEFAULT_STAR_TIER_BANDS
@@ -453,74 +478,55 @@ export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, on
                   </div>
                 </div>
               )}
-              {rule.panel === 'businessState' && (
+              {rule.panel === 'businessState' && (() => {
+                // 只保留「營業中」一檔：其餘狀態不參與本項加減分，編輯態也不再提供入口
+                const items = form.conditionItems || []
+                const operatingIndex = BUSINESS_STATE_ITEMS.findIndex(item => item.key === 'operating')
+                const operating = BUSINESS_STATE_ITEMS[operatingIndex]
+                const currentItem = items[operatingIndex] || { condition: 'bonus', score: 0 }
+                return (
+                  <div className="organic-score-panel">
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div className="organic-score-edit-tier">
+                        <div>
+                          <div style={{ fontSize: 12, color: 'var(--text-1)', fontWeight: 500 }}>{operating.label}</div>
+                          <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{operating.desc}</div>
+                        </div>
+                        <span style={{ fontSize: 12, color: 'var(--success)', fontWeight: 500 }}>固定加分</span>
+                        <InputNumber
+                          aria-label="營業中狀態加分"
+                          value={currentItem.score}
+                          min={0}
+                          max={100}
+                          style={{ width: 130 }}
+                          addonAfter="分"
+                          placeholder="輸入分數"
+                          onChange={val => {
+                            const nextItems = [...items]
+                            nextItems[operatingIndex] = { ...currentItem, condition: 'bonus', score: val ?? 0 }
+                            setInlineForm(prev => ({ ...prev, [rule.id]: { ...prev[rule.id], conditionItems: nextItems } }))
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )
+              })()}
+              {rule.panel === 'newStore' && (
                 <div className="organic-score-panel">
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    {BUSINESS_STATE_ITEMS.map((item, idx) => {
-                      const items = form.conditionItems || []
-                      const currentItem = items[idx] || { condition: '', score: 0 }
-                      // 系统过滤档不计数，因此不给加/减分配置入口，避免配出“打烊只扣 N 分”的矛盾口径
-                      if (isFilteredBusinessState(item, currentItem)) return (
-                        <div key={item.key} className="organic-score-edit-tier">
-                          <div>
-                            <div style={{ fontSize: 12, color: 'var(--text-1)', fontWeight: 500 }}>{item.label}</div>
-                            <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{item.desc}</div>
-                          </div>
-                          <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-3)' }}>由系統直接過濾，不加載到瀑布流，無需配置分值</span>
-                        </div>
-                      )
-                      // 墊底档不给加/减分配置入口：排序由系統統一處理，避免運營配出“休息扣 N 分”的錯誤預期
-                      if (item.bottom) return (
-                        <div key={item.key} className="organic-score-edit-tier">
-                          <div>
-                            <div style={{ fontSize: 12, color: 'var(--text-1)', fontWeight: 500 }}>{item.label}</div>
-                            <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{item.desc}</div>
-                          </div>
-                          <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-3)' }}>系統自動墊底排序，排在正常參與排序的商家之後，無需配置加減分</span>
-                        </div>
-                      )
-                      // 營業中只能加分：下拉鎖定「固定加分」，不允許改成固定減分
-                      const lockBonus = item.key === 'operating'
-                      return (
-                        <div key={item.key} className="organic-score-edit-tier">
-                          <div>
-                            <div style={{ fontSize: 12, color: 'var(--text-1)', fontWeight: 500 }}>{item.label}</div>
-                            <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{item.desc}</div>
-                          </div>
-                          <Select
-                            value={lockBonus ? 'bonus' : currentItem.condition === 'deduction' ? 'deduction' : 'bonus'}
-                            style={{ width: 110 }}
-                            disabled={lockBonus}
-                            options={[
-                              { label: <span style={{ color: 'var(--success)', fontWeight: 500 }}>固定加分</span>, value: 'bonus' },
-                              { label: <span style={{ color: 'var(--danger)', fontWeight: 500 }}>固定減分</span>, value: 'deduction' },
-                            ]}
-                            labelRender={(props) => {
-                              const isBonus = props.value === 'bonus'
-                              return <span style={{ color: isBonus ? 'var(--success)' : 'var(--danger)', fontWeight: 500 }}>{isBonus ? '固定加分' : '固定減分'}</span>
-                            }}
-                            onChange={val => {
-                              const nextItems = [...(form.conditionItems || [])]
-                              nextItems[idx] = { ...currentItem, condition: val }
-                              setInlineForm(prev => ({ ...prev, [rule.id]: { ...prev[rule.id], conditionItems: nextItems } }))
-                            }}
-                          />
-                          <InputNumber
-                            value={currentItem.score}
-                            min={0}
-                            max={100}
-                            style={{ width: 130 }}
-                            addonAfter="分"
-                            placeholder="輸入分數"
-                            onChange={val => {
-                              const nextItems = [...(form.conditionItems || [])]
-                              nextItems[idx] = { ...currentItem, score: val ?? 0 }
-                              setInlineForm(prev => ({ ...prev, [rule.id]: { ...prev[rule.id], conditionItems: nextItems } }))
-                            }}
-                          />
-                        </div>
-                      )
-                    })}
+                  <div className="organic-score-edit-tier">
+                    <span className="organic-score-edit-tier__label">店标-新店加分</span>
+                    <InputNumber
+                      aria-label="店标-新店加分"
+                      value={form.score}
+                      min={0}
+                      max={1000}
+                      precision={0}
+                      style={{ width: 130 }}
+                      addonAfter="分"
+                      placeholder="輸入分數"
+                      onChange={val => setInlineForm(prev => ({ ...prev, [rule.id]: { ...prev[rule.id], score: val ?? 0 } }))}
+                    />
                   </div>
                 </div>
               )}

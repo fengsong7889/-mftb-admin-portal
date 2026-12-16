@@ -51,6 +51,9 @@ public class OrganicScoreDataInitializer implements CommandLineRunner {
     static final String COM10_LEGACY_NAME = "購買廣告-金字招牌";
     /** COM_10 計分項新名稱：與前端 organicTrafficConfig 展示口徑一致 */
     static final String COM10_NEW_NAME = "金字招牌(廣告)";
+    /** COM_10 內置名稱二次收斂：僅仍為上一版內置名的行才更名，管理員自定義過的名稱不動 */
+    static final String COM10_V2_LEGACY_NAME = "金字招牌(廣告)";
+    static final String COM10_V2_NEW_NAME = "金字招牌";
 
     /** COM_04 內置計分項舊名稱：僅仍為該值的行才更名，管理員自定義過的名稱不動 */
     static final String COM04_LEGACY_NAME = "新客立減";
@@ -282,6 +285,21 @@ public class OrganicScoreDataInitializer implements CommandLineRunner {
             "商家外賣價格與全澳同類商家比價，當前檔位命中已配置的至低／持平即得該檔加分，命中一檔即停不累加；未配置的檔位不加分";
     /** 排序号：接在流量均衡（PLT_03=5）之后；列表按 dimension + sort_order 排序，与前端模板顺序对齐 */
     static final int PLT_PRICE_SORT_ORDER = 6;
+    /** 全澳格價收编後的數字編碼（02 號位：配送範圍 PLT_02A 已下架、舊 PLT_02 已被 51 腳本刪除） */
+    static final String PLT_PRICE_NUMERIC_RULE_CODE = "PLT_02";
+
+    /**
+     * 商業維度新增内置计分项 COM_POPULAR「人氣商家」：按商家當前生效訂單所持皮膚的
+     * 「展示模式（小圖／大圖）× 皮膚等級（經典／精選／旗艦／至尊）」計分，同時持有多套只取最高一檔、不累加。
+     * 編碼用語義後綴而非 COM_11/COM_12：後端自動編號只取現有行最大序號 +1，數字編碼會與運營自建計分項撞車
+     * （同 COM_SLOT / PLT_PRICE 先例）；COM_08、COM_11 兩個號位已被 51 腳本刪除。
+     */
+    static final String COM_POPULAR_RULE_CODE = "COM_POPULAR";
+    static final String COM_POPULAR_NAME = "人氣商家";
+    static final String COM_POPULAR_DESCRIPTION =
+            "商家購買人氣商家皮膚後，按當前生效訂單所持皮膚的展示模式（小圖／大圖）與等級（經典／精選／旗艦／至尊）計分，同時持有多套時只取得分最高的一檔、不累加；未配置的格子不計分";
+    /** 排序號：接在時段推薦（COM_SLOT=10）之後 */
+    static final int COM_POPULAR_SORT_ORDER = 11;
 
     /** condition_items JSON 读写用；不注入容器 bean，避免迁移依赖全局 Jackson 配置 */
     private static final ObjectMapper CONDITION_JSON = new ObjectMapper();
@@ -558,6 +576,35 @@ public class OrganicScoreDataInitializer implements CommandLineRunner {
             versionTracker.applyOnce("organic:plt-price-v1", this::seedPriceLevelRule, this::verifyPriceLevelSeeded);
         } catch (Exception e) {
             log.error("PLT_PRICE 全澳格價补种失败：{}", e.getMessage(), e);
+        }
+
+        // Step 27: COM_10 內置名稱二次收斂為「金字招牌」 (一次性, 版本化, 帶後置校驗)
+        // 上一版已把舊內置名收斂為「金字招牌(廣告)」，本版按口徑去掉「(廣告)」後綴；
+        // 仍以舊值本身作條件：管理員自定義過的名稱不動。參考 SQL: sql/394_organic_com10_rename_v2.sql
+        try {
+            versionTracker.applyOnce("organic:com10-rename-v2", this::renameCom10RuleV2, this::verifyCom10RenamedV2);
+        } catch (Exception e) {
+            log.error("COM_10 計分項二次更名失敗：{}", e.getMessage(), e);
+        }
+
+        // Step 28: 商業維度新增内置项 COM_POPULAR「人氣商家」 (一次性, 版本化, 帶後置校驗)
+        // 新增專用列 popular_skin_config（沿用 price_level_config 先例，已在 LegacyCoreContracts 登記可自愈補列）；
+        // 本 Runner 跑在 SchemaContractValidator 之前，故遷移內先 ensure 列再補種行。參考 SQL: sql/395_organic_popular_skin.sql
+        try {
+            versionTracker.applyOnce("organic:popular-skin-v1", this::seedPopularSkinRule, this::verifyPopularSkinSeeded);
+        } catch (Exception e) {
+            log.error("COM_POPULAR 人氣商家补种失败：{}", e.getMessage(), e);
+        }
+
+        // Step 29: 平台維度內置项 PLT_PRICE「全澳格價」編碼收编为數字編碼 PLT_02 (一次性, 版本化, 帶後置校驗)
+        // 語義編碼與同維度其它項（PLT_01 距離衰減 / PLT_03 流量均衡）的數字編號不一致；02 號位已空。
+        // 前端已加 PLT_PRICE→PLT_02 讀取別名，遷移未生效的窗口內兩邊都能正常渲染與寫庫。
+        // 參考 SQL: sql/396_organic_plt_price_code_numeric.sql
+        try {
+            versionTracker.applyOnce("organic:plt-price-code-numeric-v1",
+                    this::renamePltPriceCode, this::verifyPltPriceCodeRenamed);
+        } catch (Exception e) {
+            log.error("PLT_PRICE 編碼收编失败：{}", e.getMessage(), e);
         }
     }
 
@@ -1371,6 +1418,127 @@ public class OrganicScoreDataInitializer implements CommandLineRunner {
                 Integer.class, PLT_PRICE_RULE_CODE);
         if (seeded == null || seeded == 0) {
             throw new IllegalStateException("PLT_PRICE 全澳格價未补种成功或 price_level_config 未预填，界面开关与保存会报规则不存在");
+        }
+    }
+
+    /* ────────── Step 27: COM_10 內置名稱二次收斂 ────────── */
+
+    /**
+     * 將仍為上一版內置名「金字招牌(廣告)」的 COM_10 行更名為「金字招牌」。
+     * 以舊值本身作條件：命中 0 行說明已收斂或名稱已被管理員自定義，兩者均屬正常，不得無條件覆蓋。
+     */
+    private void renameCom10RuleV2() {
+        int changed = jdbcTemplate.update(
+                "UPDATE biz_organic_score_rule SET name = ?, updated_by = 'system' "
+                        + "WHERE rule_code = 'COM_10' AND name = ?",
+                COM10_V2_NEW_NAME, COM10_V2_LEGACY_NAME);
+        log.info("已更新 COM_10 計分項名稱「{}」→「{}」: {} 行", COM10_V2_LEGACY_NAME, COM10_V2_NEW_NAME, changed);
+    }
+
+    /** 後置校驗：查舊名稱殘留行數必須為 0（而非查新名稱存在），殘留說明 UPDATE 未打中，不記版本、下次啟動重試。 */
+    private void verifyCom10RenamedV2() {
+        Integer remains = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_organic_score_rule WHERE rule_code = 'COM_10' AND name = ?",
+                Integer.class, COM10_V2_LEGACY_NAME);
+        if (remains != null && remains > 0) {
+            throw new IllegalStateException("COM_10 計分項仍為舊名稱「" + COM10_V2_LEGACY_NAME + "」，二次更名未生效");
+        }
+    }
+
+    /* ────────── Step 28: COM_POPULAR 人氣商家补种 ────────── */
+
+    /**
+     * 补种商業維度内置项 COM_POPULAR「人氣商家」。
+     * 先確保 popular_skin_config 列存在（本 Runner 跑在 SchemaContractValidator 之前，新庫首啟契約還未自愈補列）；
+     * 按 rule_code 冪等插入，已存在時不覆寫（不頂掉運營改過的名稱/說明/啟停）。
+     * 格子分值清單預設留 NULL：未配置的格子不計分，由運營在界面配好後經 updateRule 落庫。
+     */
+    private void seedPopularSkinRule() {
+        ensurePopularSkinConfigColumn();
+        int inserted = jdbcTemplate.update(
+                "INSERT INTO biz_organic_score_rule (rule_code, dimension, name, description, mode, score, "
+                        + "status, builtin, sort_order, updated_by) "
+                        + "SELECT ?, ?, ?, ?, ?, 0, 1, 1, ?, 'system' FROM DUAL "
+                        + "WHERE NOT EXISTS (SELECT 1 FROM biz_organic_score_rule WHERE rule_code = ?)",
+                COM_POPULAR_RULE_CODE, DIMENSION_COMMERCIAL, COM_POPULAR_NAME, COM_POPULAR_DESCRIPTION,
+                MODE_RULE_BONUS, COM_POPULAR_SORT_ORDER, COM_POPULAR_RULE_CODE);
+        log.info("已補種商業維度內置計分项 COM_POPULAR 人氣商家：{} 行（已存在则不覆写运营改动）", inserted);
+    }
+
+    /**
+     * 补列 popular_skin_config（不吞异常）：不存在才 ADD COLUMN。
+     * DDL 与 LegacyCoreContracts.organicScoreRuleContract 的 ColumnSpec 逐字一致；ALTER 失败必须抛出。
+     */
+    private void ensurePopularSkinConfigColumn() {
+        if (popularSkinConfigColumnReady()) return;
+        jdbcTemplate.execute("ALTER TABLE `biz_organic_score_rule` ADD COLUMN `popular_skin_config` TEXT DEFAULT NULL "
+                + "COMMENT '人氣商家皮膚計分配置 JSON（[{displayMode,tier,score}]，僅 COM_POPULAR）'");
+        log.info("已補列 biz_organic_score_rule.popular_skin_config");
+    }
+
+    /** 列就绪探测：空结果集 query + 空回调（MySQL/H2 都成立，见 time_period_config 先例注释） */
+    private boolean popularSkinConfigColumnReady() {
+        try {
+            jdbcTemplate.query("SELECT popular_skin_config FROM biz_organic_score_rule WHERE 1 = 0", rs -> { });
+            return true;
+        } catch (DataAccessException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 后置校验：列必须就绪，且 COM_POPULAR 必须有未删除的内置行。
+     * 补种类迁移插不进去就是没生效，必须让启动暴露并不记版本。
+     */
+    private void verifyPopularSkinSeeded() {
+        if (!popularSkinConfigColumnReady()) {
+            throw new IllegalStateException("biz_organic_score_rule.popular_skin_config 列未就绪，迁移未生效");
+        }
+        Integer seeded = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_organic_score_rule WHERE rule_code = ? AND deleted = 0",
+                Integer.class, COM_POPULAR_RULE_CODE);
+        if (seeded == null || seeded == 0) {
+            throw new IllegalStateException("COM_POPULAR 人氣商家未补种成功，界面开关与保存会报规则不存在");
+        }
+    }
+
+    /* ────────── Step 29: PLT_PRICE 編碼收编為 PLT_02 ────────── */
+
+    /**
+     * 將全澳格價計分項的語義編碼 PLT_PRICE 收编為數字編碼 PLT_02。
+     * 先看舊編碼是否還在：不在即視為已收编或未播種，直接跳過（重跑冪等）；
+     * 舊編碼仍在時再探測 PLT_02 是否已被其它計分項佔用（rule_code 唯一鍵，含邏輯刪除行）：
+     * 被佔用則拋出讓啟動暴露，絕不覆蓋運營自建項。
+     */
+    private void renamePltPriceCode() {
+        Integer legacy = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_organic_score_rule WHERE rule_code = ?",
+                Integer.class, PLT_PRICE_RULE_CODE);
+        if (legacy == null || legacy == 0) {
+            log.info("未發現舊編碼「{}」，視為已收编或未播種，跳過", PLT_PRICE_RULE_CODE);
+            return;
+        }
+        Integer occupied = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_organic_score_rule WHERE rule_code = ?",
+                Integer.class, PLT_PRICE_NUMERIC_RULE_CODE);
+        if (occupied != null && occupied > 0) {
+            throw new IllegalStateException("編碼 " + PLT_PRICE_NUMERIC_RULE_CODE
+                    + " 已被其它計分項佔用，PLT_PRICE 收编未執行（請先人工處理編碼衝突）");
+        }
+        int changed = jdbcTemplate.update(
+                "UPDATE biz_organic_score_rule SET rule_code = ?, updated_by = 'system' WHERE rule_code = ?",
+                PLT_PRICE_NUMERIC_RULE_CODE, PLT_PRICE_RULE_CODE);
+        log.info("已將全澳格價計分項編碼「{}」收编為「{}」: {} 行",
+                PLT_PRICE_RULE_CODE, PLT_PRICE_NUMERIC_RULE_CODE, changed);
+    }
+
+    /** 後置校驗：舊編碼不得殘留（與 migrate 守衛同口徑；未播種不算失敗）。 */
+    private void verifyPltPriceCodeRenamed() {
+        Integer remains = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_organic_score_rule WHERE rule_code = ?",
+                Integer.class, PLT_PRICE_RULE_CODE);
+        if (remains != null && remains > 0) {
+            throw new IllegalStateException("全澳格價計分項仍為舊編碼「" + PLT_PRICE_RULE_CODE + "」，收编未生效");
         }
     }
 

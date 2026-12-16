@@ -23,10 +23,10 @@ const DESCRIPTION = '商家購買金字招牌標籤後，按已購買且在投�
 
 function mount(props: Partial<React.ComponentProps<typeof SignboardScorePanel>> = {}) {
   render(<ConfigProvider theme={{ token: { motion: false } }}>
-    <SignboardScorePanel ruleName="金字招牌(廣告)" config={CONFIG} hasDraft={false} description={DESCRIPTION}
+    <SignboardScorePanel ruleName="金字招牌" config={CONFIG} hasDraft={false} description={DESCRIPTION}
       onSave={() => undefined} {...props} />
   </ConfigProvider>)
-  return within(screen.getByLabelText('金字招牌(廣告)計分配置'))
+  return within(screen.getByLabelText('金字招牌計分配置'))
 }
 
 beforeEach(() => { vi.clearAllMocks() })
@@ -143,11 +143,11 @@ describe('金字招牌計分面板', () => {
   it('详情只读模式（父级 Form disabled）下仍可试算，且无编辑入口', () => {
     render(<ConfigProvider theme={{ token: { motion: false } }}>
       <Form disabled>
-        <SignboardScorePanel ruleName="金字招牌(廣告)" config={CONFIG} hasDraft={false} description={DESCRIPTION}
+        <SignboardScorePanel ruleName="金字招牌" config={CONFIG} hasDraft={false} description={DESCRIPTION}
           readOnly updatedBy="system" onSave={() => undefined} />
       </Form>
     </ConfigProvider>)
-    const panel = within(screen.getByLabelText('金字招牌(廣告)計分配置'))
+    const panel = within(screen.getByLabelText('金字招牌計分配置'))
     expect(panel.queryByRole('button', { hidden: true, name: /[编編]\s*[辑輯]/ })).not.toBeInTheDocument()
     fireEvent.click(panel.getByRole('button', { hidden: true, name: '算法口徑與試算' }))
     expect(within(screen.getByRole('dialog')).getByLabelText('單項總得分')).toHaveTextContent('18 分')

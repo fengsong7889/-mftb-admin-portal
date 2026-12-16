@@ -123,7 +123,7 @@ export default function ConsumerMarket({
     <>
       <div className={`apmk-header${scrolled ? ' is-scrolled' : ''}`}>
         <div className="apmk-header-top">
-          <button type="button" className="apg-back" onClick={onBack} aria-label={t('appConsumer.common.back', { defaultValue: '返回' })}>‹</button>
+          <button type="button" className="apg-back" onClick={onBack} aria-label={t('appConsumer.common.back', { defaultValue: '返回' })}><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg></button>
           <span className="apg-title">{t('appConsumer.channel.market', { defaultValue: '超市百貨' })}</span>
           <span className="apg-loc"><span aria-hidden="true">📍</span>{t('appConsumer.common.location', { defaultValue: '威尼斯人A座' })} <i aria-hidden="true">›</i></span>
         </div>

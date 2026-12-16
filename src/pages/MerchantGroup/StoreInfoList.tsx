@@ -272,11 +272,12 @@ export default function StoreInfoList() {
       dataIndex: 'settleStatus',
       key: 'settleStatus',
       width: 100,
-      render: (val: number | undefined) => (
-        val === SETTLE_STATUS.SETTLED
-          ? <Tag color="green">{SETTLE_STATUS_TEXT[val]}</Tag>
-          : <Tag>{t('statusUnsettled')}</Tag>
-      ),
+      render: (val: number | undefined) => {
+        if (val === SETTLE_STATUS.SETTLED) return <Tag color="green">{SETTLE_STATUS_TEXT[val]}</Tag>
+        // 申請中（免登申请落库）不得回退成「未入駐」，否则运营分不清哪些是待跟进的新申请
+        if (val === SETTLE_STATUS.APPLYING) return <Tag color="blue">{SETTLE_STATUS_TEXT[val]}</Tag>
+        return <Tag>{t('statusUnsettled')}</Tag>
+      },
     },
     {
       title: t('colUpdateTime'),

@@ -42,7 +42,8 @@ vi.mock('./DateTimeGrid', () => ({
 }))
 vi.mock('./DayPicker', () => ({ default: () => null }))
 vi.mock('./NewStoreDayPicker', () => ({ default: () => null }))
-vi.mock('./PopularSkinPicker', () => ({ default: () => null }))
+vi.mock('./PopularSkinPicker', () => ({ default: () => <div data-testid="picker-delivery" /> }))
+vi.mock('./PopularSkinPickerGb', () => ({ default: () => <div data-testid="picker-groupbuy" /> }))
 vi.mock('./GoldenSignboardLabelPicker', () => ({ default: () => null }))
 vi.mock('./TrafficPackagePicker', () => ({ default: () => null }))
 vi.mock('./TimeSlotAdPicker', () => ({ default: () => null }))
@@ -146,5 +147,22 @@ describe('广告销售·团购到店无敌星星购买入口', () => {
     expect(deliveryUrl).toContain('channels=2%2C3')
     expect(deliveryUrl).toContain('tab=delivery')
     expect(deliveryUrl).not.toContain('channels=4')
+  })
+
+  it('团购 Tab 购买人氣商家走团购专用选购页（獨立副本），不與外賣共用', () => {
+    renderAdSales()
+    fireEvent.click(screen.getByText('groupBuyTab'))
+    fireEvent.click(activePane().getByText(`buy-${AlgorithmType.POPULAR_MERCHANT_KA}`))
+
+    expect(screen.getByTestId('picker-groupbuy')).toBeInTheDocument()
+    expect(screen.queryByTestId('picker-delivery')).not.toBeInTheDocument()
+  })
+
+  it('外卖 Tab 购买人氣商家不受影响，仍走外卖选购页', () => {
+    renderAdSales()
+    fireEvent.click(activePane().getByText(`buy-${AlgorithmType.POPULAR_MERCHANT_KA}`))
+
+    expect(screen.getByTestId('picker-delivery')).toBeInTheDocument()
+    expect(screen.queryByTestId('picker-groupbuy')).not.toBeInTheDocument()
   })
 })
