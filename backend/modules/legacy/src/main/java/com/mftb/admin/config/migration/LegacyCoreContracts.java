@@ -968,10 +968,10 @@ public class LegacyCoreContracts implements SchemaContractProvider {
                         List.of(new ContractSpec.ColumnSpec("active_app_token",
                                 "ALTER TABLE sys_user ADD COLUMN active_app_token VARCHAR(512) NULL COMMENT "
                                 + "'当前活跃的商家端APP令牌（平台员工登录商家端APP用，与active_token分列）' AFTER active_token"))),
-                new ContractSpec("sys-data-authorization-store", "sys_data_authorization_store",
                 new ContractSpec("biz-merchant-account-token-version", "biz_merchant_account", null,
                         List.of(new ContractSpec.ColumnSpec("token_version",
                                 "ALTER TABLE biz_merchant_account ADD COLUMN token_version INT NOT NULL DEFAULT 0 COMMENT '令牌版本号：改密即 +1，签发时写入 tv 声明，不匹配立刻失效' AFTER status"))),
+                new ContractSpec("sys-data-authorization-store", "sys_data_authorization_store",
                         "CREATE TABLE IF NOT EXISTS sys_data_authorization_store (id BIGINT AUTO_INCREMENT PRIMARY KEY, "
                                 + "target_type VARCHAR(20) NOT NULL COMMENT '授权对象类型: role / department', target_id BIGINT NOT NULL "
                                 + "COMMENT '角色ID 或 部门ID', store_code VARCHAR(32) NOT NULL COMMENT '授权门店编码 (biz_store.store_code)', "

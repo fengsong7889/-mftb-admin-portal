@@ -1859,7 +1859,6 @@ public class BizDataInitializer implements CommandLineRunner {
     }
 
     /**
-     * 批次3 團購到店「订单中心」建表与台账种子。    /**
      * biz_merchant_account 加 token_version 列。
      * <p>为什么必须加：商家令牌是无状态 JWT（TTL 24 小时），没有版本位就没法在改密后
      * 让改密前签发的令牌失效——被盗令牌的主人改了密码仍然被登录着，改密就失去意义。
@@ -1877,7 +1876,8 @@ public class BizDataInitializer implements CommandLineRunner {
         }
     }
 
-
+    /**
+     * 批次3 團購到店「订单中心」建表与台账种子。
      * <p>四张台账均为只读口径：接口不开放状态流转，因此种子只需字段自洽（金额守恒、
      * 时间与状态不矛盾），而不需模拟真实交易机。
      */
