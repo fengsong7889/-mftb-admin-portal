@@ -258,6 +258,25 @@ export function fetchMerchantProfile(): Promise<MerchantProfile> {
   return request.get<unknown, MerchantProfile>('/merchant-auth/me')
 }
 
+/**
+ * 商家员工自助改密。
+ * <p>服务端会校验旧口令、跑与平台同一套强度策略，并递增 token_version——
+ * 改密前签发的令牌在下一个请求就失效，所以调用方**必须**清会话并跳登录页，
+ * 不能继续拿着旧令牌访问。
+ * <p>带静默标记：失败原因（当前密码不正确/连续输错锁定/不符合策略）由改密表单统一展示，
+ * 不跟全局拦截器弹两次。
+ * <p>前端校验只是 UX：账号身份由后端从认证主体取，长度/强度后端同样重验。
+ */
+export function merchantChangePassword(payload: {
+  oldPassword: string
+  newPassword: string
+  confirmPassword: string
+}): Promise<void> {
+  return request.post<unknown, void>('/merchant-auth/change-password', payload, {
+    headers: { [SILENT_HEADER]: '1' },
+  })
+}
+
 /** 退出商家会话：本标签页回到平台会话（平台令牌若还在则继续可用） */
 export function merchantLogout(): void {
   localStorage.removeItem(MERCHANT_TOKEN_KEY)

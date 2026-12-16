@@ -8,8 +8,10 @@
 package com.mftb.admin.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.constant.RoleScopes;
+import com.mftb.admin.dto.MerchantChangePasswordRequest;
 import com.mftb.admin.dto.MerchantLoginVO;
 import com.mftb.admin.entity.BizMerchantAccount;
 import com.mftb.admin.entity.BizMerchantAccountStore;
@@ -18,6 +20,7 @@ import com.mftb.admin.mapper.BizMerchantAccountStoreMapper;
 import com.mftb.admin.security.MerchantPrincipal;
 import com.mftb.admin.service.MerchantAuthService;
 import com.mftb.admin.util.JwtUtil;
+import com.mftb.admin.util.PasswordPolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,6 +32,8 @@ import org.springframework.util.StringUtils;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 /**
@@ -46,6 +51,19 @@ import java.util.stream.Collectors;
 public class MerchantAuthServiceImpl implements MerchantAuthService {
 
     private static final int STATUS_FROZEN = 2;
+
+    /** 改密旧口令防爆破：同一账号连续错这么多次就锁定（与平台同口径） */
+    private static final int MAX_PASSWORD_FAILURES = 5;
+    /** 锁定时长：15 分钟 */
+    private static final long PASSWORD_FAILURE_LOCK_MS = 15 * 60 * 1000L;
+
+    /** 改密失败计数（按账号）：与平台一样先只做进程内限流，商家请求量小，不值得为此加表 */
+    private final ConcurrentHashMap<Long, PasswordFailure> passwordFailures = new ConcurrentHashMap<>();
+
+    private static final class PasswordFailure {
+        final AtomicInteger count = new AtomicInteger(0);
+        volatile long firstFailAt;
+    }
 
     private final BizMerchantAccountMapper accountMapper;
     private final BizMerchantAccountStoreMapper accountStoreMapper;
@@ -85,7 +103,7 @@ public class MerchantAuthServiceImpl implements MerchantAuthService {
 
         MerchantLoginVO vo = new MerchantLoginVO();
         vo.setToken(jwtUtil.generateMerchantToken(account.getId(), account.getLoginAccount(),
-                account.getRoleId(), account.getGroupId()));
+                account.getRoleId(), account.getGroupId(), account.getTokenVersion()));
         vo.setAccountId(account.getId());
         vo.setName(account.getName());
         vo.setLoginAccount(account.getLoginAccount());
@@ -97,7 +115,7 @@ public class MerchantAuthServiceImpl implements MerchantAuthService {
     }
 
     @Override
-    public MerchantPrincipal loadPrincipal(Long accountId) {
+    public MerchantPrincipal loadPrincipal(Long accountId, Integer tokenVersion) {
         if (accountId == null) {
             return null;
         }
@@ -105,11 +123,101 @@ public class MerchantAuthServiceImpl implements MerchantAuthService {
         if (account == null || (account.getStatus() != null && account.getStatus() == STATUS_FROZEN)) {
             return null;
         }
+        // 令牌版本不一致 = 改密前签发的令牌：必须拒掉，否则改密对被盗会话无效。
+        // 两侧缺省都按 0：加列之前的令牌没有 tv 声明，不能因此把在线商家踢下线。
+        int current = account.getTokenVersion() == null ? 0 : account.getTokenVersion();
+        int presented = tokenVersion == null ? 0 : tokenVersion;
+        if (current != presented) {
+            log.info("商家令牌版本不匹配，按已失效处理: accountId={}, 令牌版本={}, 当前版本={}",
+                    accountId, presented, current);
+            return null;
+        }
         List<Long> storeIds = applyRoleDataAuth(account.getRoleId(), loadStoreIds(accountId));
         StoreScope scope = loadStoreScope(account.getGroupId(), storeIds);
         return new MerchantPrincipal(account.getId(), account.getLoginAccount(), account.getName(),
                 account.getGroupId(), scope.groupCode(), account.getRoleId(), storeIds,
                 scope.storeCodes(), scope.brands());
+    }
+
+    /**
+     * 商家员工自助改密（与平台 AuthServiceImpl.changePassword 同口径）。
+     * <p>顺序不能改：先查锁定→取账号→验旧口令→两次一致→与旧口令不同→强度策略，
+     * 把「不能相同」放在强度之前，是为了让存量弱口令账号把新密码填成旧值时
+     * 得到最直接的提示，而不是被自己的旧密码强度反咬一口。
+     */
+    @Override
+    public void changePassword(Long accountId, MerchantChangePasswordRequest request) {
+        if (!enabled) {
+            throw new BusinessException(403, "商家登錄尚未開放");
+        }
+        if (accountId == null) {
+            throw new BusinessException(401, "未登錄或登錄已失效");
+        }
+        assertPasswordChangeNotLocked(accountId);
+        BizMerchantAccount account = accountMapper.selectById(accountId);
+        if (account == null || account.getPasswordHash() == null
+                || (account.getStatus() != null && account.getStatus() == STATUS_FROZEN)) {
+            throw new BusinessException(401, "登錄已失效或帳號已被凍結");
+        }
+        if (!passwordEncoder.matches(request.getOldPassword(), account.getPasswordHash())) {
+            recordPasswordFailure(accountId);
+            throw new BusinessException("當前密碼不正確，請重試或聯繫集團管理員重置密碼");
+        }
+        if (!request.getNewPassword().equals(request.getConfirmPassword())) {
+            throw new BusinessException("兩次輸入的新密碼不一致");
+        }
+        if (passwordEncoder.matches(request.getNewPassword(), account.getPasswordHash())) {
+            throw new BusinessException("新密碼不能與當前密碼相同");
+        }
+        // 强度策略与前端清单同源：绕过前端的提交同样拒收，违规项一次性全部返回。
+        // 商家账号没有工号/证件号，传 null 即可，规则本身不变。
+        List<String> violations = PasswordPolicy.violations(request.getNewPassword(),
+                new PasswordPolicy.Identity(account.getLoginAccount(), null, account.getName(), null));
+        if (!violations.isEmpty()) {
+            throw new BusinessException(PasswordPolicy.describe(violations));
+        }
+        int nextVersion = (account.getTokenVersion() == null ? 0 : account.getTokenVersion()) + 1;
+        int updated = accountMapper.update(null, new LambdaUpdateWrapper<BizMerchantAccount>()
+                .eq(BizMerchantAccount::getId, account.getId())
+                .set(BizMerchantAccount::getPasswordHash, passwordEncoder.encode(request.getNewPassword()))
+                // 改密即翻版本：让改密前签发的令牌在下一个请求就失效，不靠前端“记得清缓存”
+                .set(BizMerchantAccount::getTokenVersion, nextVersion)
+                .set(BizMerchantAccount::getUpdatedBy, account.getLoginAccount())
+                .set(BizMerchantAccount::getUpdatedAt, LocalDateTime.now()));
+        if (updated <= 0) {
+            // 不静默成功：更新没命中说明账号已被删/改，让用户以为改成了比报错更糟
+            throw new BusinessException("密碼修改失敗，請稍後重試");
+        }
+        passwordFailures.remove(accountId);
+        log.info("商家員工自助改密成功，已撤销改密前签发的令牌: accountId={}, loginAccount={}",
+                accountId, account.getLoginAccount());
+    }
+
+    /** 改密频率限制校验：旧口令连续错满上限就锁定剩余时间 */
+    private void assertPasswordChangeNotLocked(Long accountId) {
+        PasswordFailure failure = passwordFailures.get(accountId);
+        if (failure == null) {
+            return;
+        }
+        long elapsed = System.currentTimeMillis() - failure.firstFailAt;
+        if (elapsed > PASSWORD_FAILURE_LOCK_MS) {
+            passwordFailures.remove(accountId);
+            return;
+        }
+        if (failure.count.get() >= MAX_PASSWORD_FAILURES) {
+            long remainMinutes = (PASSWORD_FAILURE_LOCK_MS - elapsed) / 60000 + 1;
+            throw new BusinessException("當前密碼連續輸錯次數過多，請 " + remainMinutes + " 分鐘後再試，或聯繫集團管理員重置密碼");
+        }
+    }
+
+    /** 记录一次旧口令错误（只计旧口令，其它校验失败不计，避免自己把自己锁在门外） */
+    private void recordPasswordFailure(Long accountId) {
+        PasswordFailure failure = passwordFailures.computeIfAbsent(accountId, key -> {
+            PasswordFailure created = new PasswordFailure();
+            created.firstFailAt = System.currentTimeMillis();
+            return created;
+        });
+        failure.count.incrementAndGet();
     }
 
     private List<Long> loadStoreIds(Long accountId) {

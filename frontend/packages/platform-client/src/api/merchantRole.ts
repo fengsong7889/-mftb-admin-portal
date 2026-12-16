@@ -52,9 +52,15 @@ export const MERCHANT_AUTH_OPTIONS: MerchantAuthOption[] = [
   { value: 'promotion-report-compare', name: '推薦類型對比', actions: ['view', 'export'], system: 'seller' },
 ]
 
-/** 分组标题：复用门户已有的系统名译文（带 ns 前缀，跨命名空间必须显式写） */
+/**
+ * 分组标题：复用门户已有的系统名译文（带 ns 前缀，跨命名空间必须显式写）。
+ * <p>键必须取门户目录的 merchantWorkbench，不能写系统编码 seller：sys_menu.system_code='seller'
+ * 在门户展示体系里由 portalSystems.getPortalSystemKey 映射到 PortalSystemKey='merchantWorkbench'，
+ * 语言包只有 portal.systems.merchantWorkbench.name。写成 seller 查不到译文，i18next 原样回显键名，
+ * 商家授权中心的「業務系統」列表因此显示成参数名（2026-12-16 用户实测）。
+ */
 export const MERCHANT_AUTH_SYSTEM_LABEL_KEY: Record<MerchantGrantSystem, string> = {
-  seller: 'portal:systems.seller.name',
+  seller: 'portal:systems.merchantWorkbench.name',
 }
 
 /**

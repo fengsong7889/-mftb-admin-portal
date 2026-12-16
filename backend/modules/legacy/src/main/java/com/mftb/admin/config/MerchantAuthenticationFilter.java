@@ -80,7 +80,8 @@ public class MerchantAuthenticationFilter extends OncePerRequestFilter {
         }
         MerchantPrincipal principal;
         try {
-            principal = merchantAuthService.loadPrincipal(jwtUtil.getMerchantAccountId(token));
+            principal = merchantAuthService.loadPrincipal(jwtUtil.getMerchantAccountId(token),
+                    jwtUtil.getMerchantTokenVersion(token));
         } catch (Exception ex) {
             log.warn("商家令牌复核失败: {}", ex.getMessage());
             principal = null;

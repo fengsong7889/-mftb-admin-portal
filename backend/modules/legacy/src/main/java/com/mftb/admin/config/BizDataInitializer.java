@@ -87,6 +87,12 @@ public class BizDataInitializer implements CommandLineRunner {
     private static final String V_GROUPBUY_ORDER = "biz:groupbuy-order-domain-v2.0";
     private static final String V_MERCHANT_ACCOUNT = "biz:merchant-account-v1.0";
 
+    /**
+     * 商家帐号令牌版本列（自助改密后旧令牌必须立刻失效）。
+     * <p>参考脚本 backend/sql/397_merchant_account_token_version.sql。
+     */
+    private static final String V_MERCHANT_ACCOUNT_TOKEN_VERSION = "biz:merchant-account-token-version-v1";
+
     /** 门店等级口径重置：Lv.1~5 → 7 档（大KA／充值大户／A~E），列改可空 + 存量作废 */
     private static final String V_STORE_LEVEL_RESET = "biz:store-level-reset-v1.0";
 
@@ -200,6 +206,10 @@ public class BizDataInitializer implements CommandLineRunner {
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce(V_MERCHANT_ACCOUNT, this::createMerchantAccountTables,
                         this::verifyMerchantAccountTables));
+        // 商家令牌版本列：结构类迁移，持迁移锁 + 后置校验（实体已带 tokenVersion，缺列会把商家登录打成 Unknown column）。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_MERCHANT_ACCOUNT_TOKEN_VERSION, this::addMerchantAccountTokenVersion,
+                        this::verifyMerchantAccountTokenVersion));
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce(V_GROUPBUY_ORDER, this::createGroupbuyOrderTables,
                         this::verifyGroupbuyOrderTables));
@@ -1849,7 +1859,25 @@ public class BizDataInitializer implements CommandLineRunner {
     }
 
     /**
-     * 批次3 團購到店「订单中心」建表与台账种子。
+     * 批次3 團購到店「订单中心」建表与台账种子。    /**
+     * biz_merchant_account 加 token_version 列。
+     * <p>为什么必须加：商家令牌是无状态 JWT（TTL 24 小时），没有版本位就没法在改密后
+     * 让改密前签发的令牌失效——被盗令牌的主人改了密码仍然被登录着，改密就失去意义。
+     * <p>不吞异常：加不上就抛出，applyOnce 不记版本、下次启动重试。
+     */
+    private void addMerchantAccountTokenVersion() {
+        addColumnIfAbsent("biz_merchant_account", "token_version",
+                "INT NOT NULL DEFAULT 0 COMMENT '令牌版本号：改密即 +1，签发时写入 tv 声明，不匹配立刻失效' AFTER status");
+    }
+
+    /** 后置校验：列不在就不记版本，避免「记了迁移但实体带列」的生产事故重演 */
+    private void verifyMerchantAccountTokenVersion() {
+        if (!columnExists("biz_merchant_account", "token_version")) {
+            throw new IllegalStateException("biz_merchant_account.token_version 未就绪，商家改密无法撤销旧令牌");
+        }
+    }
+
+
      * <p>四张台账均为只读口径：接口不开放状态流转，因此种子只需字段自洽（金额守恒、
      * 时间与状态不矛盾），而不需模拟真实交易机。
      */

@@ -43,12 +43,37 @@ public final class PasswordPolicy {
     }
 
     /**
+     * 口令比对用的身份口径。
+     * <p>为什么不只用 SysUser：商家员工账号在 biz_merchant_account，不是平台用户实体，
+     * 但强度规则必须与平台完全一致——否则两套账号各拿一套策略，弱一侧就是突破口。
+     * 因此把策略的输入收到这个记录上，SysUser 只是它的一个调用方。
+     */
+    public record Identity(String account, String empId, String name, String idNumber) {
+
+        /** 平台账号换算成身份口径；未登录传 null 时不做个人信息比对 */
+        public static Identity of(SysUser user) {
+            return user == null ? null
+                    : new Identity(user.getUsername(), user.getEmpId(), user.getName(), user.getIdNumber());
+        }
+    }
+
+    /**
      * 逐项校验新密码，返回全部未通过项（繁体文案，可直接展示给用户）。
      *
      * @param raw  待校验的新密码（明文）
      * @param user 当前用户，用于禁止密码中包含账号/工号/姓名/证件号
      */
     public static List<String> violations(String raw, SysUser user) {
+        return violations(raw, Identity.of(user));
+    }
+
+    /**
+     * 逐项校验新密码（身份口径版，平台与商家共用）。
+     *
+     * @param raw      待校验的新密码（明文）
+     * @param identity 当前账号身份；为 null 时跳过个人信息比对，其余规则不变
+     */
+    public static List<String> violations(String raw, Identity identity) {
         List<String> items = new ArrayList<>();
         if (raw == null || raw.isBlank()) {
             items.add("新密碼不能為空");
@@ -63,7 +88,7 @@ public final class PasswordPolicy {
         if (countCategories(raw) < MIN_CATEGORIES) {
             items.add("需包含大寫字母、小寫字母、數字、特殊字符中的至少 " + MIN_CATEGORIES + " 類");
         }
-        if (containsPersonalInfo(raw, user)) {
+        if (containsPersonalInfo(raw, identity)) {
             items.add("不能包含本人的賬號、工號、姓名或證件號");
         }
         if (isWeakPattern(raw)) {
@@ -100,12 +125,17 @@ public final class PasswordPolicy {
 
     /** 密码中包含账号/工号/姓名/证件号（忽略大小写，片段长度≥3 才判定） */
     public static boolean containsPersonalInfo(String raw, SysUser user) {
-        if (raw == null || user == null) return false;
+        return containsPersonalInfo(raw, Identity.of(user));
+    }
+
+    /** 同上，身份口径版（商家账号等非平台受众） */
+    public static boolean containsPersonalInfo(String raw, Identity identity) {
+        if (raw == null || identity == null) return false;
         String lower = raw.toLowerCase(Locale.ROOT);
-        return hits(lower, user.getUsername())
-                || hits(lower, user.getEmpId())
-                || hits(lower, user.getName())
-                || hits(lower, user.getIdNumber());
+        return hits(lower, identity.account())
+                || hits(lower, identity.empId())
+                || hits(lower, identity.name())
+                || hits(lower, identity.idNumber());
     }
 
     private static boolean hits(String lowerPassword, String token) {

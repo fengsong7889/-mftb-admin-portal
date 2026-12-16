@@ -8305,6 +8305,13 @@
     "dayUnit": "Day(s)"
   },
   "merchantGroup": {
+    "merchantNav": {
+      "logoutConfirmBody": "You will need to sign in again to use Store Operations. Your group portal session stays signed in.",
+      "staffFallback": "Store staff",
+      "loadFailed": "Failed to load the menu. Please try again.",
+      "reloadAria": "Reload menu",
+      "noMenuGranted": "This role has no menu granted yet. Ask an administrator to grant access in the Merchant Authorization Center."
+    },
     "colGroupId": "Group ID",
     "colGroupName": "Group Name",
     "colStoreCount": "Store Count",
@@ -8932,6 +8939,7 @@
     "noInventory": "No ad inventory available for purchase",
     "buyAd": "Buy Ad",
     "adSalesTitle": "Ad Sales",
+    "adSalesDesc": "Browse available plans for each ad type, then select a type to purchase.",
     "viewOrders": "View Orders",
     "deliveryTab": "Delivery",
     "groupBuyTab": "Group Buy",

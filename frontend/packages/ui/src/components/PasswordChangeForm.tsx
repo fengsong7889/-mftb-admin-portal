@@ -26,9 +26,21 @@ interface Props {
   onCancel?: () => void
   /** 提交成功后回调，宿主用于关闭自身容器 */
   onSubmitted?: () => void
+  /**
+   * 改密实现：缺省走平台 /auth/change-password。
+   * <p>商家侧注入自己的实现（biz_merchant_account 是另一套账号表），
+   * 表单、强度条、规则清单仍复用本组件，不再拷第二份导致两侧校验漂移。
+   */
+  submit?: (payload: { oldPassword: string; newPassword: string; confirmPassword: string }) => Promise<void>
+  /** 弱口令比对用的账号身份；缺省取平台登录用户（商家会话没有 sys_user，必须显式传） */
+  identity?: { account?: string; empId?: string; name?: string }
+  /** 改密成功后的收尾；缺省为「平台会话登出 + 跳登录页」 */
+  onAfterChanged?: () => void | Promise<void>
 }
 
-export default function PasswordChangeForm({ forced = false, onCancel, onSubmitted }: Props) {
+export default function PasswordChangeForm({
+  forced = false, onCancel, onSubmitted, submit, identity, onAfterChanged,
+}: Props) {
   const { t } = useTranslation()
   const { user, logout } = useAuth()
   const navigate = useNavigate()
@@ -40,10 +52,10 @@ export default function PasswordChangeForm({ forced = false, onCancel, onSubmitt
 
   /** 新密码策略逐项评估：未达标直接禁用提交，不发无效请求 */
   const assessment = useMemo(() => assessPassword(newPwd, {
-    account: user?.username,
-    empId: user?.empId,
-    name: user?.name,
-  }), [newPwd, user?.username, user?.empId, user?.name])
+    account: identity?.account ?? user?.username,
+    empId: identity?.empId ?? user?.empId,
+    name: identity?.name ?? user?.name,
+  }), [newPwd, identity?.account, identity?.empId, identity?.name, user?.username, user?.empId, user?.name])
   /** 确认一致性：确认框有内容才提示，避免弹窗一打开就报错 */
   const matched = !!confirmPwd && newPwd === confirmPwd
   const canSubmit = !!oldPwd && assessment.passed && matched && oldPwd !== newPwd
@@ -64,10 +76,12 @@ export default function PasswordChangeForm({ forced = false, onCancel, onSubmitt
     lock.current = true
     setSubmitting(true)
     try {
-      await changePasswordApi({ oldPassword: oldPwd, newPassword: newPwd, confirmPassword: confirmPwd })
+      if (submit) await submit({ oldPassword: oldPwd, newPassword: newPwd, confirmPassword: confirmPwd })
+      else await changePasswordApi({ oldPassword: oldPwd, newPassword: newPwd, confirmPassword: confirmPwd })
       message.success(t('header.pwdChangedRelogin'))
       reset()
       onSubmitted?.()
+      if (onAfterChanged) { await onAfterChanged(); return }
       // 会话已在服务端撤销：本地直接清理，不再调登出接口（旧 Token 会命中 401 弹「登录失效」）
       await logout({ skipApi: true })
       navigate('/login', { replace: true })

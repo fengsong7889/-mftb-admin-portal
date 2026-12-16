@@ -8185,6 +8185,13 @@
     "dayUnit": "天"
   },
   "merchantGroup": {
+    "merchantNav": {
+      "logoutConfirmBody": "退出後需重新登入才能進入店鋪經營，集團門戶的登入狀態不受影響。",
+      "staffFallback": "商家員工",
+      "loadFailed": "菜單載入失敗，請重試。",
+      "reloadAria": "重新載入菜單",
+      "noMenuGranted": "此角色尚未被授予任何菜單，請到「商家授權中心」授權。"
+    },
     "colGroupId": "集團ID",
     "colGroupName": "集團名稱",
     "colStoreCount": "門店數量",
@@ -8812,6 +8819,7 @@
     "noInventory": "暫無可購買的廣告庫存",
     "buyAd": "購買廣告",
     "adSalesTitle": "廣告銷售",
+    "adSalesDesc": "查看各廣告類型的在售方案，選擇類型進行購買",
     "viewOrders": "查看訂單",
     "deliveryTab": "外賣到家",
     "groupBuyTab": "團購到店",

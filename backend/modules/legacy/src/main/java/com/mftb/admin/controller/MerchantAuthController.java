@@ -8,9 +8,11 @@
 package com.mftb.admin.controller;
 
 import com.mftb.admin.common.Result;
+import com.mftb.admin.dto.MerchantChangePasswordRequest;
 import com.mftb.admin.dto.MerchantLoginVO;
 import com.mftb.admin.security.MerchantPrincipal;
 import com.mftb.admin.service.MerchantAuthService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -47,11 +49,33 @@ public class MerchantAuthController {
     /** 当前登录的商家员工（前端据此判断是否商家会话） */
     @GetMapping("/me")
     public Result<MerchantPrincipal> me() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        Object details = authentication == null ? null : authentication.getDetails();
-        if (!(details instanceof MerchantPrincipal principal)) {
+        MerchantPrincipal principal = currentPrincipal();
+        if (principal == null) {
             return Result.error(401, "未登錄或登錄已失效");
         }
         return Result.success(principal);
+    }
+
+    /**
+     * 商家员工自助改密。
+     * <p>不挂 {@code @RequirePermission}：那是平台员工口径（商家侧由切面分流到角色菜单），
+     * 而改自己的口令不是业务权限；身份一律取认证主体，前端传什么 accountId 都不认。
+     * <p>服务端会递增 token_version，改完旧令牌立刻失效，所以前端必须清会话重登。
+     */
+    @PostMapping("/change-password")
+    public Result<Void> changePassword(@Valid @RequestBody MerchantChangePasswordRequest request) {
+        MerchantPrincipal principal = currentPrincipal();
+        if (principal == null) {
+            return Result.error(401, "未登錄或登錄已失效");
+        }
+        merchantAuthService.changePassword(principal.accountId(), request);
+        return Result.success("密碼已修改，請重新登錄", null);
+    }
+
+    /** 从安全上下文取商家主体；非商家会话返回 null */
+    private MerchantPrincipal currentPrincipal() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        Object details = authentication == null ? null : authentication.getDetails();
+        return details instanceof MerchantPrincipal principal ? principal : null;
     }
 }

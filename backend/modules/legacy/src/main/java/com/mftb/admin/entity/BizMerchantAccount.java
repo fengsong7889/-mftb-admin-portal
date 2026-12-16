@@ -12,6 +12,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -49,6 +50,15 @@ public class BizMerchantAccount {
 
     /** 狀態：1=啟用 2=凍結登錄 */
     private Integer status;
+
+    /**
+     * 令牌版本：签发商家令牌时写进 {@code tv} 声明，自助改密即 +1。
+     * <p>商家令牌是无状态 JWT，库里没有会话登记位；没这个版本位就无法在改密后
+     * 让改密前签发的令牌失效（被盗令牌会一直用到 24h 自然过期）。
+     * <p>不对外输出：它只是会话失效凭据，不是业务字段。
+     */
+    @JsonIgnore
+    private Integer tokenVersion;
 
     private String remark;
 

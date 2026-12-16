@@ -98,12 +98,19 @@ public class JwtUtil {
     public static final String DOMAIN_CLAIM = "domain";
     public static final String DOMAIN_MERCHANT = "merchant";
 
+    /** 商家令牌版本声明：对应 {@code biz_merchant_account.token_version}，改密即失效旧令牌 */
+    public static final String TOKEN_VERSION_CLAIM = "tv";
+
     /**
      * 生成商家员工令牌（批次6 第二步 S3b）。
      * <p>subject 是登录账号而非平台用户名：两套账号表互不相通，靠 domain 声明区分令牌域，
      * 平台过滤器见到商家令牌必须直接放行给商家过滤器，不能拿去查 sys_user。
+     *
+     * @param tokenVersion 签发时的账号令牌版本；写入 {@code tv} 声明，与库里当前值不一致即视为改密前签发的旧令牌。
+     *                     为 null 时按 0 处理（存量账号与加列前签发的令牌保持可用，不把在线商家踢下线）
      */
-    public String generateMerchantToken(Long accountId, String loginAccount, Long roleId, Long groupId) {
+    public String generateMerchantToken(Long accountId, String loginAccount, Long roleId, Long groupId,
+                                        Integer tokenVersion) {
         Date now = new Date();
         Date expireDate = new Date(now.getTime() + expiration);
         return Jwts.builder()
@@ -112,10 +119,25 @@ public class JwtUtil {
                 .claim("roleId", roleId)
                 .claim("groupId", groupId)
                 .claim(DOMAIN_CLAIM, DOMAIN_MERCHANT)
+                .claim(TOKEN_VERSION_CLAIM, tokenVersion == null ? 0 : tokenVersion)
                 .issuedAt(now)
                 .expiration(expireDate)
                 .signWith(secretKey)
                 .compact();
+    }
+
+    /**
+     * 从商家令牌取令牌版本。
+     * <p>缺声明一律按 0：加列之前签发的令牌本来就没有这个位，按初始版本比对，
+     * 既不把在线商家踢下线，也不会让改密后的旧令牌重新可用（改密后库里已是 1）。
+     */
+    public Integer getMerchantTokenVersion(String token) {
+        try {
+            Number value = parseToken(token).get(TOKEN_VERSION_CLAIM, Number.class);
+            return value == null ? 0 : value.intValue();
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     /** 是否商家域令牌；解析失败一律按「不是」处理，交给平台过滤器按未登录处理 */

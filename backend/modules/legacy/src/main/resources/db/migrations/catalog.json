@@ -5559,6 +5559,19 @@
       "intent": "数据授权新增门店粒度（店鋪随心推：员工账号只能看到和操作被授权的门店，2026-12-15 用户定版）",
       "author": "fengsong7889",
       "comment": "与 sys_data_authorization 并列而非加列：集团授权唯一键是 (target_type,target_id,group_code)，加 store_code 列会让「授权多个集团」与「授权多个门店」互相污染唯一键语义。口径：门店授权非空 → 只认门店（收窄，忽略集团授权）；为空 → 回退到已授权集团下的全部门店，存量行为不变；超管不限制。建表幂等 + 后置校验表存在才记版本，缺表不记版本下次重试。回滚=回退代码，表留着无害（不被读写不影响存量查询）。参考 SQL: sql/392_sys_data_authorization_store.sql"
+    },
+    {
+      "versionKey": "biz:merchant-account-token-version-v1",
+      "module": "biz",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "bizDataInitializer",
+      "dependencies": ["biz:merchant-account-v1.0"],
+      "status": "ACTIVE",
+      "scriptFiles": ["397_merchant_account_token_version.sql"],
+      "intent": "商家員工帳號加 token_version 列：自助改密（POST /api/merchant-auth/change-password）后，改密前签发的商家令牌必须立刻失效",
+      "author": "fengsong7889",
+      "comment": "商家令牌是无状态 JWT（TTL 24h），库里没有会话登记位；不加版本位就等于「改了密码但被盗的旧令牌还能用一整天」，改密对已被窃取的会话毫无作用。签发时把当前版本写进 tv 声明，MerchantAuthenticationFilter 每请求复核时不匹配即 401。DEFAULT 0 保证加列不把在线商家踢下线（无 tv 声明的老令牌按 0 比对）。同一列同时登记进结构契约（LegacyCoreContracts.merchantPermDataAuthContracts）——实体已带 tokenVersion，MyBatis-Plus 显式列清单缺列会把商家登录打成 Unknown column，2026-12-16 生产已为同类问题实错一次。回滚=回退代码，保留列即可，禁止 DROP COLUMN。"
     }
   ]
 }

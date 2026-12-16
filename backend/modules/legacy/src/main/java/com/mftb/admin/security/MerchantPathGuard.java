@@ -29,7 +29,13 @@ public final class MerchantPathGuard {
             "/api/stores/",
             "/api/gifts/",
             "/api/fin/",
-            "/api/groupbuy/catalog/"
+            "/api/groupbuy/catalog/",
+            // 顶栏语言切换只需要两条只读接口：已启用语言清单 + 语言包。
+            // 不整段放开 /api/translations/：翻译列表、导入、机翻、覆盖率这些写接口与运营接口
+            // 靠 @RequirePermission(translation-manage) 拦，商家角色未授 → 切面照样 403。
+            // 2026-12-16 商家端补顶栏时发现：漏这两条会让语言下拉整片空白，用户当成故障。
+            "/api/translations/languages",
+            "/api/translations/bundle"
     );
 
     /** 精确放行的路径：门店列表本身就是 /api/stores，没有子路径 */

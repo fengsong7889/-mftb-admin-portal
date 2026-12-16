@@ -957,8 +957,9 @@ public class LegacyCoreContracts implements SchemaContractProvider {
     }
 
     /**
-     * 商家权限配置与门店级数据授权的两处关键结构。
-     * <p>DDL 与 DataInitializer 的 core:app-token-v1 / iam:data-auth-store-v1 迁移逐字一致
+     * 商家权限配置、商家自助改密与门店级数据授权的关键结构。
+     * <p>DDL 与 DataInitializer / BizDataInitializer 的 core:app-token-v1 /
+     * biz:merchant-account-token-version-v1 / iam:data-auth-store-v1 迁移逐字一致
      * （由脚本从迁移源码抽取生成，避免两侧手写漂移），谁先执行都不会同列两形、同表两形。
      */
     public static List<ContractSpec> merchantPermDataAuthContracts() {
@@ -968,6 +969,9 @@ public class LegacyCoreContracts implements SchemaContractProvider {
                                 "ALTER TABLE sys_user ADD COLUMN active_app_token VARCHAR(512) NULL COMMENT "
                                 + "'当前活跃的商家端APP令牌（平台员工登录商家端APP用，与active_token分列）' AFTER active_token"))),
                 new ContractSpec("sys-data-authorization-store", "sys_data_authorization_store",
+                new ContractSpec("biz-merchant-account-token-version", "biz_merchant_account", null,
+                        List.of(new ContractSpec.ColumnSpec("token_version",
+                                "ALTER TABLE biz_merchant_account ADD COLUMN token_version INT NOT NULL DEFAULT 0 COMMENT '令牌版本号：改密即 +1，签发时写入 tv 声明，不匹配立刻失效' AFTER status"))),
                         "CREATE TABLE IF NOT EXISTS sys_data_authorization_store (id BIGINT AUTO_INCREMENT PRIMARY KEY, "
                                 + "target_type VARCHAR(20) NOT NULL COMMENT '授权对象类型: role / department', target_id BIGINT NOT NULL "
                                 + "COMMENT '角色ID 或 部门ID', store_code VARCHAR(32) NOT NULL COMMENT '授权门店编码 (biz_store.store_code)', "

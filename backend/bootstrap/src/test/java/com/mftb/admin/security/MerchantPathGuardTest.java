@@ -33,6 +33,10 @@ class MerchantPathGuardTest {
         assertTrue(MerchantPathGuard.isAllowed("/api/groupbuy/catalog/groups"));
         assertTrue(MerchantPathGuard.isAllowed("/api/menus/my-tree"));
         assertTrue(MerchantPathGuard.isAllowed("/api/merchant-auth/me"));
+        // 商家端顶栏也要能切国家/语言：只读的语言清单与语言包必须放行，
+        // 否则 PortalLocaleControls 拿到 403，语言下拉整片空白。
+        assertTrue(MerchantPathGuard.isAllowed("/api/translations/languages"));
+        assertTrue(MerchantPathGuard.isAllowed("/api/translations/bundle"));
     }
 
     @Test
@@ -48,6 +52,10 @@ class MerchantPathGuardTest {
         assertFalse(MerchantPathGuard.isAllowed("/api/merchant-groups"));
         assertFalse(MerchantPathGuard.isAllowed("/api/users"));
         assertFalse(MerchantPathGuard.isAllowed("/api/ai/overview"));
+        // 翻译运营面只开了两条只读路径，整段前缀与写接口仍然不可达
+        assertFalse(MerchantPathGuard.isAllowed("/api/translations"));
+        assertFalse(MerchantPathGuard.isAllowed("/api/translations/coverage"));
+        assertFalse(MerchantPathGuard.isAllowed("/api/translations/machine-translate"));
     }
 
     @Test

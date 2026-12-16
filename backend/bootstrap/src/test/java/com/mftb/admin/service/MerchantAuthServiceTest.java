@@ -141,7 +141,7 @@ class MerchantAuthServiceTest {
         when(accountMapper.selectOne(ArgumentMatchers.<Wrapper<BizMerchantAccount>>any())).thenReturn(account);
         when(passwordEncoder.matches("pw", "hash")).thenReturn(true);
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any(Object[].class))).thenReturn(2);
-        when(jwtUtil.generateMerchantToken(7L, "mg_user", 9L, 3L)).thenReturn("merchant-token");
+        when(jwtUtil.generateMerchantToken(7L, "mg_user", 9L, 3L, null)).thenReturn("merchant-token");
         when(accountStoreMapper.selectList(ArgumentMatchers.<Wrapper<BizMerchantAccountStore>>any()))
                 .thenReturn(List.of(relation(11L), relation(12L)));
 
@@ -157,19 +157,37 @@ class MerchantAuthServiceTest {
     @DisplayName("复核主体：冻结或已删除的账号返回 null，冻结不等令牌过期")
     void loadPrincipalRejectsFrozenOrMissing() {
         when(accountMapper.selectById(7L)).thenReturn(account(7L, 2));
-        assertNull(service.loadPrincipal(7L));
+        assertNull(service.loadPrincipal(7L, null));
 
         when(accountMapper.selectById(8L)).thenReturn(account(8L, 1));
         when(accountStoreMapper.selectList(ArgumentMatchers.<Wrapper<BizMerchantAccountStore>>any()))
                 .thenReturn(List.of(relation(11L)));
         when(jdbcTemplate.queryForObject(anyString(), eq(String.class), any(Object[].class))).thenReturn("G001");
 
-        MerchantPrincipal principal = service.loadPrincipal(8L);
+        MerchantPrincipal principal = service.loadPrincipal(8L, null);
         assertEquals(8L, principal.accountId());
         assertEquals(List.of(11L), principal.storeIds());
         assertEquals("G001", principal.groupCode());
         // 关联门店查不到编码与品牌时两个列表都为空：范围校验据此拒绝，而不是退化成全部可见
         assertEquals(List.of(), principal.storeCodes());
         assertEquals(List.of(), principal.brands());
+    }
+
+    @Test
+    @DisplayName("令牌版本不匹配一律按已失效：改密前签发的令牌不能继续用")
+    void loadPrincipalRejectsStaleTokenVersion() {
+        BizMerchantAccount account = account(9L, 1);
+        account.setTokenVersion(3);
+        when(accountMapper.selectById(9L)).thenReturn(account);
+
+        // 旧版本令牌、以及加列之前根本没有 tv 声明的令牌（按 0 比对），都不能过关
+        assertNull(service.loadPrincipal(9L, 2));
+        assertNull(service.loadPrincipal(9L, null));
+
+        // 版本对得上才重建得出主体
+        when(accountStoreMapper.selectList(ArgumentMatchers.<Wrapper<BizMerchantAccountStore>>any()))
+                .thenReturn(List.of(relation(11L)));
+        when(jdbcTemplate.queryForObject(anyString(), eq(String.class), any(Object[].class))).thenReturn("G001");
+        assertNotNull(service.loadPrincipal(9L, 3));
     }
 }

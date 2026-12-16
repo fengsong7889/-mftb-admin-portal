@@ -8185,6 +8185,13 @@
     "dayUnit": "天"
   },
   "merchantGroup": {
+    "merchantNav": {
+      "logoutConfirmBody": "退出后需重新登入才能进入店铺经营，集团门户的登入状态不受影响。",
+      "staffFallback": "商家员工",
+      "loadFailed": "菜单载入失败，请重试。",
+      "reloadAria": "重新载入菜单",
+      "noMenuGranted": "此角色尚未被授予任何菜单，请到「商家授权中心」授权。"
+    },
     "colGroupId": "集团ID",
     "colGroupName": "集团名称",
     "colStoreCount": "门店数量",
@@ -8812,6 +8819,7 @@
     "noInventory": "暂无可购买的广告库存",
     "buyAd": "购买广告",
     "adSalesTitle": "广告销售",
+    "adSalesDesc": "查看各广告类型的在售方案，选择类型进行购买",
     "viewOrders": "查看订单",
     "deliveryTab": "外卖到家",
     "groupBuyTab": "团购到店",
