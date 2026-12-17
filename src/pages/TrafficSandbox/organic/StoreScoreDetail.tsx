@@ -76,7 +76,7 @@ export default function StoreScoreDetail({ store, snapshot, onBack }: {
     </div>}
     {r.ruleCode === 'PLT_03' && <div className="organic__ev-block">
       <h5>統計口徑（來自算法庫配置）</h5>
-      <Descriptions column={2} size="small"><Descriptions.Item label="統計週期">滾動過去 {BALANCE_CFG.statDays} 天</Descriptions.Item><Descriptions.Item label="統計刷新">每 {BALANCE_CFG.refreshMinutes} 分鐘重新統計</Descriptions.Item><Descriptions.Item label="訂單類型">{BALANCE_CFG.orderTypes.map(type => BALANCE_ORDER_TYPE_LABELS[type] ?? type).join('＋')}（已取消不納入）</Descriptions.Item><Descriptions.Item label="退款訂單計入">{BALANCE_CFG.includeRefunded ? '計入統計' : '不計入統計'}</Descriptions.Item></Descriptions>
+      <Descriptions column={2} size="small"><Descriptions.Item label="統計週期">滾動過去 {BALANCE_CFG.statDays} 天</Descriptions.Item><Descriptions.Item label="統計刷新">每 {BALANCE_CFG.refreshMinutes} 分鐘重新統計</Descriptions.Item><Descriptions.Item label="訂單類型">{BALANCE_CFG.orderTypes.map(type => BALANCE_ORDER_TYPE_LABELS[type] ?? type).join('＋')}（已取消與退款訂單不納入）</Descriptions.Item><Descriptions.Item label="退款訂單">不納入統計（固定口徑，不提供開關）</Descriptions.Item></Descriptions>
     </div>}
     {guard && <div className={`organic__ev-block organic__guard${guard.triggered ? ' organic__guard--triggered' : ''}`}>
       <b>{guard.triggered ? '已觸發圍欄' : '圍欄未觸發'}</b>：{guard.rule}<Tag className="organic__guard-tag" color={guard.enrollScoreSuspended ? 'red' : 'green'}>{guard.enrollScoreSuspended ? '報名分已停發' : '報名分正常'}</Tag>

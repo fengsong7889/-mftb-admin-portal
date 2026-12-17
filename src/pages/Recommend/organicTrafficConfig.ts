@@ -230,6 +230,11 @@ export interface TrafficBalanceConfig {
   statDays: number
   refreshMinutes: number
   orderTypes: TrafficBalanceOrderType[]
+  /**
+   * @deprecated 退款订单固定不纳入计算，面板不再提供开关。
+   * 字段保留只为不抹掉存量配置（整行覆盖时按原值带回）；库内旧值需由后端迁移统一置 false，
+   * 否则界面口径与实际计分不一致。
+   */
   includeRefunded: boolean
   excludedStoreCodes: string[]
   regions: Record<RegionKey, TrafficBalanceBand[]>
@@ -1759,7 +1764,7 @@ export const DEFAULT_ORGANIC_SCORE_RULES: OrganicScoreRule[] = [
       { condition: 'filtered', score: 0 },
     ] },
   { id: 'STB_03', dimension: ScoreDimension.STORE, name: '店鋪綜合分', description: '店鋪綜合分由業務系統實時傳遞，以最新傳入值比對梯度檔位固定加分：分數越高加分越多，命中一檔即停、分數不累加，低於最低檔不加分', mode: ScoreMode.CONDITIONAL, score: 0, status: ENABLED, builtin: true, conditionItems: toStarTierConditionItems(DEFAULT_STAR_TIER_BANDS) },
-  { id: 'PLT_03', dimension: ScoreDimension.PLATFORM, name: '流量均衡', description: '統一商家扶持與訂單過熱調控：按滾動過去 N 天的外賣/自取訂單量梯度非負加分，訂單量越高加分越少；已取消訂單不納入，退款是否計入可配。本頁僅配檔位，算分由業務系統消費 traffic_balance_config', mode: ScoreMode.TIERED, score: 0, statDays: 7, calcCycle: CalcCycle.SCHEDULED, calcIntervalHours: 1, status: ENABLED, builtin: true, trafficBalanceConfig: structuredClone(DEFAULT_TRAFFIC_BALANCE_CONFIG) },
+  { id: 'PLT_03', dimension: ScoreDimension.PLATFORM, name: '流量均衡', description: '統一商家扶持與訂單過熱調控：按滾動過去 N 天的外賣/自取訂單量梯度非負加分，訂單量越高加分越少；已取消訂單與退款訂單均不納入。本頁僅配檔位，算分由業務系統消費 traffic_balance_config', mode: ScoreMode.TIERED, score: 0, statDays: 7, calcCycle: CalcCycle.SCHEDULED, calcIntervalHours: 1, status: ENABLED, builtin: true, trafficBalanceConfig: structuredClone(DEFAULT_TRAFFIC_BALANCE_CONFIG) },
   { id: 'STB_05', dimension: ScoreDimension.STORE, name: '出餐準時率', description: '出餐準時率由業務系統定時任務計算後傳遞（非實時傳數），本項只配置檔位與分值：按準時率從高到低匹配，命中一檔即停、分數不累加，低於最低檔不得分', mode: ScoreMode.CONDITIONAL, score: 0, conditionItems: toOntimeRateConditionItems(DEFAULT_ONTIME_RATE_BANDS), status: ENABLED, builtin: true },
   { id: 'STB_06', dimension: ScoreDimension.STORE, name: '自動接單', description: '商家在店端開啟自動接單即得固定加分，未開啟不加分；不再按拒絕單量計罰', mode: ScoreMode.RULE_BONUS, score: AUTO_ACCEPT_DEFAULT_SCORE, status: ENABLED, builtin: true },
   // 口径改造：原「出餐超時・按次计罚扣分」更名为「出餐時長・固定加分」（配置项为开启自动校正 + 固定加分），

@@ -53,6 +53,12 @@ public class GroupbuyVerification {
     /** 所屬訂單編號 */
     private String orderNo;
 
+    /** 核銷門店主鍵（業務系統回傳；無歸屬為 NULL——該核銷不計入門店級核銷梯度，也不能當作真實 0 份） */
+    private Long storeId;
+
+    /** 核銷門店名稱快照 */
+    private String storeName;
+
     private String groupCode;
 
     private String groupName;

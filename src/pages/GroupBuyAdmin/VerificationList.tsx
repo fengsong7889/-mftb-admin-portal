@@ -119,6 +119,11 @@ export default function GroupbuyVerificationList() {
       render: (val: number) => { const hit = codeType(val); return hit ? t(hit.labelKey) : '-' },
     },
     { title: t('colOrderNo'), dataIndex: 'orderNo', key: 'orderNo', width: 190, render: (v: string) => v || '-' },
+    {
+      // 核銷門店由業務系統回傳；未歸屬的核銷不計入門店級核銷梯度，必須看得出來而不是顯示成空白
+      title: t('colStoreName'), dataIndex: 'storeName', key: 'storeName', width: 170,
+      render: (v?: string) => (v ? v : <Tag>未歸屬</Tag>),
+    },
     { title: t('colProductName'), dataIndex: 'productName', key: 'productName', width: 200, render: (v: string) => v || '-' },
     { title: t('colProductCode'), dataIndex: 'productCode', key: 'productCode', width: 150, render: (v: string) => v || '-' },
     { title: t('colProductCategory'), dataIndex: 'categoryName', key: 'categoryName', width: 130, render: (v: string) => v || '-' },
@@ -184,6 +189,7 @@ export default function GroupbuyVerificationList() {
         { title: t('colCodeStatus'), dataIndex: 'codeStatus', render: (v: number) => { const hit = codeStatus(v); return hit ? t(hit.labelKey) : '-' } },
         { title: t('colCodeType'), dataIndex: 'codeType', render: (v: number) => { const hit = codeType(v); return hit ? t(hit.labelKey) : '-' } },
         { title: t('colOrderNo'), dataIndex: 'orderNo' },
+        { title: t('colStoreName'), dataIndex: 'storeName' },
         { title: t('colProductName'), dataIndex: 'productName' },
         { title: t('colGroups'), dataIndex: 'groupName' },
         { title: t('colBrand'), dataIndex: 'brand' },

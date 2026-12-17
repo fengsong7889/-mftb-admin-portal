@@ -145,6 +145,9 @@ export interface GroupbuyVerificationRecord {
   revoked?: number
   verifyCount?: number
   orderNo?: string
+  /** 核銷門店（業務系統回傳；無歸屬為空——該核銷不計入門店級核銷梯度） */
+  storeId?: number
+  storeName?: string
   groupName?: string
   brand?: string
   productCode?: string

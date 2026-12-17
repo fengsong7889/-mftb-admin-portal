@@ -83,7 +83,7 @@ describe('團購到店 · 門店計分目錄', () => {
     const balance = GROUP_BUY_ORGANIC_RULES.find(rule => rule.id === 'GB_PLT_03')!
     expect(balance.name).toBe('流量均衡')
     expect(balance.dimension).toBe(ScoreDimension.PLATFORM)
-    expect(balance.panel).toBe('trafficBalance')
+    expect(balance.panel).toBe('redeemBalance')
   })
 
   it('複製項記錄外賣來源編碼；目錄已無佔位項，每項都帶面板', () => {
@@ -176,12 +176,19 @@ describe('團購到店 · 門店計分編輯器', () => {
     expect(screen.queryByText('休息打烊')).toBeNull()
   })
 
-  it('流量均衡展開後渲染外賣同款面板（含區域切換）', () => {
+  it('流量均衡改核銷梯度：核銷面板含區域切換、無退款開關、默認 30 天窗口', () => {
     mount()
     openTab(/平台維度/)
     expandRule('流量均衡')
     expect(screen.getByText('澳門區域')).toBeInTheDocument()
     expect(screen.getByText('氹仔區域')).toBeInTheDocument()
+    // 團購按核銷份數計分：不得出現外賣的訂單類型與「計入退款訂單」開關
+    expect(screen.queryByText('訂單類型')).toBeNull()
+    expect(screen.queryByRole('switch', { name: '計入已退款券碼' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: '計入已撤銷核銷' })).toBeNull()
+    expect(screen.getByText('已退款券碼、已撤銷核銷不納入計算。')).toBeInTheDocument()
+    // 父容器文字含相鄰兩段，正則會同時命中 span 與其父節點，故用 getAllByText
+    expect(screen.getAllByText(/按核銷時間滾動過去 30 天/).length).toBeGreaterThan(0)
   })
 
   it('距離衰減只有滿分與衰減係數，不出現外賣的分時段配置', () => {

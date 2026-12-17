@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Checkbox, Form, InputNumber, message, Segmented, Select, Space, Switch, Tag } from 'antd'
+import { Button, Checkbox, Form, InputNumber, message, Segmented, Select, Tag } from 'antd'
 import { DeleteOutlined, EditOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import HelpPopover from '@/components/HelpPopover'
@@ -85,7 +85,9 @@ export default function TrafficBalancePanel({ config, readOnly = false, stores, 
   const handleSave = async () => {
     let values: TrafficBalanceConfig
     try {
-      values = await form.validateFields()
+      // 表單只註冊可編輯字段；已不再可配的存量字段（如 includeRefunded）按原值帶回，
+      // 避免整行覆蓋 traffic_balance_config 時把它抹掉
+      values = { ...config, ...(await form.validateFields()) }
     } catch {
       const invalidRegions = REGION_KEYS.filter(region => form.getFieldError(['regions', region]).length > 0)
       if (invalidRegions.length > 0) {
@@ -137,7 +139,7 @@ export default function TrafficBalancePanel({ config, readOnly = false, stores, 
         <AlgorithmSection title={tb('sectionStatScope')} tone="info" readOnly={readOnly}
           extra={<HelpPopover title={tb('helpStatTitle')} ariaLabel={tb('helpStatTitle')} width={440} content={[
             { tone: 'info', label: '時間與去重', body: '按首次支付成功時間統計滾動過去 N 天的訂單，進行中及已完成訂單均可納入；每個訂單 ID 最多計 1 單，外賣與自取等權合計。' },
-            { tone: 'neutral', label: '取消與退款', body: '已取消的訂單不納入計算，包括用戶及商家取消，退款開關不會改變此規則。退款僅指退款成功，申請中或退款失敗不算已退款，下次重算更新。' },
+            { tone: 'neutral', label: '取消與退款', body: '已取消的訂單不納入計算，包括用戶及商家取消。退款訂單同樣不納入計算：僅指退款成功，申請中或退款失敗不算已退款，下次重算更新。' },
             { tone: 'warn', label: '固定排除', body: '未支付、測試及已識別異常訂單不納入；數據缺失不能當作真實 0 單取得最高獎勵。退款時間不會讓老訂單重新進入統計窗口。' },
           ]} />}>
           {isEditing ? <>
@@ -152,11 +154,6 @@ export default function TrafficBalancePanel({ config, readOnly = false, stores, 
                 <Checkbox.Group options={TRAFFIC_BALANCE_ORDER_TYPES.map(value => ({ value, label: t(ORDER_TYPE_LABEL_KEYS[value]) }))} />
               </Form.Item>
             </div>
-            <div className="algorithm-fields">
-              <Form.Item name="includeRefunded" label={tb('includeRefunded')} valuePropName="checked">
-                <Switch aria-label={tb('includeRefunded')} checkedChildren={tb('include')} unCheckedChildren={tb('exclude')} />
-              </Form.Item>
-            </div>
           </> : <div className="organic-score-panel">
             <div className="algorithm-form__row">
               <span>{tb('statSummary', { days: config.statDays })}</span>
@@ -166,12 +163,10 @@ export default function TrafficBalancePanel({ config, readOnly = false, stores, 
               <span>{tb('orderType')}：</span>
               {TRAFFIC_BALANCE_ORDER_TYPES.filter(value => config.orderTypes.includes(value)).map(value => <Tag key={value} color="blue">{t(ORDER_TYPE_LABEL_KEYS[value])}</Tag>)}
             </div>
-            <Space wrap size={24}>
-              <span>{tb('refundedSummary', { v: config.includeRefunded ? tb('include') : tb('exclude') })}</span>
-            </Space>
           </div>}
           <div className="organic-score-note">
             <div>{tb('cancelNotCounted')}</div>
+            <div>退款訂單不納入計算（含用戶與商家退款）。</div>
             <div>{tb('scopeSharedNote')}</div>
           </div>
         </AlgorithmSection>

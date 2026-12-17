@@ -572,16 +572,16 @@ function mockBalanceUpdate() {
 }
 
 describe('流量均衡：统一口径持久化到 PLT_03', () => {
-  it('默认7天60分钟，取消订单固定排除、退款可配置，底部按钮与其他评分项一致', async () => {
+  it('默认7天60分钟，取消订单固定排除、退款订单固定不计入（无开关），底部按钮与其他评分项一致', async () => {
     const panel = await openBalanceEditor()
     expect(panel.getByLabelText(TB('statDaysAria'))).toHaveValue('7')
     expect(panel.getByLabelText(TB('refreshAria'))).toHaveValue('60')
     expect(panel.getByRole('checkbox', { name: TB('orderDelivery') })).toBeChecked()
     expect(panel.getByRole('checkbox', { name: TB('orderPickup') })).toBeChecked()
-    expect(panel.getByRole('switch', { name: TB('includeRefunded') })).not.toBeChecked()
-    fireEvent.click(panel.getByRole('switch', { name: TB('includeRefunded') }))
-    expect(panel.getByRole('switch', { name: TB('includeRefunded') })).toBeChecked()
+    // 退款訂單已改為固定不計入：不再提供開關，說明區寫明；存量 includeRefunded 按原值帶回（不靜默改庫）
+    expect(panel.queryByRole('switch', { name: TB('includeRefunded') })).not.toBeInTheDocument()
     expect(panel.getByText(TB('cancelNotCounted'))).toBeInTheDocument()
+    expect(panel.getByText('退款訂單不納入計算（含用戶與商家退款）。')).toBeInTheDocument()
     expect(panel.queryByText(/部分退款/)).not.toBeInTheDocument()
     const saveButton = panel.getByRole('button', { name: /trafficBalance\.save$/ })
     expect(saveButton).toHaveClass('ant-btn-sm', 'ant-btn-primary')

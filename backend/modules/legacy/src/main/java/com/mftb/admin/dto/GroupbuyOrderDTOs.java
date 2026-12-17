@@ -122,6 +122,9 @@ public final class GroupbuyOrderDTOs {
         private Integer revoked;
         private Integer verifyCount;
         private String orderNo;
+        /** 核銷門店（業務系統回傳；無歸屬為 null） */
+        private Long storeId;
+        private String storeName;
         private String groupName;
         private String brand;
         private String productCode;

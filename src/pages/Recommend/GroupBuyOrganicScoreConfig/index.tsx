@@ -17,7 +17,8 @@ import ScoreRow from '../AlgorithmForm/ScoreRow'
 import CouponScorePanel from '../CouponScorePanel'
 import PriceLevelScorePanel from '../PriceLevelScorePanel'
 import PopularSkinScorePanel from '../PopularSkinScorePanel'
-import TrafficBalancePanel from '../TrafficBalancePanel'
+import RedeemBalancePanel from './RedeemBalancePanel'
+import { normalizeRedeemBalanceConfig } from './redeemBalanceConfig'
 import { fetchAdAlgorithms, type AdAlgorithm } from '@/api/adPromotion'
 import { fetchStores } from '@/api/store'
 import { ServiceStatus } from '@mftb/contracts/recommendConstants'
@@ -36,7 +37,6 @@ import {
   STAR_TIER_STEP,
   ScoreDimension,
   ScoreMode,
-  normalizeTrafficBalanceConfig,
   readStarTierBands,
   toStarTierConditionItems,
   type ActivityScoreItem,
@@ -83,7 +83,7 @@ const PANEL_TYPE_TAG: Partial<Record<GroupBuyScorePanel, { color: string; label:
   distance: { color: 'blue', label: '距離衰減' },
   popularSkin: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '皮膚等級計分' },
   newStore: { color: SCORE_MODE_COLOR[ScoreMode.RULE_BONUS], label: '固定加分' },
-  trafficBalance: { color: 'purple', label: '梯度均衡加分' },
+  redeemBalance: { color: 'purple', label: '核銷梯度加分' },
 }
 
 /** 計分項取數口徑提示：沿用外賣既有 i18n 鍵，不新增鍵 */
@@ -320,15 +320,14 @@ export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, on
       )
     }
 
-    if (rule.panel === 'trafficBalance') {
+    if (rule.panel === 'redeemBalance') {
       return (
         <div className="algorithm-form__rule-body">
-          <TrafficBalancePanel
-            config={rule.trafficBalanceConfig ?? normalizeTrafficBalanceConfig(null)}
+          <RedeemBalancePanel
+            config={normalizeRedeemBalanceConfig(rule.redeemBalanceConfig ?? null)}
             readOnly={readOnly}
             stores={dbStores}
-            status={rule.status}
-            onSave={next => savePanel(rule.id, { trafficBalanceConfig: next })} />
+            onSave={next => savePanel(rule.id, { redeemBalanceConfig: next })} />
         </div>
       )
     }

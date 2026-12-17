@@ -185,6 +185,12 @@ public class OrganicScoreDataInitializer implements CommandLineRunner {
     static final int TRAFFIC_BALANCE_DEFAULT_REFRESH_MINUTES = 60;
     /** 流量均衡默认梯度分值（订单量门槛留空由运营按新口径校准），与前端建议档位一致 */
     static final int[] TRAFFIC_BALANCE_DEFAULT_SCORES = { 80, 60, 50, 30 };
+    /**
+     * 流量均衡：退款訂單固定不計入後的內置說明。
+     * <p>僅仍為上一版內置說明（{@link #TRAFFIC_BALANCE_DESCRIPTION}）的行才收斂，管理員自定義過的說明不頂。
+     */
+    static final String TRAFFIC_BALANCE_REFUND_EXCLUDED_DESCRIPTION =
+            "統一商家扶持與訂單過熱調控：按滾動過去 N 天的外賣/自取訂單量梯度非負加分，訂單量越高加分越少；已取消訂單與退款訂單均不納入。本頁僅配檔位，算分由業務系統消費 traffic_balance_config";
 
     /** STB_07 旧内置名称（= 23 种子值）：仅仍为该值的行才收敛，管理员自定义过的不顶 */
     static final String STB07_LEGACY_NAME = "出餐超時";
@@ -605,6 +611,17 @@ public class OrganicScoreDataInitializer implements CommandLineRunner {
                     this::renamePltPriceCode, this::verifyPltPriceCodeRenamed);
         } catch (Exception e) {
             log.error("PLT_PRICE 編碼收编失败：{}", e.getMessage(), e);
+        }
+
+        // Step 30: PLT_03 流量均衡「退款訂單」收斂為固定不計入 (一次性, 版本化, 帶後置校驗)
+        // 界面已刪掉「計入退款訂單」開關並寫明不計入，但計分引擎消費的是庫裡 traffic_balance_config.includeRefunded；
+        // 存量為 true 的行會讓界面口徑與實際計分不一致，必須收斂為 false。
+        // 參考 SQL: sql/399_organic_plt03_refund_excluded.sql
+        try {
+            versionTracker.applyOnce("organic:plt03-refund-excluded-v1",
+                    this::excludeRefundedFromTrafficBalance, this::verifyRefundedExcluded);
+        } catch (Exception e) {
+            log.error("PLT_03 退款訂單固定不計入收斂失敗：{}", e.getMessage(), e);
         }
     }
 
@@ -1591,6 +1608,80 @@ public class OrganicScoreDataInitializer implements CommandLineRunner {
             bands.add(band);
         }
         return bands;
+    }
+
+    /**
+     * 把 PLT_03 的「退款訂單是否計入」收斂為固定不計入。
+     * <p>界面已刪掉開關並寫明不計入，但計分引擎消費的是庫裡 traffic_balance_config.includeRefunded：
+     * 存量為 true 的行會讓界面口徑與實際計分不一致，必須收斂為 false（字段缺失時也顯式寫 false，不留歧義）。
+     * <p>說明文案以舊內置值作條件更新，管理員自定義過的不頂；非法 JSON 不猜結構、不覆寫，只記錄。
+     */
+    private void excludeRefundedFromTrafficBalance() {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, description, traffic_balance_config FROM biz_organic_score_rule "
+                        + "WHERE rule_code = 'PLT_03' AND deleted = 0");
+        for (Map<String, Object> row : rows) {
+            Object id = row.get("id");
+            int described = jdbcTemplate.update(
+                    "UPDATE biz_organic_score_rule SET description = ?, updated_by = 'system' "
+                            + "WHERE id = ? AND description = ?",
+                    TRAFFIC_BALANCE_REFUND_EXCLUDED_DESCRIPTION, id, TRAFFIC_BALANCE_DESCRIPTION);
+            Object raw = row.get("traffic_balance_config");
+            String json = raw == null ? null : String.valueOf(raw);
+            if (json == null || json.isBlank() || "null".equals(json)) {
+                log.info("PLT_03 無 traffic_balance_config，僅收斂說明：{} 行", described);
+                continue;
+            }
+            Map<String, Object> config;
+            try {
+                config = CONDITION_JSON.readValue(json, new TypeReference<Map<String, Object>>() { });
+            } catch (JsonProcessingException e) {
+                log.warn("PLT_03 traffic_balance_config 不是合法 JSON 物件，跳過退款收斂：{}", json);
+                continue;
+            }
+            if (Boolean.FALSE.equals(config.get("includeRefunded"))) {
+                continue;
+            }
+            config.put("includeRefunded", false);
+            try {
+                jdbcTemplate.update(
+                        "UPDATE biz_organic_score_rule SET traffic_balance_config = ?, updated_by = 'system' WHERE id = ?",
+                        CONDITION_JSON.writeValueAsString(config), id);
+            } catch (JsonProcessingException e) {
+                throw new IllegalStateException("PLT_03 traffic_balance_config 序列化失敗", e);
+            }
+            log.info("已將 PLT_03 的 includeRefunded 收斂為 false（id={}）", id);
+        }
+    }
+
+    /**
+     * 後置校驗：只斷言「不得殘留舊口徑標記」——includeRefunded 不得為 true、說明不得仍是舊內置文案；
+     * 未播種（查無該行）不算失敗；非法 JSON 與 migrate 同樣跳過，不讓校驗永久失敗（否則版本行不落庫、每次啟動重放）。
+     */
+    private void verifyRefundedExcluded() {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, description, traffic_balance_config FROM biz_organic_score_rule "
+                        + "WHERE rule_code = 'PLT_03' AND deleted = 0");
+        for (Map<String, Object> row : rows) {
+            if (TRAFFIC_BALANCE_DESCRIPTION.equals(row.get("description"))) {
+                throw new IllegalStateException("PLT_03 說明仍為舊內置文案（退款是否計入可配），收斂未生效");
+            }
+            Object raw = row.get("traffic_balance_config");
+            String json = raw == null ? null : String.valueOf(raw);
+            if (json == null || json.isBlank() || "null".equals(json)) {
+                continue;
+            }
+            Map<String, Object> config;
+            try {
+                config = CONDITION_JSON.readValue(json, new TypeReference<Map<String, Object>>() { });
+            } catch (JsonProcessingException e) {
+                log.warn("PLT_03 traffic_balance_config 不是合法 JSON 物件，校驗跳過該行：{}", json);
+                continue;
+            }
+            if (Boolean.TRUE.equals(config.get("includeRefunded"))) {
+                throw new IllegalStateException("PLT_03 仍殘留 includeRefunded=true，退款訂單固定不計入未生效");
+            }
+        }
     }
 
     /**

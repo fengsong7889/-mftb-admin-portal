@@ -18,6 +18,7 @@ import {
   type PopularSkinScoreConfig,
   type TrafficBalanceConfig,
 } from '../organicTrafficConfig'
+import type { RedeemBalanceConfig } from './redeemBalanceConfig'
 
 /**
  * 團購到店 · 自然流量 · 門店計分的計分項目錄。
@@ -31,7 +32,7 @@ import {
  * 展開區使用的編輯器：與外賣同名計分項一一對應。
  * 距離衰減在團購到店不分時段（外賣為五餐段滿分），因此獨立用「單一滿分 + 單一衰減係數」面板。
  */
-export type GroupBuyScorePanel = 'coupon' | 'distance' | 'priceLevel' | 'businessState' | 'starTier' | 'activity' | 'popularSkin' | 'newStore' | 'trafficBalance'
+export type GroupBuyScorePanel = 'coupon' | 'distance' | 'priceLevel' | 'businessState' | 'starTier' | 'activity' | 'popularSkin' | 'newStore' | 'redeemBalance'
 
 export interface GroupBuyOrganicRule extends OrganicScoreRule {
   /** 外賣到家同口徑計分項編碼；複製項才有值，新增項為空 */
@@ -44,7 +45,15 @@ export interface GroupBuyOrganicRule extends OrganicScoreRule {
   couponConfig?: CouponScoreConfig
   /** 人氣商家皮膚計分配置（僅 GB_COM_01；未保存時由面板回落到空清單，未配置的格子不計分） */
   popularSkinConfig?: PopularSkinScoreConfig
-  /** 流量均衡配置（僅 GB_PLT_03；未保存時由面板回落到外賣默認口徑，與外賣同構） */
+  /**
+   * 流量均衡配置（僅 GB_PLT_03）：按核銷份數梯度加分，與外賣的訂單量梯度是兩套口徑。
+   * 未保存時由面板回落到核銷默認口徑（30 天窗口、上界留空待校準）。
+   */
+  redeemBalanceConfig?: RedeemBalanceConfig
+  /**
+   * @deprecated 舊的訂單量梯度配置：口徑已改為核銷份數，本字段不再讀取、不再參與計分。
+   * 存量草稿裡若仍帶此字段會原樣保留（不遷移成核銷配置，避免把「單」當「份」）。
+   */
   trafficBalanceConfig?: TrafficBalanceConfig
 }
 
@@ -81,8 +90,10 @@ const SEEDS: Seed[] = [
   // 團購到店不分時段：滿分與衰減係數各只有一個，與外賣的五餐段滿分不同
   { id: 'GB_PLT_01', sourceRuleId: 'PLT_01', dimension: ScoreDimension.PLATFORM, name: '距離衰減', description: '得分 = 滿分 - 衰減係數 × 距離，距離越遠得分越低；本項不分時段，滿分與衰減係數各只有一個配置', panel: 'distance' },
   { id: 'GB_PLT_02', sourceRuleId: 'PLT_02', dimension: ScoreDimension.PLATFORM, name: '全澳格價', description: '商家團購價格與全澳同類商家比價，當前檔位命中已配置的至低／持平即得該檔加分，命中一檔即停不累加；未配置的檔位不加分', panel: 'priceLevel' },
-  // 流量均衡：與外賣同構的「訂單量上限 → 固定加分」梯度（低於多少單加多少分，超過末檔不加分）
-  { id: 'GB_PLT_03', sourceRuleId: 'PLT_03', dimension: ScoreDimension.PLATFORM, name: '流量均衡', description: '', panel: 'trafficBalance' },
+  // 流量均衡：團購按「核銷份數上限 → 固定加分」梯度（低於多少份加多少分，超過末檔不加分）。
+  // 不用外賣的訂單量口徑：團購訂單主體是集團 + 商品、無門店列，一張券適用多家門店，訂單量無法歸到單門店；
+  // 核銷才是門店真實到店消費，且買了未核銷／已過期的券不該拿扶持分。sourceRuleId 僅保留編碼對照，口徑已分叉。
+  { id: 'GB_PLT_03', sourceRuleId: 'PLT_03', dimension: ScoreDimension.PLATFORM, name: '流量均衡', description: '按門店核銷份數梯度非負加分：核銷量越低加分越高，超過末檔不加分；未核銷、已過期、已退款券碼與已撤銷核銷均不計入。本頁僅配檔位，核銷量與門店歸屬由業務系統回傳', panel: 'redeemBalance' },
 ]
 
 /** 複製外賣同名計分項的配置：文案、計分方式、檔位與面板全部沿用外賣，不重新設計 */

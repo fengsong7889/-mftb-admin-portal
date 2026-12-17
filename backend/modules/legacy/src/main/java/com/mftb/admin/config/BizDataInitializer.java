@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StreamUtils;
@@ -86,6 +87,14 @@ public class BizDataInitializer implements CommandLineRunner {
 
     /** 商家中台批次3 團購到店「订单中心」建表（订单/核销码/预约单/评价 台账 + 高频词配置） */
     private static final String V_GROUPBUY_ORDER = "biz:groupbuy-order-domain-v2.0";
+    
+        /**
+         * 團購核銷碼台账補門店歸屬列（store_id / store_name）。
+         * <p>核銷是門店動作，業務系統回傳時必須帶門店；此前台账無門店列，門店級核銷量無法歸屬，
+         * 而「無門店歸屬的核銷不計入、也不能當作真實 0 份」是核銷梯度計分的前置口徑。
+         * 參考腳本 backend/sql/400_groupbuy_verification_store.sql。
+         */
+        private static final String V_GROUPBUY_VERIFICATION_STORE = "biz:groupbuy-verification-store-v1";
     private static final String V_MERCHANT_ACCOUNT = "biz:merchant-account-v1.0";
 
     /**
@@ -217,6 +226,10 @@ public class BizDataInitializer implements CommandLineRunner {
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce(V_GROUPBUY_ORDER, this::createGroupbuyOrderTables,
                         this::verifyGroupbuyOrderTables));
+        // 核銷碼台账補門店歸屬列：結構類遷移，持遷移鎖 + 後置校驗（實體已帶 storeId/storeName，缺列會把核銷列表打成 Unknown column）。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_GROUPBUY_VERIFICATION_STORE, this::addGroupbuyVerificationStoreColumns,
+                        this::verifyGroupbuyVerificationStoreColumns));
         // 商家中台批次4 超市百貨：依赖批次2 的到家表已建好，只补 channel=2 的演示行。
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce(V_SUPERMARKET_DEMO, this::seedSupermarketDemo,
@@ -1932,6 +1945,65 @@ public class BizDataInitializer implements CommandLineRunner {
         seedGroupbuyOrderLedgers();
         seedGroupbuyReviewKeywords();
         syncGroupbuyKeywordHits();
+    }
+
+    /**
+     * 核銷碼台账補門店歸屬列（冪等）。
+     * <p>列存在性探測用「SELECT 該列 WHERE 1=0」而不是 INFORMATION_SCHEMA + DATABASE()：
+     * 後者在 H2 下 TABLE_SCHEMA 與 DATABASE() 永不相等、恆判為缺列，會導致每次啟動重複 ALTER；
+     * ALTER 本身不 catch，失敗必須讓啟動暴露（否則 applyOnce 會誤記成功、下次不再重試）。
+     * <p>表名與列名均為程式內常量，非外部輸入。
+     */
+    private void addGroupbuyVerificationStoreColumns() {
+        addColumnIfMissing("biz_groupbuy_verification", "store_id",
+                "BIGINT NULL COMMENT '核銷門店主鍵（業務系統回傳；無歸屬為 NULL）'");
+        addColumnIfMissing("biz_groupbuy_verification", "store_name",
+                "VARCHAR(128) NULL COMMENT '核銷門店名稱快照'");
+    }
+
+    /** 缺列才補（冪等）；表不存在時跳過，由建表遷移負責。 */
+    private void addColumnIfMissing(String table, String column, String definition) {
+        if (!tableExistsByProbe(table)) {
+            log.info("{} 表不存在，跳過補列 {}", table, column);
+            return;
+        }
+        if (columnExistsByProbe(table, column)) {
+            return;
+        }
+        jdbcTemplate.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+        log.info("已為 {} 補列 {}", table, column);
+    }
+
+    /** 語法探測表是否存在（同樣不用 INFORMATION_SCHEMA + DATABASE()，H2 下該寫法恆判不存在）。 */
+    private boolean tableExistsByProbe(String table) {
+        try {
+            jdbcTemplate.query("SELECT 1 FROM " + table + " WHERE 1=0", rs -> { });
+            return true;
+        } catch (DataAccessException e) {
+            return false;
+        }
+    }
+
+    /** 語法探測列是否存在：列缺失時 SELECT 拋 DataAccessException，存在時零行回調正常返回。 */
+    private boolean columnExistsByProbe(String table, String column) {
+        try {
+            jdbcTemplate.query("SELECT " + column + " FROM " + table + " WHERE 1=0", rs -> { });
+            return true;
+        } catch (DataAccessException e) {
+            return false;
+        }
+    }
+
+    /** 後置校驗：兩列都必須就緒；表未建（未播種）不算失敗。 */
+    private void verifyGroupbuyVerificationStoreColumns() {
+        if (!tableExistsByProbe("biz_groupbuy_verification")) {
+            return;
+        }
+        for (String column : List.of("store_id", "store_name")) {
+            if (!columnExistsByProbe("biz_groupbuy_verification", column)) {
+                throw new IllegalStateException("biz_groupbuy_verification 缺列 " + column + "，核銷門店歸屬未就緒");
+            }
+        }
     }
 
     /**

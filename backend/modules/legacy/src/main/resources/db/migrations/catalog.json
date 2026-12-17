@@ -5621,6 +5621,31 @@
       "intent": "商家端 APP 免登入驻申请的集团占位：写入保留集团 JT000000「待分配集團」",
       "author": "fengsong7889",
       "comment": "biz_store.group_id 为 NOT NULL，而免登申请提交时申请人还没有真实集团，因此固定挂在保留集团上，运营在「商家入驻」跟进后再改挂。group_code 取 JT000000 落在 BizSeqService 自增起点之前，不与真实集团撞号；source_channel 记 platform（来源渠道只在集团表，门店表没有该列）。纯数据种子不改结构，幂等靠 NOT EXISTS + uk_group_code 唯一键，持迁移命名锁 + 后置校验：占位集团查不到即抛 IllegalStateException 使 applyOnce 不记版本、下次启动重试。回滚=回退代码；该集团若无门店引用可直接删除。参考 SQL: sql/398_merchant_pending_group.sql（仅参照文档）。"
+    },
+    {
+      "versionKey": "organic:plt03-refund-excluded-v1",
+      "module": "organic",
+      "phase": "DATA_MIGRATION",
+      "executionType": "JAVA",
+      "executor": "organicScoreDataInitializer",
+      "status": "ACTIVE",
+      "scriptFiles": ["399_organic_plt03_refund_excluded.sql"],
+      "intent": "PLT_03 流量均衡的「退款訂單」收斂為固定不計入：traffic_balance_config.includeRefunded 統一置 false，說明文案同步",
+      "author": "Qoder",
+      "comment": "界面已刪掉「計入退款訂單」開關並寫明不計入，但計分引擎消費的是庫裡 traffic_balance_config.includeRefunded；存量為 true 的行會讓界面口徑與實際計分不一致。守衛：說明文案以舊內置值作條件更新（管理員自定義過的不頂）；非法 JSON 不猜結構、不覆寫，只記錄並跳過。校驗只斷言「不得殘留 includeRefunded=true 與舊內置說明」，與守衛同口徑；未播種（查無 PLT_03 行）不算失敗。前端保存時按原值帶回該字段，不會因整行覆蓋而抹掉。回滾=把 includeRefunded 改回 true 並還原說明（僅影響統計口徑，不涉及金額與分值）。參考 SQL: sql/399_organic_plt03_refund_excluded.sql"
+    },
+    {
+      "versionKey": "biz:groupbuy-verification-store-v1",
+      "module": "biz",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "bizDataInitializer",
+      "dependencies": ["biz:groupbuy-order-domain-v2.0"],
+      "status": "ACTIVE",
+      "scriptFiles": ["400_groupbuy_verification_store.sql"],
+      "intent": "團購核銷碼台账補門店歸屬列（store_id / store_name）：核銷是門店動作，業務系統回傳時必須帶門店",
+      "author": "Qoder",
+      "comment": "此前 biz_groupbuy_verification 無門店列，門店級核銷量無法歸屬，而「無門店歸屬的核銷不計入、也不能當作真實 0 份」是團購核銷梯度計分的前置口徑。列存在性探測用「SELECT 該列 WHERE 1=0」而非 INFORMATION_SCHEMA + DATABASE()（後者在 H2 下恆判缺列、會每次啟動重複 ALTER）；ALTER 不 catch，失敗必須讓啟動暴露。存量行為 NULL（未回傳即無歸屬），不回填演示值以免把「未歸屬」偽裝成有歸屬。回滾=回退代碼，保留列即可，禁止 DROP COLUMN。參考 SQL: sql/400_groupbuy_verification_store.sql"
     }
   ]
 }

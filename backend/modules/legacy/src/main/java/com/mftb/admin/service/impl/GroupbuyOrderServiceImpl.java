@@ -271,6 +271,8 @@ public class GroupbuyOrderServiceImpl implements GroupbuyOrderService {
         vo.setRevoked(entity.getRevoked());
         vo.setVerifyCount(entity.getVerifyCount());
         vo.setOrderNo(entity.getOrderNo());
+        vo.setStoreId(entity.getStoreId());
+        vo.setStoreName(entity.getStoreName());
         vo.setGroupName(entity.getGroupName());
         vo.setBrand(entity.getBrand());
         vo.setProductCode(entity.getProductCode());
