@@ -21,7 +21,7 @@ import {
 import { DELIVERY_CARD_TYPES, GROUP_BUY_CARD_TYPES } from '../_shared/ad-promotion/adPromotionConstants'
 import { DELIVERY_TAB_CHANNELS, GROUP_BUY_TAB_CHANNELS, DELIVERY_STAR_CHANNELS, DELIVERY_TRAFFIC_BIZ_CHANNELS, GROUP_BUY_TRAFFIC_BIZ_CHANNELS, buildAdSalesOrderUrl, type AdSalesTab } from '../_shared/ad-promotion/gridConstants'
 import { AdPromotionCardList } from '../_shared/ad-promotion/AdPromotionCardList'
-import { fetchAdDisplayConfigList, type AdDisplayConfig } from '@/api/adPromotion'
+import { fetchAdDisplayConfigList, setAdSalesListContext, type AdDisplayConfig } from '@/api/adPromotion'
 import { AdPromotionPageHeader } from '../_shared/ad-promotion/AdPromotionPageHeader'
 import { TIME_SLOT_AD_LABEL_KEY } from '../_shared/ad-promotion/types'
 
@@ -93,18 +93,29 @@ export default function PromotionSalesConfig() {
   const deliveryCardOrder = useCardOrder('waterfall-card-order-delivery', DELIVERY_CARD_TYPES, 'waterfall')
   const groupBuyCardOrder = useCardOrder('waterfall-card-order-groupBuy', GROUP_BUY_CARD_TYPES, 'waterfall')
 
-  /** 展示配置（封面/宣傳語/介紹圖/示例圖）：與廣告銷售同一份真源，按頻道取 */
+  /** 展示配置（銷售總開關/封面/宣傳語/介紹圖/示例圖）：與廣告銷售同一份真源，按頻道取 */
   const [displayConfigs, setDisplayConfigs] = useState<AdDisplayConfig[]>([])
   useEffect(() => {
-    fetchAdDisplayConfigList(selectedTab === 'groupBuy' ? 2 : 1)
+    const salesChannel = selectedTab === 'groupBuy' ? 2 : 1
+    // 本菜單所有選購頁的定價列表都走「可售」口徑，由服務端裁決已停售的廣告；離開菜單時清掉以免影響銷售定價頁
+    setAdSalesListContext({ salesChannel })
+    fetchAdDisplayConfigList(salesChannel)
       .then(setDisplayConfigs)
       .catch(() => { /* 靜默請求：失敗則回落默認渐变与 i18n 文案 */ })
+    return () => setAdSalesListContext(null)
   }, [selectedTab])
+  /** 卡片級銷售總開關：銷售定價關掉該廣告即停售，本菜單同步置灰/角標/禁用購買（與廣告銷售同口徑） */
+  const isPurchasable = (config: RecommendTypeConfig) =>
+    !displayConfigs.some(c => c.algoType === config.type && c.salesEnabled === false)
 
   // 購買廣告 - 直接进入日期时段选择界面
   const handleGoToPurchase = (config: RecommendTypeConfig) => {
     if (!config.enabled) {
       message.info(t('notAvailable'))
+      return
+    }
+    if (!isPurchasable(config)) {
+      message.info(t('recommend:adDisplay.offAlert'))
       return
     }
     // 新店广告、人气商家、金字招牌：进入各自选购界面；投流广告：进入流量包选购界面；时段推荐：进入时段选购界面（均无需库存数据）
@@ -187,6 +198,7 @@ export default function PromotionSalesConfig() {
                     onCardClick={(config) => navigate(buildCardUrl(config.name))}
                     onViewOrders={(config) => navigate(buildCardUrl(config.name))}
                     onBuy={handleGoToPurchase}
+                    isPurchasable={isPurchasable}
                     displayConfigs={displayConfigs}
                     orderReadonly
                     t={t}
@@ -204,6 +216,7 @@ export default function PromotionSalesConfig() {
                     onCardClick={(config) => navigate(buildCardUrl(config.name))}
                     onViewOrders={(config) => navigate(buildCardUrl(config.name))}
                     onBuy={handleGoToPurchase}
+                    isPurchasable={isPurchasable}
                     displayConfigs={displayConfigs}
                     orderReadonly
                     t={t}

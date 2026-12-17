@@ -26,6 +26,7 @@ import { fetchAdPricingList, updateAdPricingStatus, deleteAdPricing, fetchAdRevi
 import { useColumnConfig } from '@/hooks/useColumnConfig'
 import { useCardOrder } from '@/hooks/useCardOrder'
 import { HERO_CARD_STYLES, renderHeroMark, AD_TYPE_ICON } from '../../_shared/ad-promotion/heroCardStyles'
+import { putSoldOutLast } from '../../_shared/ad-promotion/soldOutOrdering'
 import AdPromotionDescription from '../../_shared/ad-promotion/AdPromotionDescription'
 import AdCardCover from '../../_shared/ad-promotion/components/AdCardCover'
 import AdDisplayConfigDrawer, { type AdDisplayTarget } from '../../_shared/ad-promotion/AdDisplayConfigDrawer'
@@ -770,10 +771,10 @@ export default function Waterfall() {
                   gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
                   gap: 16,
                 }}>
-                  {(tabKey === 'delivery' ? deliveryCardOrder : groupBuyCardOrder).sortCards(
+                  {putSoldOutLast((tabKey === 'delivery' ? deliveryCardOrder : groupBuyCardOrder).sortCards(
                     ALGORITHM_TYPE_CARDS.filter(card => TAB_ALGORITHM_MAP[tabKey].includes(card.type)),
                     card => card.type,
-                  ).map(card => {
+                  ), card => isSalesOff(card.type, tabKey === 'groupBuy' ? 2 : 1)).map(card => {
                       const cardOrder = tabKey === 'delivery' ? deliveryCardOrder : groupBuyCardOrder
                       const enabled = card.type === AlgorithmType.INVINCIBLE_STAR || card.type === AlgorithmType.HOT_REVIVE_AD || card.type === AlgorithmType.NEW_STORE_AD || card.type === AlgorithmType.POPULAR_MERCHANT_KA || card.type === AlgorithmType.GOLDEN_SIGNBOARD || card.type === AlgorithmType.TRAFFIC_AD || card.type === AlgorithmType.TIME_SLOT_AD
                       /** 新店廣告的定價不在本菜單維護：卡片只提供「廣告設置」，不進定價列表 */

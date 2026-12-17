@@ -3,6 +3,7 @@ import { Tag, Button } from 'antd'
 import { ShoppingCartOutlined, ReconciliationOutlined, PictureOutlined } from '@ant-design/icons'
 import { ALGO_CARD_COLOR_MAP } from '@mftb/contracts/recommendConstants'
 import { HERO_CARD_STYLES, renderHeroMark } from './heroCardStyles'
+import { putSoldOutLast } from './soldOutOrdering'
 import AdPromotionDescription from './AdPromotionDescription'
 import AdCardCover from './components/AdCardCover'
 import AdMaterialModal from './components/AdMaterialModal'
@@ -50,20 +51,23 @@ export function AdPromotionCardList({
   /** 正在查看素材的卡片配置；null 表示彈窗關閉 */
   const [materialConfig, setMaterialConfig] = useState<AdDisplayConfig | null>(null)
 
+  /** 停售判定單一真源：渲染置灰/角標與列表沉底排序共用同一個口徑，避免兩處漂移 */
+  const isSoldOut = (config: RecommendTypeConfig) => !!(config.enabled && isPurchasable && !isPurchasable(config))
+
   return (
     <div className="algo-card-stage" style={{
       display: 'grid',
       gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
       gap: 16,
     }}>
-      {cardOrder.sortCards(
+      {putSoldOutLast(cardOrder.sortCards(
         configs,
         config => config.type,
-      ).map(config => {
+      ), isSoldOut).map(config => {
         /** hero 款：与算法库共用同一套渐变/徽记（heroCardStyles）；按钮保持本菜单自身的 查看訂單/購買廣告 */
         const hero = HERO_CARD_STYLES[config.type]
-        /** 銷售定價關掉該廣告的總開關後，本菜單停售：整卡去色 + 角標，購買入口禁用（查看訂單仍可用） */
-        const off = config.enabled && isPurchasable ? !isPurchasable(config) : false
+        /** 銷售定價關掉該廣告的總開關後，本菜單停售：整卡去色 + 角標 + 購買入口禁用（查看訂單仍可用），且沉到列表末尾 */
+        const off = isSoldOut(config)
         const display = displayConfigs?.find(item => item.algoType === config.type)
         const hasMaterial = !!(display?.introImg || display?.exampleImg)
         return (
