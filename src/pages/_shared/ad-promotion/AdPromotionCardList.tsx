@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Tag, Button } from 'antd'
 import { ShoppingCartOutlined, ReconciliationOutlined, PictureOutlined } from '@ant-design/icons'
-import { ALGO_CARD_COLOR_MAP } from '@mftb/contracts/recommendConstants'
+import { ALGO_CARD_COLOR_MAP, AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { HERO_CARD_STYLES, renderHeroMark } from './heroCardStyles'
 import { putSoldOutLast } from './soldOutOrdering'
 import AdPromotionDescription from './AdPromotionDescription'
@@ -17,10 +17,10 @@ import type { RecommendTypeConfig } from './types'
  * 提取自 AdSales/index.tsx 与 PromotionSalesConfig/index.tsx 中
  * 几乎完全相同的卡片网格 JSX（delivery / groupBuy 两个 Tab 共用）
  *
- * 展示素材（封面图 / 宣传语 / 介绍图 / 示例图）来自销售定价「廣告設置」落库的配置：
+ * 展示素材（封面图 / 宣传语 / 介绍图）来自销售定价「廣告設置」落库的配置：
  * - 封面图作底图替换渐变（未配置回落渐变）；
  * - 宣传语覆盖卡片两行文案（未配置回落 i18n）；
- * - 介绍图 / 示例图通过卡片右下角「素材」按钮在弹窗内查看。
+ * - 介紹圖通過卡片右下角「素材」按鈕在彈窗內查看；新店廣告額外展示廣告級示例圖。
  */
 export function AdPromotionCardList({
   configs,
@@ -69,7 +69,7 @@ export function AdPromotionCardList({
         /** 銷售定價關掉該廣告的總開關後，本菜單停售：整卡去色 + 角標 + 購買入口禁用（查看訂單仍可用），且沉到列表末尾 */
         const off = isSoldOut(config)
         const display = displayConfigs?.find(item => item.algoType === config.type)
-        const hasMaterial = !!(display?.introImg || display?.exampleImg)
+        const hasMaterial = !!(display?.introImg || (config.type === AlgorithmType.NEW_STORE_AD && display?.exampleImg))
         return (
         <div
           key={config.type}

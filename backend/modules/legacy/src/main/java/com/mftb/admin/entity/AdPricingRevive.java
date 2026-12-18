@@ -31,6 +31,9 @@ public class AdPricingRevive {
     /** 广告名称（运营自拟，供购买页选择；纯展示，不参与金额与唯一性判定） */
     private String adName;
 
+    /** 活动示例图 object_key */
+    private String exampleImg;
+
     /** 所属品牌 */
     private String brand;
 

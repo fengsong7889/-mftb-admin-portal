@@ -1,5 +1,7 @@
 package com.mftb.admin.service.impl;
 
+import com.mftb.admin.service.support.AdPricingExampleImg;
+
 import com.mftb.admin.service.support.AdStarAlgorithmParams;
 import com.mftb.admin.service.support.AdSalesLifecycleGuard;
 
@@ -179,6 +181,7 @@ public class AdPricingReviveServiceImpl extends
         entity.setAlgoId(algorithm.getId());
         entity.setAlgoName(algorithm.getAlgoName());
         entity.setAdName(trimToNull(request.getAdName()));
+        entity.setExampleImg(AdPricingExampleImg.normalize(request.getExampleImg()));
         String effectiveBrand = StringUtils.hasText(request.getBrand()) ? request.getBrand() : algorithm.getBrand();
         lifecycleGuard.requireBrandMatches(algorithm, effectiveBrand);
         entity.setBrand(effectiveBrand);

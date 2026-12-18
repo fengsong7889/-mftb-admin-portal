@@ -1,5 +1,7 @@
 package com.mftb.admin.service.impl;
 
+import com.mftb.admin.service.support.AdPricingExampleImg;
+
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mftb.admin.common.BusinessException;
@@ -216,6 +218,7 @@ public class AdPricingHotServiceImpl extends
         entity.setAlgoName(StringUtils.hasText(request.getAlgoName()) ? request.getAlgoName() : entity.getAlgoName());
         // 名称口径统一到「广告名称」：前端只传 adName，algoName 仅在历史兼容时保留原值
         entity.setAdName(trimToNull(request.getAdName()));
+        entity.setExampleImg(AdPricingExampleImg.normalize(request.getExampleImg()));
         entity.setBrand(request.getBrand());
         entity.setChannel(request.getChannel());
         entity.setPresaleDays(request.getPresaleDays() == null || request.getPresaleDays() < 1

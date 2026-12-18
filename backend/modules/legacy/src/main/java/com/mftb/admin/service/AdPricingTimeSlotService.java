@@ -12,7 +12,7 @@ import com.mftb.admin.dto.AdPricingTimeSlotVO;
 import com.mftb.admin.dto.PageResult;
 
 /**
- * 時段推薦廣告計價服務
+ * 時段推薦計價服務
  */
 public interface AdPricingTimeSlotService {
 

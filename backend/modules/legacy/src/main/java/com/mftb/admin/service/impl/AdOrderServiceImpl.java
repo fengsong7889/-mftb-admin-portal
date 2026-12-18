@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.dto.AdOrderDetailVO;
 import com.mftb.admin.dto.AdOrderProductOptionVO;
+import com.mftb.admin.dto.AdOrderSummaryVO;
 import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.GroupbuyProductVO;
 import com.mftb.admin.dto.PageResult;
@@ -141,15 +142,84 @@ public class AdOrderServiceImpl implements AdOrderService {
     public PageResult<AdOrderVO> page(long page, long size, String orderNo, Integer algoType,
                                       String groupCode, String storeCode, Integer status,
                                       String startDate, String endDate, Integer targetType, String productId,
-                                      List<Integer> channels) {
+                                      List<Integer> channels, String brand, String promotionPhase) {
         page = PageResult.normalizePage(page);
         size = PageResult.normalizeSize(size);
+        LambdaQueryWrapper<AdOrder> wrapper = buildListWrapper(orderNo, algoType, groupCode, storeCode,
+                startDate, endDate, targetType, productId, channels, brand);
+        boolean dynamicStatusFilter = status != null || StringUtils.hasText(promotionPhase);
+        if (!dynamicStatusFilter) {
+            if (status != null) wrapper.eq(AdOrder::getStatus, status);
+            wrapper.orderByDesc(AdOrder::getId);
+            Page<AdOrder> result = orderMapper.selectPage(new Page<>(page, size), wrapper);
+            List<AdOrderVO> records = result.getRecords().stream()
+                    .map(AdOrderVO::from)
+                    .toList();
+            fillSummaries(records, true);
+            for (AdOrderVO vo : records) {
+                vo.setStatus(computeEffectiveStatus(vo));
+            }
+            return new PageResult<>(records, result.getTotal());
+        }
+
+        // 动态有效状态只能在补齐明细后判定，不能直接用 SQL 分页后的 status 字段筛选；
+        // 先按集团/门店/品牌/日期/频道收窄，再批量计算状态并内存分页。
+        wrapper.orderByDesc(AdOrder::getId);
+        List<AdOrderVO> candidates = orderMapper.selectList(wrapper).stream()
+                .map(AdOrderVO::from)
+                .toList();
+        fillSummaries(candidates, true);
+        List<AdOrderVO> filtered = candidates.stream()
+                .peek(vo -> vo.setStatus(computeEffectiveStatus(vo)))
+                .filter(vo -> matchesEffectiveStatus(vo, status, promotionPhase))
+                .toList();
+        int from = (int) Math.min((page - 1) * size, filtered.size());
+        int to = (int) Math.min(from + size, filtered.size());
+        return new PageResult<>(filtered.subList(from, to), (long) filtered.size());
+    }
+
+    @Override
+    public AdOrderSummaryVO summary(String groupCode, String storeCode, String brand, Integer algoType,
+                                    List<Integer> channels, String startDate, String endDate) {
+        LambdaQueryWrapper<AdOrder> wrapper = buildListWrapper(null, algoType, groupCode, storeCode,
+                startDate, endDate, null, null, channels, brand);
+        List<AdOrderVO> candidates = orderMapper.selectList(wrapper).stream()
+                .map(AdOrderVO::from)
+                .toList();
+        fillSummaries(candidates, false);
+        AdOrderSummaryVO summary = new AdOrderSummaryVO();
+        for (AdOrderVO vo : candidates) {
+            int effective = computeEffectiveStatus(vo);
+            vo.setStatus(effective);
+            if (effective == 1) {
+                summary.setPending(summary.getPending() + 1);
+                summary.setActive(summary.getActive() + 1);
+            } else if (effective == 2) {
+                summary.setPromoting(summary.getPromoting() + 1);
+                summary.setActive(summary.getActive() + 1);
+            } else if (effective == 3) {
+                summary.setCompleted(summary.getCompleted() + 1);
+                summary.setHistory(summary.getHistory() + 1);
+            } else {
+                summary.setRefunded(summary.getRefunded() + 1);
+                summary.setHistory(summary.getHistory() + 1);
+            }
+        }
+        return summary;
+    }
+
+    private LambdaQueryWrapper<AdOrder> buildListWrapper(String orderNo, Integer algoType,
+                                                         String groupCode, String storeCode,
+                                                         String startDate, String endDate,
+                                                         Integer targetType, String productId,
+                                                         List<Integer> channels, String brand) {
         LambdaQueryWrapper<AdOrder> wrapper = new LambdaQueryWrapper<>();
         // 数据范围过滤: 非超管只能看到已授权的商家数据
         Set<String> authorizedGroups = dataScopeService.resolveAuthorizedGroupCodes();
         if (authorizedGroups != null) {
             if (authorizedGroups.isEmpty()) {
-                return new PageResult<>(List.of(), 0L);
+                wrapper.apply("1 = 0");
+                return wrapper;
             }
             wrapper.in(AdOrder::getGroupCode, authorizedGroups);
         }
@@ -158,13 +228,15 @@ public class AdOrderServiceImpl implements AdOrderService {
         List<Long> authorizedStoreIds = dataScopeService.resolveAuthorizedStoreIds();
         if (authorizedStoreIds != null) {
             if (authorizedStoreIds.isEmpty()) {
-                return new PageResult<>(List.of(), 0L);
+                wrapper.apply("1 = 0");
+                return wrapper;
             }
             List<String> authorizedStoreCodes = storeMapper.selectList(
                             new LambdaQueryWrapper<BizStore>().in(BizStore::getId, authorizedStoreIds))
                     .stream().map(BizStore::getStoreCode).filter(java.util.Objects::nonNull).toList();
             if (authorizedStoreCodes.isEmpty()) {
-                return new PageResult<>(List.of(), 0L);
+                wrapper.apply("1 = 0");
+                return wrapper;
             }
             wrapper.and(w -> w.in(AdOrder::getStoreCode, authorizedStoreCodes)
                     .or().isNull(AdOrder::getStoreCode));
@@ -172,6 +244,7 @@ public class AdOrderServiceImpl implements AdOrderService {
         if (StringUtils.hasText(orderNo)) wrapper.like(AdOrder::getOrderNo, orderNo);
         if (algoType != null) wrapper.eq(AdOrder::getAlgoType, algoType);
         if (StringUtils.hasText(groupCode)) wrapper.eq(AdOrder::getGroupCode, groupCode);
+        if (StringUtils.hasText(brand)) wrapper.eq(AdOrder::getBrand, brand);
         // 門店筛选口径：订单自身门店 OR 商品适用门店。团购到店商品订单不选门店（开发库 2 笔
         // channel=4 商品单的 store_code 全空），只比 store_code 会使「按門店找订单」在商品单上永远为空。
         boolean hasStore = StringUtils.hasText(storeCode);
@@ -209,21 +282,23 @@ public class AdOrderServiceImpl implements AdOrderService {
         } else if (targetType != null) {
             wrapper.eq(AdOrder::getTargetType, targetType);
         }
-        if (status != null) wrapper.eq(AdOrder::getStatus, status);
         if (StringUtils.hasText(startDate)) wrapper.ge(AdOrder::getOrderTime, LocalDate.parse(startDate).atStartOfDay());
         if (StringUtils.hasText(endDate)) wrapper.le(AdOrder::getOrderTime, LocalDate.parse(endDate).atTime(23, 59, 59));
-        wrapper.orderByDesc(AdOrder::getId);
+        return wrapper;
+    }
 
-        Page<AdOrder> result = orderMapper.selectPage(new Page<>(page, size), wrapper);
-        List<AdOrderVO> records = result.getRecords().stream()
-                .map(AdOrderVO::from)
-                .toList();
-        fillSummaries(records, true);
-        // 动态计算订单真实状态（基于当前时间 + 订单明细的日期/时段）
-        for (AdOrderVO vo : records) {
-            vo.setStatus(computeEffectiveStatus(vo));
+    private static boolean matchesEffectiveStatus(AdOrderVO vo, Integer status, String promotionPhase) {
+        int effective = vo.getStatus() == null ? 1 : vo.getStatus();
+        if (status != null && effective != status && !(status == 4 && effective == 5)) {
+            return false;
         }
-        return new PageResult<>(records, result.getTotal());
+        if ("active".equals(promotionPhase)) {
+            return effective == 1 || effective == 2;
+        }
+        if ("history".equals(promotionPhase)) {
+            return effective >= 3;
+        }
+        return true;
     }
 
     @Override
@@ -1400,7 +1475,7 @@ public class AdOrderServiceImpl implements AdOrderService {
         return algoType != null && algoType == 15;
     }
 
-    /** 時段推薦廣告訂單（algo_type=16） */
+    /** 時段推薦訂單（algo_type=16） */
     private static boolean isTimeSlot(AdOrder order) {
         return isTimeSlotType(order.getAlgoType());
     }

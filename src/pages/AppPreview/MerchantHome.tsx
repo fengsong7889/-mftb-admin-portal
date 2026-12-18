@@ -7,18 +7,19 @@
  */
 
 /**
- * 商家端 APP 首页（推廣中心）：品牌切换 → 推广金余额 → 可购买广告卡片。
+ * 商家端 APP 首页（到家商户通）：品牌上下文 → 推广金余额 → 推广记录 → 可购买广告卡片。
  *
  * 与旧版 HomeScreen 的本质区别：旧版渲染 constants.ts 里硬编码的 MOBILE_PRODUCTS
  * （六项静态卡片、五项「敬請期待」），本版改为**真实算法驱动**——
- * 只展示「已启用(status=1) 且已配启用定价(hasPricing)」的算法，与后台广告销售同一取数口径。
+ * 只展示「当前品牌/频道可售」的广告：独立定价类型取启用定价，新店广告取启用算法，
+ * 时段推荐从定价表补出类型；算法停用/删除不阻断仍启用的定价售卖。
  * 按 2026-12-13 用户拍板：卡片不再显示「銷售中」徽章（该状态后台本就不存在）。
  *
  * 数据降级原则（不伪造）：
  * - 余额依赖「集团 + 品牌」，集团上下文缺失或接口无权限时显示 `--`，不填演示数字；
  * - 「已購買」状态取自真实订单接口，接口失败（含商家侧无后台菜单权限导致的 403）时
  *   整列徽标隐藏，而不是猜一个状态贴上去；
- * - 投流广告无后端下单端点，整卡置灰并标注「待接入後端」，购买按钮不可用。
+ * - 投流广告后端已具备下单能力，卡片不再标记「待接入」；尚未迁移的 APP 购买页在页面内提示。
  *
  * 本批（第 1 批）只交付首页展示与导航骨架：推广金明细页、非星星类型的选购动线、
  * 订单页按类型预筛分别在第 2/3/4 批接入，占位入口均在点击处给出明确提示。
@@ -28,64 +29,117 @@
  * 广告卡的类型色一律取 HERO_CARD_STYLES 渐变（与算法库/广告销售/销售定价三菜单同源），
  * 本文件不出现任何按广告类型写死的颜色。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Spin } from 'antd'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Spin, message } from 'antd'
+import { FilterOutlined, RightOutlined } from '@ant-design/icons'
 import {
   fetchAdAlgorithms,
+  fetchAdOrderSummary,
+  fetchAdTimeSlotPricingList,
   type AdAlgorithm,
 } from '@/api/adPromotion'
 import { fetchFinAccountBalance } from '@/api/finance'
 import { fetchStores } from '@/api/store'
+import { useCardOrder } from '@/hooks/useCardOrder'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import AdPromotionDescription from '../_shared/ad-promotion/AdPromotionDescription'
-import { BRAND_OPTIONS } from './constants'
+import { HERO_CARD_STYLES } from '../_shared/ad-promotion/heroCardStyles'
+import { useAdDisplayImageUrl } from '../_shared/ad-promotion/adDisplayAssets'
+import { BRAND_OPTIONS, type MobileBrand } from './constants'
 import { useMerchant } from './merchantContext'
 import { type MerchantScreen, type MobileNavApi } from './nav'
 import {
   TARGET_OPTIONS,
+  PURCHASABLE_TYPES,
   adTypeName,
   adTypeOrder,
   isPendingBackend,
   isTypeInChannel,
   type GroupBuyTarget,
 } from './adCatalog'
-import { getAdDisplay } from './adDisplay'
+import { useAdDisplayConfigs } from './adDisplay'
+import MerchantBottomSheet from './MerchantBottomSheet'
+import { readCurrentStore } from './MerchantStorePicker'
 
 /** 金额展示：千分位 + 两位小数，与财务报表口径一致；无数据时由调用方显示 `--` */
 function formatMop(value: number): string {
   return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
+/** 广告封面：objectKey 经受控接口转成可渲染地址，未配置时由卡片渐变兜底 */
+function MerchantAdCover({ objectKey, alt }: { objectKey?: string | null; alt: string }) {
+  const url = useAdDisplayImageUrl(objectKey)
+  return url ? <img className="ap-adcard-cover" src={url} alt={alt} /> : null
+}
+
+const BRAND_TABS: { value: MobileBrand | 'other'; label: string; short: string }[] = [
+  ...BRAND_OPTIONS,
+  { value: 'other', label: '其他', short: '其他' },
+]
+
+/** 与销售定价 Waterfall 同键同默认顺序；服务端排序由 useCardOrder 统一读取 */
+const WATERFALL_DELIVERY_TYPES = [
+  AlgorithmType.INVINCIBLE_STAR,
+  AlgorithmType.HOT_REVIVE_AD,
+  AlgorithmType.NEW_STORE_AD,
+  AlgorithmType.POPULAR_MERCHANT_KA,
+  AlgorithmType.TRAFFIC_AD,
+  AlgorithmType.GOLDEN_SIGNBOARD,
+  AlgorithmType.TIME_SLOT_AD,
+]
+const WATERFALL_GROUP_BUY_TYPES = [
+  AlgorithmType.INVINCIBLE_STAR,
+  AlgorithmType.TRAFFIC_AD,
+  AlgorithmType.POPULAR_MERCHANT_KA,
+]
+
 export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen> }) {
-  const { brand, setBrand, store, channel } = useMerchant()
-  const activeBrand = brand ?? 'mfood'
-  const backendBrand = UI_TO_BACKEND_BRAND[activeBrand]
+  const { brand, setBrand, setStore, store, channel } = useMerchant()
+  const currentStore = readCurrentStore() ?? store
+  const { sortCards: sortAdCards } = useCardOrder(
+    channel === 2 ? 'waterfall-card-order-groupBuy' : 'waterfall-card-order-delivery',
+    channel === 2 ? WATERFALL_GROUP_BUY_TYPES : WATERFALL_DELIVERY_TYPES,
+    'waterfall',
+  )
+  /** 品牌只允许取当前门店实际拥有的品牌；单品牌门店锁定，多品牌门店才允许切换 */
+  const allowedBrands = useMemo(() => {
+    const codes = new Set((currentStore?.brand ?? '').split(',').map(value => value.trim()).filter(Boolean))
+    return BRAND_OPTIONS.filter(option => codes.has(UI_TO_BACKEND_BRAND[option.value]))
+  }, [currentStore?.brand])
+  const activeBrand = brand && allowedBrands.some(option => option.value === brand)
+    ? brand
+    : allowedBrands[0]?.value ?? null
+  const backendBrand = activeBrand ? UI_TO_BACKEND_BRAND[activeBrand] : undefined
+  const { configs: displayConfigs, loading: displayLoading } = useAdDisplayConfigs(channel, backendBrand)
 
   /** 团购频道的推广对象：门店推广 / 商品推广（对应后台 groupBuyStarTarget） */
   const [target, setTarget] = useState<GroupBuyTarget>('store')
+  const [adTypeFilter, setAdTypeFilter] = useState<number | 0>(0)
+  const [filterOpen, setFilterOpen] = useState(false)
   const [algos, setAlgos] = useState<AdAlgorithm[]>([])
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
 
   /** 余额所需集团：优先沿用购买动线里已选门店的集团（含草稿恢复），否则取本账号可见门店的集团 */
-  const [groupCode, setGroupCode] = useState<string | null>(store?.groupCode ?? null)
+  const [groupCode, setGroupCode] = useState<string | null>(currentStore?.groupCode ?? null)
   const [balance, setBalance] = useState<number | null>(null)
   const [balanceLoading, setBalanceLoading] = useState(false)
+  const [activeOrderCount, setActiveOrderCount] = useState<number | null>(null)
 
-  /* 品牌主 Tab 与购买动线共享同一份 brand，保证从首页进购买时品牌不跳变 */
+  /* 品牌与购买动线共享同一份 brand；门店品牌变化时自动收敛到首个允许品牌 */
   useEffect(() => {
-    if (!brand) setBrand('mfood')
-  }, [brand, setBrand])
+    if (activeBrand && brand !== activeBrand) setBrand(activeBrand)
+  }, [activeBrand, brand, setBrand])
 
   useEffect(() => {
-    if (store?.groupCode) { setGroupCode(store.groupCode); return }
+    if (currentStore?.groupCode) { setGroupCode(currentStore.groupCode); return }
     let alive = true
     fetchStores({ page: 1, size: 1 })
       .then((res) => { if (alive) setGroupCode(res.records?.[0]?.groupCode ?? null) })
       .catch(() => { if (alive) setGroupCode(null) })
     return () => { alive = false }
-  }, [store?.groupCode])
+  }, [currentStore?.groupCode])
 
   useEffect(() => {
     if (!groupCode || !backendBrand) { setBalance(null); return }
@@ -98,25 +152,68 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
     return () => { alive = false }
   }, [groupCode, backendBrand])
 
-  const loadAlgos = useCallback(() => {
-    if (!backendBrand) return
+  useEffect(() => {
+    if (!groupCode || !backendBrand) { setActiveOrderCount(null); return }
+    let alive = true
+    fetchAdOrderSummary({
+      groupCode,
+      storeCode: currentStore?.storeCode,
+      brand: backendBrand,
+      channels: channel === 2 ? '4' : '2,3',
+    })
+      .then((result) => { if (alive) setActiveOrderCount(result?.active ?? 0) })
+      .catch(() => { if (alive) setActiveOrderCount(null) })
+    return () => { alive = false }
+  }, [backendBrand, channel, currentStore?.storeCode, groupCode])
+
+  const loadAlgos = useCallback(async () => {
+    if (!backendBrand) {
+      setAlgos([])
+      setLoading(false)
+      setLoadFailed(false)
+      return
+    }
     setLoading(true)
     setLoadFailed(false)
-    fetchAdAlgorithms({
+    const baseQuery = {
       page: 1,
-      size: 50,
+      size: 500,
       brand: backendBrand,
-      status: 1,
-      hasPricing: true,
       businessType: channel,
+      storeCode: currentStore?.storeCode,
       // 仅团购需要区分门店/商品推广；外卖传了会误伤不携带 targetType 的历史算法
       targetType: channel === 2 ? (target === 'product' ? 2 : 1) : undefined,
-      usage: 'sales',
-    })
-      .then((res) => setAlgos(res.records ?? []))
-      .catch(() => { setAlgos([]); setLoadFailed(true) })
-      .finally(() => setLoading(false))
-  }, [backendBrand, channel, target])
+      usage: 'sales' as const,
+    }
+    const [pricedResult, newStoreResult, timeSlotResult] = await Promise.allSettled([
+      // 有独立定价的类型：算法停用/删除不应影响仍启用的定价售卖，因此不传 status
+      fetchAdAlgorithms({ ...baseQuery, hasPricing: true }),
+      // 新店广告没有定价表，沿用「启用中的算法」口径
+      fetchAdAlgorithms({ ...baseQuery, algoType: AlgorithmType.NEW_STORE_AD, status: 1 }),
+      // 时段推荐没有算法记录，必须从定价表补出可售类型
+      fetchAdTimeSlotPricingList({ page: 1, size: 200, brand: backendBrand, status: 1 }),
+    ])
+    if (pricedResult.status === 'rejected' && newStoreResult.status === 'rejected' && timeSlotResult.status === 'rejected') {
+      setAlgos([])
+      setLoadFailed(true)
+      setLoading(false)
+      return
+    }
+    const pricedAlgos = pricedResult.status === 'fulfilled'
+      ? (pricedResult.value.records ?? []).filter((algo) => algo.algoType !== AlgorithmType.NEW_STORE_AD && algo.algoType !== AlgorithmType.TIME_SLOT_AD)
+      : []
+    const newStoreAlgos = newStoreResult.status === 'fulfilled' ? (newStoreResult.value.records ?? []) : []
+    const timeSlotPricings = timeSlotResult.status === 'fulfilled' ? (timeSlotResult.value.records ?? []) : []
+    const timeSlotChannels = channel === 2 ? [4] : [2, 3]
+    const hasTimeSlotPricing = timeSlotPricings.some((pricing) => pricing.brand === backendBrand
+      && pricing.channel != null
+      && timeSlotChannels.includes(pricing.channel))
+    const timeSlotAlgo: AdAlgorithm[] = hasTimeSlotPricing
+      ? [{ id: 0, algoCode: '', algoName: adTypeName(AlgorithmType.TIME_SLOT_AD), algoType: AlgorithmType.TIME_SLOT_AD, brand: backendBrand, status: 1 }]
+      : []
+    setAlgos([...pricedAlgos, ...newStoreAlgos, ...timeSlotAlgo])
+    setLoading(false)
+  }, [backendBrand, channel, currentStore?.storeCode, target])
 
   useEffect(() => { loadAlgos() }, [loadAlgos])
 
@@ -142,58 +239,127 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
       .sort((a, b) => adTypeOrder(a.type) - adTypeOrder(b.type))
   }, [algos, channel])
 
+  const visibleGroups = useMemo(() => {
+    const filtered = adTypeFilter ? groups.filter((group) => group.type === adTypeFilter) : groups
+    return sortAdCards(filtered, (group) => group.type)
+  }, [adTypeFilter, groups, sortAdCards])
+
+  const filterTypes = useMemo(
+    () => [...PURCHASABLE_TYPES].sort((a, b) => adTypeOrder(a) - adTypeOrder(b)),
+    [],
+  )
+
+  /** 有活动介绍图先进入介绍页；无图直接进入对应购买动线 */
+  const openPurchase = (type: number, list: AdAlgorithm[], adName: string) => {
+    const currentStore = readCurrentStore() ?? store
+    if (!currentStore) {
+      message.warning('未找到當前門店，請重新登入並選擇門店')
+      return
+    }
+    setStore(currentStore)
+    const storeBrands = (currentStore.brand ?? '').split(',').map((value) => value.trim()).filter(Boolean)
+    const currentBackendBrand = brand === 'shanfeng' ? 'flashBee' : brand === 'mfood' ? 'mFood' : ''
+    if (!currentBackendBrand || !storeBrands.includes(currentBackendBrand)) {
+      if (storeBrands.includes('flashBee')) setBrand('shanfeng')
+      else if (storeBrands.includes('mFood')) setBrand('mfood')
+    }
+    const display = displayConfigs.find((item) => item.algoType === type)
+    if (display?.introImg) {
+      nav.push({ key: 'intro', algoType: type, algoId: list[0]?.id ?? 0, algoName: adName, channel })
+      return
+    }
+    if (type === AlgorithmType.INVINCIBLE_STAR) {
+      nav.push({ key: 'algo' })
+      return
+    }
+    nav.push({ key: 'buy', algoType: type, algoId: list[0]?.id ?? 0, algoName: adName, channel: channel === 2 ? 4 : 2 })
+  }
+
   return (
+    <Fragment>
     <div className="ap-body">
-      {/* 品牌主 Tab：白卡内的胶囊组，选中项用品牌橙渐变，层级最高 */}
+      {allowedBrands.length === 0 && (
+        <div className="ap-promo-warning">門店未配置可購買品牌，請先完善門店資料</div>
+      )}
+
+      {/* 参考设计稿的三段品牌胶囊；不可购买品牌保留展示但禁用，避免破坏品牌隔离 */}
       <div className="ap-brandbar" role="tablist" aria-label="品牌">
-        {BRAND_OPTIONS.map((b) => (
-          <button
-            key={b.value}
-            type="button"
-            role="tab"
-            aria-selected={activeBrand === b.value}
-            className={`ap-brandbar-item${activeBrand === b.value ? ' is-active' : ''}`}
-            onClick={() => setBrand(b.value)}
-          >
-            <span className="ap-brandbar-dot" aria-hidden="true" />
-            {b.label}
-          </button>
-        ))}
+        {BRAND_TABS.map((tab) => {
+          const allowed = tab.value !== 'other' && allowedBrands.some(option => option.value === tab.value)
+          const selected = activeBrand === tab.value
+          return (
+            <button
+              key={tab.value}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              disabled={!allowed}
+              className={`ap-brandbar-item${selected ? ' is-active' : ''}${!allowed ? ' is-disabled' : ''}`}
+              onClick={() => {
+                if (tab.value === 'other') return
+                if (allowedBrands.some(option => option.value === tab.value)) setBrand(tab.value)
+              }}
+            >
+              {tab.label}
+            </button>
+          )
+        })}
       </div>
 
       {/* 业务频道不在本页切换：由「外賣管理 · 到家商戶通」与「團購核銷 · 團購推廣(商戶通)」两个入口决定 */}
 
-      {/* 推广金余额：单行、弱化（不是本页重点），金额只来自真实接口 */}
-      <div className="ap-balance">
-        <span className="ap-balance-label">推廣金餘額</span>
-        <span className="ap-balance-amount">
-          {balanceLoading ? (
-            <Spin size="small" />
-          ) : balance === null ? (
-            <span className="ap-balance-empty">--</span>
-          ) : (
-            <>
-              <em className="ap-balance-currency">MOP</em>
-              {formatMop(balance)}
-            </>
-          )}
-        </span>
-        {/* 推广金明细页（第 2 批）：集团由本页解析后传入，避免详情页重复取数 */}
-        <button
-          type="button"
-          className="ap-balance-link"
-          onClick={() => nav.push({ key: 'balanceDetail', groupCode })}
-        >
-          查看明細<span className="ap-balance-caret" aria-hidden="true">›</span>
+      {/* 推广金与推广记录合并为一个账户模块，减少首页卡片层级 */}
+      <div className="ap-promo-account">
+        <div className="ap-promo-account-balance">
+          <span className="ap-promo-account-label">
+            虛擬推廣金總額
+            <span className="ap-promo-account-gift">(含贈送)</span>
+          </span>
+          <div className="ap-promo-account-value-row">
+            <span className="ap-promo-account-amount">
+              {balanceLoading ? (
+                <Spin size="small" />
+              ) : balance === null ? (
+                <span className="ap-promo-account-empty">--</span>
+              ) : (
+                <>
+                  {formatMop(balance)}
+                </>
+              )}
+            </span>
+            <button
+              type="button"
+              className="ap-promo-account-link"
+              onClick={() => nav.push({ key: 'balanceDetail', groupCode })}
+            >
+              推廣金賬戶 <span aria-hidden="true">›</span>
+            </button>
+          </div>
+        </div>
+        <button type="button" className="ap-promo-record-entry" onClick={() => nav.push({ key: 'orders' })}>
+          <span className="ap-promo-record-main">
+            <b>推廣記錄</b>
+            {/* 第一阶段先展示结构，数量在第二阶段接服务端统计接口 */}
+            <em>推廣中 {activeOrderCount === null ? '--' : activeOrderCount} 筆訂單</em>
+          </span>
+          <RightOutlined className="ap-promo-record-caret" />
         </button>
       </div>
 
-      <div className="ap-sec-head">
+      <div className="ap-sec-head ap-ad-list-head">
         <span className="ap-sec-bar" aria-hidden="true" />
         <span className="ap-sec-title">可購買廣告</span>
         {!loading && !loadFailed && groups.length > 0 && (
-          <span className="ap-sec-sub">共 {groups.length} 類</span>
+          <span className="ap-sec-sub">共 {visibleGroups.length} 類</span>
         )}
+        <button
+          type="button"
+          className={`ap-ad-filter-button${adTypeFilter ? ' is-active' : ''}`}
+          onClick={() => setFilterOpen(true)}
+        >
+          <FilterOutlined />
+          <span>{adTypeFilter ? adTypeName(adTypeFilter) : '篩選'}</span>
+        </button>
         {/* 第三级（仅团购）：放在区块标题右侧，避免三行 Tab 堆叠 */}
         {channel === 2 && (
           <div className="ap-targetseg" role="tablist" aria-label="推廣對象">
@@ -236,71 +402,87 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
           <div className="ap-empty-sub">可能是網絡或權限問題，請稍後重試</div>
           <button type="button" className="ap-retry" onClick={loadAlgos}>重新載入</button>
         </div>
-      ) : groups.length === 0 ? (
+      ) : visibleGroups.length === 0 ? (
         <div className="ap-empty">
           <div className="ap-empty-icon" aria-hidden="true">📢</div>
-          <div className="ap-empty-title">該品牌當前頻道暫無可購買廣告</div>
-          <div className="ap-empty-sub">可切換品牌後再查看</div>
-          <button type="button" className="ap-retry" onClick={loadAlgos}>重新載入</button>
+          <div className="ap-empty-title">{adTypeFilter ? '暫無該廣告' : '該品牌當前頻道暫無可購買廣告'}</div>
+          <div className="ap-empty-sub">{adTypeFilter ? '請切換其它廣告類型查看' : allowedBrands.length > 1 ? '可切換品牌後再查看' : '請稍後再查看'}</div>
+          {adTypeFilter ? (
+            <div className="ap-empty-actions">
+              <button type="button" className="ap-retry is-primary" onClick={() => setAdTypeFilter(0)}>查看全部</button>
+            </div>
+          ) : (
+            <div className="ap-empty-actions">
+              <button type="button" className="ap-retry" onClick={loadAlgos}>重新載入</button>
+              <button type="button" className="ap-retry is-primary" onClick={() => nav.push({ key: 'orders' })}>查看推廣記錄</button>
+            </div>
+          )}
         </div>
       ) : (
-        groups.map((g) => {
+        visibleGroups.map((g) => {
           const pending = isPendingBackend(g.type)
-          const display = getAdDisplay(channel, g.type)
+          const display = displayConfigs.find((item) => item.algoType === g.type)
+          const hero = HERO_CARD_STYLES[g.type as AlgorithmType]
+          // 卡片只表达广告类型；具体广告名称/定价方案在购买页选择
+          const displayName = adTypeName(g.type)
           return (
             <div key={g.type} className={`ap-adcard${pending ? ' is-pending' : ''}`}>
-              {/* 图1 活动封面图：每个广告入口一张；未配置时显示占位，不伪造图片 */}
-              {display.coverImg ? (
-                <img className="ap-adcard-cover" src={display.coverImg} alt={`${adTypeName(g.type)} 活動封面`} />
-              ) : (
-                <div className="ap-img-placeholder" role="img" aria-label="活動封面圖（未配置）">
-                  <span>活動封面圖</span>
-                  <em>1000×600</em>
-                </div>
-              )}
-              <div className="ap-adcard-body">
-                <div className="ap-adcard-head">
-                  <div className="ap-adcard-name">
-                    {adTypeName(g.type)}
-                    {pending && <span className="ap-adcard-pending-tag">待接入後端</span>}
-                  </div>
-                  {/* 图1 点「立即報名」→ 活动介绍页（图2），再进购买动线 */}
-                  <button
-                    type="button"
-                    className="ap-adcard-btn is-primary"
-                    disabled={pending}
-                    onClick={() => nav.push({
-                      key: 'intro',
-                      algoType: g.type,
-                      algoId: g.list[0]?.id ?? 0,
-                      algoName: g.list[0]?.algoName ?? adTypeName(g.type),
-                      channel,
-                    })}
-                  >
-                    立即報名
-                  </button>
-                </div>
-                {/* 宣传语：后台配置优先，未配置时回落现有 i18n 文案（algorithm.desc*） */}
-                <div className="ap-adcard-desc">
-                  {display.slogan || <AdPromotionDescription type={g.type as AlgorithmType} />}
+              {/* 广告封面图 + 底部宣传语浮层；无图时使用后台同款渐变兜底 */}
+              <div
+                className="ap-adcard-cover-wrap"
+                style={{ background: hero?.gradient ?? 'linear-gradient(135deg, #FF9A3D, #E8720C)' }}
+              >
+                <MerchantAdCover objectKey={display?.coverImg} alt={`${displayName} 廣告封面圖`} />
+                <span className="ap-adcard-cover-type">{adTypeName(g.type)}</span>
+                <div className="ap-adcard-cover-slogan">
+                  {display?.slogan || <AdPromotionDescription type={g.type as AlgorithmType} />}
                 </div>
               </div>
-              <div className="ap-adcard-actions">
-                {g.list.length > 1 ? (
-                  <span className="ap-adcard-variant">{g.list.length} 個方案可選</span>
-                ) : <span className="ap-adcard-owned-placeholder" />}
-                <button
-                  type="button"
-                  className="ap-adcard-btn"
-                  onClick={() => nav.push({ key: 'orders', algoType: g.type })}
-                >
-                  查看訂單
-                </button>
+              <div className="ap-adcard-body">
+                <div className="ap-adcard-head">
+                  <div className="ap-adcard-title-row">
+                    <span className="ap-adcard-title" title={displayName}>{displayName}</span>
+                    {pending && <span className="ap-adcard-pending-tag">待接入後端</span>}
+                  </div>
+                  <button
+                    type="button"
+                    className="ap-adcard-btn is-primary ap-adcard-buy"
+                    disabled={pending || displayLoading}
+                    onClick={() => openPurchase(g.type, g.list, displayName)}
+                  >
+                    購買廣告
+                  </button>
+                </div>
               </div>
             </div>
           )
         })
       )}
     </div>
+    <MerchantBottomSheet open={filterOpen} title="篩選廣告類型" onClose={() => setFilterOpen(false)}>
+      <div className="ap-fin-panel-section">
+        <div className="ap-fin-panel-label">廣告類型</div>
+        <div className="ap-fin-panel-grid">
+          <button
+            type="button"
+            className={`ap-fin-panel-option${adTypeFilter === 0 ? ' is-active' : ''}`}
+            onClick={() => { setAdTypeFilter(0); setFilterOpen(false) }}
+          >
+            全部
+          </button>
+          {filterTypes.map((type) => (
+            <button
+              key={type}
+              type="button"
+              className={`ap-fin-panel-option${adTypeFilter === type ? ' is-active' : ''}`}
+              onClick={() => { setAdTypeFilter(type); setFilterOpen(false) }}
+            >
+              {adTypeName(type)}
+            </button>
+          ))}
+        </div>
+      </div>
+    </MerchantBottomSheet>
+    </Fragment>
   )
 }

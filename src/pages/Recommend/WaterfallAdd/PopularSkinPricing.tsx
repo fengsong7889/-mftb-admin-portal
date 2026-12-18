@@ -38,6 +38,7 @@ import {
   type AdPricingHotRequest,
 } from '@/api/adPromotion'
 import SkinTemplateSection from './SkinTemplateSection'
+import PricingExampleImageUpload from '../../_shared/ad-promotion/PricingExampleImageUpload'
 import DiscountTierEditor, {
   type DiscountTierRow,
   validateTiers,
@@ -106,6 +107,7 @@ export default function PopularSkinPricing() {
         const appValue = brandToAppType(data.brand)
         form.setFieldsValue({
           adName: data.adName || data.algoName || '',
+          exampleImg: data.exampleImg,
           app: appValue ?? APP_OPTIONS[0]?.value,
           channel: data.channel ?? channelOptions[0]?.value,
         })
@@ -232,6 +234,7 @@ export default function PopularSkinPricing() {
       // 构建 payload
       const payload: AdPricingHotRequest = {
         adName: values.adName,
+        exampleImg: values.exampleImg,
         brand: appTypeToBrand(values.app),
         channel: values.channel,
         presaleDays,
@@ -341,6 +344,12 @@ export default function PopularSkinPricing() {
             </Form.Item>
             <Form.Item label={t('recommend.popularSkin.channelLabel')} name="channel" rules={[{ required: true, message: t('recommend.popularSkin.selectChannel') }]}>
               <Select placeholder={t('recommend.popularSkin.pleaseSelect')} options={channelOptions} disabled={isEditMode || isDetailMode} />
+            </Form.Item>
+            <Form.Item
+              label={t('recommend.adDisplay.exampleImgLabel')}
+              name="exampleImg"
+            >
+              <PricingExampleImageUpload disabled={isDetailMode} />
             </Form.Item>
           </div>
         </div>

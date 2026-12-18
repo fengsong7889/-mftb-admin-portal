@@ -199,7 +199,7 @@ export function createPurchaseContentRenderer(deps: PurchaseContentDeps) {
 
     // 時段推薦：最多展示 2 個時段標籤，超出收進 +N 面板（全部時段 + 購買日期）；
     // +N 入口按列表可點元素規範：Button type=link 继承品牌橙，頁面只補描邊/形態屬性
-    if (orderType === '時段推薦廣告' || record.recommendType === RecommendType.TIME_SLOT_AD) {
+    if (orderType === '時段推薦' || record.recommendType === RecommendType.TIME_SLOT_AD) {
       const slots = record.mealSlots ?? []
       if (slots.length === 0) return <span style={{ color: 'var(--text-4)' }}>-</span>
       const MAX_SHOW = 2

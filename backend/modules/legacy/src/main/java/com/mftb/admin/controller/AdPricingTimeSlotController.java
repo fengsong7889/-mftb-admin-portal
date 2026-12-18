@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 時段推薦廣告銷售定價接口
+ * 時段推薦銷售定價接口
  */
 @RestController
 @RequestMapping("/api/ad/pricing/timeslot")
@@ -48,7 +48,7 @@ public class AdPricingTimeSlotController {
             @RequestParam(defaultValue = "false") boolean forSale,
             @RequestParam(required = false) Integer salesChannel) {
         // 广告销售侧取价：卡片级销售总开关停售时该广告整体不可选（销售定价侧不传 forSale，仍看全量）
-        if (forSale && !com.mftb.admin.service.impl.AdDisplayConfigHolder.isSalesEnabled(16, salesChannel)) {
+        if (forSale && !com.mftb.admin.service.impl.AdDisplayConfigHolder.isSalesEnabled(16, salesChannel, brand)) {
             return Result.success(new PageResult<>(java.util.List.of(), 0L));
         }
         return Result.success(pricingService.page(page, size, brand, channel, status));

@@ -19,7 +19,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * 時段推薦廣告訂單明細實體（一行 = 一個「時段 x 日期」格子）
+ * 時段推薦訂單明細實體（一行 = 一個「時段 x 日期」格子）
  */
 @Data
 @TableName("biz_ad_order_item_timeslot")

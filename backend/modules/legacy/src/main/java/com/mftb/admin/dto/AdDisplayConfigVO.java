@@ -24,6 +24,9 @@ public class AdDisplayConfigVO {
     /** 业务频道：1=外卖到家 2=团购到店 */
     private Integer channel;
 
+    /** 品牌；NULL 表示全品牌兜底配置 */
+    private String brand;
+
     /** 销售总开关；无记录时按 true 下发 */
     private Boolean salesEnabled;
 

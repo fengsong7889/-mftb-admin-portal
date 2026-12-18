@@ -543,6 +543,28 @@
       "comment": "廣告展示配置表（卡片級：廣告類型×頻道）自動建表，附結構后置校驗。承載銷售定價卡片「廣告設置」的銷售總開關、三張展示圖 object_key 與宣傳語；未登記記錄一律按可售處理，故不補種子，存量廣告無需數據回填。參考 SQL: sql/393_ad_display_config.sql"
     },
     {
+      "versionKey": "adpromo:display_config_brand:v1",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adPromotionDataInitializer",
+      "status": "ACTIVE",
+      "comment": "廣告展示配置補品牌列並升級唯一鍵為（廣告類型×頻道×品牌）；brand=NULL 保留為全品牌兜底記錄，flashBee/mFood 記錄可覆蓋全局配置。參考 SQL: sql/393_ad_display_config.sql"
+    },
+    {
+      "versionKey": "adpromo:pricing-example-img:v1.0",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adPromotionDataInitializer",
+      "dependencies": ["adpromo:display_config_brand:v1"],
+      "status": "ACTIVE",
+      "scriptFiles": ["400_pricing_example_img.sql"],
+      "intent": "6 张广告定价表补 example_img，并将既有广告级示例图回填到定价，支持 APP 按定价展示示例图",
+      "author": "fengsong7889",
+      "comment": "纯加法可空列，不参与金额、库存、下单与退款。回填先匹配品牌专属配置，再回落全局配置，只填 NULL，不覆盖运营后续配置；列存在性探测与后置校验均走真实 SQL，失败不记版本。廣告設置示例圖保留給新店廣告與兼容兜底。參考 SQL: sql/400_pricing_example_img.sql。"
+    },
+    {
       "versionKey": "adpromo:similar_recommendation_tables:v1",
       "module": "adpromo",
       "phase": "MODULE_STRUCTURE",

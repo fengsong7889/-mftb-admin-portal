@@ -19,6 +19,7 @@ import { fetchStores, type StoreItem } from '@/api/store'
 import { fetchGiftAvailableDays } from '@/api/gift'
 import { fetchFinAccountBalance } from '@/api/finance'
 import { UI_TO_BACKEND_BRAND, ALL_TRAFFIC_BIZ_CHANNELS } from '../_shared/ad-promotion/gridConstants'
+import { MEAL_SLOT_KEYS, MEAL_SLOT_LABELS, getMealSlotWindow } from '../_shared/ad-promotion/mealSlotWindows'
 import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
 
 /** 投流廣告廣告類型標識（規則配置/贈送管理一致） */
@@ -298,6 +299,15 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
   const discountAmount = summary ? Math.round((summary.original - summary.amount) * 100) / 100 : 0
   const canSubmit = (storeMode || !!searchStoreName) && !!summary
 
+  /** 當前門店主營時段文案：mainPeriod 碼值 1~5 → 餐段名 + 時間窗（選「主營時段投流」時帶出） */
+  const storeMainPeriodText = useMemo(() => {
+    const code = searchStoreName ? storeMap[searchStoreName]?.mainPeriod : undefined
+    if (code == null || code < 1 || code > MEAL_SLOT_KEYS.length) return null
+    const key = MEAL_SLOT_KEYS[code - 1]
+    const win = getMealSlotWindow(key)
+    return `${MEAL_SLOT_LABELS[key]} ${win.startLabel}-${win.endLabel}`
+  }, [searchStoreName, storeMap])
+
   /* ── 贈送曝光次數抵扣（投流按曝光計價：1 個贈送名額 = 1 次曝光，按訂單折算單價抵扣） ── */
   // 每次曝光折算金額：訂單金額 ÷ 購買曝光數（下單前以檔位/自定義原價折算；未選檔位時兜底 0.05）
   const orderAmount = summary?.amount ?? 0
@@ -569,19 +579,12 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
                   </div>
                 )}
               </div>
-            </Card>
-          </div>
 
-          {/* 右側：當前所選 + 訂單結算 */}
-          <div style={{ width: 380, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {/* 當前所選 */}
-            <Card size="small" title={<Space><WalletOutlined /><span>{t('currentSelection')}</span></Space>}>
-              {/* 開始推廣日期：下單參數，不隨檔位/自定義數量是否選中而隱藏 */}
-              <div style={{ paddingBottom: 10, marginBottom: 10, borderBottom: '1px dashed var(--border-2)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <span style={{ color: 'var(--text-3)', fontSize: 13 }}>{t('trafficPromoDateLabel')}</span>
+              {/* ── ③ 開始推廣日期：下單參數，不隨檔位/自定義數量是否選中而隱藏 ── */}
+              <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px dashed #E8E8E8' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 8, fontWeight: 500 }}>📅 {t('trafficPromoDateLabel')}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                   <DatePicker
-                    size="small"
                     allowClear={false}
                     value={promoStartDate}
                     onChange={v => setPromoStartDate(v ? v.startOf('day') : null)}
@@ -589,13 +592,42 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
                     format="YYYY-MM-DD"
                     style={{ width: 150 }}
                   />
-                </div>
-                <div style={{ marginTop: 6, fontSize: 11, color: 'var(--warning)', lineHeight: '18px' }}>
-                  🕐 {promoStartDate && promoStartDate.isSame(dayjs(), 'day')
-                    ? t('trafficPromoDateTodayHint')
-                    : t('trafficPromoDateFutureHint', { date: promoStartDate ? promoStartDate.format('YYYY-MM-DD') : '—', max: MAX_PROMO_START_OFFSET_DAYS })}
+                  <span style={{ fontSize: 11, color: 'var(--warning)', lineHeight: '18px' }}>
+                    🕐 {promoStartDate && promoStartDate.isSame(dayjs(), 'day')
+                      ? t('trafficPromoDateTodayHint')
+                      : t('trafficPromoDateFutureHint', { date: promoStartDate ? promoStartDate.format('YYYY-MM-DD') : '—', max: MAX_PROMO_START_OFFSET_DAYS })}
+                  </span>
                 </div>
               </div>
+
+              {/* ── ④ 投流時段：主營時段投流 / 全天投流 ── */}
+              <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px dashed #E8E8E8' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 8, fontWeight: 500 }}>⏰ {t('trafficDeliverySlot')}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <Radio.Group
+                    value={deliverySlot}
+                    onChange={e => setDeliverySlot(e.target.value)}
+                    optionType="button"
+                    buttonStyle="solid"
+                  >
+                    <Radio.Button value="business">{t('trafficSlotBusiness')}</Radio.Button>
+                    <Radio.Button value="allday">{t('trafficSlotAllDay')}</Radio.Button>
+                  </Radio.Group>
+                  {/* 選「主營時段投流」時帶出當前門店主營時段，讓商家知道實際投放時間窗 */}
+                  {deliverySlot === 'business' && (
+                    <span style={{ fontSize: 12, color: 'var(--text-2)' }}>
+                      {t('trafficStoreMainPeriod')}：{storeMainPeriodText ?? t('trafficMainPeriodEmpty')}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </Card>
+          </div>
+
+          {/* 右側：當前所選 + 訂單結算 */}
+          <div style={{ width: 380, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {/* 當前所選 */}
+            <Card size="small" title={<Space><WalletOutlined /><span>{t('currentSelection')}</span></Space>}>
               {summary ? (
                 <div style={{ fontSize: 13, color: '#595959', lineHeight: '26px' }}>
                   {!storeMode && searchStoreName && (
@@ -635,25 +667,6 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
                     ) : (
                       <span style={{ color: '#BFBFBF' }}>{t('trafficNoDiscount')}</span>
                     )}
-                  </div>
-                  {/* 投流時段選擇 */}
-                  <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed #E8E8E8' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ color: '#8c8c8c' }}>{t('trafficDeliverySlot')}</span>
-                      <Radio.Group
-                        size="small"
-                        value={deliverySlot}
-                        onChange={e => setDeliverySlot(e.target.value)}
-                        optionType="button"
-                        buttonStyle="solid"
-                      >
-                        <Radio.Button value="business">{t('trafficSlotBusiness')}</Radio.Button>
-                        <Radio.Button value="allday">{t('trafficSlotAllDay')}</Radio.Button>
-                      </Radio.Group>
-                    </div>
-                    <div style={{ marginTop: 6, fontSize: 11, color: '#FA8C16', lineHeight: '18px' }}>
-                      🕐 {t('trafficClosedHint')}
-                    </div>
                   </div>
                 </div>
               ) : (

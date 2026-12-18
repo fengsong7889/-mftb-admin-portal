@@ -1,0 +1,218 @@
+/*
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ * 本文件属「MFTB 企业一体化管理平台软件」专有代码，完整许可见根目录 LICENSE。
+ */
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AlgorithmType } from '@mftb/contracts/recommendConstants'
+import { adTypeName } from './adCatalog'
+import MerchantHome from './MerchantHome'
+
+const state = vi.hoisted(() => ({
+  configs: [] as Array<{ algoType: number; introImg?: string; coverImg?: string }>,
+  loading: false,
+  coverUrl: undefined as string | undefined,
+  cardOrder: [] as number[],
+  setBrand: vi.fn(),
+  setStore: vi.fn(),
+  push: vi.fn(),
+}))
+
+const api = vi.hoisted(() => ({
+  fetchAdAlgorithms: vi.fn(),
+  fetchAdOrderSummary: vi.fn(),
+  fetchAdTimeSlotPricingList: vi.fn(),
+  fetchFinAccountBalance: vi.fn(),
+  fetchStores: vi.fn(),
+}))
+
+vi.mock('@/api/adPromotion', () => api)
+vi.mock('@/api/finance', () => ({ fetchFinAccountBalance: api.fetchFinAccountBalance }))
+vi.mock('@/api/store', () => ({ fetchStores: api.fetchStores }))
+vi.mock('@/hooks/useCardOrder', () => ({
+  useCardOrder: (_storageKey: string, defaultTypes: number[]) => ({
+    sortCards: <T,>(items: T[], getType: (item: T) => number) => {
+      const order = state.cardOrder.length ? state.cardOrder : defaultTypes
+      return [...items].sort((a, b) => order.indexOf(getType(a)) - order.indexOf(getType(b)))
+    },
+  }),
+}))
+vi.mock('./merchantContext', () => ({
+  useMerchant: () => ({
+    brand: 'shanfeng',
+    setBrand: state.setBrand,
+    setStore: state.setStore,
+    store: {
+      id: 1,
+      storeCode: 'S1',
+      storeName: '測試門店',
+      groupCode: 'G1',
+      brand: 'flashBee',
+      region: 1,
+    },
+    channel: 1,
+  }),
+}))
+vi.mock('./MerchantStorePicker', () => ({
+  readCurrentStore: () => ({
+    id: 1,
+    storeCode: 'S1',
+    storeName: '測試門店',
+    groupCode: 'G1',
+    brand: 'flashBee',
+    region: 1,
+  }),
+}))
+vi.mock('./adDisplay', () => ({
+  useAdDisplayConfigs: () => ({ configs: state.configs, loading: state.loading }),
+}))
+vi.mock('../_shared/ad-promotion/adDisplayAssets', () => ({
+  useAdDisplayImageUrl: () => state.coverUrl,
+}))
+vi.mock('../_shared/ad-promotion/AdPromotionDescription', () => ({
+  default: () => <div>廣告描述</div>,
+}))
+
+const nav = { push: state.push, back: vi.fn(), reset: vi.fn() }
+
+describe('MerchantHome 广告卡片与购买入口', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    state.configs = []
+    state.loading = false
+    state.coverUrl = undefined
+    state.cardOrder = []
+    api.fetchAdAlgorithms.mockImplementation((params?: { algoType?: number }) => Promise.resolve(
+      params?.algoType === AlgorithmType.NEW_STORE_AD
+        ? { records: [], total: 0 }
+        : { records: [{ id: 11, algoType: AlgorithmType.HOT_REVIVE_AD, algoName: '盤活復甦算法', brand: 'flashBee' }], total: 1 },
+    ))
+    api.fetchAdTimeSlotPricingList.mockResolvedValue({ records: [], total: 0 })
+    api.fetchAdOrderSummary.mockResolvedValue({ active: 0, history: 0, pending: 0, promoting: 0, completed: 0, refunded: 0 })
+    api.fetchFinAccountBalance.mockResolvedValue({ virtualBalance: 1000 })
+    api.fetchStores.mockResolvedValue({ records: [], total: 0 })
+  })
+
+  it('无封面图时展示渐变兜底而不是灰底占位', async () => {
+    const { container } = render(<MerchantHome nav={nav as never} />)
+    await screen.findByRole('button', { name: '購買廣告' })
+    const cover = container.querySelector('.ap-adcard-cover-wrap') as HTMLElement
+    expect(cover.style.background).toContain('gradient')
+    expect(container.querySelector('.ap-img-placeholder')).toBeNull()
+    expect(container.querySelector('.ap-adcard-cover-type')).not.toBeNull()
+    expect(container.querySelector('.ap-adcard-title-row .ap-adcard-cover-type')).toBeNull()
+    expect(container.querySelector('.ap-adcard-title')?.textContent).toBe(adTypeName(AlgorithmType.HOT_REVIVE_AD))
+    expect(container.querySelector('.ap-adcard-head .ap-adcard-buy')).not.toBeNull()
+    expect(container.querySelector('.ap-adcard-actions')).toBeNull()
+    expect(container.querySelector('.ap-promo-account-label')?.textContent?.replace(/\s/g, '')).toBe('虛擬推廣金總額(含贈送)')
+    expect(container.querySelector('.ap-promo-account-gift')?.textContent).toBe('(含贈送)')
+    expect(container.querySelector('.ap-promo-account-amount')?.textContent).not.toContain('MOP')
+  })
+
+  it('无活动介绍图时直接进入购买广告页', async () => {
+    render(<MerchantHome nav={nav as never} />)
+    fireEvent.click(await screen.findByRole('button', { name: '購買廣告' }))
+    expect(state.push).toHaveBeenCalledWith(expect.objectContaining({
+      key: 'buy',
+      algoType: AlgorithmType.HOT_REVIVE_AD,
+      algoId: 11,
+      channel: 2,
+    }))
+  })
+
+  it('有活动介绍图时先进入活动介绍页', async () => {
+    state.configs = [{ algoType: AlgorithmType.HOT_REVIVE_AD, introImg: 'intro-key' }]
+    render(<MerchantHome nav={nav as never} />)
+    fireEvent.click(await screen.findByRole('button', { name: '購買廣告' }))
+    expect(state.push).toHaveBeenCalledWith(expect.objectContaining({
+      key: 'intro',
+      algoType: AlgorithmType.HOT_REVIVE_AD,
+      algoId: 11,
+      channel: 1,
+    }))
+  })
+
+  it('可按广告类型筛选可购买广告', async () => {
+    api.fetchAdAlgorithms.mockImplementation((params?: { algoType?: number }) => Promise.resolve(
+      params?.algoType === AlgorithmType.NEW_STORE_AD
+        ? { records: [], total: 0 }
+        : {
+            records: [
+              { id: 11, algoType: AlgorithmType.HOT_REVIVE_AD, algoName: '盤活復甦算法', brand: 'flashBee' },
+              { id: 12, algoType: AlgorithmType.POPULAR_MERCHANT_KA, algoName: '人氣商家算法', brand: 'flashBee' },
+            ],
+            total: 2,
+          },
+    ))
+    render(<MerchantHome nav={nav as never} />)
+    await waitFor(() => expect(screen.getAllByRole('button', { name: '購買廣告' })).toHaveLength(2))
+    fireEvent.click(screen.getByRole('button', { name: /篩選/ }))
+    const dialog = await screen.findByRole('dialog', { name: '篩選廣告類型' })
+    expect(within(dialog).getByRole('button', { name: adTypeName(AlgorithmType.TIME_SLOT_AD) })).toBeInTheDocument()
+    expect(within(dialog).queryByText(/個方案/)).not.toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: /人氣商家/ }))
+    await waitFor(() => expect(screen.getAllByRole('button', { name: '購買廣告' })).toHaveLength(1))
+    expect(screen.getByText('共 1 類')).toBeInTheDocument()
+  })
+
+  it('广告顺序同步销售定价配置', async () => {
+    state.cardOrder = [
+      AlgorithmType.TIME_SLOT_AD,
+      AlgorithmType.INVINCIBLE_STAR,
+      AlgorithmType.HOT_REVIVE_AD,
+    ]
+    api.fetchAdAlgorithms.mockImplementation((params?: { algoType?: number }) => Promise.resolve(
+      params?.algoType === AlgorithmType.NEW_STORE_AD
+        ? { records: [], total: 0 }
+        : {
+            records: [
+              { id: 11, algoType: AlgorithmType.HOT_REVIVE_AD, algoName: '復甦算法', brand: 'flashBee' },
+              { id: 12, algoType: AlgorithmType.INVINCIBLE_STAR, algoName: '星星算法', brand: 'flashBee' },
+            ],
+            total: 2,
+          },
+    ))
+    api.fetchAdTimeSlotPricingList.mockResolvedValue({
+      records: [{ id: 30, adName: '時段方案', brand: 'flashBee', channel: 2, status: 1 }],
+      total: 1,
+    })
+    const { container } = render(<MerchantHome nav={nav as never} />)
+    await waitFor(() => expect(container.querySelectorAll('.ap-adcard')).toHaveLength(3))
+    expect([...container.querySelectorAll('.ap-adcard-title')].map((node) => node.textContent)).toEqual([
+      '時段推薦',
+      '無敵星星',
+      '盤活復蘇',
+    ])
+  })
+
+  it('外卖7类广告均有配置时全部展示', async () => {
+    const pricedTypes = [
+      AlgorithmType.INVINCIBLE_STAR,
+      AlgorithmType.HOT_REVIVE_AD,
+      AlgorithmType.POPULAR_MERCHANT_KA,
+      AlgorithmType.TRAFFIC_AD,
+      AlgorithmType.GOLDEN_SIGNBOARD,
+    ]
+    api.fetchAdAlgorithms.mockImplementation((params?: { algoType?: number }) => Promise.resolve(
+      params?.algoType === AlgorithmType.NEW_STORE_AD
+        ? { records: [{ id: 20, algoType: AlgorithmType.NEW_STORE_AD, algoName: '新店算法', brand: 'flashBee', status: 1 }], total: 1 }
+        : { records: pricedTypes.map((type, index) => ({ id: index + 1, algoType: type, algoName: `算法${type}`, brand: 'flashBee', status: 1 })), total: pricedTypes.length },
+    ))
+    api.fetchAdTimeSlotPricingList.mockResolvedValue({
+      records: [{ id: 30, adName: '時段方案', brand: 'flashBee', channel: 2, status: 1 }],
+      total: 1,
+    })
+    render(<MerchantHome nav={nav as never} />)
+    await waitFor(() => expect(screen.getAllByRole('button', { name: '購買廣告' })).toHaveLength(7))
+    expect(screen.queryByText('待接入後端')).not.toBeInTheDocument()
+  })
+
+  it('筛选无结果类型时显示暂无该广告', async () => {
+    render(<MerchantHome nav={nav as never} />)
+    await screen.findByRole('button', { name: '購買廣告' })
+    fireEvent.click(screen.getByRole('button', { name: /篩選/ }))
+    fireEvent.click(await screen.findByRole('button', { name: adTypeName(AlgorithmType.TIME_SLOT_AD) }))
+    expect(await screen.findByText('暫無該廣告')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '購買廣告' })).not.toBeInTheDocument()
+  })
+})

@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StreamUtils;
@@ -21,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 广告推广模块数据初始化器: 启动时自动创建 biz_ad_* 表并写入种子数据
@@ -136,6 +138,12 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
         // 广告展示配置（卡片级：广告类型×频道）：销售总开关 + 三张展示图 + 宣传语；未登记记录按可售处理，故不补种子
         runVerified("廣告展示配置表自動創建", "adpromo:display_config_table:v1",
                 this::ensureAdDisplayConfigTable, this::verifyAdDisplayConfigTable);
+        // 品牌维度：NULL 保留为全品牌兜底记录，flashBee/mFood 记录可覆盖全局配置
+        runVerified("廣告展示配置品牌列與唯一鍵", "adpromo:display_config_brand:v1",
+                this::ensureAdDisplayConfigBrand, this::verifyAdDisplayConfigBrand);
+        // 活动示例图下沉到定价：6 张定价表补列，并用广告级历史示例图回填
+        runVerified("定價活動示例圖補列與回填", "adpromo:pricing-example-img:v1.0",
+                this::ensurePricingExampleImgColumns, this::verifyPricingExampleImgColumns);
         String schema = jdbcTemplate.queryForObject("SELECT DATABASE()", String.class);
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce("adpromo:hot-skin-discount-v1.0",
@@ -732,6 +740,18 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
             "biz_ad_pricing_star", "biz_ad_pricing_revive", "biz_ad_pricing_hot",
             "biz_ad_pricing_signboard", "biz_ad_pricing_traffic", "biz_ad_pricing_timeslot");
 
+    /** 定价示例图迁移目标：表名、广告类型、定价表频道列名（投流为 biz_channel，其余为 channel） */
+    private static final List<PricingExampleImgTarget> PRICING_EXAMPLE_IMG_TABLES = List.of(
+            new PricingExampleImgTarget("biz_ad_pricing_star", 1, "channel"),
+            new PricingExampleImgTarget("biz_ad_pricing_revive", 3, "channel"),
+            new PricingExampleImgTarget("biz_ad_pricing_hot", 5, "channel"),
+            new PricingExampleImgTarget("biz_ad_pricing_signboard", 13, "channel"),
+            new PricingExampleImgTarget("biz_ad_pricing_traffic", 15, "biz_channel"),
+            new PricingExampleImgTarget("biz_ad_pricing_timeslot", 16, "channel"));
+
+    private record PricingExampleImgTarget(String table, int algoType, String channelColumn) {
+    }
+
     /**
      * 6 张定价表补「广告名称」列。
      * <p>
@@ -752,6 +772,82 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
                 throw new IllegalStateException("定价广告名称列未就绪: " + table + ".ad_name");
             }
         }
+    }
+
+    /** 6 张定价表补「活动示例图」列；存在性探测走真实 SQL，兼容 H2 与 MySQL。 */
+    private void ensurePricingExampleImgColumns() {
+        for (PricingExampleImgTarget target : PRICING_EXAMPLE_IMG_TABLES) {
+            if (pricingExampleImgColumnExists(target.table())) {
+                continue;
+            }
+            jdbcTemplate.execute("ALTER TABLE " + target.table()
+                    + " ADD COLUMN example_img VARCHAR(128) NULL");
+            log.info("已为 {} 补充 example_img 列", target.table());
+        }
+        // 先品牌专属、后全局兜底；只填空值，重复执行不覆盖运营后续配置
+        for (PricingExampleImgTarget target : PRICING_EXAMPLE_IMG_TABLES) {
+            backfillPricingExampleImg(target);
+        }
+    }
+
+    private void verifyPricingExampleImgColumns() {
+        for (PricingExampleImgTarget target : PRICING_EXAMPLE_IMG_TABLES) {
+            if (!pricingExampleImgColumnExists(target.table())) {
+                throw new IllegalStateException("定价活动示例图列未就绪: " + target.table() + ".example_img");
+            }
+        }
+        log.info("定价活动示例图列就绪");
+    }
+
+    private boolean pricingExampleImgColumnExists(String table) {
+        try {
+            jdbcTemplate.query("SELECT example_img FROM " + table + " WHERE 1=0", rs -> { });
+            return true;
+        } catch (DataAccessException ex) {
+            return false;
+        }
+    }
+
+    private void backfillPricingExampleImg(PricingExampleImgTarget target) {
+        List<Map<String, Object>> configs = jdbcTemplate.queryForList(
+                "SELECT algo_type, channel, brand, example_img FROM biz_ad_display_config WHERE example_img IS NOT NULL");
+        if (configs.isEmpty()) {
+            return;
+        }
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, brand, " + target.channelColumn() + " AS channel FROM " + target.table()
+                        + " WHERE example_img IS NULL");
+        for (Map<String, Object> row : rows) {
+            Number channel = row.get("channel") instanceof Number value ? value : null;
+            String brand = row.get("brand") instanceof String value ? value : null;
+            String exampleImg = matchingExampleImg(configs, target.algoType(), channel, brand);
+            if (exampleImg == null) {
+                exampleImg = matchingExampleImg(configs, target.algoType(), channel, null);
+            }
+            if (exampleImg != null) {
+                jdbcTemplate.update("UPDATE " + target.table()
+                        + " SET example_img = ? WHERE id = ? AND example_img IS NULL", exampleImg, row.get("id"));
+            }
+        }
+    }
+
+    private String matchingExampleImg(List<Map<String, Object>> configs, int algoType, Number channel, String brand) {
+        for (Map<String, Object> config : configs) {
+            Number configAlgoType = config.get("algo_type") instanceof Number value ? value : null;
+            Number configChannel = config.get("channel") instanceof Number value ? value : null;
+            if (configAlgoType == null || configChannel == null || channel == null
+                    || configAlgoType.intValue() != algoType || configChannel.intValue() != channel.intValue()) {
+                continue;
+            }
+            if (!Objects.equals(config.get("brand"), brand)) {
+                continue;
+            }
+            Object exampleImg = config.get("example_img");
+            if (exampleImg instanceof String value && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
     }
 
     /** 订单主表补「成交广告名称」快照列（幂等：先查 INFORMATION_SCHEMA 再加列） */
@@ -1428,5 +1524,50 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
         jdbcTemplate.query("SELECT id, algo_type, channel, sales_enabled, cover_img, intro_img, example_img, slogan, updated_by, "
                 + "created_at, updated_at FROM biz_ad_display_config WHERE 1=0", rs -> { });
         log.info("廣告展示配置表就緒");
+    }
+
+    /**
+     * 广告展示配置补品牌列，并把唯一键升级为（广告类型×频道×品牌）。
+     * <p>旧记录 brand=NULL，继续充当全品牌兜底；MySQL 与 H2 的索引语法差异通过容错降级处理，
+     * 后置校验至少保证应用读写所需的 brand 列存在。</p>
+     */
+    private void ensureAdDisplayConfigBrand() {
+        try {
+            jdbcTemplate.execute("ALTER TABLE biz_ad_display_config ADD COLUMN brand VARCHAR(32) DEFAULT NULL"
+                    + " COMMENT '品牌：NULL=全品牌兜底，flashBee/mFood=品牌覆盖' AFTER channel");
+        } catch (Exception e) {
+            if (!isDuplicateColumnError(e)) {
+                throw e;
+            }
+        }
+        try {
+            jdbcTemplate.execute("ALTER TABLE biz_ad_display_config DROP INDEX uk_ad_display_algo_channel");
+        } catch (Exception e) {
+            log.debug("廣告展示配置舊唯一鍵不存在或已刪除: {}", e.getMessage());
+        }
+        try {
+            jdbcTemplate.execute("ALTER TABLE biz_ad_display_config ADD UNIQUE KEY uk_ad_display_algo_channel_brand"
+                    + " (algo_type, channel, brand)");
+        } catch (Exception e) {
+            log.warn("廣告展示配置品牌唯一鍵升級未完成: {}", e.getMessage());
+        }
+    }
+
+    private void verifyAdDisplayConfigBrand() {
+        jdbcTemplate.query("SELECT id, algo_type, channel, brand, sales_enabled, cover_img, intro_img, example_img, slogan, updated_by, "
+                + "created_at, updated_at FROM biz_ad_display_config WHERE 1=0", rs -> { });
+        log.info("廣告展示配置品牌維度就緒");
+    }
+
+    private static boolean isDuplicateColumnError(Exception e) {
+        Throwable current = e;
+        while (current != null) {
+            String message = current.getMessage();
+            if (message != null && (message.contains("Duplicate column") || message.contains("already exists"))) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 }

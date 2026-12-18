@@ -1,5 +1,7 @@
 package com.mftb.admin.service.impl;
 
+import com.mftb.admin.service.support.AdPricingExampleImg;
+
 import com.mftb.admin.service.support.AdStarAlgorithmParams;
 import com.mftb.admin.service.support.AdSalesLifecycleGuard;
 
@@ -216,6 +218,7 @@ public class AdPricingStarServiceImpl extends
         entity.setAlgoId(algorithm.getId());
         entity.setAlgoName(algorithm.getAlgoName());
         entity.setAdName(trimToNull(request.getAdName()));
+        entity.setExampleImg(AdPricingExampleImg.normalize(request.getExampleImg()));
         String effectiveBrand = StringUtils.hasText(request.getBrand()) ? request.getBrand() : algorithm.getBrand();
         // 品牌与算法不一致时，购买页按「品牌→頻道→算法」级联永远查不到该算法，配上去就是死配置
         lifecycleGuard.requireBrandMatches(algorithm, effectiveBrand);

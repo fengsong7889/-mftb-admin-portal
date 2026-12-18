@@ -261,7 +261,7 @@ export default function PromotionSalesConfig() {
         </Card>
       )}
 
-      {/* Step 2: 选择时段并购买 - 時段推薦廣告 */}
+      {/* Step 2: 选择时段并购买 - 時段推薦 */}
       {currentStep === 1 && selectedAlgorithmType === AlgorithmType.TIME_SLOT_AD && (
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 24px' }}>
           <TimeSlotAdPicker viewOrdersUrl={viewOrdersUrl} />

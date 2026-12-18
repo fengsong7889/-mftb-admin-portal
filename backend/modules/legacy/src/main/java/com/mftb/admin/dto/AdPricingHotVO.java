@@ -21,6 +21,8 @@ public class AdPricingHotVO {
     private String algoName;
     /** 广告名称（运营自拟，供购买页选择；纯展示，不参与金额与唯一性判定） */
     private String adName;
+    /** 活动示例图 object_key */
+    private String exampleImg;
     private String brand;
     private Integer channel;
     private Integer presaleDays;
@@ -54,6 +56,7 @@ public class AdPricingHotVO {
         vo.setAlgoId(entity.getAlgoId());
         vo.setAlgoName(entity.getAlgoName());
         vo.setAdName(entity.getAdName());
+        vo.setExampleImg(entity.getExampleImg());
         vo.setBrand(entity.getBrand());
         vo.setChannel(entity.getChannel());
         vo.setPresaleDays(entity.getPresaleDays());

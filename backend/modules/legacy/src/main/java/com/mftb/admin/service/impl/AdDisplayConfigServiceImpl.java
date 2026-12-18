@@ -21,7 +21,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 广告展示配置服务实现（卡片级：广告类型 × 业务频道）
@@ -44,37 +46,56 @@ public class AdDisplayConfigServiceImpl implements AdDisplayConfigService {
     private final OperatorResolver operatorResolver;
 
     @Override
-    public AdDisplayConfigVO get(Integer algoType, Integer channel) {
-        AdDisplayConfig entity = find(algoType, channel);
-        return entity == null ? defaults(algoType, channel) : toVO(entity);
+    public AdDisplayConfigVO get(Integer algoType, Integer channel, String brand) {
+        AdDisplayConfig entity = findEffective(algoType, channel, brand);
+        return entity == null ? defaults(algoType, channel, brand) : toVO(entity);
     }
 
     @Override
-    public List<AdDisplayConfigVO> listByChannel(Integer channel) {
+    public List<AdDisplayConfigVO> listByChannel(Integer channel, String brand) {
         LambdaQueryWrapper<AdDisplayConfig> wrapper = new LambdaQueryWrapper<>();
         if (channel != null) {
             wrapper.eq(AdDisplayConfig::getChannel, channel);
         }
-        return configMapper.selectList(wrapper).stream().map(this::toVO).toList();
+        List<AdDisplayConfig> rows = configMapper.selectList(wrapper);
+        Map<Integer, AdDisplayConfig> byType = new LinkedHashMap<>();
+        for (AdDisplayConfig row : rows) {
+            if (row.getAlgoType() == null) {
+                continue;
+            }
+            if (row.getBrand() == null) {
+                byType.putIfAbsent(row.getAlgoType(), row);
+            }
+        }
+        if (brand != null) {
+            for (AdDisplayConfig row : rows) {
+                if (row.getAlgoType() != null && brand.equals(row.getBrand())) {
+                    byType.put(row.getAlgoType(), row);
+                }
+            }
+        }
+        return byType.values().stream().map(this::toVO).toList();
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public AdDisplayConfigVO save(Integer algoType, Integer channel, AdDisplayConfigSaveRequest request) {
+    public AdDisplayConfigVO save(Integer algoType, Integer channel, String brand, AdDisplayConfigSaveRequest request) {
         requireValidTarget(algoType, channel);
         if (request == null) {
             throw new BusinessException(400, "缺少配置內容");
         }
+        String normalizedBrand = trimToNull(brand);
         String slogan = trimToNull(request.getSlogan());
         if (slogan != null && slogan.length() > 20) {
             throw new BusinessException(400, "廣告宣傳語最多 20 字");
         }
-        AdDisplayConfig entity = find(algoType, channel);
+        AdDisplayConfig entity = findExact(algoType, channel, normalizedBrand);
         boolean isNew = entity == null;
         if (isNew) {
             entity = new AdDisplayConfig();
             entity.setAlgoType(algoType);
             entity.setChannel(channel);
+            entity.setBrand(normalizedBrand);
         }
         // null 视为保持开启：只有显式 false 才停售，避免漏传字段把在售广告误停
         entity.setSalesEnabled(Boolean.FALSE.equals(request.getSalesEnabled()) ? 0 : 1);
@@ -88,32 +109,47 @@ public class AdDisplayConfigServiceImpl implements AdDisplayConfigService {
         } else {
             configMapper.updateById(entity);
         }
-        log.info("廣告展示配置已保存: algoType={}, channel={}, salesEnabled={}, operator={}",
-                algoType, channel, entity.getSalesEnabled(), entity.getUpdatedBy());
+        log.info("廣告展示配置已保存: algoType={}, channel={}, brand={}, salesEnabled={}, operator={}",
+                algoType, channel, normalizedBrand, entity.getSalesEnabled(), entity.getUpdatedBy());
         return toVO(entity);
     }
 
     @Override
-    public boolean isSalesEnabled(Integer algoType, Integer channel) {
+    public boolean isSalesEnabled(Integer algoType, Integer channel, String brand) {
         if (algoType == null || channel == null) {
             // 口径不明的调用不拦：停售必须由明确的（类型×频道）触发，避免误伤存量下单链路
             return true;
         }
-        AdDisplayConfig entity = find(algoType, channel);
+        AdDisplayConfig entity = findEffective(algoType, channel, brand);
         return entity == null || entity.getSalesEnabled() == null || entity.getSalesEnabled() == 1;
     }
 
     @Override
-    public void assertSalesEnabled(Integer algoType, Integer channel) {
-        if (!isSalesEnabled(algoType, channel)) {
+    public void assertSalesEnabled(Integer algoType, Integer channel, String brand) {
+        if (!isSalesEnabled(algoType, channel, brand)) {
             throw new BusinessException(422, "該廣告已停售，無法購買");
         }
     }
 
-    private AdDisplayConfig find(Integer algoType, Integer channel) {
+    private AdDisplayConfig findEffective(Integer algoType, Integer channel, String brand) {
+        if (brand != null) {
+            AdDisplayConfig scoped = findExact(algoType, channel, brand);
+            if (scoped != null) {
+                return scoped;
+            }
+        }
+        return findExact(algoType, channel, null);
+    }
+
+    private AdDisplayConfig findExact(Integer algoType, Integer channel, String brand) {
         LambdaQueryWrapper<AdDisplayConfig> wrapper = new LambdaQueryWrapper<AdDisplayConfig>()
                 .eq(AdDisplayConfig::getAlgoType, algoType)
                 .eq(AdDisplayConfig::getChannel, channel);
+        if (brand == null) {
+            wrapper.isNull(AdDisplayConfig::getBrand);
+        } else {
+            wrapper.eq(AdDisplayConfig::getBrand, brand);
+        }
         return configMapper.selectOne(wrapper);
     }
 
@@ -146,10 +182,11 @@ public class AdDisplayConfigServiceImpl implements AdDisplayConfigService {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
-    private AdDisplayConfigVO defaults(Integer algoType, Integer channel) {
+    private AdDisplayConfigVO defaults(Integer algoType, Integer channel, String brand) {
         AdDisplayConfigVO vo = new AdDisplayConfigVO();
         vo.setAlgoType(algoType);
         vo.setChannel(channel);
+        vo.setBrand(brand);
         vo.setSalesEnabled(Boolean.TRUE);
         return vo;
     }
@@ -158,6 +195,7 @@ public class AdDisplayConfigServiceImpl implements AdDisplayConfigService {
         AdDisplayConfigVO vo = new AdDisplayConfigVO();
         vo.setAlgoType(entity.getAlgoType());
         vo.setChannel(entity.getChannel());
+        vo.setBrand(entity.getBrand());
         vo.setSalesEnabled(entity.getSalesEnabled() == null || entity.getSalesEnabled() == 1);
         vo.setCoverImg(entity.getCoverImg());
         vo.setIntroImg(entity.getIntroImg());

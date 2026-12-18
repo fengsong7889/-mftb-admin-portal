@@ -28,7 +28,7 @@ import {
  * 当前时段命中一檔即停、不累加，未配置的时段不加分（不设兜底分）。
  * 时段边界不在本面板配置：本仓库只配「时段 → 分值」，归属判定由业务系统传值。
  *
- * 时段名称取 organicTrafficConfig 的 TIME_PERIOD_LABELS（与配送分层、时段推荐广告同一套五餐段口径），
+ * 时段名称取 organicTrafficConfig 的 TIME_PERIOD_LABELS（与配送分层、时段推荐同一套五餐段口径），
  * 不在语言包里再抄一份，避免三处漂移；语言包只承载面板 chrome 文案。
  */
 

@@ -11,7 +11,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.mftb.admin.entity.AdOrderItemTimeSlot;
 import org.apache.ibatis.annotations.Mapper;
 
-/** 時段推薦廣告訂單明細 Mapper */
+/** 時段推薦訂單明細 Mapper */
 @Mapper
 public interface AdOrderItemTimeSlotMapper extends BaseMapper<AdOrderItemTimeSlot> {
 }

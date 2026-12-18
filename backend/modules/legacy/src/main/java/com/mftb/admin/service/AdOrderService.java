@@ -2,6 +2,7 @@ package com.mftb.admin.service;
 
 import com.mftb.admin.dto.AdOrderDetailVO;
 import com.mftb.admin.dto.AdOrderProductOptionVO;
+import com.mftb.admin.dto.AdOrderSummaryVO;
 import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.PageResult;
 
@@ -22,10 +23,28 @@ public interface AdOrderService {
      * @param storeCode      訂單門店**或**商品適用門店：團購到店商品訂單不選門店，
      *                       核銷範圍掛在商品的門店綁定表上，只比訂單 store_code 會永遠篩不到商品單
      */
+    default PageResult<AdOrderVO> page(long page, long size, String orderNo, Integer algoType,
+                                        String groupCode, String storeCode, Integer status,
+                                        String startDate, String endDate, Integer targetType, String productId,
+                                        List<Integer> channels) {
+        return page(page, size, orderNo, algoType, groupCode, storeCode, status, startDate, endDate,
+                targetType, productId, channels, null, null);
+    }
+
+    /**
+     * 订单分页查询（品牌与推广阶段均为动态有效状态口径）。
+     *
+     * @param brand          品牌快照；为空时沿用数据范围授权，不额外收窄
+     * @param promotionPhase active=待推广+推广中，history=已完成+已退款/存量取消；其他值不限
+     */
     PageResult<AdOrderVO> page(long page, long size, String orderNo, Integer algoType,
                                String groupCode, String storeCode, Integer status,
                                String startDate, String endDate, Integer targetType, String productId,
-                               List<Integer> channels);
+                               List<Integer> channels, String brand, String promotionPhase);
+
+    /** 推广记录摘要；状态按服务端动态有效状态计算，不受前端分页影响 */
+    AdOrderSummaryVO summary(String groupCode, String storeCode, String brand, Integer algoType,
+                             List<Integer> channels, String startDate, String endDate);
 
     /** 订单详情（含明细） */
     AdOrderDetailVO detail(String orderNo);

@@ -7,6 +7,8 @@
  */
 package com.mftb.admin.service.impl;
 
+import com.mftb.admin.service.support.AdPricingExampleImg;
+
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mftb.admin.common.BusinessException;
@@ -30,7 +32,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 時段推薦廣告計價服務實現
+ * 時段推薦計價服務實現
  */
 @Service
 public class AdPricingTimeSlotServiceImpl extends
@@ -165,6 +167,7 @@ public class AdPricingTimeSlotServiceImpl extends
             entity.setAlgoName(request.getAlgoName());
         }
         entity.setAdName(trimToNull(request.getAdName()));
+        entity.setExampleImg(AdPricingExampleImg.normalize(request.getExampleImg()));
         entity.setBrand(request.getBrand());
         entity.setChannel(request.getChannel());
         entity.setPresaleDays(request.getPresaleDays() == null || request.getPresaleDays() < 1

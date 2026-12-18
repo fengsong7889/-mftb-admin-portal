@@ -291,7 +291,7 @@ export default function Waterfall() {
   const tAlgorithmTypeOptions = useMemo(() => ALGORITHM_TYPE_OPTIONS.map(o => ({ label: t(o.labelKey), value: o.value })), [t])
   const tRegionOptions = useMemo(() => REGION_OPTIONS.map(o => ({ label: t(o.labelKey), value: o.value })), [t])
 
-  /** 加载定价列表（无敌星星 + 盘活复苏 + 人气商家 + 金字招牌 + 投流广告 + 时段推荐广告六路并行拉取后合并）+ 算法列表 */
+  /** 加载定价列表（无敌星星 + 盘活复苏 + 人气商家 + 金字招牌 + 投流广告 + 时段推荐六路并行拉取后合并）+ 算法列表 */
   useEffect(() => {
     let mounted = true
     Promise.all([

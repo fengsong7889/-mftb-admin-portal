@@ -133,7 +133,7 @@ export const RECOMMEND_TYPE_CONFIGS: RecommendTypeConfig[] = [
   },
   {
     type: AlgorithmType.TIME_SLOT_AD,
-    name: '時段推薦廣告',
+    name: '時段推薦',
     icon: AD_TYPE_ICON[AlgorithmType.TIME_SLOT_AD] ?? '',
     enabled: true,
   },
@@ -198,7 +198,7 @@ export function generateMockInventory(
     [AlgorithmType.POPULAR_MERCHANT_KA]: '人氣商家',
     [AlgorithmType.BRAND_MERCHANT]: '品牌商家(KA)',
     [AlgorithmType.GOLDEN_SIGNBOARD]: '金字招牌',
-    [AlgorithmType.TIME_SLOT_AD]: '時段推薦廣告',
+    [AlgorithmType.TIME_SLOT_AD]: '時段推薦',
   }
   
   // 各类型的推广名称后缀
@@ -363,6 +363,8 @@ export interface TrafficChannelPricing {
   pricingNo?: string
   /** 廣告名稱（運營自擬；購買頁按這個選方案，存量行無名稱時回落算法名稱） */
   adName?: string
+  /** 活動示例圖 object_key */
+  exampleImg?: string | null
   /** 關聯算法ID（投流定價按「算法 × 業務頻道」唯一） */
   algoId?: number
   /** 所屬品牌: flashBee / mFood */

@@ -39,6 +39,7 @@ import PopularSkinPricingGb from './PopularSkinPricingGb'
 import GoldenSignboardPricing from './GoldenSignboardPricing'
 import TrafficPackagePricing from './TrafficPackagePricing'
 import TimeSlotAdPricing from './TimeSlotAdPricing'
+import PricingExampleImageUpload from '../../_shared/ad-promotion/PricingExampleImageUpload'
 import { fetchAdAlgorithms, fetchAdPricingDetail, createAdPricing, updateAdPricing, fetchAdRevivePricingDetail, createAdRevivePricing, updateAdRevivePricing, appTypeToBrand, brandToAppType, type AdPricingStarRequest, type AdPricingReviveRequest } from '@/api/adPromotion'
 import { fetchStores } from '@/api/store'
 import { fetchAllMerchantGroups, type MerchantGroupItem } from '@/api/merchantGroup'
@@ -189,7 +190,7 @@ export default function WaterfallAdd() {
   if (typeParam && Number(typeParam) === AlgorithmType.TRAFFIC_AD) {
     return <TrafficPackagePricing />
   }
-  // 時段推薦廣告：按時段（早/午/下午茶/晚/宵夜 + 自定義）分別定價
+  // 時段推薦：按時段（早/午/下午茶/晚/宵夜 + 自定義）分別定價
   if (typeParam && Number(typeParam) === AlgorithmType.TIME_SLOT_AD) {
     return <TimeSlotAdPricing />
   }
@@ -395,6 +396,7 @@ function WaterfallAddGeneral() {
           form.setFieldsValue({
             algorithmId: detail.algoId,
             adName: detail.adName,
+            exampleImg: detail.exampleImg,
             app,
             channel: detail.channel,
           })
@@ -455,6 +457,7 @@ function WaterfallAddGeneral() {
         form.setFieldsValue({
           algorithmId: detail.algoId,
           adName: detail.adName,
+          exampleImg: detail.exampleImg,
           app,
           channel: detail.channel,
         })
@@ -833,6 +836,7 @@ function WaterfallAddGeneral() {
         const payload: AdPricingStarRequest = {
           algoId,
           adName: values.adName,
+          exampleImg: values.exampleImg,
           brand: appTypeToBrand(selectedApp),
           channel: selectedChannel,
           presaleDays,
@@ -899,6 +903,7 @@ function WaterfallAddGeneral() {
         const payload: AdPricingReviveRequest = {
           algoId,
           adName: values.adName,
+          exampleImg: values.exampleImg,
           brand: appTypeToBrand(selectedApp),
           channel: selectedChannel,
           presaleDays,
@@ -1237,6 +1242,12 @@ function WaterfallAddGeneral() {
                     form.setFieldsValue({ algorithmLandingPage: undefined })
                   }}
                 />
+              </Form.Item>
+              <Form.Item
+                label={t('recommend.adDisplay.exampleImgLabel')}
+                name="exampleImg"
+              >
+                <PricingExampleImageUpload disabled={isDetailMode} />
               </Form.Item>
             </div>
           </div>

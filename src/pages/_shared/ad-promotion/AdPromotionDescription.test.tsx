@@ -66,7 +66,7 @@ describe('广告销售卡片展示名', () => {
     await i18n.use(initReactI18next).init({ lng: 'zh-TW', resources, fallbackLng: 'en', interpolation: { escapeValue: false } })
     const config: RecommendTypeConfig = {
       type: AlgorithmType.TIME_SLOT_AD,
-      name: '時段推薦廣告',
+      name: '時段推薦',
       labelKey: TIME_SLOT_AD_LABEL_KEY,
       icon: '',
       enabled: true,

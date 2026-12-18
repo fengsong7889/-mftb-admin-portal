@@ -4,6 +4,7 @@ import com.mftb.admin.annotation.RequirePermission;
 import com.mftb.admin.common.Result;
 import com.mftb.admin.dto.AdOrderDetailVO;
 import com.mftb.admin.dto.AdOrderProductOptionVO;
+import com.mftb.admin.dto.AdOrderSummaryVO;
 import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.PageResult;
 import com.mftb.admin.common.BusinessException;
@@ -52,9 +53,12 @@ public class AdOrderController {
             @RequestParam(required = false) Integer targetType,
             @RequestParam(required = false) String productId,
             // 業務頻道範圍（廣告銷售入口 Tab 分流），前端傳逗號串如 "2,3"
-            @RequestParam(required = false) List<Integer> channels) {
+            @RequestParam(required = false) List<Integer> channels,
+            @RequestParam(required = false) String brand,
+            // 推廣階段：active=待推廣+推廣中，history=已完成+已退款/存量取消
+            @RequestParam(required = false) String promotionPhase) {
         return Result.success(orderService.page(page, size, orderNo, algoType, groupCode, storeCode,
-                status, startDate, endDate, targetType, productId, channels));
+                status, startDate, endDate, targetType, productId, channels, brand, promotionPhase));
     }
 
     /** 订单详情（含明细） */
@@ -62,6 +66,23 @@ public class AdOrderController {
     @RequirePermission(menu = "promotion-sales-config")
     public Result<AdOrderDetailVO> detail(@PathVariable String orderNo) {
         return Result.success(orderService.detail(orderNo));
+    }
+
+    /**
+     * 推廣記錄摘要：服务端按动态有效状态统计，不受前端分页影响。
+     * <p>路径必须比 {@code /{orderNo}} 更具体，Spring 才会把本路径判为字面量匹配而不是当成单号查详情。
+     */
+    @GetMapping("/summary")
+    @RequirePermission(menu = "promotion-sales-config")
+    public Result<AdOrderSummaryVO> summary(
+            @RequestParam(required = false) String groupCode,
+            @RequestParam(required = false) String storeCode,
+            @RequestParam(required = false) String brand,
+            @RequestParam(required = false) Integer algoType,
+            @RequestParam(required = false) List<Integer> channels,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        return Result.success(orderService.summary(groupCode, storeCode, brand, algoType, channels, startDate, endDate));
     }
 
     /**

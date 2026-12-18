@@ -6,7 +6,7 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 /**
- * 時段推薦廣告 - 選購界面（廣告銷售 → 外賣到家 → 時段推薦廣告）
+ * 時段推薦 - 選購界面（廣告銷售 → 外賣到家 → 時段推薦）
  *
  * 交互（頂部搜索仿人氣商家；日曆選天復用 dayPickerConstants 共享件，樣式與人氣商家/盤活復蘇一致）：
  *  1. 頂部搜索區：所屬品牌 / 業務頻道 / 廣告名稱 / 門店名稱 / 歸屬BD +  查詢/重置；
@@ -618,7 +618,7 @@ export default function TimeSlotAdPicker({ viewOrdersUrl }: { viewOrdersUrl?: st
         okButtonProps={{ style: { background: 'var(--brand)', borderColor: 'var(--brand)' } }}
         width={600} centered
       >
-        <div style={{ marginBottom: 12, fontSize: 14, color: '#262626', fontWeight: 500 }}>⏰ {config?.adName || config?.algoName || ' 時段推薦廣告'}</div>
+        <div style={{ marginBottom: 12, fontSize: 14, color: '#262626', fontWeight: 500 }}>⏰ {config?.adName || config?.algoName || ' 時段推薦'}</div>
         <div style={{ maxHeight: 300, overflowY: 'auto', marginBottom: 16 }}>
           <h4 style={{ marginBottom: 12, fontSize: 14, color: '#595959' }}>購買明細</h4>
           <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
@@ -662,11 +662,11 @@ export default function TimeSlotAdPicker({ viewOrdersUrl }: { viewOrdersUrl?: st
       <Modal
         title="購買成功" open={successOpen} onCancel={() => setSuccessOpen(false)}
         footer={[
-          <Button key="view" type="primary" onClick={() => { setSuccessOpen(false); navigate(viewOrdersUrl || `/promotion-order-manage?type=${encodeURIComponent('時段推薦廣告')}&from=ad-sales`) }}>查看訂單</Button>,
+          <Button key="view" type="primary" onClick={() => { setSuccessOpen(false); navigate(viewOrdersUrl || `/promotion-order-manage?type=${encodeURIComponent('時段推薦')}&from=ad-sales`) }}>查看訂單</Button>,
           <Button key="close" onClick={() => setSuccessOpen(false)}>關閉</Button>,
         ]}
       >
-        <p>時段推薦廣告訂單已生成，可前往「查看訂單」查看訂單信息與推廣數據。</p>
+        <p>時段推薦訂單已生成，可前往「查看訂單」查看訂單信息與推廣數據。</p>
       </Modal>
     </div>
   )

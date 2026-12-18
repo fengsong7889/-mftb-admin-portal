@@ -1,5 +1,7 @@
 package com.mftb.admin.service.impl;
 
+import com.mftb.admin.service.support.AdPricingExampleImg;
+
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mftb.admin.common.BusinessException;
@@ -197,6 +199,7 @@ public class AdPricingSignboardServiceImpl extends
         entity.setAlgoId(algorithm.getId());
         entity.setAlgoName(StringUtils.hasText(request.getAlgoName()) ? request.getAlgoName() : algorithm.getAlgoName());
         entity.setAdName(trimToNull(request.getAdName()));
+        entity.setExampleImg(AdPricingExampleImg.normalize(request.getExampleImg()));
         entity.setBrand(request.getBrand());
         entity.setChannel(request.getChannel());
         entity.setPresaleDays(request.getPresaleDays() == null || request.getPresaleDays() < 1

@@ -5,9 +5,9 @@
  * 按扩展名区分 PDF / 图片图标，文件名超长自动省略号。
  *
  * ⚠️ 待改进：本组件只保留 uid 与 name，不保存文件内容，也没有配置 action /
- * customRequest；而 shared.beforeUpload 校验通过时返回 true，antd 仍会走默认上传
- * 流程并发出一个无目标的请求。真正接通凭证存储时，需要在这里显式阻断或改成
- * 受控上传，不要直接沿用当前行为。
+ * customRequest。上传流已在 beforeUpload 内用 Upload.LIST_IGNORE 显式阻断（校验通过
+ * 仅入列本地展示，不会触发默认 XHR），真正接通凭证存储时需要在这里改为受控上传
+ * 并把原始 File 一并存入 files，不要直接沿用当前行为。
  */
 import { Button, Upload, type UploadFile } from 'antd'
 import { UploadOutlined, FileImageOutlined, FilePdfOutlined } from '@ant-design/icons'
@@ -50,11 +50,19 @@ export default function CertificateUploader({ files, setFiles, maxCount = 5 }: C
         <Upload
           accept=".png,.jpg,.jpeg,.pdf"
           showUploadList={false}
-          beforeUpload={beforeUpload}
-          onChange={(info) => {
-            if (info.file.status !== 'removed') {
-              setFiles([...files, { uid: info.file.uid, name: info.file.name }])
+          beforeUpload={(file) => {
+            // 校验失败：shared.beforeUpload 返回 Upload.LIST_IGNORE 并弹错，直接透传
+            const verdict = beforeUpload(file);
+            if (verdict !== true) return verdict;
+            // 校验通过：只入列本地展示，返回 LIST_IGNORE 阻断默认上传流。
+            // 否则无 action 的 XHR 会让 onChange 触发多次（uploading→error→…），
+            // 选 1 个文件被追加 3 条重复卡片（2026-12 缺陷修复）。
+            // uid 去重仅作防御性兜底：实测 rc-upload 每次选择都重新分配 uid，
+            // 真正挡住重复入列的是上面的 LIST_IGNORE（单次选择只进本回调一次）。
+            if (!files.some(f => f.uid === file.uid)) {
+              setFiles([...files, { uid: file.uid, name: file.name }]);
             }
+            return Upload.LIST_IGNORE;
           }}
         >
           <div style={{

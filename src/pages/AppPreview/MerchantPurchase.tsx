@@ -23,6 +23,7 @@ import dayjs from 'dayjs'
 import {
   fetchAdAlgorithms,
   fetchAdInventory,
+  fetchAdPricingList,
   placeAdStarOrder,
   type AdAlgorithm,
   type AdInventoryCell,
@@ -47,7 +48,7 @@ type Nav = MobileNavApi<MerchantScreen>
 const WEEK = ['日', '一', '二', '三', '四', '五', '六']
 
 /* ───────────────────────── 选门店 ───────────────────────── */
-export function StoreStep({ nav, channel }: { nav: Nav; channel?: number }) {
+export function StoreStep({ nav }: { nav: Nav; channel?: number }) {
   const { brand, setBrand, setStore } = useMerchant()
   const [stores, setStores] = useState<StoreItem[]>([])
   const [loading, setLoading] = useState(false)
@@ -80,8 +81,6 @@ export function StoreStep({ nav, channel }: { nav: Nav; channel?: number }) {
 
   return (
     <div className="ap-body">
-      {/* 购买界面顶部：活动示例图（图5），按频道取该广告的展示素材 */}
-      <AdExampleBanner channel={channel ?? 1} algoType={AlgorithmType.INVINCIBLE_STAR} />
       <div className="ap-section-title">選擇品牌</div>
       <div className="ap-chips">
         {BRAND_OPTIONS.map((b) => (
@@ -179,11 +178,30 @@ export function AlgoStep({ nav }: { nav: Nav }) {
 
 /* ───────────────────────── 选格子 ───────────────────────── */
 export function CellsStep({ nav }: { nav: Nav }) {
-  const { algo, store, inventory, setInventory, cart, toggleCell, isInCart, cartTotal } = useMerchant()
+  const { algo, store, inventory, setInventory, cart, toggleCell, isInCart, cartTotal, brand, channel } = useMerchant()
   const [loading, setLoading] = useState(false)
   const [activeDate, setActiveDate] = useState<string>('')
+  const [pricingExampleImg, setPricingExampleImg] = useState<string | null | undefined>(undefined)
 
   const algoId = algo?.id
+  useEffect(() => {
+    if (!algoId || !brand) {
+      setPricingExampleImg(undefined)
+      return
+    }
+    let alive = true
+    fetchAdPricingList({
+      algoId,
+      brand: UI_TO_BACKEND_BRAND[brand],
+      channel: channel === 2 ? 4 : 2,
+      status: 1,
+      page: 1,
+      size: 1,
+    })
+      .then(res => { if (alive) setPricingExampleImg(res.records?.[0]?.exampleImg) })
+      .catch(() => { if (alive) setPricingExampleImg(undefined) })
+    return () => { alive = false }
+  }, [algoId, brand, channel])
   useEffect(() => {
     if (!algoId || !store) return
     let alive = true
@@ -240,6 +258,7 @@ export function CellsStep({ nav }: { nav: Nav }) {
   return (
     <>
       <div className="ap-body">
+        <AdExampleBanner channel={channel} algoType={AlgorithmType.INVINCIBLE_STAR} brand={brand ? UI_TO_BACKEND_BRAND[brand] : undefined} exampleImg={pricingExampleImg} />
         <div className="ap-card" style={{ marginBottom: 12, padding: '10px 14px' }}>
           <div style={{ fontSize: 13, fontWeight: 600 }}>{algo?.algoName}</div>
           <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>{store?.storeName} · 预售 {inventory?.presaleDays ?? '-'} 天</div>

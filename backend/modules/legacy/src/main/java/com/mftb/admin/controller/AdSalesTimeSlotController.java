@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 時段推薦廣告銷售接口（下單扣款）
+ * 時段推薦銷售接口（下單扣款）
  */
 @RestController
 @RequestMapping("/api/ad/sales/timeslot")

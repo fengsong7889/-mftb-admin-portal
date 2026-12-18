@@ -16,7 +16,7 @@ import type { BaseOrderItem } from './types'
 
 const renderer = createPurchaseContentRenderer({
   t: (k) => k,
-  orderType: '時段推薦廣告',
+  orderType: '時段推薦',
   regionLabel: (r) => String(r),
 })
 

@@ -52,13 +52,13 @@ export function regionName(region: number): string {
   return REGION_NAME_MAP[region] || `商圈${region}`
 }
 
-/** 订单状态：1=待推廣 2=推廣中 3=已推廣 4=已退款 5=已取消（与后端 AdOrderVO.status 对齐） */
+/** 订单状态：1=待推廣 2=推廣中 3=已完成 4=已退款 5=存量取消记录统一按已退款展示 */
 export const ORDER_STATUS_NAME: Record<number, string> = {
   1: '待推廣',
   2: '推廣中',
-  3: '已推廣',
+  3: '已完成',
   4: '已退款',
-  5: '已取消',
+  5: '已退款',
 }
 
 /** 订单状态语义色（复用 §A.1 设计令牌，不新增色值） */
@@ -67,5 +67,5 @@ export const ORDER_STATUS_COLOR: Record<number, { fg: string; bg: string }> = {
   2: { fg: '#52C41A', bg: '#F6FFED' },
   3: { fg: '#1890FF', bg: '#E6F7FF' },
   4: { fg: '#FF4D4F', bg: '#FFEBEE' },
-  5: { fg: '#8C8C8C', bg: '#FAFAFA' },
+  5: { fg: '#FF4D4F', bg: '#FFEBEE' },
 }

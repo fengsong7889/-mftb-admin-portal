@@ -18,19 +18,44 @@ import java.util.List;
 public interface AdDisplayConfigService {
 
     /** 读取配置；无记录时返回默认（可售、无图、无宣传语） */
-    AdDisplayConfigVO get(Integer algoType, Integer channel);
+    default AdDisplayConfigVO get(Integer algoType, Integer channel) {
+        return get(algoType, channel, null);
+    }
+
+    /** 读取品牌配置；品牌记录不存在时回退全品牌配置 */
+    AdDisplayConfigVO get(Integer algoType, Integer channel, String brand);
 
     /** 按频道列出已登记配置（广告销售卡片按停售置灰用；未登记即视为可售） */
-    List<AdDisplayConfigVO> listByChannel(Integer channel);
+    default List<AdDisplayConfigVO> listByChannel(Integer channel) {
+        return listByChannel(channel, null);
+    }
+
+    /** 按频道列出配置；传品牌时品牌覆盖记录优先于全品牌记录 */
+    List<AdDisplayConfigVO> listByChannel(Integer channel, String brand);
 
     /** 保存配置（不存在则新建） */
-    AdDisplayConfigVO save(Integer algoType, Integer channel, AdDisplayConfigSaveRequest request);
+    default AdDisplayConfigVO save(Integer algoType, Integer channel, AdDisplayConfigSaveRequest request) {
+        return save(algoType, channel, null, request);
+    }
+
+    /** 保存品牌配置；brand 为空时保存全品牌兜底配置 */
+    AdDisplayConfigVO save(Integer algoType, Integer channel, String brand, AdDisplayConfigSaveRequest request);
 
     /** 该广告卡片当前是否可售；无记录视为可售 */
-    boolean isSalesEnabled(Integer algoType, Integer channel);
+    default boolean isSalesEnabled(Integer algoType, Integer channel) {
+        return isSalesEnabled(algoType, channel, null);
+    }
+
+    /** 品牌维度可售裁决；品牌记录缺失时回退全品牌记录 */
+    boolean isSalesEnabled(Integer algoType, Integer channel, String brand);
 
     /** 下单/取价前的服务端裁决：停售即抛业务异常 */
-    void assertSalesEnabled(Integer algoType, Integer channel);
+    default void assertSalesEnabled(Integer algoType, Integer channel) {
+        assertSalesEnabled(algoType, channel, null);
+    }
+
+    /** 品牌维度下单/取价裁决 */
+    void assertSalesEnabled(Integer algoType, Integer channel, String brand);
 
     /**
      * 定价或下单侧频道 → 展示配置频道（1=外卖到家 2=团购到店）。

@@ -107,7 +107,7 @@ describe('銷售定價卡片·停售沉底', () => {
       'algorithm.typePopularMerchant',
       'algorithm.typeTraffic',
       'algorithm.typeGoldenSignboard',
-      // 时段推荐广告在本菜单走跨命名空间键（recommend:timeSlotAdName），t 被 mock 成回显键名
+      // 时段推荐在本菜单走跨命名空间键（recommend:timeSlotAdName），t 被 mock 成回显键名
       'recommend:timeSlotAdName',
       'algorithm.typeNewStore',
     ])

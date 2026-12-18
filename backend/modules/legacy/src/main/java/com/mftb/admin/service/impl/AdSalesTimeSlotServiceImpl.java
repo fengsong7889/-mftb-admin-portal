@@ -40,7 +40,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 時段推薦廣告銷售服務實現（下單扣款）
+ * 時段推薦銷售服務實現（下單扣款）
  * <p>
  * 售賣單位: 時段 x 日期。商家以購物車多條目 {時段, 日期集合} 下單，後端展開為逐格計價；
  * 先套每時段折扣、再套「按購買天數」折扣檔位（檔位按日期去重後的天數合計匹配），實付從推廣金賬戶扣款。
@@ -51,7 +51,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class AdSalesTimeSlotServiceImpl implements AdSalesTimeSlotService {
 
-    /** 時段推薦廣告算法類型（與前端 AlgorithmType.TIME_SLOT_AD 一致） */
+    /** 時段推薦算法類型（與前端 AlgorithmType.TIME_SLOT_AD 一致） */
     private static final int ALGO_TYPE = 16;
 
     /** 贈送管理中的廣告類型標識 */
@@ -69,7 +69,7 @@ public class AdSalesTimeSlotServiceImpl implements AdSalesTimeSlotService {
     public AdOrderVO placeOrder(AdTimeSlotOrderRequest request) {
         AdPricingTimeSlotVO pricing = requireActivePricing(request.getPricingId());
         // 卡片级销售总开关：停售时服务端直接拒绝下单（前端禁用只是体验层）
-        AdDisplayConfigHolder.assertSalesEnabled(16, pricing.getChannel(), null);
+        AdDisplayConfigHolder.assertSalesEnabled(16, pricing.getChannel(), null, pricing.getBrand());
         List<AdPricingTimeSlotVO.SlotItem> slots = pricing.getSlots();
         if (slots == null || slots.isEmpty()) {
             throw new BusinessException("該定價未配置售卖時段");

@@ -74,7 +74,7 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         }
 
         // 卡片级销售总开关：停售时服务端直接拒绝下单（前端禁用只是体验层）
-        AdDisplayConfigHolder.assertSalesEnabled(15, null, pricing.getBizChannel());
+        AdDisplayConfigHolder.assertSalesEnabled(15, null, pricing.getBizChannel(), pricing.getBrand());
         // 2. 计价: 预设档位 / 自定义曝光数量（服务端计价）
         boolean tierMode = "tier".equals(request.getMode());
         boolean customMode = "custom".equals(request.getMode());

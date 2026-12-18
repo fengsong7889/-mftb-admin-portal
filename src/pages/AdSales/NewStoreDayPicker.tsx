@@ -7,7 +7,6 @@ import {
   ReloadOutlined,
   GiftOutlined,
   CheckCircleOutlined,
-  ClockCircleOutlined,
   ShoppingCartOutlined,
 } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
@@ -273,12 +272,11 @@ export default function NewStoreDayPicker({ storeMode, viewOrdersUrl }: { storeM
             title={<Space><GiftOutlined style={{ color: '#E8720C' }} /><span>{t('newStorePromoDays')}</span><span style={{ fontSize: 12, fontWeight: 400, color: '#8c8c8c' }}>{t('daysSourceHint')}</span></Space>}
             style={{ marginBottom: 16 }}
           >
-            <div key={queriedStoreCode} style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
+            <div key={queriedStoreCode} style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16 }}>
               {[
                 { label: t('totalGiftDays'), value: <AnimatedNumber value={giftInfo.totalDays} suffix={t('dayUnitCount')} />, icon: <GiftOutlined />, color: '#1890ff', bg: '#E6F7FF' },
                 { label: t('usedDays'), value: <AnimatedNumber value={giftInfo.usedDays} suffix={t('dayUnitCount')} />, icon: <CheckCircleOutlined />, color: '#E8720C', bg: '#FFF7E6' },
                 { label: t('remainingDays'), value: <AnimatedNumber value={giftInfo.remainingDays} suffix={t('dayUnitCount')} />, icon: <CalendarOutlined />, color: '#52C41A', bg: '#F6FFED' },
-                { label: t('expireDate'), value: <span style={{ fontSize: 18 }}>{giftInfo.expireDate}</span>, icon: <ClockCircleOutlined />, color: '#722ED1', bg: '#F9F0FF' },
               ].map((stat, i) => (
                 <div key={i} style={{
                   padding: '16px', borderRadius: 12, background: stat.bg,

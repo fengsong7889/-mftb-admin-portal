@@ -20,6 +20,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Modal, Spin, message } from 'antd'
+import { CloseOutlined, FilterOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
   fetchAdOrders,
@@ -30,8 +31,11 @@ import {
   type AdOrderDetail,
 } from '@/api/adPromotion'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
+import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import { ORDER_STATUS_COLOR, ORDER_STATUS_NAME, regionName, mealSlotLabel } from './constants'
-import { adTypeName } from './adCatalog'
+import { adTypeName, adTypeOrder, PURCHASABLE_TYPES } from './adCatalog'
+import { useMerchant } from './merchantContext'
+import { readCurrentStore } from './MerchantStorePicker'
 import { type MerchantScreen, type MobileNavApi } from './nav'
 
 /** 购买数量文案：按类型取对应字段，避免把「天數」写成「時段」 */
@@ -74,70 +78,189 @@ function formatMop(value?: number | null): string {
   return (value ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
+function brandLabel(brand?: string): string {
+  if (brand === 'flashBee') return '閃蜂'
+  if (brand === 'mFood') return 'MFOOD'
+  return ''
+}
+
 /* ───────────────── 订单列表 ───────────────── */
 
-export function OrdersScreen({ nav, algoType }: {
+type RecordTab = 'all' | 'pending' | 'active' | 'completed' | 'refunded'
+
+const RECORD_TABS: { value: RecordTab; label: string }[] = [
+  { value: 'all', label: '全部' },
+  { value: 'pending', label: '待推廣' },
+  { value: 'active', label: '推廣中' },
+  { value: 'completed', label: '已完成' },
+  { value: 'refunded', label: '已退款' },
+]
+
+type RangeDays = 7 | 30 | 'custom'
+
+const RANGE_OPTIONS: { value: RangeDays; label: string }[] = [
+  { value: 7, label: '近 7 天' },
+  { value: 30, label: '近 30 天' },
+  { value: 'custom', label: '自定義' },
+]
+
+const PAGE_SIZE = 20
+
+function tabStatus(tab: RecordTab): number | undefined {
+  if (tab === 'pending') return 1
+  if (tab === 'active') return 2
+  if (tab === 'completed') return 3
+  if (tab === 'refunded') return 4
+  return undefined
+}
+
+function dateRange(range: RangeDays, customFrom: string, customTo: string) {
+  if (range === 'custom') {
+    return { startDate: customFrom || undefined, endDate: customTo || undefined }
+  }
+  return {
+    startDate: dayjs().subtract(range - 1, 'day').format('YYYY-MM-DD'),
+    endDate: dayjs().format('YYYY-MM-DD'),
+  }
+}
+
+export function OrdersScreen({ nav, initialAlgoType }: {
   nav: MobileNavApi<MerchantScreen>
-  algoType?: number
+  /** 从购买页进入时预设广告类型；有值时默认展示全部状态 */
+  initialAlgoType?: number
 }) {
+  const { brand, channel, store } = useMerchant()
+  const currentStore = readCurrentStore() ?? store
+  const backendBrand = brand ? UI_TO_BACKEND_BRAND[brand] : undefined
+  const channels = channel === 2 ? '4' : '2,3'
+  const initialTab: RecordTab = initialAlgoType != null ? 'all' : 'active'
   const [orders, setOrders] = useState<AdOrder[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [filter, setFilter] = useState<number | 0>(algoType ?? 0)
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
+  const [tab, setTab] = useState<RecordTab>(initialTab)
+  const [adTypeFilter, setAdTypeFilter] = useState<number | 0>(initialAlgoType ?? 0)
+  const [range, setRange] = useState<RangeDays>(30)
+  const [customFrom, setCustomFrom] = useState('')
+  const [customTo, setCustomTo] = useState('')
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [draftTab, setDraftTab] = useState<RecordTab>(initialTab)
+  const [draftAdTypeFilter, setDraftAdTypeFilter] = useState<number | 0>(initialAlgoType ?? 0)
+  const [draftRange, setDraftRange] = useState<RangeDays>(30)
+  const [draftCustomFrom, setDraftCustomFrom] = useState('')
+  const [draftCustomTo, setDraftCustomTo] = useState('')
 
-  const load = useCallback(() => {
-    setLoading(true)
+  const load = useCallback((nextPage: number, append: boolean) => {
+    if (append) setLoadingMore(true); else setLoading(true)
     setFailed(false)
-    fetchAdOrders({ page: 1, size: 50 })
-      .then((res) => setOrders(res.records ?? []))
-      .catch(() => { setOrders([]); setFailed(true) })
-      .finally(() => setLoading(false))
-  }, [])
+    const dates = dateRange(range, customFrom, customTo)
+    fetchAdOrders({
+      page: nextPage,
+      size: PAGE_SIZE,
+      brand: backendBrand,
+      channels,
+      groupCode: currentStore?.groupCode,
+      storeCode: currentStore?.storeCode,
+      algoType: adTypeFilter || undefined,
+      status: tabStatus(tab),
+      ...dates,
+    })
+      .then((res) => {
+        const records = res.records ?? []
+        setOrders((prev) => append ? [...prev, ...records] : records)
+        setTotal(res.total ?? records.length)
+        setPage(nextPage)
+      })
+      .catch(() => {
+        if (!append) setOrders([])
+        setFailed(true)
+      })
+      .finally(() => {
+        if (append) setLoadingMore(false); else setLoading(false)
+      })
+  }, [adTypeFilter, backendBrand, channels, currentStore?.groupCode, currentStore?.storeCode, customFrom, customTo, range, tab])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => { load(1, false) }, [load])
 
-  /** 从卡片「查看訂單」进来时预筛该类型，同时允许在页内切回全部 */
-  useEffect(() => { setFilter(algoType ?? 0) }, [algoType])
-
-  const types = useMemo(() => {
-    const set = new Set<number>()
-    orders.forEach((o) => set.add(o.algoType))
-    return [...set].sort((a, b) => a - b)
-  }, [orders])
-
-  const visible = useMemo(
-    () => (filter ? orders.filter((o) => o.algoType === filter) : orders),
-    [orders, filter],
+  const types = useMemo(
+    () => [...PURCHASABLE_TYPES].sort((a, b) => adTypeOrder(a) - adTypeOrder(b)),
+    [],
   )
 
+  const visible = orders
+  const hasMore = orders.length < total
+  const hasFilter = tab !== 'active' || adTypeFilter !== 0 || range !== 30
+
+  const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    if (!hasMore || loading || loadingMore || failed) return
+    const target = event.currentTarget
+    if (target.scrollTop + target.clientHeight < target.scrollHeight - 80) return
+    load(page + 1, true)
+  }
+
+  const openFilter = () => {
+    setDraftTab(tab)
+    setDraftAdTypeFilter(adTypeFilter)
+    setDraftRange(range)
+    setDraftCustomFrom(customFrom)
+    setDraftCustomTo(customTo)
+    setFilterOpen(true)
+  }
+
+  const resetDraft = () => {
+    setDraftTab('active')
+    setDraftAdTypeFilter(0)
+    setDraftRange(30)
+    setDraftCustomFrom('')
+    setDraftCustomTo('')
+  }
+
+  const confirmFilter = () => {
+    if (draftRange === 'custom' && (!draftCustomFrom || !draftCustomTo)) {
+      message.warning('請選擇完整的查詢週期')
+      return
+    }
+    if (draftRange === 'custom' && dayjs(draftCustomFrom).isAfter(dayjs(draftCustomTo), 'day')) {
+      message.warning('開始日期不能晚於結束日期')
+      return
+    }
+    setTab(draftTab)
+    setAdTypeFilter(draftAdTypeFilter)
+    setRange(draftRange)
+    setCustomFrom(draftCustomFrom)
+    setCustomTo(draftCustomTo)
+    setFilterOpen(false)
+  }
+
   return (
-    <div className="ap-body">
-      {/* 类型筛选：只有存在多种类型时才显示，避免单个类型时占位 */}
-      {types.length > 1 && (
-        <div className="ap-bd-ranges" role="tablist" aria-label="廣告類型">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={filter === 0}
-            className={`ap-bd-range${filter === 0 ? ' is-active' : ''}`}
-            onClick={() => setFilter(0)}
-          >
-            全部
-          </button>
-          {types.map((t) => (
+    <>
+    <div className="ap-body" onScroll={handleScroll}>
+      <div className="ap-fin-quickbar">
+        <div className="ap-fin-quick-scroll" role="tablist" aria-label="推廣記錄狀態">
+          {RECORD_TABS.map((item) => (
             <button
-              key={t}
+              key={item.value}
               type="button"
               role="tab"
-              aria-selected={filter === t}
-              className={`ap-bd-range${filter === t ? ' is-active' : ''}`}
-              onClick={() => setFilter(t)}
+              aria-selected={tab === item.value}
+              className={`ap-fin-chip${tab === item.value ? ' is-active' : ''}`}
+              onClick={() => setTab(item.value)}
             >
-              {adTypeName(t)}
+              {item.label}
             </button>
           ))}
         </div>
-      )}
+        <button
+          type="button"
+          className={`ap-fin-filter-button${hasFilter ? ' has-filter' : ''}`}
+          onClick={openFilter}
+        >
+          <FilterOutlined />
+          <span>篩選</span>
+        </button>
+      </div>
 
       {loading ? (
         <div className="ap-empty-tip"><Spin /></div>
@@ -146,13 +269,13 @@ export function OrdersScreen({ nav, algoType }: {
           <div className="ap-empty-icon" aria-hidden="true">⚠️</div>
           <div className="ap-empty-title">訂單加載失敗</div>
           <div className="ap-empty-sub">可能是網絡或權限問題，請稍後重試</div>
-          <button type="button" className="ap-retry" onClick={load}>重新載入</button>
+          <button type="button" className="ap-retry" onClick={() => load(1, false)}>重新載入</button>
         </div>
       ) : visible.length === 0 ? (
         <div className="ap-empty">
           <div className="ap-empty-icon" aria-hidden="true">🧾</div>
-          <div className="ap-empty-title">暫無訂單</div>
-          <div className="ap-empty-sub">{filter ? '該類型下還沒有訂單' : '購買廣告後可在此查看訂單'}</div>
+          <div className="ap-empty-title">{tab === 'all' ? '暫無推廣記錄' : tab === 'pending' ? '暫無待推廣訂單' : tab === 'active' ? '暫無推廣中訂單' : tab === 'completed' ? '暫無已完成訂單' : '暫無已退款訂單'}</div>
+          <div className="ap-empty-sub">切換推廣狀態或查詢週期後再查看</div>
         </div>
       ) : (
         visible.map((o) => {
@@ -164,7 +287,10 @@ export function OrdersScreen({ nav, algoType }: {
               onClick={() => nav.push({ key: 'orderDetail', orderNo: o.orderNo })}
             >
               <div className="ap-ord-head">
-                <span className="ap-ord-type">{adTypeName(o.algoType)}</span>
+                <div className="ap-ord-title-row">
+                  <span className="ap-ord-type">{adTypeName(o.algoType)}</span>
+                  {brandLabel(o.brand) && <span className="ap-ord-brand">{brandLabel(o.brand)}</span>}
+                </div>
                 <span className="ap-adcard-owned" style={{ color: color.fg, background: color.bg }}>
                   {ORDER_STATUS_NAME[o.status] || '未知'}
                 </span>
@@ -183,7 +309,98 @@ export function OrdersScreen({ nav, algoType }: {
           )
         })
       )}
+      {loadingMore && <div className="ap-empty-tip"><Spin size="small" /></div>}
+      {!loading && !loadingMore && !failed && visible.length > 0 && !hasMore && (
+        <div className="ap-empty-tip">已載入全部推廣記錄</div>
+      )}
     </div>
+
+    {filterOpen && (
+      <div className="ap-fin-filter-mask" onClick={() => setFilterOpen(false)}>
+        <div
+          className="ap-fin-filter-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-label="篩選推廣記錄"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <div className="ap-fin-filter-header">
+            <b>篩選推廣記錄</b>
+            <button type="button" aria-label="關閉" onClick={() => setFilterOpen(false)}>
+              <CloseOutlined />
+            </button>
+          </div>
+          <div className="ap-fin-filter-content">
+            <div className="ap-fin-panel-section">
+              <div className="ap-fin-panel-label">推廣狀態</div>
+              <div className="ap-fin-panel-grid">
+                {RECORD_TABS.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    className={`ap-fin-panel-option${draftTab === item.value ? ' is-active' : ''}`}
+                    onClick={() => setDraftTab(item.value)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="ap-fin-panel-section">
+              <div className="ap-fin-panel-label">廣告類型</div>
+              <div className="ap-fin-panel-grid">
+                <button
+                  type="button"
+                  className={`ap-fin-panel-option${draftAdTypeFilter === 0 ? ' is-active' : ''}`}
+                  onClick={() => setDraftAdTypeFilter(0)}
+                >
+                  全部
+                </button>
+                {types.map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    className={`ap-fin-panel-option${draftAdTypeFilter === type ? ' is-active' : ''}`}
+                    onClick={() => setDraftAdTypeFilter(type)}
+                  >
+                    {adTypeName(type)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="ap-fin-panel-section">
+              <div className="ap-fin-panel-label">查詢週期</div>
+              <div className="ap-fin-range" role="tablist" aria-label="查詢週期">
+                {RANGE_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="tab"
+                    aria-selected={draftRange === option.value}
+                    className={`ap-fin-range-item${draftRange === option.value ? ' is-active' : ''}`}
+                    onClick={() => setDraftRange(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              {draftRange === 'custom' && (
+                <div className="ap-fin-custom-date">
+                  <input type="date" value={draftCustomFrom} onChange={(event) => setDraftCustomFrom(event.target.value)} />
+                  <span>至</span>
+                  <input type="date" value={draftCustomTo} onChange={(event) => setDraftCustomTo(event.target.value)} />
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="ap-fin-panel-footer">
+            <button type="button" className="is-plain" onClick={resetDraft}>重置</button>
+            <button type="button" className="is-primary" onClick={confirmFilter}>確定</button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   )
 }
 

@@ -49,7 +49,7 @@ public class BizSeqService {
     public static final String RULE_AD_ORDER_POPULAR = "ad_order_popular";
     /** 金字招牌订单 */
     public static final String RULE_AD_ORDER_SIGNBOARD = "ad_order_signboard";
-    /** 時段推薦廣告訂單 */
+    /** 時段推薦訂單 */
     public static final String RULE_AD_ORDER_TIMESLOT = "ad_order_timeslot";
     /** 无敌星星定价 */
     public static final String RULE_PRICING_STAR = "config_pricing_star";

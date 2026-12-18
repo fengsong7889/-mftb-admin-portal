@@ -36,6 +36,7 @@ import {
   findLadderUnitPrice,
 } from '../../PromotionSalesConfig/types'
 import { channelPricingToRequest, trafficVoToChannelPricing } from '../../_shared/ad-promotion/trafficPricing'
+import PricingExampleImageUpload from '../../_shared/ad-promotion/PricingExampleImageUpload'
 
 /** 新增時的默認業務頻道（外賣到家 tab 預設美食外賣，團購到店 tab 預設團購到店） */
 const defaultChannelOf = (module: string): BizChannelValue =>
@@ -107,6 +108,7 @@ export default function TrafficPackagePricing() {
           bizChannel: cp.bizChannel,
           algoId: vo.algoId,
           adName: vo.adName,
+          exampleImg: vo.exampleImg,
         })
       })
       .catch(() => message.error(t('common.loadFailed')))
@@ -179,7 +181,7 @@ export default function TrafficPackagePricing() {
 
   /* ── 保存 / 返回 ── */
   const handleSave = async () => {
-    let values: { brand?: AppType; algoId?: number; bizChannel?: BizChannelValue }
+    let values: { brand?: AppType; algoId?: number; bizChannel?: BizChannelValue; exampleImg?: string | null }
     try {
       values = await form.validateFields()
     } catch {
@@ -194,7 +196,7 @@ export default function TrafficPackagePricing() {
     const algo = algorithmOptions.find(a => a.id === values.algoId)
     // 自定義最低購買量 = 第一梯度起始值（起始值之前的曝光量不可購買）
     const payload = channelPricingToRequest(
-      { ...current, bizChannel: values.bizChannel ?? bizChannel, customMinQty: firstLadderMin ?? current.customMinQty },
+      { ...current, bizChannel: values.bizChannel ?? bizChannel, customMinQty: firstLadderMin ?? current.customMinQty, exampleImg: values.exampleImg },
       {
         algoId: values.algoId as number,
         algoName: algo?.algoName,
@@ -323,6 +325,12 @@ export default function TrafficPackagePricing() {
             </Form.Item>
             <Form.Item label={t('recommend.adName')} name="adName" rules={[{ required: true, message: t('recommend.adNameRequired') }]}>
               <Input placeholder={t('recommend.adNamePlaceholder')} maxLength={128} disabled={isDetailMode} />
+            </Form.Item>
+            <Form.Item
+              label={t('recommend.adDisplay.exampleImgLabel')}
+              name="exampleImg"
+            >
+              <PricingExampleImageUpload disabled={isDetailMode} />
             </Form.Item>
           </div>
         </div>

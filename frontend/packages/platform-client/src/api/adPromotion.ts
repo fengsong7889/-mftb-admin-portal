@@ -274,6 +274,8 @@ export interface AdPricingStar {
   algoName?: string
   /** 廣告名稱（運營自擬，供購買頁選方案；純展示，不參與金額與唯一性判定） */
   adName?: string
+  /** 活動示例圖 object_key */
+  exampleImg?: string | null
   brand?: AdBrand | string
   channel?: number
   /** 推廣對象快照: 1=門店 2=商品（後端保存時從星星算法協議推导） */
@@ -314,6 +316,8 @@ export interface AdPricingStarRequest {
   algoId: number
   /** 廣告名稱（運營自擬，供購買頁選方案） */
   adName?: string
+  /** 活動示例圖 object_key */
+  exampleImg?: string | null
   brand?: string
   channel?: number
   presaleDays: number
@@ -682,6 +686,10 @@ export interface AdOrderQuery {
    * 含美食外賣(2) 時後端一併放行頻道為空的存量單。
    */
   channels?: string
+  /** 品牌快照；商家 APP 必傳，後端仍會按數據範圍兜底校驗 */
+  brand?: string
+  /** 推廣階段：active=待推廣+推廣中，history=已完成+已退款/存量取消 */
+  promotionPhase?: 'active' | 'history'
   status?: number
   /** 下單時間起 YYYY-MM-DD */
   startDate?: string
@@ -692,6 +700,29 @@ export interface AdOrderQuery {
 /** 訂單分頁查詢 */
 export function fetchAdOrders(params: AdOrderQuery) {
   return request.get<unknown, AdPageResult<AdOrder>>('/ad/orders', { params, ...SILENT })
+}
+
+/** 推廣記錄摘要 */
+export interface AdOrderSummary {
+  active: number
+  history: number
+  pending: number
+  promoting: number
+  completed: number
+  refunded: number
+}
+
+/** 推廣記錄摘要查詢 */
+export function fetchAdOrderSummary(params: {
+  groupCode?: string | null
+  storeCode?: string | null
+  brand?: string | null
+  algoType?: number
+  channels?: string
+  startDate?: string
+  endDate?: string
+}) {
+  return request.get<unknown, AdOrderSummary>('/ad/orders/summary', { params, ...SILENT })
 }
 
 /** 商品候選查詢參數（只供訂單列表的「推廣商品」下拉） */
@@ -754,6 +785,8 @@ export interface AdPricingRevive {
   algoName?: string
   /** 廣告名稱（運營自擬，供購買頁選方案；純展示，不參與金額與唯一性判定） */
   adName?: string
+  /** 活動示例圖 object_key */
+  exampleImg?: string | null
   brand?: AdBrand | string
   channel?: number
   /** 預售天數（今天起 N 天可售），默認 180 */
@@ -785,6 +818,8 @@ export interface AdPricingReviveRequest {
   algoId: number
   /** 廣告名稱（運營自擬，供購買頁選方案） */
   adName?: string
+  /** 活動示例圖 object_key */
+  exampleImg?: string | null
   brand?: string
   channel?: number
   presaleDays: number
@@ -993,6 +1028,8 @@ export interface AdPricingHot extends HotDiscountFields {
   algoName?: string
   /** 廣告名稱（運營自擬，供購買頁選方案；人氣商家的唯一名稱口徑，必填） */
   adName?: string
+  /** 活動示例圖 object_key */
+  exampleImg?: string | null
   brand?: AdBrand | string
   channel?: number
   /** 預售天數（今天起 N 天可售），默認 30 */
@@ -1025,6 +1062,8 @@ export interface AdPricingHotRequest {
   algoName?: string
   /** 廣告名稱（運營自擬；人氣商家的唯一名稱口徑，必填） */
   adName?: string
+  /** 活動示例圖 object_key */
+  exampleImg?: string | null
   brand?: string
   channel?: number
   presaleDays: number
@@ -1349,6 +1388,8 @@ export interface AdPricingSignboard {
   algoName?: string
   /** 廣告名稱（運營自擬，供購買頁選方案；純展示，不參與金額與唯一性判定） */
   adName?: string
+  /** 活動示例圖 object_key */
+  exampleImg?: string | null
   brand?: string
   channel?: number
   presaleDays?: number
@@ -1373,6 +1414,8 @@ export interface AdPricingSignboardRequest {
   algoName?: string
   /** 廣告名稱（運營自擬，供購買頁選方案） */
   adName?: string
+  /** 活動示例圖 object_key */
+  exampleImg?: string | null
   brand?: string
   channel?: number
   presaleDays: number
@@ -1483,6 +1526,8 @@ export interface AdPricingTraffic {
   algoName?: string
   /** 廣告名稱（運營自擬，供購買頁選方案；純展示，不參與金額與唯一性判定） */
   adName?: string
+  /** 活動示例圖 object_key */
+  exampleImg?: string | null
   brand?: string
   /** 業務頻道: 1=美食外賣 2=超市百貨 3=團購到店 */
   bizChannel: number
@@ -1512,6 +1557,8 @@ export interface AdPricingTrafficRequest {
   algoName?: string
   /** 廣告名稱（運營自擬，供購買頁選方案） */
   adName?: string
+  /** 活動示例圖 object_key */
+  exampleImg?: string | null
   brand?: string
   bizChannel: number
   customMinQty?: number
@@ -1556,7 +1603,7 @@ export interface AdTrafficOrderRequest {
 
 /** 投流廣告下單（從推廣金賬戶扣款，支援贈送曝光次數抵扣） */
 export function placeAdTrafficOrder(data: AdTrafficOrderRequest) {
-  return request.post<unknown, unknown>('/ad/sales/traffic/order', data)
+  return request.post<unknown, AdOrder>('/ad/sales/traffic/order', data)
 }
 
 export function fetchAdTrafficPricingList(params: AdPricingTrafficQuery) {
@@ -1696,6 +1743,8 @@ export interface AdDisplayConfig {
   algoType: number
   /** 業務頻道：1=外賣到家 2=團購到店 */
   channel: number
+  /** 品牌；NULL/undefined=全品牌兜底配置，flashBee/mFood=品牌覆蓋配置 */
+  brand?: string | null
   /** 銷售總開關；後端未登記記錄一律回 true */
   salesEnabled: boolean
   /** 圖片只存 object_key，前端需經受控接口取字節 */
@@ -1708,13 +1757,13 @@ export interface AdDisplayConfig {
 }
 
 /** 讀取某張卡片的展示配置 */
-export function fetchAdDisplayConfig(algoType: number, channel: number) {
-  return request.get<unknown, AdDisplayConfig>(`/ad/display-config/${algoType}/${channel}`, SILENT)
+export function fetchAdDisplayConfig(algoType: number, channel: number, brand?: string | null) {
+  return request.get<unknown, AdDisplayConfig>(`/ad/display-config/${algoType}/${channel}`, { params: brand ? { brand } : undefined, ...SILENT })
 }
 
 /** 按頻道列出已登記配置（未登記即視為可售，前端不需補默認） */
-export function fetchAdDisplayConfigList(channel?: number) {
-  return request.get<unknown, AdDisplayConfig[]>('/ad/display-config/list', { params: { channel }, ...SILENT })
+export function fetchAdDisplayConfigList(channel?: number, brand?: string | null) {
+  return request.get<unknown, AdDisplayConfig[]>('/ad/display-config/list', { params: { channel, brand: brand || undefined }, ...SILENT })
 }
 
 /** 保存某張卡片的展示配置（總開關 / 三張圖 object_key / 宣傳語） */
@@ -1724,8 +1773,8 @@ export function saveAdDisplayConfig(algoType: number, channel: number, data: {
   introImg?: string | null
   exampleImg?: string | null
   slogan?: string | null
-}) {
-  return request.put<unknown, AdDisplayConfig>(`/ad/display-config/${algoType}/${channel}`, data)
+}, brand?: string | null) {
+  return request.put<unknown, AdDisplayConfig>(`/ad/display-config/${algoType}/${channel}`, data, { params: brand ? { brand } : undefined })
 }
 
 /** 上傳展示圖，返回 object_key（業務表只存鍵，不存外鏈） */
@@ -1742,7 +1791,7 @@ export function fetchAdDisplayAsset(objectKey: string) {
   return request.get<unknown, Blob>('/ad/display-config/asset', { params: { key: objectKey }, responseType: 'blob' })
 }
 
-/* ==================== 時段推薦廣告 - 計價配置（銷售定價） ==================== */
+/* ==================== 時段推薦 - 計價配置（銷售定價） ==================== */
 
 /** 時段推薦計價 - 單個時段明細（VO 回傳） */
 export interface AdTimeSlotItem {
@@ -1768,6 +1817,8 @@ export interface AdPricingTimeSlot {
   algoName?: string
   /** 廣告名稱（運營自擬；時段推薦的唯一名稱口徑，必填） */
   adName?: string
+  /** 活動示例圖 object_key */
+  exampleImg?: string | null
   brand?: string
   channel?: number
   presaleDays?: number
@@ -1795,6 +1846,8 @@ export interface AdPricingTimeSlotRequest {
   algoName?: string
   /** 廣告名稱（運營自擬；時段推薦的唯一名稱口徑，必填） */
   adName: string
+  /** 活動示例圖 object_key */
+  exampleImg?: string | null
   brand?: string
   channel: number
   presaleDays: number

@@ -15,17 +15,18 @@ import {
   type AdDisplayConfig,
 } from '@/api/adPromotion'
 import { getAdPromotionDescriptionKey } from './AdPromotionDescription'
+import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 
 /**
  * 廣告設置抽屜（銷售定價 · 卡片級）。
  *
  * 面板管三件事：
  * - 廣告銷售總開關：關閉後該廣告不對外銷售，商家 APP 與 PC 後台都看不到；
- * - APP 展示素材：廣告封面圖 / 廣告介紹圖 / 廣告示例圖 + 廣告宣傳語；
+ * - APP 展示素材：廣告封面圖 / 廣告介紹圖 + 廣告宣傳語；新店廣告額外維護廣告示例圖；
  * - 排序：可直接輸入序號，與該位置的廣告互換（與卡片列表拖動等價，順序存服務端）。
  *
  * 面板默認只讀；點底部「編輯」才進入修改模式（無編輯權限的人只有「關閉」）。
- * 配置真源是後端 biz_ad_display_config：開關、三張圖的 object_key、宣傳語、最後修改人/時間都落庫，
+ * 配置真源是後端 biz_ad_display_config：開關、封面/介紹圖 object_key、宣傳語、最後修改人/時間都落庫；
  * 停售裁決由服務端在取定價與下單接口執行，前端狀態只是體驗層。
  */
 
@@ -296,7 +297,7 @@ export default function AdDisplayConfigDrawer({
             )}
           </div>
 
-          {IMAGE_SLOTS.map(slot => {
+          {IMAGE_SLOTS.filter(slot => slot.key !== 'exampleImg' || target?.type === AlgorithmType.NEW_STORE_AD).map(slot => {
             const current = images[slot.key]
             return (
               <Form.Item key={slot.key} label={t(slot.labelKey)} extra={t(slot.hintKey)}>

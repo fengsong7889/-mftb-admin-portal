@@ -31,7 +31,6 @@ import { fetchAdOrders, fetchAdOrderProductOptions, type AdOrder } from '@/api/a
 import { fetchStores } from '@/api/store'
 import {
   OrderStatus,
-  OrderOperatorType,
   RecommendType,
   RECOMMEND_TYPE_ICON,
   SIGNBOARD_LABEL_CN,
@@ -408,7 +407,7 @@ export default function PromotionOrderManage() {
   const [searchParams] = useSearchParams()
   const orderType = searchParams.get('type') || ''
   /** 字段名已統一為「廣告名稱」的訂單類型（與購買頁、銷售定價同口徑） */
-  const isAdNameScope = orderType === '人氣商家' || orderType === '時段推薦廣告'
+  const isAdNameScope = orderType === '人氣商家' || orderType === '時段推薦'
   // 来源标识：从「廣告銷售」(ad-sales) 进入则返回广告销售，否则返回「店鋪推廣」
   const fromSource = searchParams.get('from') || ''
   const salesBase = fromSource === 'ad-sales' ? '/ad-sales' : '/promotion-sales-config'
@@ -454,7 +453,7 @@ export default function PromotionOrderManage() {
     return map[v] || { label: String(v), color: 'default' }
   }
 
-  // 訂單數據：直接調用後端 API（+ mock 投流廣告數據供樣式調試）
+  // 訂單數據：直接調用後端 API（已移除投流廣告樣式調試用 mock 假單）
   const [orders, setOrders] = useState<OrderRowModel[]>([])
   /**
    * 当前打开的推廣範圍弹窗行（全页只允许一个）：弹窗内部有展开/门店分页状态，
@@ -462,69 +461,6 @@ export default function PromotionOrderManage() {
    */
   const [scopeModalRowId, setScopeModalRowId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  // ── TODO: 投流廣告 mock 數據（樣式調試用），確認後刪除 ──
-  const mockTrafficOrder: BaseOrderItem = {
-    id: 'DDLL202609010001',
-    orderNo: 'DDLL202609010001',
-    algorithmId: 'SFTL20260818008',
-    promotionName: '投流廣告·精準曝光',
-    app: AppType.SHANFENG,
-    channel: RecommendChannel.DELIVERY,
-    region: Region.KOKSAA,
-    recommendType: RecommendType.TRAFFIC_AD,
-    slotPosition: 0,
-    groupId: 'G1001',
-    groupName: '澳門張記牛雜',
-    storeId: 'M1001',
-    storeName: '新馬路店',
-    mealSlots: [],
-    trafficMode: 'tier',
-    trafficPackageName: '成長包',
-    trafficImpressions: 5000,
-    purchaseDate: '2026-09-01',
-    originalPrice: 900,
-    discountPrice: 810,
-    actualPrice: 810,
-    discountAmount: 90,
-    giftDays: 2,
-    status: OrderStatus.PENDING_PROMOTION,
-    orderTime: '2026-09-01 10:30:00',
-    payTime: '2026-09-01 10:31:00',
-    operatorType: OrderOperatorType.STAFF,
-    operatorId: 'EMP001',
-    operatorName: '陳志明',
-    source: 'mock',
-  }
-  // ── TODO: 投流廣告自定義購買 mock（樣式調試用），確認後刪除 ──
-  const mockTrafficOrderCustom: BaseOrderItem = {
-    id: 'DDLL202609010002',
-    orderNo: 'DDLL202609010002',
-    algorithmId: 'SFTL20260818008',
-    promotionName: '投流廣告·精準曝光',
-    app: AppType.MFOOD,
-    channel: RecommendChannel.SUPERMARKET,
-    region: Region.FAHUA,
-    recommendType: RecommendType.TRAFFIC_AD,
-    slotPosition: 0,
-    groupId: 'G1002',
-    groupName: '氹仔貓山王榴蓮甜品',
-    storeId: 'M1002',
-    storeName: '氹仔官也街店',
-    mealSlots: [],
-    trafficMode: 'custom',
-    trafficImpressions: 8600,
-    purchaseDate: '2026-09-01',
-    originalPrice: 1548,
-    discountPrice: 1548,
-    actualPrice: 1548,
-    status: OrderStatus.PROMOTING,
-    orderTime: '2026-09-01 14:05:00',
-    payTime: '2026-09-01 14:06:00',
-    operatorType: OrderOperatorType.MERCHANT,
-    operatorId: 'M1002',
-    operatorName: '林嘉欣',
-    source: 'mock',
-  }
 
   const [filters, setFilters] = useState({
     orderNo: '',
@@ -563,16 +499,11 @@ export default function PromotionOrderManage() {
       targetType: isGroupBuyScope ? filters.targetType : undefined,
     })
       .then(res => {
-        const rows = (res.records ?? []).map(toOrderItem)
-        // 调试用 mock 行只在未做服务端收窄时掺入：否则用户筛了门店/商品却看到两条无关假单
-        if (!filters.storeInfo && !filters.productId && !filters.targetType) {
-          rows.unshift(mockTrafficOrder, mockTrafficOrderCustom)
-        }
-        setOrders(rows)
+        setOrders((res.records ?? []).map(toOrderItem))
       })
       .catch(() => {
-        // API 失敗時仍展示 mock 數據，確保調試可見
-        setOrders([mockTrafficOrder, mockTrafficOrderCustom])
+        // API 失敗時展示空列表（不再掺入 mock 假單，避免把調試用下單人當成真實數據）
+        setOrders([])
       })
       .finally(() => setLoading(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -690,7 +621,7 @@ export default function PromotionOrderManage() {
           return false
         }
       }
-      // 入口 Tab 的頻道守门（服务端已按同口径收窄，这里只守住前端 mock 行）：
+      // 入口 Tab 的頻道守门（服務端已按同口徑收窄，這裡作前端二次一致性兜底）：
       // 存量无频道单已在 toBaseOrderItem 里归为美食外賣(2)，与后端口径一致
       if (channelScope.length && !channelScope.includes(order.channel as number)) {
         return false
@@ -1090,7 +1021,7 @@ export default function PromotionOrderManage() {
     {
       title: orderType === '無敵星星' ? t('promotionOrderManage.purchaseSlots') : (orderType === '盤活復蘇' || orderType === '新店廣告') ? t('promotionOrderManage.colPromoDays') : orderType === '人氣商家' ? t('promotionOrderManage.colPromoDays') : orderType === '金字招牌' ? t('promotionOrderManage.purchaseContent') : t('promotionOrderManage.purchaseContent'),
       key: 'purchaseContent',
-      width: orderType === '金字招牌' ? 320 : orderType === '時段推薦廣告' ? 210 : 140,
+      width: orderType === '金字招牌' ? 320 : orderType === '時段推薦' ? 210 : 140,
       render: (_, record) => {
         // 投流廣告：展示流量包名稱 + 曝光次數（自定義購買展示「自定義」）
         if (orderType === '投流廣告' || record.recommendType === RecommendType.TRAFFIC_AD) {
@@ -1299,7 +1230,7 @@ export default function PromotionOrderManage() {
         }
         // 時段推薦：最多展示 2 個時段標籤，超出收進 +N 面板（全部時段 + 購買日期）；
         // +N 入口按列表可點元素規範：Button type=link 继承品牌橙，頁面只補描邊/形態屬性
-        if (orderType === '時段推薦廣告' || record.recommendType === RecommendType.TIME_SLOT_AD) {
+        if (orderType === '時段推薦' || record.recommendType === RecommendType.TIME_SLOT_AD) {
           const slots = record.mealSlots ?? []
           if (slots.length === 0) return <span style={{ color: 'var(--text-4)' }}>-</span>
           const MAX_SHOW = 2

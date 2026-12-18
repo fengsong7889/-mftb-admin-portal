@@ -91,7 +91,7 @@ function genTimeSlotPromoData(items: AdOrderDetail['items']): PromoRecord[] {
       const clk = 55 + i * 8 + Math.floor(Math.random() * 30)
       return {
         date: it.bizDate, region: '-', slot: it.mealSlot || '',
-        waterfallName: '時段推薦廣告', position: 1,
+        waterfallName: '時段推薦', position: 1,
         impressions: imp, clicks: clk,
         clickRate: +((clk / imp) * 100).toFixed(1),
       }

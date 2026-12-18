@@ -53,15 +53,18 @@ public class AdDisplayConfigController {
      */
     @GetMapping("/{algoType}/{channel}")
     @RequirePermission(menu = "ad-sales", anyOf = {"promotion-waterfall", "promotion-sales-config"})
-    public Result<AdDisplayConfigVO> get(@PathVariable Integer algoType, @PathVariable Integer channel) {
-        return Result.success(configService.get(algoType, channel));
+    public Result<AdDisplayConfigVO> get(@PathVariable Integer algoType,
+                                         @PathVariable Integer channel,
+                                         @RequestParam(required = false) String brand) {
+        return Result.success(configService.get(algoType, channel, brand));
     }
 
     /** 按频道列出已登记配置（广告销售卡片置灰停售广告用；商家侧渲染卡片也靠它） */
     @GetMapping("/list")
     @RequirePermission(menu = "ad-sales", anyOf = {"promotion-waterfall", "promotion-sales-config"})
-    public Result<List<AdDisplayConfigVO>> list(@RequestParam(required = false) Integer channel) {
-        return Result.success(configService.listByChannel(channel));
+    public Result<List<AdDisplayConfigVO>> list(@RequestParam(required = false) Integer channel,
+                                                @RequestParam(required = false) String brand) {
+        return Result.success(configService.listByChannel(channel, brand));
     }
 
     /** 保存某张卡片的展示配置（总开关 / 三张图 / 宣传语） */
@@ -69,8 +72,9 @@ public class AdDisplayConfigController {
     @RequirePermission(menu = "ad-sales", action = "edit", anyOf = "promotion-waterfall")
     public Result<AdDisplayConfigVO> save(@PathVariable Integer algoType,
                                           @PathVariable Integer channel,
+                                          @RequestParam(required = false) String brand,
                                           @Valid @RequestBody AdDisplayConfigSaveRequest request) {
-        return Result.success(configService.save(algoType, channel, request));
+        return Result.success(configService.save(algoType, channel, brand, request));
     }
 
     /** 上传展示图，返回 object_key（业务表只存键，不存外链） */

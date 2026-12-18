@@ -17,7 +17,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 /**
- * 時段推薦廣告計價主實體（對應「銷售定價」菜單 → 外賣到家 → 時段推薦廣告）
+ * 時段推薦計價主實體（對應「銷售定價」菜單 → 外賣到家 → 時段推薦）
  * <p>
  * 與其它廣告計價不同：本類型無算法（algoId 可空），名稱由運營自命名（存於 algoName）；
  * 商家可購範圍、時段明細、按天數折扣、退款配置等結構化字段以 JSON 存於主表，時段明細獨立子表。
@@ -40,6 +40,9 @@ public class AdPricingTimeSlot {
 
     /** 广告名称（运营自拟，供购买页选择；纯展示，不参与金额与唯一性判定） */
     private String adName;
+
+    /** 活动示例图 object_key */
+    private String exampleImg;
 
     /** 所属品牌 */
     private String brand;

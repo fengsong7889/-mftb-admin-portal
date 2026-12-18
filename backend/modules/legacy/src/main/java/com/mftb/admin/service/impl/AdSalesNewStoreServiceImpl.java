@@ -109,7 +109,7 @@ public class AdSalesNewStoreServiceImpl implements AdSalesNewStoreService {
     public AdOrderVO placeOrder(AdNewStoreOrderRequest request) {
         AdAlgorithm algorithm = requireActiveAlgorithm(request.getAlgoId());
         // 卡片级销售总开关：停售时服务端直接拒绝下单（前端禁用只是体验层）
-        AdDisplayConfigHolder.assertSalesEnabled(2, algorithm.getChannel(), null);
+        AdDisplayConfigHolder.assertSalesEnabled(2, algorithm.getChannel(), null, algorithm.getBrand());
         if (algorithm.getAlgoType() != 2) {
             throw new BusinessException("該算法不是新店廣告類型");
         }

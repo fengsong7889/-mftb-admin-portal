@@ -35,16 +35,26 @@ public class AdDisplayConfigHolder {
      * 停售即抛业务异常，由全局异常处理转成 422。
      */
     public static void assertSalesEnabled(int algoType, Integer recommendChannel, Integer bizChannel) {
+        assertSalesEnabled(algoType, recommendChannel, bizChannel, null);
+    }
+
+    /** 带品牌覆盖的下单裁决；brand 为空时沿用全品牌兜底配置 */
+    public static void assertSalesEnabled(int algoType, Integer recommendChannel, Integer bizChannel, String brand) {
         AdDisplayConfigService current = service;
         if (current == null) {
             return;
         }
-        current.assertSalesEnabled(algoType, AdDisplayConfigService.toDisplayChannel(recommendChannel, bizChannel));
+        current.assertSalesEnabled(algoType, AdDisplayConfigService.toDisplayChannel(recommendChannel, bizChannel), brand);
     }
 
     /** 展示配置频道口径（1=外卖到家 2=团购到店）下该广告是否可售；未登记记录视为可售 */
     public static boolean isSalesEnabled(int algoType, Integer displayChannel) {
+        return isSalesEnabled(algoType, displayChannel, null);
+    }
+
+    /** 品牌维度展示配置频道口径；未登记记录视为可售 */
+    public static boolean isSalesEnabled(int algoType, Integer displayChannel, String brand) {
         AdDisplayConfigService current = service;
-        return current == null || current.isSalesEnabled(algoType, displayChannel);
+        return current == null || current.isSalesEnabled(algoType, displayChannel, brand);
     }
 }

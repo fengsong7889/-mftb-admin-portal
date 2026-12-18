@@ -13,7 +13,7 @@ import com.mftb.admin.dto.AdTimeSlotOrderRequest;
 import java.util.List;
 
 /**
- * 時段推薦廣告銷售服務（下單扣款）
+ * 時段推薦銷售服務（下單扣款）
  */
 public interface AdSalesTimeSlotService {
 

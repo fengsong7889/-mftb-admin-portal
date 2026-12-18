@@ -71,7 +71,7 @@ export interface PromoRecord {
   productName?: string
 }
 
-/* ---- 時段推薦廣告：兩段式折扣彙總（時段折扣 → 購買天數檔位折扣） ---- */
+/* ---- 時段推薦：兩段式折扣彙總（時段折扣 → 購買天數檔位折扣） ---- */
 export interface TimeSlotSummary {
   /** Σ各格原價×時段折扣（天數折扣前小計） */
   slotAfterSubtotal: number
@@ -121,7 +121,7 @@ export interface OrderItem {
   payTime?: string
   slotPrices: SlotPriceItem[]
   gradientDiscount?: { count: number; discount: number } | null
-  /** 時段推薦廣告專用：兩段折扣明細（其他類型無此字段） */
+  /** 時段推薦專用：兩段折扣明細（其他類型無此字段） */
   timeSlotSummary?: TimeSlotSummary
   cancelFeeRules: { maxDays: number; feePercent: number }[]
   refundAmount?: number

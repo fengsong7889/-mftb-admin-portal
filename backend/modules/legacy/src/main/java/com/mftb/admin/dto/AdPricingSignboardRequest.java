@@ -26,6 +26,10 @@ public class AdPricingSignboardRequest {
     @Size(max = 128, message = "廣告名稱不能超過 128 個字符")
     private String adName;
 
+    /** 活动示例图 object_key */
+    @Size(max = 128, message = "圖片標識不能超過 128 個字符")
+    private String exampleImg;
+
     /** 所属品牌 */
     private String brand;
 

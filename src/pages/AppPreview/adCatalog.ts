@@ -43,12 +43,8 @@ export const PURCHASABLE_TYPES: AlgorithmType[] = RECOMMEND_TYPE_CONFIGS
   .filter((c) => c.enabled)
   .map((c) => c.type)
 
-/**
- * 投流广告占位口径（2026-12-13 用户拍板：卡片置灰 + 待接入标签）。
- * 后端不存在 /ad/sales/traffic/order 端点，后台订单写 localStorage（traffic-package-orders），
- * 因此 APP 侧不得生成任何投流订单，也不得伪造余额扣减或推广数据。
- */
-export const PENDING_BACKEND_TYPES: AlgorithmType[] = [AlgorithmType.TRAFFIC_AD]
+/** APP 购买页尚未迁移的类型不在此标记，避免把后端已具备的能力误显示为「待接入」 */
+export const PENDING_BACKEND_TYPES: AlgorithmType[] = []
 
 export function isPendingBackend(type: number): boolean {
   return PENDING_BACKEND_TYPES.includes(type as AlgorithmType)

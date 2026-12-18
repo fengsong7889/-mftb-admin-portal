@@ -26,7 +26,7 @@ export type MerchantScreen =
   | { key: 'orderDetail'; orderNo: string }
   /** 推广金明细：集团由首页解析后传入，避免详情页重复取数 */
   | { key: 'balanceDetail'; groupCode: string | null }
-  /** 活动介绍页（图2 纯图）：卡片「立即報名」进入，再点「立即報名」进购买动线 */
+  /** 活动介绍页（图2 纯图）：卡片「購買廣告」进入，再点「購買廣告」进购买动线 */
   | { key: 'intro'; algoType: number; algoId: number; algoName: string; channel: number }
   /** 非无敌星星类型的选购动线（第 3 批）：组件内部自管步骤，不占用导航栈 */
   | { key: 'buy'; algoType: number; algoId: number; algoName: string; channel: number }

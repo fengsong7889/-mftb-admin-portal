@@ -249,7 +249,7 @@ public class OrganicScoreDataInitializer implements CommandLineRunner {
     static final String COM_SLOT_RULE_CODE = "COM_SLOT";
     static final String COM_SLOT_NAME = "時段推薦";
     static final String COM_SLOT_DESCRIPTION =
-            "商家購買時段推薦廣告，投放期內即得固定加分，不區分購買時段數量、不累加；未購買或已過期不加分";
+            "商家購買時段推薦，投放期內即得固定加分，不區分購買時段數量、不累加；未購買或已過期不加分";
     /** 时段推荐的计分前提标记：与 COM_02「報名減免運費」同先例，住 prerequisites 列供计分侧识读 */
     static final String COM_SLOT_PREREQUISITE = "購買時段推薦";
     /** 时段推荐默认固定加分：与前端 TIME_SLOT_AD_DEFAULT_SCORE 一致 */

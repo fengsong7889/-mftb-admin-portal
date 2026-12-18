@@ -34,6 +34,9 @@ public class AdDisplayConfig {
     /** 业务频道：1=外卖到家 2=团购到店（与销售定价 Tab、APP channel 同口径） */
     private Integer channel;
 
+    /** 品牌：NULL=全品牌兜底配置，flashBee/mFood=品牌覆盖配置 */
+    private String brand;
+
     /** 销售总开关：1=可售 0=停售 */
     private Integer salesEnabled;
 

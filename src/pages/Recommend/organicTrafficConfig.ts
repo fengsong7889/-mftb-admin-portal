@@ -1264,7 +1264,7 @@ export function validateStoreLabelScoreConfig(cfg: StoreLabelScoreConfig): strin
 export const TIME_SLOT_AD_PREREQUISITE = '購買時段推薦'
 
 /**
- * 时段推荐默认分值：商家购买时段推荐广告后得的一次性固定加分。
+ * 时段推荐默认分值：商家购买时段推荐后得的一次性固定加分。
  * 只作未播种环境的兜底，真实分值以规则行 score 为准并可在界面编辑。
  * 编码用语义后缀而非 COM_11：后端自动编号只取现有行最大序号 +1，
  * 数字编码可能在自定义计分项上撞车（店鋪維度的 STB_04/STB_09 因为占的是下架项让出的空号位，已收编为数字编码）。
@@ -1307,7 +1307,7 @@ export const isTimePeriodScoreRule = (id?: string): boolean =>
 /**
  * 单个时段的计分配置。
  * 时段枚举直接复用 TIME_PERIOD_KEYS / TIME_PERIOD_LABELS（同一套五餐段口径），
- * 不另建一份名称表，避免与时段推荐广告、配送分层面板三处漂移。
+ * 不另建一份名称表，避免与时段推荐、配送分层面板三处漂移。
  */
 export interface TimePeriodScore {
   /** 时段存储值（枚举见 TIME_PERIOD_KEYS） */
@@ -1740,7 +1740,7 @@ export const DEFAULT_ORGANIC_SCORE_RULES: OrganicScoreRule[] = [
   { id: 'COM_07', dimension: ScoreDimension.COMMERCIAL, name: '平台官方神券', description: '商家設置平台官方神券：報名分 + 門檻分（門檻 ÷ 門店客單價） + 力度分（券面 ÷ 計價基數）', mode: ScoreMode.AMOUNT_MULTIPLIER, score: 2, status: ENABLED, builtin: true },
   { id: 'COM_10', dimension: ScoreDimension.COMMERCIAL, name: '金字招牌', description: '商家購買金字招牌標籤後，按已購買且在投放期內的標籤逐個累加計分', mode: ScoreMode.RULE_BONUS, score: 100, status: ENABLED, builtin: true },
   // 时段推荐：与 STB_06/STB_07 同型的「购买即给固定分」计分项，不分购买时段数量、不累加
-  { id: 'COM_SLOT', dimension: ScoreDimension.COMMERCIAL, name: '時段推薦', description: '商家購買時段推薦廣告，投放期內即得固定加分，不區分購買時段數量、不累加；未購買或已過期不加分', mode: ScoreMode.RULE_BONUS, score: TIME_SLOT_AD_DEFAULT_SCORE, status: ENABLED, builtin: true, prerequisites: TIME_SLOT_AD_PREREQUISITE },
+  { id: 'COM_SLOT', dimension: ScoreDimension.COMMERCIAL, name: '時段推薦', description: '商家購買時段推薦，投放期內即得固定加分，不區分購買時段數量、不累加；未購買或已過期不加分', mode: ScoreMode.RULE_BONUS, score: TIME_SLOT_AD_DEFAULT_SCORE, status: ENABLED, builtin: true, prerequisites: TIME_SLOT_AD_PREREQUISITE },
   // 人氣商家（COM_POPULAR）：按商家當前生效訂單所持皮膚的「展示模式（小圖／大圖）× 皮膚等級」配分，
   // 同時持有多套皮膚時只取得分最高的一檔、不累加；未配置的格子不計分（不設兜底分）。
   // score 置 0：本項得分只由面板配置決定，保留固定分會讓外部計分引擎把固定分與格子分重複累加；

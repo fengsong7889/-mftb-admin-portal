@@ -7,9 +7,9 @@
  */
 
 /**
- * 時段推薦廣告 - 定價配置（新增 / 詳情 / 編輯）
+ * 時段推薦 - 定價配置（新增 / 詳情 / 編輯）
  *
- * 業務背景：外賣到家新增廣告類型「時段推薦廣告」。商家按時段（早餐 / 午餐 / 下午茶 /
+ * 業務背景：外賣到家新增廣告類型「時段推薦」。商家按時段（早餐 / 午餐 / 下午茶 /
  * 晚餐 / 宵夜，以及運營自定義時段）分別購買推薦位；每個時段可獨立配置售卖時間段、
  * 售卖價格與折扣，另支持「按購買天數」的全天折扣（每天都有買、不限時段）。
  *
@@ -42,6 +42,7 @@ import {
   type AdPricingTimeSlotRequest,
 } from '@/api/adPromotion'
 import { cardShellStyle, cardTitle, type CancelFeeRule } from './components/shared'
+import PricingExampleImageUpload from '../../_shared/ad-promotion/PricingExampleImageUpload'
 import { MEAL_SLOT_KEYS, MEAL_SLOT_LABELS, getMealSlotWindow, normalizeHmForPicker } from '../../_shared/ad-promotion/mealSlotWindows'
 
 /* ──────────────── 類型 ──────────────── */
@@ -221,7 +222,7 @@ export default function TimeSlotAdPricing() {
       .then(vo => {
         if (!vo) return
         const app = brandToAppType(vo.brand) ?? undefined
-        form.setFieldsValue({ app, adName: vo.adName || vo.algoName || '', channel: vo.channel })
+        form.setFieldsValue({ app, adName: vo.adName || vo.algoName || '', exampleImg: vo.exampleImg, channel: vo.channel })
         setPresaleDays(vo.presaleDays ?? 7)
         setMerchantScope((vo.merchantScope as MerchantScope) || 'all')
         setSelectedCategories(parseJsonList<string>(vo.allowCategories))
@@ -396,6 +397,7 @@ export default function TimeSlotAdPricing() {
 
       const payload: AdPricingTimeSlotRequest = {
         adName: values.adName,
+        exampleImg: values.exampleImg,
         brand: appTypeToBrand(values.app),
         channel: values.channel,
         presaleDays,
@@ -592,7 +594,7 @@ export default function TimeSlotAdPricing() {
               <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--info)' }}>
                 {isDetailMode ? '定價詳情' : isEditMode ? '編輯定價' : '新增定價'}
               </h2>
-              <span style={{ fontSize: 14, color: 'var(--text-2)' }}>⏰ 時段推薦廣告</span>
+              <span style={{ fontSize: 14, color: 'var(--text-2)' }}>⏰ 時段推薦</span>
             </div>
           </div>
         </div>
@@ -611,6 +613,12 @@ export default function TimeSlotAdPricing() {
             </Form.Item>
             <Form.Item label="業務頻道" name="channel" rules={[{ required: true, message: '請選擇業務頻道' }]}>
               <Select placeholder="請選擇" options={channelOptions} disabled={isEditMode || isDetailMode} />
+            </Form.Item>
+            <Form.Item
+              label={t('recommend.adDisplay.exampleImgLabel')}
+              name="exampleImg"
+            >
+              <PricingExampleImageUpload disabled={isDetailMode} />
             </Form.Item>
           </div>
         </div>

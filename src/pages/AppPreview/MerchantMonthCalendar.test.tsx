@@ -1,0 +1,37 @@
+/*
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ * 本文件属「MFTB 企业一体化管理平台软件」专有代码，完整许可见根目录 LICENSE。
+ */
+import { fireEvent, render, screen } from '@testing-library/react'
+import dayjs from 'dayjs'
+import { describe, expect, it, vi } from 'vitest'
+import MerchantMonthCalendar from './MerchantMonthCalendar'
+
+describe('MerchantMonthCalendar', () => {
+  it('展示可售日期并支持选择，售罄日期不可点击', () => {
+    const today = dayjs().format('YYYY-MM-DD')
+    const soldDate = dayjs().date() < 28 ? dayjs().add(1, 'day') : dayjs().subtract(1, 'day')
+    const soldDateStr = soldDate.format('YYYY-MM-DD')
+    const onToggleDate = vi.fn()
+    const onPresaleClick = vi.fn()
+    render(
+      <MerchantMonthCalendar
+        presaleDays={7}
+        cells={[
+          { bizDate: today, region: 1, dailyPrice: 100, salesLimit: 2, remaining: 2, status: 'available' },
+          { bizDate: soldDateStr, region: 1, dailyPrice: 100, salesLimit: 1, remaining: 0, status: 'soldOut' },
+        ]}
+        selectedDates={[]}
+        onToggleDate={onToggleDate}
+        onPresaleClick={onPresaleClick}
+      />,
+    )
+
+    const todayCell = screen.getByRole('button', { name: /\$100/ })
+    fireEvent.click(todayCell)
+    expect(onToggleDate).toHaveBeenCalledWith(today)
+
+    const soldOutCell = screen.getByRole('button', { name: /售罄/ })
+    expect(soldOutCell).toBeDisabled()
+  })
+})

@@ -25,7 +25,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Drawer, Spin, message } from 'antd'
 import dayjs from 'dayjs'
-import { fetchStores, type StoreItem } from '@/api/store'
+import type { StoreItem } from '@/api/store'
 import { fetchFinAccountBalance } from '@/api/finance'
 import {
   fetchAdReviveInventory,
@@ -36,6 +36,7 @@ import {
   fetchAdHotInventory,
   placeAdHotOrder,
   fetchAdSignboardInventory,
+  fetchAdSignboardPricingList,
   placeAdSignboardOrder,
   setAdSalesListContext,
   type AdReviveInventoryCell,
@@ -44,13 +45,17 @@ import {
   type AdSignboardInventoryCell,
 } from '@/api/adPromotion'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
-import AdExampleBanner from './AdExampleBanner'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import { useMerchant } from './merchantContext'
 import { adTypeName } from './adCatalog'
+import AdExampleBanner from './AdExampleBanner'
+import MerchantReviveBuy from './MerchantReviveBuy'
+import MerchantTrafficBuy from './MerchantTrafficBuy'
+import { readCurrentStore } from './MerchantStorePicker'
+import type { MobileNavApi, MerchantScreen } from './nav'
 
-/** 步骤：门店 → 日期 → 完成（确认环节用底部 Drawer，不单独占一步） */
-type Step = 'store' | 'range' | 'success'
+/** 步骤：直接展示当前门店的可购内容；不再出现选店步骤 */
+type Step = 'range' | 'success'
 
 /** 可选日期窗口：与后台 ROLLING_WINDOW_DAYS 同口径（今天起 12 天） */
 const WINDOW_DAYS = 12
@@ -83,17 +88,28 @@ interface Chosen {
   scenario?: string | null
 }
 
-export default function MerchantBuy(props: {
+interface MerchantBuyProps {
   algoType: number
   algoId: number
   /** 保留给后续“方案名”展示；按用户要求卡片不展示几号位，本页暂不使用 */
   algoName: string
   /** 后端展示频道（RecommendChannel）：外卖到家=2、团购到店=4 */
   channel: number
-}) {
-  const { algoType, algoId, channel } = props
-  const { brand } = useMerchant()
+  nav: MobileNavApi<MerchantScreen>
+}
+
+/** 按广告类型分发购买页；盘活复苏使用独立多定价购买动线 */
+export default function MerchantBuy(props: MerchantBuyProps) {
+  if (props.algoType === AlgorithmType.HOT_REVIVE_AD) return <MerchantReviveBuy {...props} />
+  if (props.algoType === AlgorithmType.TRAFFIC_AD) return <MerchantTrafficBuy {...props} />
+  return <MerchantGenericBuy {...props} />
+}
+
+function MerchantGenericBuy(props: MerchantBuyProps) {
+  const { algoType, algoId, channel, nav } = props
+  const { brand, store: contextStore } = useMerchant()
   const backendBrand = UI_TO_BACKEND_BRAND[brand ?? 'mfood']
+  const displayChannel = channel === 4 ? 2 : 1
 
   // 商家端取價一律走「可售」口徑：已停售的廣告不應在 APP 出現（服務端按卡片級總開關過濾）
   useEffect(() => {
@@ -101,13 +117,13 @@ export default function MerchantBuy(props: {
     return () => setAdSalesListContext(null)
   }, [channel])
 
-  const [step, setStep] = useState<Step>('store')
-  const [store, setStore] = useState<StoreItem | null>(null)
-  const [stores, setStores] = useState<StoreItem[]>([])
-  const [storesLoading, setStoresLoading] = useState(false)
+  const [step, setStep] = useState<Step>('range')
+  const [store] = useState<StoreItem | null>(() => readCurrentStore() ?? contextStore)
 
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [pricingExampleImg, setPricingExampleImg] = useState<string | null | undefined>(undefined)
+  const [pricingReady, setPricingReady] = useState(false)
   const [chosen, setChosen] = useState<Chosen[]>([])
   const [balance, setBalance] = useState<number | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -128,20 +144,6 @@ export default function MerchantBuy(props: {
   const dates = useMemo(() => dateWindow(), [])
   const typeName = adTypeName(algoType)
 
-  /* 门店列表：按品牌过滤 */
-  useEffect(() => {
-    let alive = true
-    setStoresLoading(true)
-    fetchStores({ page: 1, size: 200 })
-      .then((res) => {
-        if (!alive) return
-        setStores((res.records ?? []).filter((s) => !s.brand || s.brand === backendBrand))
-      })
-      .catch(() => { if (alive) setStores([]) })
-      .finally(() => { if (alive) setStoresLoading(false) })
-    return () => { alive = false }
-  }, [backendBrand])
-
   /* 余额：确认页展示，金额以后端扣款结果为准 */
   useEffect(() => {
     if (!store?.groupCode) { setBalance(null); return }
@@ -157,6 +159,8 @@ export default function MerchantBuy(props: {
     if (!store) return
     setLoading(true)
     setFailed(false)
+    setPricingExampleImg(undefined)
+    setPricingReady(false)
     setChosen([])
     try {
       if (algoType === AlgorithmType.HOT_REVIVE_AD) {
@@ -167,12 +171,17 @@ export default function MerchantBuy(props: {
         setGiftDays(Number(res.remainingGiftDays ?? 0))
       } else if (algoType === AlgorithmType.POPULAR_MERCHANT_KA) {
         // 契约陷阱：人气库存接口的 algoId 实为定价配置ID
-        const pricing = await fetchAdHotPricingList({ algoId, status: 1, page: 1, size: 1 })
+        const pricing = await fetchAdHotPricingList({ algoId, brand: backendBrand, status: 1, page: 1, size: 1 })
         const pricingId = pricing.records?.[0]?.id
+        setPricingExampleImg(pricing.records?.[0]?.exampleImg)
         if (!pricingId) throw new Error('NO_PRICING')
         const res = await fetchAdHotInventory(pricingId, store.storeCode, store.groupCode)
         setHotCells(res.cells ?? [])
       } else if (algoType === AlgorithmType.GOLDEN_SIGNBOARD) {
+        const pricing = await fetchAdSignboardPricingList({
+          algoId, brand: backendBrand, status: 1, page: 1, size: 200,
+        }).catch(() => null)
+        setPricingExampleImg(pricing?.records?.find(item => item.channel === channel)?.exampleImg)
         const res = await fetchAdSignboardInventory(algoId, store.storeCode, store.groupCode, channel)
         setSignLabels(res.labels ?? [])
         setSignCells(res.cells ?? [])
@@ -181,8 +190,9 @@ export default function MerchantBuy(props: {
       setFailed(true)
     } finally {
       setLoading(false)
+      setPricingReady(true)
     }
-  }, [algoType, algoId, channel, store])
+  }, [algoType, algoId, backendBrand, channel, store])
 
   useEffect(() => {
     if (step === 'range') loadInventory()
@@ -281,53 +291,36 @@ export default function MerchantBuy(props: {
           <div className="ap-buy-success-sub">訂單號 {orderNo}</div>
           <div className="ap-buy-success-actions">
             <button type="button" className="ap-adcard-btn" onClick={() => setStep('range')}>繼續選購</button>
-            <button type="button" className="ap-adcard-btn is-primary" onClick={() => setStep('store')}>完成</button>
+            <button type="button" className="ap-adcard-btn is-primary" onClick={() => nav.reset({ key: 'home' })}>完成</button>
           </div>
         </div>
-      </div>
-    )
-  }
-
-  if (step === 'store') {
-    return (
-      <div className="ap-body">
-        {/* 购买界面顶部：活动示例图（图5） */}
-        <AdExampleBanner channel={channel} algoType={algoType} />
-        <div className="ap-sec-head">
-          <span className="ap-sec-bar" aria-hidden="true" />
-          <span className="ap-sec-title">選擇門店</span>
-          <span className="ap-sec-sub">{typeName}</span>
-        </div>
-        {storesLoading ? (
-          <div className="ap-empty-tip"><Spin /></div>
-        ) : stores.length === 0 ? (
-          <div className="ap-empty">
-            <div className="ap-empty-icon" aria-hidden="true">🏪</div>
-            <div className="ap-empty-title">該品牌下暫無可選門店</div>
-          </div>
-        ) : (
-          <div className="ap-buy-list">
-            {stores.map((s) => (
-              <button
-                key={s.storeCode}
-                type="button"
-                className={`ap-buy-row${store?.storeCode === s.storeCode ? ' is-active' : ''}`}
-                onClick={() => { setStore(s); setStep('range') }}
-              >
-                <span className="ap-buy-row-main">
-                  <span className="ap-buy-row-title">{s.storeName}</span>
-                  <span className="ap-buy-row-sub">{s.storeCode}</span>
-                </span>
-                <span className="ap-buy-row-caret" aria-hidden="true">›</span>
-              </button>
-            ))}
-          </div>
-        )}
       </div>
     )
   }
 
   if (step === 'range') {
+    if (!store) {
+      return (
+        <div className="ap-body">
+          <div className="ap-empty">
+            <div className="ap-empty-icon" aria-hidden="true">🏪</div>
+            <div className="ap-empty-title">未找到當前門店</div>
+            <div className="ap-empty-sub">請重新登入並選擇門店後再購買廣告</div>
+          </div>
+        </div>
+      )
+    }
+    if (algoType === AlgorithmType.TRAFFIC_AD) {
+      return (
+        <div className="ap-body">
+          <div className="ap-empty">
+            <div className="ap-empty-icon" aria-hidden="true">📊</div>
+            <div className="ap-empty-title">投流廣告購買頁面正在遷移</div>
+            <div className="ap-empty-sub">後端已支持下單，APP 選購界面完成後即可購買</div>
+          </div>
+        </div>
+      )
+    }
     if (algoType === AlgorithmType.TIME_SLOT_AD) {
       return (
         <div className="ap-body">
@@ -341,6 +334,9 @@ export default function MerchantBuy(props: {
     }
     return (
       <div className="ap-body">
+        {pricingReady && (
+          <AdExampleBanner channel={displayChannel} algoType={algoType} brand={backendBrand} exampleImg={pricingExampleImg} />
+        )}
         <div className="ap-sec-head">
           <span className="ap-sec-bar" aria-hidden="true" />
           <span className="ap-sec-title">選擇投放日期</span>

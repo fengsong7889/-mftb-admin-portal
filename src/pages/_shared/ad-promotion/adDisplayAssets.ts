@@ -38,22 +38,29 @@ function load(objectKey: string): Promise<string | null> {
 
 /** 取展示图的可渲染地址；未配置或加载失败返回 undefined（调用方回落渐变底/不渲染入口） */
 export function useAdDisplayImageUrl(objectKey?: string | null): string | undefined {
-  const [url, setUrl] = useState<string | undefined>(() => (objectKey ? urlCache.get(objectKey) : undefined))
+  const initialKey = objectKey ?? null
+  const [resolved, setResolved] = useState<{ key: string | null; url?: string }>(() => ({
+    key: initialKey,
+    url: initialKey ? urlCache.get(initialKey) : undefined,
+  }))
 
   useEffect(() => {
     let cancelled = false
     if (!objectKey) {
-      setUrl(undefined)
+      setResolved({ key: null, url: undefined })
       return () => { cancelled = true }
     }
     const cached = urlCache.get(objectKey)
     if (cached) {
-      setUrl(cached)
+      setResolved({ key: objectKey, url: cached })
       return () => { cancelled = true }
     }
-    load(objectKey).then(next => { if (!cancelled) setUrl(next ?? undefined) })
+    load(objectKey).then(next => {
+      if (!cancelled) setResolved({ key: objectKey, url: next ?? undefined })
+    })
     return () => { cancelled = true }
   }, [objectKey])
 
-  return url
+  // objectKey 已切换但新图尚未解析完成时返回空，避免短暂展示上一套方案的旧图
+  return objectKey && resolved.key === objectKey ? resolved.url : undefined
 }

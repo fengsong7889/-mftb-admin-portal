@@ -32,6 +32,7 @@ import MerchantPromoData from './MerchantPromoData'
 import { OrdersScreen, OrderDetailScreen } from './MerchantOrders'
 import { StoreStep, AlgoStep, CellsStep, CartStep, SuccessStep } from './MerchantPurchase'
 import { useMerchant } from './merchantContext'
+import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import type { MerchantChannel } from './adCatalog'
 import type { MerchantGroupItem } from '@/api/merchantGroup'
 import {
@@ -66,17 +67,17 @@ const TABS: { key: MerchantScreen['key']; label: string; icon: ReactNode }[] = [
 
 /** 推广业务子屏的导航栏标题；五个 tab 根屏自带头部，不需要标题 */
 const NAV_TITLE: Partial<Record<MerchantScreen['key'], string>> = {
-  home: '推廣中心',
+  home: '到家商户通',
   store: '選擇門店',
   algo: '選擇方案',
   cells: '選購時段',
   cart: '確認訂單',
   success: '下單成功',
-  orders: '我的訂單',
+  orders: '推廣記錄',
   orderDetail: '訂單詳情',
-  balanceDetail: '推廣金明細',
+  balanceDetail: '推廣金賬戶',
   intro: '活動介紹',
-  buy: '選購廣告',
+  buy: '購買廣告',
   promoData: '推廣數據',
   storeInfo: '基礎信息',
 }
@@ -162,7 +163,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
       case 'cells': return <CellsStep nav={nav} />
       case 'cart': return <CartStep nav={nav} />
       case 'success': return <SuccessStep nav={nav} orderNo={current.orderNo} amount={current.amount} />
-      case 'orders': return <OrdersScreen nav={nav} algoType={current.algoType} />
+      case 'orders': return <OrdersScreen key={`orders-${current.algoType ?? 'all'}`} nav={nav} initialAlgoType={current.algoType} />
       case 'orderDetail': return <OrderDetailScreen nav={nav} orderNo={current.orderNo} />
       case 'balanceDetail': return <MerchantBalanceDetail groupCode={current.groupCode} />
       case 'intro': return (
@@ -176,6 +177,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
       )
       case 'buy': return (
         <MerchantBuy
+          nav={nav}
           algoType={current.algoType}
           algoId={current.algoId}
           algoName={current.algoName}
@@ -201,7 +203,15 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
             <LeftOutlined />
           </button>
           <span className="ap-navbar-title">{NAV_TITLE[current.key] ?? ''}</span>
-          <span style={{ width: 8 }} />
+          {current.key === 'buy' && current.algoType === AlgorithmType.HOT_REVIVE_AD ? (
+            <button
+              type="button"
+              className="ap-navbar-action"
+              onClick={() => nav.push({ key: 'orders', algoType: current.algoType })}
+            >
+              查看訂單
+            </button>
+          ) : <span style={{ width: 8 }} />}
         </div>
       )}
 

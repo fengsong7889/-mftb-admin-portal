@@ -372,7 +372,7 @@ export default function OrderDetail() {
   const isRevive = order.recommendType === RecommendType.HOT_REVIVE_AD
   const isGoldenSignboard = order.recommendType === RecommendType.GOLDEN_SIGNBOARD
   const isTrafficAd = order.recommendType === RecommendType.TRAFFIC_AD
-  /** 時段推薦廣告：無算法，algoId 存定價配置ID，名稱由運營自命名 */
+  /** 時段推薦：無算法，algoId 存定價配置ID，名稱由運營自命名 */
   const isTimeSlotAd = order.recommendType === RecommendType.TIME_SLOT_AD
 
   /**
@@ -813,7 +813,7 @@ export default function OrderDetail() {
           )
         })}
 
-        {/* 時段推薦廣告：按日期分組，每行一個時段（無商圈），折扣取實付分攤反推 */}
+        {/* 時段推薦：按日期分組，每行一個時段（無商圈），折扣取實付分攤反推 */}
         {isTimeSlotAd && slotsByDate.map(([date, slots]) => (
           <div key={date} style={{
             border: '1px solid var(--border-2)', borderRadius: 8, marginBottom: 12, overflow: 'hidden',

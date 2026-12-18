@@ -6,15 +6,16 @@ import { Image, Modal } from 'antd'
 import { useTranslation } from 'react-i18next'
 import type { AdDisplayConfig } from '@/api/adPromotion'
 import { useAdDisplayImageUrl } from '../adDisplayAssets'
+import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 
 /**
- * 广告素材弹窗：一次展示「介绍图 / 示例图」两张，各自带用途说明，点击可放大。
+ * 广告素材弹窗：非新店广告展示「介绍图」，新店广告展示「介绍图 / 示例图」。
  * 未配置的那一张显示「未配置」，不留空白区域。
  */
 export default function AdMaterialModal({ config, onClose }: { config: AdDisplayConfig | null; onClose: () => void }) {
   const { t } = useTranslation()
   const introUrl = useAdDisplayImageUrl(config?.introImg)
-  const exampleUrl = useAdDisplayImageUrl(config?.exampleImg)
+  const exampleUrl = useAdDisplayImageUrl(config?.algoType === AlgorithmType.NEW_STORE_AD ? config?.exampleImg : undefined)
 
   return (
     <Modal
@@ -32,12 +33,14 @@ export default function AdMaterialModal({ config, onClose }: { config: AdDisplay
           url={introUrl}
           empty={t('recommend.adDisplay.materialEmpty')}
         />
-        <MaterialRow
-          label={t('recommend.adDisplay.exampleImgLabel')}
-          hint={t('recommend.adDisplay.exampleImgHint')}
-          url={exampleUrl}
-          empty={t('recommend.adDisplay.materialEmpty')}
-        />
+        {config?.algoType === AlgorithmType.NEW_STORE_AD && (
+          <MaterialRow
+            label={t('recommend.adDisplay.exampleImgLabel')}
+            hint={t('recommend.adDisplay.exampleImgHint')}
+            url={exampleUrl}
+            empty={t('recommend.adDisplay.materialEmpty')}
+          />
+        )}
       </div>
     </Modal>
   )

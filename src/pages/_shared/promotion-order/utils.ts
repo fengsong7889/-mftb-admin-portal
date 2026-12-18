@@ -84,6 +84,10 @@ export function toBaseOrderItem(vo: AdOrder): BaseOrderItem {
     skinName: vo.algoType === 5 ? vo.skinNames?.[0] : undefined,
     skinTiers: vo.skinTiers,
     labelDates: vo.labelDates,
+    // 投流廣告：流量包購買內容（列表「購買內容」列讀取 trafficImpressions/trafficMode/trafficPackageName，缺映射會整列顯示為「-」）
+    trafficMode: (vo.trafficMode ?? undefined) as BaseOrderItem['trafficMode'],
+    trafficPackageName: vo.trafficPackageName ?? undefined,
+    trafficImpressions: vo.trafficImpressions ?? undefined,
     purchaseDate: formatTimestamp(vo.orderTime).slice(0, 10),
     originalPrice: vo.originalAmount,
     discountPrice: vo.originalAmount - vo.discountAmount,

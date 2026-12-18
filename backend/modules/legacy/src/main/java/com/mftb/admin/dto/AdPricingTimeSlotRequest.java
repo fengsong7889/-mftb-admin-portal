@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 時段推薦廣告計價配置新增/編輯請求
+ * 時段推薦計價配置新增/編輯請求
  */
 @Data
 public class AdPricingTimeSlotRequest {
@@ -37,6 +37,10 @@ public class AdPricingTimeSlotRequest {
     @NotBlank(message = "廣告名稱不能為空")
     @Size(max = 128, message = "廣告名稱不能超過 128 個字符")
     private String adName;
+
+    /** 活动示例图 object_key */
+    @Size(max = 128, message = "圖片標識不能超過 128 個字符")
+    private String exampleImg;
 
     /** 所属品牌 */
     private String brand;

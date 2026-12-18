@@ -40,6 +40,7 @@ import {
   updateAdSignboardPricing,
 } from '@/api/adPromotion'
 import { cardShellStyle, cardTitle, type CancelFeeRule } from './components/shared'
+import PricingExampleImageUpload from '../../_shared/ad-promotion/PricingExampleImageUpload'
 
 /* ──────────────── 常量 ──────────────── */
 
@@ -201,7 +202,7 @@ export default function GoldenSignboardPricing() {
           setSelectedAlgorithmInfo({ id: data.algoId, name: data.algoName || '' })
           const app = brandToAppType(data.brand)
           setSelectedApp(app)
-          form.setFieldsValue({ algorithmId: data.algoId, adName: data.adName, app, channel: data.channel })
+          form.setFieldsValue({ algorithmId: data.algoId, adName: data.adName, exampleImg: data.exampleImg, app, channel: data.channel })
         }
         if (data.presaleDays) setPresaleDays(data.presaleDays)
         if (data.refundEnabled === 1) setRefundEnabled(true)
@@ -504,6 +505,7 @@ export default function GoldenSignboardPricing() {
         algoId: selectedAlgorithmInfo.id,
         algoName: selectedAlgorithmInfo.name,
         adName: form.getFieldValue('adName'),
+        exampleImg: form.getFieldValue('exampleImg'),
         brand: appTypeToBrand(form.getFieldValue('app') as AppType),
         channel: form.getFieldValue('channel'),
         presaleDays,
@@ -782,6 +784,12 @@ export default function GoldenSignboardPricing() {
             </Form.Item>
             <Form.Item label={t('recommend.popularSkin.channelLabel')} name="channel" rules={[{ required: true, message: t('recommend.popularSkin.selectChannel') }]}>
               <Select placeholder={t('recommend.popularSkin.pleaseSelect')} options={channelOptions} disabled={isEditMode || isDetailMode} />
+            </Form.Item>
+            <Form.Item
+              label={t('recommend.adDisplay.exampleImgLabel')}
+              name="exampleImg"
+            >
+              <PricingExampleImageUpload disabled={isDetailMode} />
             </Form.Item>
           </div>
         </div>

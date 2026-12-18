@@ -51,7 +51,7 @@ export enum AlgorithmType {
   POPULAR_MERCHANT_KA = 5, // 人气商家
   BRAND_MERCHANT = 11,       // 品牌商家(KA)
   GOLDEN_SIGNBOARD = 13,     // 金字招牌
-  TIME_SLOT_AD = 16,         // 時段推薦廣告（外賣到家：按早/午/下午茶/晚/宵夜及自定義時段分別定價）
+  TIME_SLOT_AD = 16,         // 時段推薦（外賣到家：按早/午/下午茶/晚/宵夜及自定義時段分別定價）
 }
 
 export const ALGORITHM_TYPE_OPTIONS = [

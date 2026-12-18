@@ -125,7 +125,7 @@ public class AdSalesHotServiceImpl implements AdSalesHotService {
         PreparedOrder prepared = prepareOrder(request);
         AdPricingHotVO pricing = prepared.pricing();
         // 卡片级销售总开关：停售时服务端直接拒绝下单（前端禁用只是体验层）
-        AdDisplayConfigHolder.assertSalesEnabled(5, pricing.getChannel(), null);
+        AdDisplayConfigHolder.assertSalesEnabled(5, pricing.getChannel(), null, pricing.getBrand());
         AdHotQuoteVO quote = prepared.quote();
         BizStore store = prepared.store();
         String brand = pricing.getBrand();
