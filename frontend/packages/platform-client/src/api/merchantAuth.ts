@@ -277,6 +277,20 @@ export function merchantChangePassword(payload: {
   })
 }
 
+/** 改密已撤销旧会话：只清 APP 本地槽，不再请求登出接口，也不触碰门户令牌。 */
+export function clearAppSessionAfterPasswordChange(): void {
+  const type = getSessionType()
+  if (type === 'merchant-staff') {
+    localStorage.removeItem(MERCHANT_STAFF_TOKEN_KEY)
+    sessionStorage.removeItem(MERCHANT_STAFF_PROFILE_KEY)
+  } else if (type === 'merchant') {
+    localStorage.removeItem(MERCHANT_TOKEN_KEY)
+    sessionStorage.removeItem(MERCHANT_PROFILE_KEY)
+  }
+  sessionStorage.removeItem(SESSION_TYPE_KEY)
+  markAppLoggedOut()
+}
+
 /** 退出商家会话：本标签页回到平台会话（平台令牌若还在则继续可用） */
 export function merchantLogout(): void {
   localStorage.removeItem(MERCHANT_TOKEN_KEY)

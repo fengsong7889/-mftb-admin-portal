@@ -32,6 +32,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { Spin, message } from 'antd'
 import { FilterOutlined, RightOutlined } from '@ant-design/icons'
+import { useTranslation } from 'react-i18next'
 import {
   fetchAdAlgorithms,
   fetchAdOrderSummary,
@@ -95,6 +96,7 @@ const WATERFALL_GROUP_BUY_TYPES = [
 ]
 
 export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen> }) {
+  const { t } = useTranslation()
   const { brand, setBrand, setStore, store, channel } = useMerchant()
   const currentStore = readCurrentStore() ?? store
   const { sortCards: sortAdCards } = useCardOrder(
@@ -306,14 +308,14 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
         })}
       </div>
 
-      {/* 业务频道不在本页切换：由「外賣管理 · 到家商戶通」与「團購核銷 · 團購推廣(商戶通)」两个入口决定 */}
+      {/* 业务频道不在本页切换：由「外卖管理 · 到家商户通」与「团购核销 · 到店商户通」两个入口决定 */}
 
-      {/* 推广金与推广记录合并为一个账户模块，减少首页卡片层级 */}
+      {/* 商户账户模块：推广金 + 推广记录 + 权重分 三合一 */}
       <div className="ap-promo-account">
         <div className="ap-promo-account-balance">
           <span className="ap-promo-account-label">
-            虛擬推廣金總額
-            <span className="ap-promo-account-gift">(含贈送)</span>
+            {t('merchantApp.virtualBalance')}
+            <span className="ap-promo-account-gift">{t('merchantApp.includingGifts')}</span>
           </span>
           <div className="ap-promo-account-value-row">
             <span className="ap-promo-account-amount">
@@ -332,17 +334,28 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
               className="ap-promo-account-link"
               onClick={() => nav.push({ key: 'balanceDetail', groupCode })}
             >
-              推廣金賬戶 <span aria-hidden="true">›</span>
+              {t('merchantApp.virtualAccount')} <span aria-hidden="true">›</span>
             </button>
           </div>
         </div>
-        <button type="button" className="ap-promo-record-entry" onClick={() => nav.push({ key: 'orders' })}>
-          <span className="ap-promo-record-main">
-            <b>推廣記錄</b>
-            {/* 第一阶段先展示结构，数量在第二阶段接服务端统计接口 */}
-            <em>推廣中 {activeOrderCount === null ? '--' : activeOrderCount} 筆訂單</em>
-          </span>
-          <RightOutlined className="ap-promo-record-caret" />
+        {/* 两个商户通共享入口，详情按当前频道展示对应自然流量计分项 */}
+        <button type="button" className="ap-promo-record-entry ap-ws-row" onClick={() => nav.push({ key: 'weightScore' })}>
+          <span className="ap-promo-account-label">{t('merchantApp.weightAndRank')}</span>
+          <div className="ap-promo-account-value-row">
+            {/* 真实评分与排名接口未建设，不能沿用原型数字或把未知趋势当持平 */}
+            <span className="ap-ws-score-big">--</span>
+            <span className="ap-ws-inline-right">
+              <span className="ap-ws-inline-rank">{t('merchantApp.rankingPending')}</span>
+              <RightOutlined className="ap-promo-record-caret" />
+            </span>
+          </div>
+        </button>
+        <button type="button" className="ap-promo-record-entry ap-ws-row" onClick={() => nav.push({ key: 'orders' })}>
+          <span className="ap-promo-account-label">{t('merchantApp.promotingOrders')}</span>
+          <div className="ap-promo-account-value-row">
+            <span className="ap-ws-count-big">{activeOrderCount === null ? '--' : activeOrderCount}</span>
+            <RightOutlined className="ap-promo-record-caret" />
+          </div>
         </button>
       </div>
 

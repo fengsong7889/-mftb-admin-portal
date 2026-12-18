@@ -63,12 +63,14 @@ const BIZ_TAGS: { code: string; label: string; tone: string }[] = [
   { code: '3', label: '團購', tone: 'groupbuy' },
 ]
 
-export default function MerchantProfile({ onSwitchStore, onLogout, onOpenStoreInfo }: {
+export default function MerchantProfile({ onSwitchStore, onLogout, onOpenStoreInfo, onOpenAccountInfo }: {
   onSwitchStore: () => void
   /** 退出登录由壳根统一弹二次确认（参考图列表里没有这一项，但根屏不再有导航栏，不给入口就没法退出） */
   onLogout: () => void
   /** 进入门店基础信息屏 */
   onOpenStoreInfo?: () => void
+  /** 进入只读账户信息屏，只提供修改密码入口 */
+  onOpenAccountInfo?: () => void
 }) {
   const store = readCurrentStore()
   const isStaff = getSessionType() === 'merchant-staff'
@@ -127,6 +129,7 @@ export default function MerchantProfile({ onSwitchStore, onLogout, onOpenStoreIn
             type="button"
             className="ap-profile-item"
             onClick={() => {
+              if (item.key === 'account' && onOpenAccountInfo) { onOpenAccountInfo(); return }
               if (item.entry && onOpenStoreInfo) { onOpenStoreInfo(); return }
               message.info(`${item.label}：功能建設中`)
             }}

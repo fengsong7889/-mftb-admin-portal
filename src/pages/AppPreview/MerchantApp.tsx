@@ -14,6 +14,7 @@
  *   负责人：产品/前端（本原型发起人）。到期：随 APP 正式立项、原型下线即移除。
  */
 import { useEffect, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { MerchantProvider } from './merchantContext'
 import MerchantLogin from './MerchantLogin'
 import MerchantStorePicker, { clearCurrentStore, readCurrentStore } from './MerchantStorePicker'
@@ -29,6 +30,12 @@ import MerchantIntro from './MerchantIntro'
 import MerchantBuy from './MerchantBuy'
 import MerchantBalanceDetail from './MerchantBalanceDetail'
 import MerchantPromoData from './MerchantPromoData'
+import MerchantWeightScore from './MerchantWeightScore'
+import MerchantAccountInfo from './MerchantAccountInfo'
+import MerchantChangePassword from './MerchantChangePassword'
+import MerchantMarketingTools from './MerchantMarketingTools'
+import MerchantPlatformActivities, { MerchantPlatformActivityDetail } from './MerchantPlatformActivities'
+import MerchantBottomSheet from './MerchantBottomSheet'
 import { OrdersScreen, OrderDetailScreen } from './MerchantOrders'
 import { StoreStep, AlgoStep, CellsStep, CartStep, SuccessStep } from './MerchantPurchase'
 import { useMerchant } from './merchantContext'
@@ -45,6 +52,8 @@ import {
   merchantLogout,
   merchantStaffLogout,
 } from '@/api/merchantAuth'
+import { changePassword } from '@/api/auth'
+import { clearAppSessionAfterPasswordChange, merchantChangePassword } from '@/api/merchantAuth'
 import { APP_SESSION_UNAUTHORIZED_EVENT } from '@/api/request'
 import { useMobileNav, MERCHANT_ROOT, type MerchantScreen } from './nav'
 import {
@@ -75,11 +84,17 @@ const NAV_TITLE: Partial<Record<MerchantScreen['key'], string>> = {
   success: '下單成功',
   orders: '推廣記錄',
   orderDetail: '訂單詳情',
-  balanceDetail: '推廣金賬戶',
+  balanceDetail: '虛擬推廣金賬戶',
   intro: '活動介紹',
   buy: '購買廣告',
   promoData: '推廣數據',
   storeInfo: '基礎信息',
+  weightScore: '權重分詳情',
+  accountInfo: '賬戶信息',
+  changePassword: '修改密碼',
+  marketingTools: '到家營銷工具',
+  platformActivities: '到家平台活動',
+  platformActivityDetail: '活動詳情',
 }
 
 /** 空屏占位：本轮尚未做界面的 tab（堂食取號） */
@@ -97,11 +112,14 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
   onLoggedOut: () => void
   onSwitchStore: () => void
 }) {
+  const { t } = useTranslation()
   const nav = useMobileNav<MerchantScreen>(MERCHANT_ROOT.deliveryOrders)
   const { current, canGoBack } = nav
-  const { setChannel } = useMerchant()
+  const { channel, setChannel } = useMerchant()
   const [logoutOpen, setLogoutOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+  const [passwordChanged, setPasswordChanged] = useState(false)
+  const [activityConsultOpen, setActivityConsultOpen] = useState(false)
   /**
    * 最近一次停留的 tab。推广子屏下单成功后会 reset 到栈底（栈深 1），此时没有可退的上一屏，
    * 返回按钮改回这个 tab，否则用户会被困在推广首页里出不来。
@@ -121,6 +139,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
   }
 
   const handleBack = () => {
+    if (passwordChanged || loggingOut) return
     if (canGoBack) { nav.back(); return }
     nav.reset(MERCHANT_ROOT[lastTab as keyof typeof MERCHANT_ROOT])
   }
@@ -145,7 +164,15 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
   const renderScreen = () => {
     switch (current.key) {
       case 'deliveryOrders': return <DeliveryOrders />
-      case 'deliveryManage': return <DeliveryManage onOpenAds={() => openAds(1)} />
+      case 'deliveryManage': return <DeliveryManage onOpenAds={() => openAds(1)}
+        onOpenMarketing={() => nav.push({ key: 'marketingTools' })}
+        onOpenActivities={() => nav.push({ key: 'platformActivities' })}
+      />
+      case 'marketingTools': return <MerchantMarketingTools />
+      case 'platformActivities': return <MerchantPlatformActivities nav={nav} />
+      case 'platformActivityDetail': return <MerchantPlatformActivityDetail
+        key={current.activityId} activityId={current.activityId} enroll={current.enroll}
+      />
       case 'groupbuyVerify': return <GroupbuyVerify onOpenAds={() => openAds(2)} />
       case 'groupbuyManage': return <Placeholder title="堂食取號" />
       case 'profile': return (
@@ -153,9 +180,17 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
           onSwitchStore={onSwitchStore}
           onLogout={() => setLogoutOpen(true)}
           onOpenStoreInfo={() => nav.push({ key: 'storeInfo' })}
+          onOpenAccountInfo={() => nav.push({ key: 'accountInfo' })}
         />
       )
       case 'storeInfo': return <StoreBasicInfo />
+      case 'accountInfo': return <MerchantAccountInfo
+        onChangePassword={() => nav.push({ key: 'changePassword' })}
+        onLogout={() => setLogoutOpen(true)}
+      />
+      case 'changePassword': return <MerchantChangePassword submit={isStaff ? changePassword : merchantChangePassword}
+        onChanged={() => { clearAppSessionAfterPasswordChange(); setPasswordChanged(true) }}
+      />
       /* ── 推广业务：由两个「商戶通」入口进入，外賣/團購由入口决定 ── */
       case 'home': return <MerchantHome nav={nav} />
       case 'store': return <StoreStep nav={nav} channel={current.channel} />
@@ -185,6 +220,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
         />
       )
       case 'promoData': return <MerchantPromoData orderNo={current.orderNo} algoType={current.algoType} />
+      case 'weightScore': return <MerchantWeightScore />
       default: return <DeliveryOrders />
     }
   }
@@ -202,8 +238,20 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
           >
             <LeftOutlined />
           </button>
-          <span className="ap-navbar-title">{NAV_TITLE[current.key] ?? ''}</span>
-          {current.key === 'buy' && current.algoType === AlgorithmType.HOT_REVIVE_AD ? (
+          <span className="ap-navbar-title">
+            {current.key === 'home' ? t(channel === 2 ? 'merchantApp.groupBuyPortal' : 'merchantApp.deliveryPortal')
+              : current.key === 'balanceDetail' ? t('merchantApp.virtualAccount')
+              : current.key === 'weightScore' ? t('merchantApp.weightDetails')
+              : current.key === 'orders' ? t('merchantApp.promotionRecords')
+              : current.key === 'accountInfo' ? t('merchantApp.accountInfo')
+              : current.key === 'changePassword' ? t('header.changePassword')
+              : current.key === 'marketingTools' ? t('merchantApp.marketingTools')
+              : current.key === 'platformActivities' ? t('merchantApp.platformActivities')
+              : current.key === 'platformActivityDetail' ? t('merchantApp.activityDetail') : NAV_TITLE[current.key] ?? ''}
+          </span>
+          {current.key === 'platformActivities' || current.key === 'platformActivityDetail' ? (
+            <button type="button" className="ap-navbar-action" onClick={() => setActivityConsultOpen(true)}>{t('merchantApp.consult')}</button>
+          ) : current.key === 'buy' && current.algoType === AlgorithmType.HOT_REVIVE_AD ? (
             <button
               type="button"
               className="ap-navbar-action"
@@ -233,6 +281,23 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
         </div>
       )}
 
+      <MerchantBottomSheet open={activityConsultOpen} title={t('merchantApp.activityConsult')} onClose={() => setActivityConsultOpen(false)}
+        footer={<button type="button" className="ap-account-primary" onClick={() => setActivityConsultOpen(false)}>{t('merchantApp.acknowledge')}</button>}>
+        <div className="ap-platform-rejection">
+          <b>{t('merchantApp.enrollmentQuestions')}</b>
+          <p>{t('merchantApp.consultNote')}</p>
+        </div>
+      </MerchantBottomSheet>
+      {/* 改密成功后需重新登录，结果弹层覆盖整个手机屏，不能返回继续使用旧会话。 */}
+      {passwordChanged && (
+        <div className="ap-dialog-mask">
+          <div className="ap-dialog-panel ap-account-result" role="dialog" aria-modal="true" aria-label={t('merchantApp.passwordChanged')}>
+            <div className="ap-dialog-title">{t('merchantApp.passwordChanged')}</div>
+            <div className="ap-dialog-text">{t('header.pwdChangedRelogin')}</div>
+            <button type="button" className="ap-account-primary" autoFocus onClick={onLoggedOut}>{t('merchantApp.acknowledge')}</button>
+          </div>
+        </div>
+      )}
       {/* 退出登录二次确认：壳内居中弹窗（例外登记见文件头），退出中禁止遮罩关闭避免重复提交 */}
       {logoutOpen && (
         <div
@@ -243,17 +308,17 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
             className="ap-dialog-panel"
             role="dialog"
             aria-modal="true"
-            aria-label="退出登錄"
+            aria-label={t('merchantApp.logout')}
             onClick={e => e.stopPropagation()}
           >
-            <div className="ap-dialog-title">退出登錄？</div>
-            <div className="ap-dialog-text">退出後需重新登入才能進入商家端，集團門戶的登入狀態不受影響。</div>
+            <div className="ap-dialog-title">{t('merchantApp.logoutConfirm')}</div>
+            <div className="ap-dialog-text">{t('merchantApp.logoutNote')}</div>
             <div className="ap-dialog-actions">
               <button type="button" className="ap-btn is-plain" disabled={loggingOut} onClick={() => setLogoutOpen(false)}>
                 取消
               </button>
               <button type="button" className="ap-btn" disabled={loggingOut} onClick={() => { void confirmLogout() }}>
-                {loggingOut ? '退出中…' : '確認退出'}
+                {loggingOut ? t('merchantApp.loggingOut') : t('merchantApp.confirmLogout')}
               </button>
             </div>
           </div>

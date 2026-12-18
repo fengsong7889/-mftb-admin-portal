@@ -66,6 +66,12 @@ const DIMENSION_ORDER: ScoreDimension[] = [
   ScoreDimension.PLATFORM,
 ]
 
+/** 商业维度编号仅作界面展示；保留原业务编码，避免影响规则匹配和保存。 */
+const RULE_DISPLAY_CODES: Partial<Record<string, string>> = {
+  COM_SLOT: 'COM_11',
+  COM_POPULAR: 'COM_12',
+}
+
 
 /** 新增/編輯評分項的表單值 */
 interface RuleFormValues {
@@ -1470,6 +1476,10 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
   const renderRulePanel = (dimension: ScoreDimension) => {
     const total = getRules(dimension)
     const data = getFilteredRules(dimension)
+    // 只对店铺、平台维度的展示列表按编号自然升序排列，不改原规则状态或商业维度顺序。
+    if (dimension === ScoreDimension.STORE || dimension === ScoreDimension.PLATFORM) {
+      data.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
+    }
     const enabledCount = total.filter(r => r.status === ServiceStatus.ENABLED).length
     return (
       <>
@@ -1548,7 +1558,7 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
                     }
                   </span>
                   {/* 規則ID */}
-                  <Tag color="blue" style={{ fontSize: 11, margin: 0 }}>{rule.id}</Tag>
+                  <Tag color="blue" style={{ fontSize: 11, margin: 0 }}>{RULE_DISPLAY_CODES[rule.id] ?? rule.id}</Tag>
                   <span style={{ width: 14, flexShrink: 0 }} />
                   {/* 規則名稱 */}
                   <Tooltip

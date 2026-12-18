@@ -4,6 +4,7 @@
  */
 import { type ReactNode } from 'react'
 import { message } from 'antd'
+import { useTranslation } from 'react-i18next'
 import {
   ScanOutlined,
   NumberOutlined,
@@ -57,7 +58,7 @@ const GRID_ITEMS: GridItem[] = [
   { key: 'promo', label: '團購推廣碼', tone: 'magenta', icon: <AppstoreOutlined /> },
   { key: 'review', label: '評價管理', tone: 'green', icon: <CommentOutlined /> },
   { key: 'decor', label: '門店裝修', tone: 'green', icon: <HomeOutlined /> },
-  { key: 'merchant', label: '團購推廣(商戶通)', tone: 'red', icon: <SettingOutlined />, entry: true },
+  { key: 'merchant', label: '到店商戶通', tone: 'red', icon: <SettingOutlined />, entry: true },
 ]
 
 /** 核销经营数据：trend 决定涨跌配色（up 红、down 绿、flat 灰） */
@@ -103,6 +104,7 @@ export default function GroupbuyVerify({ onOpenAds }: {
   /** 进入推广中心（團購口径）：由壳根写入频道并压栈，本屏不关心导航结构 */
   onOpenAds?: () => void
 }) {
+  const { t } = useTranslation()
   const store = readCurrentStore()
 
   return (
@@ -189,7 +191,7 @@ export default function GroupbuyVerify({ onOpenAds }: {
               }}
             >
               <span className={`ap-gverify-grid-icon ap-tone-fg-${item.tone}`}>{item.icon}</span>
-              <span className="ap-gverify-grid-label">{item.label}</span>
+              <span className="ap-gverify-grid-label">{item.entry ? t('merchantApp.groupBuyPortal') : item.label}</span>
             </button>
           ))}
         </div>

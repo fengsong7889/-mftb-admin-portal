@@ -19,6 +19,8 @@ import PriceLevelScorePanel from '../PriceLevelScorePanel'
 import PopularSkinScorePanel from '../PopularSkinScorePanel'
 import RedeemBalancePanel from './RedeemBalancePanel'
 import { normalizeRedeemBalanceConfig } from './redeemBalanceConfig'
+import { ProductSalesBalancePanel, NewProductSupportPanel, ProductAfterSalesPanel } from './ProductScorePanels'
+import { normalizeProductSalesBalanceConfig, normalizeNewProductSupportConfig, normalizeProductAfterSalesConfig } from './productScoreConfig'
 import { fetchAdAlgorithms, type AdAlgorithm } from '@/api/adPromotion'
 import { fetchStores } from '@/api/store'
 import { ServiceStatus } from '@mftb/contracts/recommendConstants'
@@ -48,6 +50,7 @@ import {
   mergeGroupBuyOrganicRules,
   type GroupBuyOrganicRule,
   type GroupBuyScorePanel,
+  type GroupBuyOrganicTarget,
 } from './catalog'
 
 /**
@@ -57,6 +60,8 @@ import {
  * 隨算法保存寫進 biz_ad_algorithm.params.scoring（外賣同名計分項的面板、檔位與文案全部沿用）。
  */
 interface Props {
+  /** 门店与商品使用独立目录，默认保持原门店计分行为。 */
+  target?: GroupBuyOrganicTarget
   /** 詳情模式：只讀，隱藏所有編輯入口 */
   readOnly?: boolean
   /** 頁面草稿：對應 biz_ad_algorithm.params.scoring */
@@ -71,6 +76,18 @@ const DIMENSION_ORDER: ScoreDimension[] = [
   ScoreDimension.STORE,
   ScoreDimension.PLATFORM,
 ]
+
+/** 展示编号补齐已下线项留下的空号；内部标识保持不变，避免丢失或错配已保存配置。 */
+const RULE_DISPLAY_CODES: Partial<Record<string, string>> = {
+  GB_COM_03: 'GB_COM_02',
+  GB_COM_04: 'GB_COM_03',
+  GB_STB_03: 'GB_STB_01',
+  GB_STB_04: 'GB_STB_02',
+  GB_STB_05: 'GB_STB_03',
+}
+
+/** 商品计分展示前缀收紧为 GBP，内部标识不变；列表和编号搜索复用同一口径。 */
+const getRuleDisplayCode = (id: string) => RULE_DISPLAY_CODES[id] ?? id.replace(/^GB_P_/, 'GBP_')
 
 /** 營業狀態的系統口徑：與外賣同一句，避免舊「按檔降權」文案與墊底排序衝突 */
 const STB02_RULE_NOTE = '營業中得滿分；休息一會、爆單暫停不參與加減分，由系統墊底排序（排在所有正常參與排序的商家之後）；休息打烊由系統直接過濾，不加載到瀑布流也不計分'
@@ -93,7 +110,7 @@ const RULE_DATA_SOURCE_HINT: Record<string, string> = {
 }
 
 /** 距離衰減是瀑布流排序的基礎因子：與外賣一致，鎖定啟用、不可停用 */
-const PROTECTED_RULE_IDS = ['GB_PLT_01']
+const PROTECTED_RULE_IDS = ['GB_PLT_01', 'GB_P_PLT_01']
 
 /** 店鋪綜合分檔位的星星視覺（與外賣同一實現）：1 星 = 1 分且支持半星 */
 function StarTierValue({ star, fontSize = 14 }: { star: number; fontSize?: number }) {
@@ -106,9 +123,9 @@ function StarTierValue({ star, fontSize = 14 }: { star: number; fontSize?: numbe
   )
 }
 
-export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, onChange }: Props) {
+export default function GroupBuyOrganicScoreConfig({ readOnly = false, target = 'store', value, onChange }: Props) {
   const { t } = useTranslation()
-  const rules = useMemo(() => mergeGroupBuyOrganicRules(value), [value])
+  const rules = useMemo(() => mergeGroupBuyOrganicRules(value, target), [value, target])
   const [activeDimension, setActiveDimension] = useState<ScoreDimension>(ScoreDimension.COMMERCIAL)
   const [keyword, setKeyword] = useState('')
   const [statusFilter, setStatusFilter] = useState<ServiceStatus | undefined>(undefined)
@@ -138,7 +155,7 @@ export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, on
   /** 維度標籤（依賴 t，定義在組件內以便響應語言切換） */
   const DIM_LABEL: Record<ScoreDimension, string> = {
     [ScoreDimension.COMMERCIAL]: t('organicTrafficScore.dimCommercial'),
-    [ScoreDimension.STORE]: t('organicTrafficScore.dimStore'),
+    [ScoreDimension.STORE]: target === 'product' ? '商品維度' : t('organicTrafficScore.dimStore'),
     [ScoreDimension.PLATFORM]: t('organicTrafficScore.dimPlatform'),
   }
 
@@ -156,7 +173,7 @@ export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, on
       const matchStatus = statusFilter === undefined || rule.status === statusFilter
       const matchKeyword = kw === ''
         || rule.name.toLowerCase().includes(kw)
-        || rule.id.toLowerCase().includes(kw)
+        || getRuleDisplayCode(rule.id).toLowerCase().includes(kw)
         || rule.description.toLowerCase().includes(kw)
       return matchStatus && matchKeyword
     })
@@ -332,6 +349,25 @@ export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, on
       )
     }
 
+    if (rule.panel === 'salesBalance') {
+      return <div className="algorithm-form__rule-body">
+        <ProductSalesBalancePanel config={normalizeProductSalesBalanceConfig(rule.salesBalanceConfig)} readOnly={readOnly}
+          onSave={next => savePanel(rule.id, { salesBalanceConfig: next })} />
+      </div>
+    }
+    if (rule.panel === 'newProduct') {
+      return <div className="algorithm-form__rule-body">
+        <NewProductSupportPanel config={normalizeNewProductSupportConfig(rule.newProductSupportConfig)} readOnly={readOnly}
+          onSave={next => savePanel(rule.id, { newProductSupportConfig: next })} />
+      </div>
+    }
+    if (rule.panel === 'afterSales') {
+      return <div className="algorithm-form__rule-body">
+        <ProductAfterSalesPanel config={normalizeProductAfterSalesConfig(rule.afterSalesConfig)} readOnly={readOnly}
+          onSave={next => savePanel(rule.id, { afterSalesConfig: next })} />
+      </div>
+    }
+
     const isEditingInline = !!inlineEditing[rule.id]
     const form = inlineForm[rule.id] ?? rule
     const tone = rule.dimension === ScoreDimension.COMMERCIAL ? 'strategy' : rule.dimension === ScoreDimension.PLATFORM ? 'advanced' : 'info'
@@ -363,14 +399,18 @@ export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, on
           /* 顯示模式 */
           <AlgorithmSection title="計分明細" icon={<SettingOutlined />} tone={tone}>
             {rule.panel === 'distance' && (
-              <div className="organic-score-panel">
-                <div className="organic-score-list">
-                  <ScoreRow label="滿分" score={rule.score || DECAY_DEFAULT_MAX_SCORE} kind="base"
-                    hint="用戶與門店距離為 0 時的得分上限" />
-                  <ScoreRow label="衰減係數" score={rule.decayCoefficient ?? DECAY_DEFAULT_COEFFICIENT} kind="decay"
-                    hint="每公里扣減的分數；距離越遠得分越低，扣到 0 為止" />
+              <>
+                <div className="organic-score-panel organic-score-list">
+                  <ScoreRow label="滿分" score={rule.score || DECAY_DEFAULT_MAX_SCORE} kind="base" />
+                  <ScoreRow label="衰減係數" score={rule.decayCoefficient ?? DECAY_DEFAULT_COEFFICIENT} kind="decay" />
                 </div>
-              </div>
+                <div style={{
+                  display: 'flex', alignItems: 'center', gap: 12,
+                  padding: '10px 12px', background: 'var(--info-soft)', borderRadius: 6,
+                }}>
+                  <span style={{ fontSize: 13, color: 'var(--text-2)' }}>計算公式：得分 = 滿分 - 衰減係數 × 距離</span>
+                </div>
+              </>
             )}
             {rule.panel === 'businessState' && (() => {
               // 只展示「營業中」加分：其餘狀態不參與本項加減分，界面不再展示
@@ -443,13 +483,15 @@ export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, on
                     </div>
                   )}
                   <div className="organic-score-note">
-                    備注：活動資料由業務系統同步，只統計正常進行中的活動——已過期、已失效或未開始的活動一律不加分；店鋪報名進行中的活動即得該活動固定加分，多個活動獨立計分、可累加。
+                    {target === 'product'
+                      ? '備注：活動資料由業務系統同步，商品實際參加正常進行中的活動即得該活動固定加分；已過期、已失效或未開始的活動不加分，多個活動獨立計分、可累加，不自動繼承門店活動。'
+                      : '備注：活動資料由業務系統同步，只統計正常進行中的活動——已過期、已失效或未開始的活動一律不加分；店鋪報名進行中的活動即得該活動固定加分，多個活動獨立計分、可累加。'}
                   </div>
                 </div>
               )
             })()}
             {/* 備註（描述）放最下面；營業狀態固定展示系統口徑 */}
-            <div className="organic-score-note">{rule.panel === 'businessState' ? STB02_RULE_NOTE : rule.description}</div>
+            {rule.panel !== 'distance' && <div className="organic-score-note">{rule.panel === 'businessState' ? STB02_RULE_NOTE : rule.description}</div>}
           </AlgorithmSection>
         ) : (
           /* 編輯模式 */
@@ -464,15 +506,13 @@ export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, on
                         min={1} max={DECAY_MAX_SCORE_LIMIT} precision={0} style={{ width: 130 }}
                         addonAfter="分" placeholder="輸入滿分"
                         onChange={val => setInlineForm(prev => ({ ...prev, [rule.id]: { ...prev[rule.id], score: val ?? 0 } }))} />
-                      <span style={{ fontSize: 12, color: 'var(--text-3)' }}>距離為 0 時的得分上限</span>
                     </div>
                     <div className="organic-score-edit-tier">
                       <span className="organic-score-edit-tier__label">衰減係數</span>
                       <InputNumber aria-label="距離衰減係數" value={form.decayCoefficient ?? DECAY_DEFAULT_COEFFICIENT}
                         min={0.1} max={100} step={0.1} style={{ width: 130 }}
-                        addonAfter="分/公里" placeholder="輸入係數"
+                        placeholder="輸入係數"
                         onChange={val => setInlineForm(prev => ({ ...prev, [rule.id]: { ...prev[rule.id], decayCoefficient: val ?? 0 } }))} />
-                      <span style={{ fontSize: 12, color: 'var(--text-3)' }}>每公里扣減的分數</span>
                     </div>
                   </div>
                 </div>
@@ -653,7 +693,9 @@ export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, on
                         })
                       }}>{t('organicTrafficScore.addActivity')}</Button>
                     <div className="organic-score-note">
-                      備注：活動資料由業務系統同步，只統計正常進行中的活動——已過期、已失效或未開始的活動一律不加分；店鋪報名進行中的活動即得該活動固定加分，多個活動獨立計分、可累加。
+                      {target === 'product'
+                        ? '備注：活動資料由業務系統同步，商品實際參加正常進行中的活動即得該活動固定加分；已過期、已失效或未開始的活動不加分，多個活動獨立計分、可累加，不自動繼承門店活動。'
+                        : '備注：活動資料由業務系統同步，只統計正常進行中的活動——已過期、已失效或未開始的活動一律不加分；店鋪報名進行中的活動即得該活動固定加分，多個活動獨立計分、可累加。'}
                     </div>
                   </div>
                 )
@@ -745,7 +787,7 @@ export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, on
                     }
                   </span>
                   {/* 計分項編碼 */}
-                  <Tag color="blue" style={{ fontSize: 11, margin: 0 }}>{rule.id}</Tag>
+                  <Tag color="blue" style={{ fontSize: 11, margin: 0 }}>{getRuleDisplayCode(rule.id)}</Tag>
                   <span style={{ width: 14, flexShrink: 0 }} />
                   {/* 計分項名稱 */}
                   <span style={{ fontWeight: 500, color: 'var(--text-1)', fontSize: 14 }}>{rule.name}</span>
@@ -791,7 +833,7 @@ export default function GroupBuyOrganicScoreConfig({ readOnly = false, value, on
         key: String(dimension),
         label: (
           <span style={{ fontSize: 13 }}>
-            {SCORE_DIMENSION_ICON[dimension]} {DIM_LABEL[dimension]}
+            {target === 'product' && dimension === ScoreDimension.STORE ? '📦' : SCORE_DIMENSION_ICON[dimension]} {DIM_LABEL[dimension]}
             <span style={{ color: 'var(--text-3)', marginLeft: 4 }}>
               ({getRules(dimension).length})
             </span>

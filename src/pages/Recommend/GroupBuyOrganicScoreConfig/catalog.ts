@@ -11,6 +11,7 @@ import {
   DEFAULT_ORGANIC_SCORE_RULES,
   DEFAULT_PRICE_LEVEL_SCORE_CONFIG,
   DECAY_DEFAULT_COEFFICIENT,
+  DECAY_DEFAULT_MAX_SCORE,
   ScoreDimension,
   ScoreMode,
   type CouponScoreConfig,
@@ -19,6 +20,7 @@ import {
   type TrafficBalanceConfig,
 } from '../organicTrafficConfig'
 import type { RedeemBalanceConfig } from './redeemBalanceConfig'
+import type { ProductSalesBalanceConfig, NewProductSupportConfig, ProductAfterSalesConfig } from './productScoreConfig'
 
 /**
  * 團購到店 · 自然流量 · 門店計分的計分項目錄。
@@ -32,7 +34,8 @@ import type { RedeemBalanceConfig } from './redeemBalanceConfig'
  * 展開區使用的編輯器：與外賣同名計分項一一對應。
  * 距離衰減在團購到店不分時段（外賣為五餐段滿分），因此獨立用「單一滿分 + 單一衰減係數」面板。
  */
-export type GroupBuyScorePanel = 'coupon' | 'distance' | 'priceLevel' | 'businessState' | 'starTier' | 'activity' | 'popularSkin' | 'newStore' | 'redeemBalance'
+export type GroupBuyScorePanel = 'coupon' | 'distance' | 'priceLevel' | 'businessState' | 'starTier' | 'activity' | 'popularSkin' | 'newStore' | 'redeemBalance' | 'salesBalance' | 'newProduct' | 'afterSales'
+export type GroupBuyOrganicTarget = 'store' | 'product'
 
 export interface GroupBuyOrganicRule extends OrganicScoreRule {
   /** 外賣到家同口徑計分項編碼；複製項才有值，新增項為空 */
@@ -50,6 +53,10 @@ export interface GroupBuyOrganicRule extends OrganicScoreRule {
    * 未保存時由面板回落到核銷默認口徑（30 天窗口、上界留空待校準）。
    */
   redeemBalanceConfig?: RedeemBalanceConfig
+  /** 商品计分专用配置，不能读写门店核销档位。 */
+  salesBalanceConfig?: ProductSalesBalanceConfig
+  newProductSupportConfig?: NewProductSupportConfig
+  afterSalesConfig?: ProductAfterSalesConfig
   /**
    * @deprecated 舊的訂單量梯度配置：口徑已改為核銷份數，本字段不再讀取、不再參與計分。
    * 存量草稿裡若仍帶此字段會原樣保留（不遷移成核銷配置，避免把「單」當「份」）。
@@ -158,6 +165,23 @@ export const GROUP_BUY_ORGANIC_RULES: GroupBuyOrganicRule[] = SEEDS.map(seed =>
   seed.sourceRuleId ? fromDelivery(seed) : seed.panel ? standaloneRule(seed) : pendingRule(seed),
 )
 
+/** 商品计分的独立目录：只复用配置面板，不继承门店分值或门店核销量。 */
+const PRODUCT_SEEDS: Seed[] = [
+  { id: 'GB_P_COM_01', dimension: ScoreDimension.COMMERCIAL, name: '活動加分', description: '商品參加正常進行中的活動即得對應固定加分，多個活動獨立計分、可累加；未開始、已過期或已失效的活動不加分，不自動繼承門店活動', panel: 'activity' },
+  { id: 'GB_P_PRD_01', dimension: ScoreDimension.STORE, name: '售後保障', description: '按商品實際退款政策命中「不支持退款」或「隨時退過期退」對應分值，命中一檔、不累加；本頁僅配置分值，不修改商品退款政策', panel: 'afterSales' },
+  { id: 'GB_P_PLT_01', dimension: ScoreDimension.PLATFORM, name: '距離衰減', description: '距離取用戶至該商品支持核銷的有效商家中最近一家的直線距離；得分 = max(0, 滿分 - 衰減係數 × 最近直線距離)，不分時段、不累加多家商家距離分。無可核銷商家不參與自然候選，坐標缺失不能當作 0 公里', panel: 'distance' },
+  { id: 'GB_P_PLT_02', dimension: ScoreDimension.PLATFORM, name: '流量均衡', description: '按商品有效銷量梯度固定加分，銷量小於門檻即得對應分值；門檻遞增、加分不遞增，命中一檔、不累加，等於或超過末檔門檻不加分；不按門店核銷量計分', panel: 'salesBalance' },
+  { id: 'GB_P_PLT_03', dimension: ScoreDimension.PLATFORM, name: '新品扶持', description: '商品帶新品標識即得固定加分，無新品標識不加分；新品標識沿用用戶端既有規則，由業務系統統一判定，本頁只配置分值，不另設扶持天數', panel: 'newProduct' },
+]
+
+export const GROUP_BUY_PRODUCT_RULES: GroupBuyOrganicRule[] = PRODUCT_SEEDS.map(seed => {
+  const rule = standaloneRule(seed)
+  if (seed.panel === 'distance') return { ...rule, mode: ScoreMode.DECAY, score: DECAY_DEFAULT_MAX_SCORE, decayCoefficient: DECAY_DEFAULT_COEFFICIENT }
+  if (seed.panel === 'salesBalance') return { ...rule, mode: ScoreMode.TIERED }
+  if (seed.panel === 'activity') return { ...rule, activityItems: [] }
+  return rule
+})
+
 /** 目錄自帶、運營不可改的字段：保存的草稿只能覆寫可編輯部分 */
 const catalogOwnedFields = (seed: GroupBuyOrganicRule) => ({
   id: seed.id,
@@ -170,7 +194,7 @@ const catalogOwnedFields = (seed: GroupBuyOrganicRule) => ({
 })
 
 /** 讀取頁面草稿（params.scoring.rules）並疊到目錄上；草稿缺失或字段非法時回落目錄默認值 */
-export function mergeGroupBuyOrganicRules(value: Record<string, unknown> | undefined): GroupBuyOrganicRule[] {
+export function mergeGroupBuyOrganicRules(value: Record<string, unknown> | undefined, target: GroupBuyOrganicTarget = 'store'): GroupBuyOrganicRule[] {
   const saved = Array.isArray((value as { rules?: unknown } | undefined)?.rules)
     ? ((value as { rules: unknown[] }).rules)
     : []
@@ -180,7 +204,8 @@ export function mergeGroupBuyOrganicRules(value: Record<string, unknown> | undef
       savedById.set((item as { id: string }).id, item as Record<string, unknown>)
     }
   })
-  return GROUP_BUY_ORGANIC_RULES.map(seed => {
+  const catalog = target === 'product' ? GROUP_BUY_PRODUCT_RULES : GROUP_BUY_ORGANIC_RULES
+  return catalog.map(seed => {
     const hit = savedById.get(seed.id)
     // 草稿必須是同一個計分項：編碼重新編排後，舊草稿若名稱對不上就整條丟棄，
     // 避免把「舊 GB_STB_05 營業狀態」的配置套到新 GB_STB_05 活動加分上

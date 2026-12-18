@@ -7,12 +7,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { adTypeName } from './adCatalog'
 import MerchantHome from './MerchantHome'
+import zhTW from '@/i18n/locales/zh-TW.json'
 
 const state = vi.hoisted(() => ({
   configs: [] as Array<{ algoType: number; introImg?: string; coverImg?: string }>,
   loading: false,
   coverUrl: undefined as string | undefined,
   cardOrder: [] as number[],
+  channel: 1,
   setBrand: vi.fn(),
   setStore: vi.fn(),
   push: vi.fn(),
@@ -26,6 +28,10 @@ const api = vi.hoisted(() => ({
   fetchStores: vi.fn(),
 }))
 
+vi.mock('react-i18next', () => ({ useTranslation: () => ({
+  t: (key: string) => key.split('.').reduce<unknown>((value, part) =>
+    value && typeof value === 'object' ? (value as Record<string, unknown>)[part] : undefined, zhTW) ?? key,
+}) }))
 vi.mock('@/api/adPromotion', () => api)
 vi.mock('@/api/finance', () => ({ fetchFinAccountBalance: api.fetchFinAccountBalance }))
 vi.mock('@/api/store', () => ({ fetchStores: api.fetchStores }))
@@ -50,7 +56,7 @@ vi.mock('./merchantContext', () => ({
       brand: 'flashBee',
       region: 1,
     },
-    channel: 1,
+    channel: state.channel,
   }),
 }))
 vi.mock('./MerchantStorePicker', () => ({
@@ -82,6 +88,7 @@ describe('MerchantHome 广告卡片与购买入口', () => {
     state.loading = false
     state.coverUrl = undefined
     state.cardOrder = []
+    state.channel = 1
     api.fetchAdAlgorithms.mockImplementation((params?: { algoType?: number }) => Promise.resolve(
       params?.algoType === AlgorithmType.NEW_STORE_AD
         ? { records: [], total: 0 }
@@ -107,6 +114,30 @@ describe('MerchantHome 广告卡片与购买入口', () => {
     expect(container.querySelector('.ap-promo-account-label')?.textContent?.replace(/\s/g, '')).toBe('虛擬推廣金總額(含贈送)')
     expect(container.querySelector('.ap-promo-account-gift')?.textContent).toBe('(含贈送)')
     expect(container.querySelector('.ap-promo-account-amount')?.textContent).not.toContain('MOP')
+  })
+
+  it.each([1, 2])('频道 %s 的三合一账户模块保留导航，未知权重排名不显示原型数字', async channel => {
+    state.channel = channel
+    api.fetchAdOrderSummary.mockResolvedValue({ active: 1 })
+    const { container } = render(<MerchantHome nav={nav as never} />)
+    const account = container.querySelector('.ap-promo-account')!
+    const weight = within(account as HTMLElement).getByRole('button', { name: /權重分及排名/ })
+    expect(weight).toHaveTextContent('--')
+    expect(weight).toHaveTextContent('排名待生成')
+    expect(weight).not.toHaveTextContent('72.3')
+    expect(weight).not.toHaveTextContent('12')
+    fireEvent.click(weight)
+    expect(state.push).toHaveBeenCalledWith({ key: 'weightScore' })
+    const orders = within(account as HTMLElement).getByRole('button', { name: /推廣中訂單/ })
+    await waitFor(() => expect(orders).toHaveTextContent('1'))
+    expect(orders).not.toHaveTextContent('筆訂單')
+    fireEvent.click(orders)
+    expect(state.push).toHaveBeenCalledWith({ key: 'orders' })
+    fireEvent.click(within(account as HTMLElement).getByRole('button', { name: /虛擬推廣金賬戶/ }))
+    expect(state.push).toHaveBeenCalledWith({ key: 'balanceDetail', groupCode: 'G1' })
+    expect([...account.querySelectorAll('.ap-promo-account-label')].map(node => node.textContent)).toEqual([
+      '虛擬推廣金總額(含贈送)', '權重分及排名', '推廣中訂單',
+    ])
   })
 
   it('无活动介绍图时直接进入购买广告页', async () => {

@@ -40,6 +40,15 @@ export type MerchantScreen =
   | { key: 'profile' }
   /** 门店基础信息（外賣門店 / 團購門店 两个页签） */
   | { key: 'storeInfo' }
+  /** 自然流量权重分详情：展示商家各计分项得分明细 */
+  | { key: 'weightScore' }
+  /** 我的账户信息与独立改密屏：不将密码放入导航参数 */
+  | { key: 'accountInfo' }
+  | { key: 'changePassword' }
+  /** 外卖管理的营销工具、平台活动及活动详情 */
+  | { key: 'marketingTools' }
+  | { key: 'platformActivities' }
+  | { key: 'platformActivityDetail'; activityId: string; enroll?: boolean }
 
 /**
  * 底部主 Tab（切 tab 时把栈重置到对应根屏）。

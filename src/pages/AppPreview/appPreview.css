@@ -6560,6 +6560,65 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-promo-record-main em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: 10px; color: #8C8C8C; }
 .ap-promo-record-caret { flex: none; color: #BFBFBF; font-size: 12px; }
 
+/* ── 自然流量权重分行（商户账户模块内第三行） ── */
+.ap-ws-row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding-top: 12px; }
+.ap-ws-score-big { font-size: 24px; font-weight: 700; color: #E8720C; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.ap-ws-count-big { font-size: 24px; font-weight: 700; color: #E8720C; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.ap-ws-count-big em { font-size: 12px; font-style: normal; font-weight: 400; color: #8C8C8C; margin-left: 4px; }
+.ap-ws-inline-right { display: inline-flex; align-items: center; gap: 6px; }
+.ap-ws-inline-rank { font-size: 12px; color: #595959; }
+.ap-ws-inline-rank b { font-size: 14px; color: #E8720C; font-weight: 700; }
+.ap-ws-inline-trend { display: inline-flex; align-items: center; gap: 1px; font-size: 12px; color: #52C41A; font-weight: 600; }
+
+/* ── 权重分详情页（MerchantWeightScore） ── */
+.ap-ws-body { padding-bottom: 24px; }
+
+/* 顶部指标卡 */
+.ap-ws-header-card { display: flex; align-items: stretch; margin-bottom: 16px; border-radius: 16px; overflow: hidden; background: linear-gradient(135deg, #E8720C 0%, #F59432 50%, #FFB347 100%); box-shadow: 0 4px 16px rgba(232,114,12,0.25); }
+.ap-ws-header-main { flex: 1; min-width: 0; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.ap-ws-header-label { font-size: 12px; color: rgba(255,255,255,0.8); font-weight: 500; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-ws-header-score { font-size: 36px; font-weight: 700; color: #FFFFFF; font-variant-numeric: tabular-nums; line-height: 1.15; text-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+.ap-ws-header-tip { margin-top: 4px; font-size: 12px; color: #FFFFFF; line-height: 18px; }
+.ap-ws-header-rank { flex: none; width: 110px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 14px 12px; background: rgba(255,255,255,0.15); border-left: 1px solid rgba(255,255,255,0.2); }
+.ap-ws-header-rank-label { font-size: 11px; color: rgba(255,255,255,0.8); }
+.ap-ws-header-rank-value { font-size: 28px; font-weight: 700; color: #FFFFFF; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.ap-ws-header-trend { font-size: 11px; font-weight: 600; color: #FFFFFF; }
+
+/* 计分项明细列表 */
+.ap-ws-rule-list { display: flex; flex-direction: column; gap: 8px; }
+.ap-ws-rule-item { padding: 12px; background: #FFFFFF; border: 1px solid rgba(0,0,0,0.04); border-radius: 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.03); }
+.ap-ws-rule-name-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.ap-ws-rule-name { font-size: 13px; font-weight: 600; color: #262626; }
+.ap-ws-rule-score { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ap-ws-rule-score b { font-size: 16px; font-weight: 700; }
+.ap-ws-rule-score--pending { color: #8C8C8C; }
+.ap-ws-data-note { margin-bottom: 12px; padding: 10px 12px; border: 1px solid #FFE7D1; border-radius: 10px; background: #FFF7F0; color: #595959; font-size: 12px; line-height: 1.5; }
+.ap-ws-config-note { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 12px; color: #8C8C8C; }
+.ap-ws-config-note > span { flex: 1; min-width: 0; }
+.ap-ws-reload { flex: none; padding: 4px 0; border: none; background: transparent; color: #E8720C; font-size: 12px; cursor: pointer; }
+.ap-ws-rule-desc { font-size: 11px; color: #8C8C8C; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* 活动加分：手机屏内原生展开，不使用弹窗或传送门 */
+.ap-ws-activity-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; list-style: none; cursor: pointer; }
+.ap-ws-activity-toggle::-webkit-details-marker { display: none; }
+.ap-ws-activity-toggle:focus-visible { outline: 2px solid #E8720C; outline-offset: 4px; border-radius: 4px; }
+.ap-ws-activity-summary-right { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.ap-ws-activity-hint { font-size: 11px; color: #8C8C8C; }
+.ap-ws-activity-caret { font-size: 11px; color: #8C8C8C; transition: transform 0.18s ease; }
+.ap-ws-activity-item[open] .ap-ws-activity-caret { transform: rotate(180deg); }
+.ap-ws-activity-item[open] .ap-ws-activity-toggle { margin-bottom: 6px; }
+.ap-ws-activity-details { margin-top: 10px; padding-top: 10px; border-top: 1px solid #F0F0F0; }
+.ap-ws-activity-list-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; font-size: 11px; color: #8C8C8C; }
+.ap-ws-activity-list { margin: 0; padding: 0; list-style: none; }
+.ap-ws-activity-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #F0F0F0; }
+.ap-ws-activity-row:last-child { padding-bottom: 0; border-bottom: none; }
+.ap-ws-activity-name { flex: 1; min-width: 0; font-size: 12px; color: #595959; line-height: 1.5; overflow-wrap: break-word; }
+.ap-ws-activity-score { flex: none; font-size: 16px; font-weight: 700; color: #E8720C; font-variant-numeric: tabular-nums; }
+.ap-ws-activity-empty { padding: 8px 0; font-size: 12px; color: #8C8C8C; }
+
+/* 底部说明 */
+.ap-ws-footer-note { display: flex; align-items: center; justify-content: center; padding: 12px 16px; font-size: 11px; color: #8C8C8C; }
+
 /* 业务频道：图标 chip（次级），选中为浅橙底 + 橙字 */
 .ap-chanbar { display: flex; gap: 8px; margin-bottom: 12px; }
 .ap-chanbar-item { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 14px; border: 1px solid #F0F0F0; border-radius: 16px; background: #FFFFFF; color: #595959; font-size: 13px; cursor: pointer; transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease; }
@@ -7430,6 +7489,102 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-sinfo-arrow { font-size: 11px; color: #BFBFBF; }
 .ap-sinfo-tags { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .ap-sinfo-avatar { font-size: 20px; color: #262626; }
+
+/* ── 我的账户信息与改密：手机壳内浅色页面，不跟随后台主题 ────── */
+.ap-account-screen { background: #F5F5F5; }
+.ap-account-body { padding: 12px; }
+.ap-account-card { overflow: hidden; border-radius: 12px; background: #FFFFFF; }
+.ap-account-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 46px; padding: 13px 14px; border: none; border-bottom: 1px solid #F5F5F5; background: #FFFFFF; text-align: left; }
+.ap-account-row:last-child { border-bottom: none; }
+.ap-account-row--link { cursor: pointer; }
+.ap-account-row--link:active { background: #FAFAFA; }
+.ap-account-label { flex: none; color: #595959; font-size: 13px; }
+.ap-account-value { min-width: 0; color: #8C8C8C; font-size: 13px; line-height: 1.5; text-align: right; overflow-wrap: anywhere; }
+.ap-account-arrow { flex: none; color: #BFBFBF; font-size: 12px; }
+.ap-account-footer { flex: none; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); background: #FFFFFF; border-top: 1px solid #F0F0F0; }
+.ap-account-primary { display: block; width: 100%; height: 42px; padding: 0 14px; border: none; border-radius: 8px; background: #E8720C; color: #FFFFFF; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.16s ease; }
+.ap-account-primary:hover:not(:disabled) { background: #F59432; }
+.ap-account-primary:disabled { background: #FFCDA3; cursor: not-allowed; }
+.ap-account-primary:focus-visible, .ap-account-row--link:focus-visible { outline: 2px solid #E8720C; outline-offset: 2px; }
+.ap-password-card { padding: 16px 14px 14px; }
+.ap-password-card .ant-form-item { margin-bottom: 18px; }
+.ap-password-card .ant-form-item-label { padding-bottom: 6px; }
+.ap-password-card .ant-form-item-label > label { height: auto; color: #595959; font-size: 13px; }
+.ap-password-card .ant-input-affix-wrapper { min-height: 42px; padding: 8px 12px; border: 1px solid #F0F0F0; border-radius: 8px; background: #F5F5F5; box-shadow: none; }
+.ap-password-card .ant-input-affix-wrapper-focused { border-color: #E8720C; }
+.ap-password-card .ant-input-affix-wrapper-status-error { border-color: #FF4D4F; }
+.ap-password-card .ant-input { background: transparent; color: #262626; font-size: 13px; }
+.ap-password-card .ant-input::placeholder { color: #8C8C8C; }
+.ap-password-card .ant-input-password-icon { color: #8C8C8C; }
+.ap-password-card .ant-form-item-explain-error, .ap-password-error { color: #FF4D4F; font-size: 11px; line-height: 1.5; }
+.ap-password-error { margin-bottom: 12px; }
+.ap-password-note { margin-top: 10px; color: #8C8C8C; font-size: 11px; line-height: 1.5; }
+.ap-account-result .ap-account-primary { margin-top: 18px; }
+
+/* ── 到家营销工具：双列错落卡片 ───────────────────────────── */
+.ap-marketing-screen, .ap-platform-screen { background: #F5F5F5; }
+.ap-marketing-body { padding: 12px; }
+.ap-marketing-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ap-marketing-column { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ap-marketing-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding: 28px 8px 12px; border: 1px solid transparent; border-radius: 12px; background: #FFFFFF; cursor: pointer; }
+.ap-marketing-card.is-using { border-color: #52C41A; }
+.ap-marketing-card:active { background: #FAFAFA; }
+.ap-marketing-card:focus-visible { outline: 2px solid #E8720C; outline-offset: 2px; }
+.ap-marketing-status { position: absolute; top: 0; left: 50%; transform: translateX(-50%); min-width: 72px; padding: 1px 10px; border-radius: 0 0 8px 8px; background: #F5F5F5; color: #8C8C8C; font-size: 11px; line-height: 18px; }
+.ap-marketing-status.is-using { background: #52C41A; color: #FFFFFF; }
+.ap-marketing-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 7px; color: #FFFFFF; font-size: 22px; font-weight: 600; line-height: 1; }
+.ap-marketing-icon--pink { background: #F04BDF; }
+.ap-marketing-icon--red { background: #FF6258; }
+.ap-marketing-icon--blue { background: #4DA9FF; }
+.ap-marketing-icon--green { background: #69C914; }
+.ap-marketing-icon--purple { background: #B84CEB; }
+.ap-marketing-icon--cyan { background: #23B8C9; }
+.ap-marketing-icon--rose { background: #FF507B; }
+.ap-marketing-icon--amber { background: #FFBE55; }
+.ap-marketing-name { color: #262626; font-size: 14px; font-weight: 500; line-height: 20px; }
+.ap-marketing-benefits { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+.ap-marketing-benefits > span { padding: 2px 5px; border-radius: 3px; background: #F5F5F5; color: #8C8C8C; font-size: 10px; line-height: 15px; }
+.ap-marketing-explanation { padding: 16px; color: #595959; font-size: 13px; line-height: 1.7; text-align: center; }
+.ap-marketing-explanation p { margin: 12px 0; }
+
+/* ── 到家平台活动：品牌切换、报名摘要与海报卡片 ───────────── */
+.ap-platform-tabs-wrap { flex: none; padding: 10px 28px; background: #FFFFFF; }
+.ap-platform-tabs { margin-bottom: 0; }
+.ap-platform-body { padding: 12px; }
+.ap-platform-summary { margin-bottom: 12px; padding: 12px; border-radius: 12px; background: #FFFFFF; }
+.ap-platform-summary-label { margin-bottom: 5px; font-size: 11px; color: #8C8C8C; }
+.ap-platform-summary-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #262626; font-size: 13px; font-weight: 600; }
+.ap-platform-summary-line b { color: #E8720C; font-size: 15px; }
+.ap-platform-summary-line button { display: inline-flex; flex: none; align-items: center; gap: 2px; padding: 3px 0; border: none; background: transparent; color: #8C8C8C; font-size: 11px; font-weight: 400; cursor: pointer; }
+.ap-platform-list { display: flex; flex-direction: column; gap: 12px; }
+.ap-platform-card, .ap-platform-detail-card { overflow: hidden; border-radius: 12px; background: #FFFFFF; }
+.ap-platform-cover { position: relative; width: 100%; aspect-ratio: 2.15; overflow: hidden; background: #FFF7E6; }
+.ap-platform-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ap-platform-brand { position: absolute; top: 0; left: 0; padding: 4px 12px; border-radius: 0 0 8px 0; font-size: 12px; font-weight: 600; }
+.ap-platform-brand--mFood { background: #E8720C; color: #FFFFFF; }
+.ap-platform-brand--flashBee { background: #FFD832; color: #262626; }
+.ap-platform-brand--other { background: #F0F0F0; color: #595959; }
+.ap-platform-card-body { padding: 12px; }
+.ap-platform-title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; color: #262626; font-size: 14px; font-weight: 600; }
+.ap-platform-category { display: inline-block; padding: 1px 5px; border-radius: 3px; background: #F5F5F5; color: #8C8C8C; font-size: 10px; font-weight: 400; line-height: 16px; }
+.ap-platform-meta { color: #8C8C8C; font-size: 11px; line-height: 1.7; }
+.ap-platform-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.ap-platform-button { min-width: 78px; min-height: 30px; padding: 4px 12px; border: 1px solid #F0F0F0; border-radius: 16px; background: #FFFFFF; color: #8C8C8C; font-size: 12px; cursor: pointer; }
+.ap-platform-button.is-primary { border-color: #E8720C; background: #E8720C; color: #FFFFFF; }
+.ap-platform-button.is-primary:active { background: #F59432; }
+.ap-platform-button:disabled { background: #F5F5F5; cursor: default; }
+.ap-platform-empty { padding: 40px 12px; text-align: center; color: #8C8C8C; font-size: 13px; }
+.ap-platform-rejection { padding: 16px; color: #595959; font-size: 13px; line-height: 1.7; }
+.ap-platform-rejection b { color: #262626; }
+.ap-platform-rejection p { margin: 8px 0 0; }
+.ap-platform-detail-card { margin-bottom: 12px; }
+.ap-platform-detail-content { padding: 14px; }
+.ap-platform-detail-content h3 { margin: 0 0 6px; color: #262626; font-size: 16px; }
+.ap-platform-detail-content .ap-platform-category { margin-bottom: 8px; }
+.ap-platform-detail-section { margin-bottom: 12px; padding: 14px; border-radius: 12px; background: #FFFFFF; color: #595959; font-size: 13px; line-height: 1.7; }
+.ap-platform-detail-section h4 { margin: 0 0 8px; color: #262626; font-size: 14px; }
+.ap-platform-detail-section p { margin: 0 0 8px; }
+.ap-platform-detail-section .ant-checkbox-wrapper { color: #595959; font-size: 12px; }
 
 /* ── 空屏占位（餐盒取號 本轮只做占位）────── */
 .ap-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 100%; padding: 24px; background: #F7F8FA; text-align: center; }

@@ -930,14 +930,9 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
         /* 外卖自然流量沿用全局 4 维度评分；团购自然流量使用本算法独立计分（编辑器分步接入，本步先落维度与业务范围） */
         isGroupBuyOrganic ? (
           <AlgorithmSection title={t('algorithm.organicScoringSection')} icon={<AppstoreOutlined />} tone="strategy" readOnly={isDetailMode}>
-            {/* 門店計分已接入獨立計分編輯器（草稿落 params.scoring）；商品計分仍待口徑確認 */}
-            {organicTarget === 2 ? (
-              <Alert type="info" showIcon
-                message={t('recommend.organicScoringPendingTitle', { target: t('algorithm.organicScoringProduct') })}
-                description={t('recommend.organicScoringPendingDesc')} />
-            ) : (
-              <GroupBuyOrganicScoreConfig readOnly={isDetailMode} value={organicScoring} onChange={setOrganicScoring} />
-            )}
+            {/* 门店与商品复用界面但使用独立目录；切换对象时重建编辑器，不复用未保存的面板草稿。 */}
+            <GroupBuyOrganicScoreConfig key={organicTarget} target={organicTarget === 2 ? 'product' : 'store'}
+              readOnly={isDetailMode} value={organicScoring} onChange={setOrganicScoring} />
           </AlgorithmSection>
         ) : (
           <OrganicTrafficScoreConfig readOnly={isDetailMode} brand={selectedBrand} />

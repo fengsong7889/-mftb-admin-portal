@@ -1307,6 +1307,252 @@
     "pendingSignDesc": "代办领用已由管理员登记，需本人补签确认；请及时签署以免资产归属无法生效。",
     "goHandle": "去处理"
   },
+  "merchantApp": {
+    "deliveryPortal": "到家商户通",
+    "groupBuyPortal": "到店商户通",
+    "virtualAccount": "虚拟推广金账户",
+    "virtualBalance": "虚拟推广金总额",
+    "includingGifts": "(含赠送)",
+    "weightAndRank": "权重分及排名",
+    "weightDetails": "权重分详情",
+    "promotingOrders": "推广中订单",
+    "promotionRecords": "推广记录",
+    "scoreForStore": "综合权重分（{{name}}）",
+    "noStore": "尚未选择门店",
+    "exposureHint": "分数越高，曝光机会越多",
+    "regionRank": "所在区域排名",
+    "rankingPending": "排名待生成",
+    "resultsPending": "得分与排名尚未生成，暂以 -- 显示，不代表 0 分或未参与排名。",
+    "loadingConfig": "正在载入计分项",
+    "configUnavailable": "暂无可用的计分项配置，以下仅展示计分项目录。",
+    "retry": "重新载入",
+    "scoreNote": "各计分项依对应自然流量规则评分，以系统评定结果为准",
+    "ruleDescription": "系统会依此计分项规则评定本店的对应得分。",
+    "activityDetails": "活动明细",
+    "participatingActivities": "参与活动",
+    "activityScore": "得分",
+    "activityRecordsPending": "暂无可用的活动参与及得分记录，待系统同步后展示。",
+    "accountInfo": "账户信息",
+    "currentAccount": "当前账户",
+    "personName": "人员姓名",
+    "phone": "手机号码",
+    "accountLoadFailed": "账户资料载入失败，请稍后重试。",
+    "changingPassword": "修改中…",
+    "confirmPasswordChange": "确认修改",
+    "passwordPolicyNote": "密码须为 {{min}}–{{max}} 位，包含大写字母、小写字母、数字、特殊字符中的至少三类；不可使用个人资料或常见弱密码。",
+    "passwordChanged": "修改成功",
+    "acknowledge": "我知道了",
+    "logout": "退出登录",
+    "logoutConfirm": "退出确认",
+    "logoutNote": "退出后需重新登入才能进入商家端，集团门户的登入状态不受影响。",
+    "loggingOut": "退出中…",
+    "confirmLogout": "确认退出",
+    "marketingTools": "到家营销工具",
+    "marketingUnavailable": "营销设定服务尚未接入，以下仅展示工具目录与说明，不代表本店已使用或未使用。",
+    "toolStatusPending": "状态待接入",
+    "settingsUnavailable": "设定暂不可用",
+    "platformActivities": "到家平台活动",
+    "activityDetail": "活动详情",
+    "activityBrand": "活动品牌",
+    "otherBrand": "其他",
+    "registeredCount": "当前报名活动：{{countText}} 个",
+    "viewActivities": "查看活动",
+    "activitiesUnavailable": "平台活动目录与商户报名服务尚未接入，暂不展示样例活动或审核结果。",
+    "enrollmentUnavailable": "报名暂不可用",
+    "consult": "咨询",
+    "activityConsult": "活动咨询",
+    "enrollmentQuestions": "报名与审核问题",
+    "consultNote": "如需了解活动参与条件、优惠方案或审核进度，请联系所属业务经理。暂无可用的客服联系方式。",
+    "marketingBenefits": {
+      "newProducts": "推新品",
+      "bestSellers": "推爆款",
+      "promotion": "促销",
+      "orderValue": "提高客单价",
+      "traffic": "引流",
+      "newCustomers": "拉新",
+      "repeat": "复购",
+      "gifts": "赠品促销",
+      "followers": "涨粉丝",
+      "retention": "黏性",
+      "cost": "省成本"
+    },
+    "marketing": {
+      "discount": {
+        "name": "折扣商品",
+        "description": "为指定商品设定优惠折扣，吸引用户下单，提升商品销量。"
+      },
+      "reduction": {
+        "name": "满减优惠",
+        "description": "订单达到指定金额即可享受减免，鼓励用户多买多省。"
+      },
+      "shipping": {
+        "name": "减免配送费",
+        "description": "透过配送费优惠降低下单门槛，吸引更多用户进店消费。"
+      },
+      "exchange": {
+        "name": "超值换购",
+        "description": "订单达到条件后可优惠换购商品，丰富购物选择。"
+      },
+      "newCustomer": {
+        "name": "新客首单减",
+        "description": "为首次下单的新客提供专属优惠，提升新客转化。"
+      },
+      "orderCoupon": {
+        "name": "下单返券",
+        "description": "用户完成下单后获得优惠券，引导再次进店消费。"
+      },
+      "buyGift": {
+        "name": "买赠活动",
+        "description": "购买指定商品可获赠品，带动新品及主推商品销售。"
+      },
+      "spendGift": {
+        "name": "满赠活动",
+        "description": "订单达到指定金额可获赠品，提升购买意愿。"
+      },
+      "bundle": {
+        "name": "组合价",
+        "description": "将多件商品组成优惠套餐，以组合价格促进销售。"
+      },
+      "favorite": {
+        "name": "收藏有礼",
+        "description": "用户收藏门店后可获专属优惠，增加门店关注。"
+      },
+      "entryCoupon": {
+        "name": "进店领券",
+        "description": "用户进店即可领取优惠券，促进浏览与下单。"
+      },
+      "secondHalf": {
+        "name": "第二份半价",
+        "description": "购买指定商品时第二份享半价，带动商品销量。"
+      },
+      "points": {
+        "name": "集点返券",
+        "description": "用户累积消费集点后可换取优惠券，鼓励持续回购。"
+      },
+      "pickup": {
+        "name": "自取单折扣",
+        "description": "为自取订单提供优惠折扣，吸引用户到店取餐。"
+      }
+    },
+    "rules": {
+      "COM_01": {
+        "name": "满额立减",
+        "description": "报名满额立减活动后，系统会依活动规则评定并计入对应得分。"
+      },
+      "COM_02": {
+        "name": "减免运费",
+        "description": "报名减免运费活动后，系统会依活动规则评定并计入对应得分。"
+      },
+      "COM_03": {
+        "name": "进店领券",
+        "description": "参与进店领券活动后，系统会依活动规则评定并计入对应得分。"
+      },
+      "COM_04": {
+        "name": "门店新客券",
+        "description": "参与门店新客券活动后，系统会依活动规则评定并计入对应得分。"
+      },
+      "COM_05": {
+        "name": "收藏送券",
+        "description": "参与收藏送券活动后，系统会依活动规则评定并计入对应得分。"
+      },
+      "COM_06": {
+        "name": "平台会员红包",
+        "description": "报名平台会员红包活动后，系统会依活动规则评定并计入对应得分。"
+      },
+      "COM_07": {
+        "name": "平台官方神券",
+        "description": "参与平台官方神券活动后，系统会依活动规则评定并计入对应得分。"
+      },
+      "COM_10": {
+        "name": "金字招牌",
+        "description": "购买金字招牌后，投放期间会依生效标签的规则获得对应得分。"
+      },
+      "COM_SLOT": {
+        "name": "时段推荐",
+        "description": "购买时段推荐后，投放期间可获得对应得分；未购买或已到期不计分。"
+      },
+      "COM_POPULAR": {
+        "name": "人气商家",
+        "description": "购买人气商家皮肤后，依当前生效皮肤获得对应得分；同时持有多套时取最高得分。"
+      },
+      "STB_01": {
+        "name": "主营时段加分",
+        "description": "本店主营时段符合当前展示时段时，可获得对应得分。"
+      },
+      "STB_04": {
+        "name": "门店标签",
+        "description": "系统会依门店资料中已设定的门店标签，评定对应得分。"
+      },
+      "STB_02": {
+        "name": "营业状态",
+        "description": "正常营业可获得对应得分；暂停营业时排序靠后，打烊时不参与展示与计分。"
+      },
+      "STB_03": {
+        "name": "店铺综合分",
+        "description": "系统会依本店最新综合评分评定对应得分，评分越高可获得的加分越多。"
+      },
+      "STB_05": {
+        "name": "出餐准时率",
+        "description": "系统会依本店出餐准时表现评定对应得分，准时率越高可获得的加分越多。"
+      },
+      "STB_06": {
+        "name": "自动接单",
+        "description": "开启自动接单后，可依规则获得对应得分；未开启不计分。"
+      },
+      "STB_07": {
+        "name": "出餐时长",
+        "description": "开启出餐时长自动校正后，符合规则即可获得对应得分。"
+      },
+      "STB_08": {
+        "name": "订单取消率",
+        "description": "系统会依本店外卖订单取消情况评定对应得分，取消率越低可获得的加分越多。"
+      },
+      "STB_09": {
+        "name": "活动加分",
+        "description": "报名正在进行的活动后，依各活动规则获得对应得分；多个有效活动可分别计分。"
+      },
+      "PLT_02": {
+        "name": "全澳格价",
+        "description": "系统会依本店外卖价格与同类商家的比较结果，评定对应得分。"
+      },
+      "PLT_03": {
+        "name": "流量均衡",
+        "description": "系统会依本店近期有效外卖及自取订单量评定扶持得分，帮助均衡流量。"
+      },
+      "GB_COM_01": {
+        "name": "人气商家",
+        "description": "购买人气商家皮肤后，依当前生效皮肤获得对应得分；同时持有多套时取最高得分。"
+      },
+      "GB_COM_03": {
+        "name": "店标-新店",
+        "description": "本店符合新店店标规则时，可获得对应的新店加分。"
+      },
+      "GB_COM_04": {
+        "name": "平台官方神券",
+        "description": "参与平台官方神券活动后，系统会依活动规则评定并计入对应得分。"
+      },
+      "GB_STB_03": {
+        "name": "店铺综合分",
+        "description": "系统会依本店最新综合评分评定对应得分，评分越高可获得的加分越多。"
+      },
+      "GB_STB_04": {
+        "name": "营业状态",
+        "description": "正常营业可获得对应得分；暂停营业时排序靠后，打烊时不参与展示与计分。"
+      },
+      "GB_STB_05": {
+        "name": "活动加分",
+        "description": "报名正在进行的活动后，依各活动规则获得对应得分；多个有效活动可分别计分。"
+      },
+      "GB_PLT_02": {
+        "name": "全澳格价",
+        "description": "系统会依本店团购价格与同类商家的比较结果，评定对应得分。"
+      },
+      "GB_PLT_03": {
+        "name": "流量均衡",
+        "description": "系统会依本店有效核销份数评定扶持得分；未核销、过期、退款及已撤销核销不计入。"
+      }
+    }
+  },
   "portal": {
     "title": "集团门户",
     "appCenter": "应用中心",

@@ -196,9 +196,9 @@ describe('通用计分项：模块卡片与减免运费开关', () => {
     await mount()
     const codes = screen.getAllByText(/^COM_/).map(el => el.textContent)
     // 保底项紧跟锚点金字招牌，不附在列表末尾
-    expect(codes.slice(0, 2)).toEqual(['COM_10', 'COM_SLOT'])
-    fireEvent.click(screen.getByText('COM_SLOT'))
-    const body = screen.getByText('COM_SLOT').parentElement?.parentElement?.querySelector('.algorithm-form__rule-body')
+    expect(codes.slice(0, 2)).toEqual(['COM_10', 'COM_11'])
+    fireEvent.click(screen.getByText('COM_11'))
+    const body = screen.getByText('COM_11').parentElement?.parentElement?.querySelector('.algorithm-form__rule-body')
     // 一个模块一个配置：只有一行「购买时段推荐 → 固定加分」，不复用通用前提条件/计分方式入口
     expect(body!.querySelectorAll('.organic-score-row')).toHaveLength(1)
     expect(body).toHaveTextContent('購買時段推薦')
@@ -226,7 +226,9 @@ describe('通用计分项：模块卡片与减免运费开关', () => {
     fireEvent.click(screen.getByRole('tab', { name: /dimStore/ }))
     const codes = screen.getAllByText(/^STB_/).map(el => el.textContent)
     // 保底项紧跟主營時段加分，不附在列表末尾
-    expect(codes.slice(0, 2)).toEqual(['STB_01', 'STB_04'])
+    expect(codes.slice(0, 2)).toEqual(['STB_01', 'STB_02'])
+        expect(codes).toContain('STB_04')
+        expect(codes).toEqual([...codes].sort((a, b) => a!.localeCompare(b!, undefined, { numeric: true })))
   }, 120000)
 
   it('門店標籤配置隨規則落庫：讀取過濾非法行、保存回寫 storeLabelConfig', async () => {
@@ -476,8 +478,9 @@ describe('自然流量计分展示一致性', () => {
     // 两项旧平台规则由统一草稿替代，合并后的展示与交互由下方专项用例覆盖。
     const rules = DEFAULT_ORGANIC_SCORE_RULES.filter(rule => rule.dimension === dimension && !['PLT_03', 'PLT_04'].includes(rule.id))
     for (const rule of rules) {
-      fireEvent.click(screen.getByText(rule.id))
-      const body = screen.getByText(rule.id).parentElement?.parentElement?.querySelector('.algorithm-form__rule-body')
+      const displayCode = ({ COM_SLOT: 'COM_11', COM_POPULAR: 'COM_12' } as Record<string, string>)[rule.id] ?? rule.id
+      fireEvent.click(screen.getByText(displayCode))
+      const body = screen.getByText(displayCode).parentElement?.parentElement?.querySelector('.algorithm-form__rule-body')
       expect(body, rule.id).toBeTruthy()
       if (rule.id === 'STB_09' || rule.id === 'COM_10' || rule.id === 'STB_04' || rule.id === 'COM_POPULAR') {
         // 四者都靠运营自行增删条目，未配置时以空态引导而非统一行结构；STB_04 空态文案已接 i18n
@@ -492,7 +495,7 @@ describe('自然流量计分展示一致性', () => {
           expect(row.closest('.organic-score-panel')).toBeTruthy()
         }
       }
-      fireEvent.click(screen.getByText(rule.id))
+      fireEvent.click(screen.getByText(displayCode))
     }
     expect(api.update).not.toHaveBeenCalled()
   }, 60000)

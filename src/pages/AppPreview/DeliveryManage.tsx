@@ -57,10 +57,12 @@ function brandTags(brand?: string): { label: string; tone: string }[] {
   return tags
 }
 
-function ManageList({ items, onEntry }: {
+function ManageList({ items, onEntry, onOpenMarketing, onOpenActivities }: {
   items: (ManageItem & { entry?: boolean })[]
   /** entry 项的跳转回调（进入推广中心）；未提供时退回「功能建設中」提示 */
   onEntry?: () => void
+  onOpenMarketing?: () => void
+  onOpenActivities?: () => void
 }) {
   return (
     <div className="ap-dmanage-list">
@@ -71,6 +73,8 @@ function ManageList({ items, onEntry }: {
           className="ap-dmanage-item"
           onClick={() => {
             if (item.entry && onEntry) { onEntry(); return }
+            if (item.key === 'marketing' && onOpenMarketing) { onOpenMarketing(); return }
+            if (item.key === 'activity' && onOpenActivities) { onOpenActivities(); return }
             message.info(`${item.label}：功能建設中`)
           }}
         >
@@ -84,9 +88,11 @@ function ManageList({ items, onEntry }: {
   )
 }
 
-export default function DeliveryManage({ onOpenAds }: {
+export default function DeliveryManage({ onOpenAds, onOpenMarketing, onOpenActivities }: {
   /** 进入推广中心（外賣口径）：由壳根写入频道并压栈，本屏不关心导航结构 */
   onOpenAds?: () => void
+  onOpenMarketing?: () => void
+  onOpenActivities?: () => void
 }) {
   const store = readCurrentStore()
   const tags = brandTags(store?.brand)
@@ -134,7 +140,7 @@ export default function DeliveryManage({ onOpenAds }: {
         </div>
 
         <div className="ap-dmanage-section">經營工具</div>
-        <ManageList items={TOOL_ITEMS} onEntry={onOpenAds} />
+        <ManageList items={TOOL_ITEMS} onEntry={onOpenAds} onOpenMarketing={onOpenMarketing} onOpenActivities={onOpenActivities} />
 
         <div className="ap-dmanage-section">門店管理</div>
         <ManageList items={STORE_ITEMS} />

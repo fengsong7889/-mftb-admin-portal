@@ -240,7 +240,7 @@ describe('團購到店 · 門店計分編輯器', () => {
   it('啟停需二次確認，確認後才把狀態寫進草稿', async () => {
     const onChange = mount()
     // 商業維度現在有兩個帶開關的複製項（人氣商家、平台官方神券）：只點平台官方神券那一行
-    const row = screen.getByText('GB_COM_04').parentElement as HTMLElement
+    const row = screen.getByText('GB_COM_03').parentElement as HTMLElement
     fireEvent.click(within(row).getByRole('switch'))
     // antd 會在兩個漢字之間插入空格，按鈕可訪問名用正則匹配
     fireEvent.click(await screen.findByRole('button', { name: /確\s*定/ }))
@@ -252,7 +252,7 @@ describe('團購到店 · 門店計分編輯器', () => {
   it('只讀詳情態不提供編輯入口，啟停開關被禁用', () => {
     mount({ readOnly: true })
     // 展開前只有卡片頭部的啟停開關；展開後面板自帶的只讀開關不參與這個斷言
-    const row = screen.getByText('GB_COM_04').parentElement as HTMLElement
+    const row = screen.getByText('GB_COM_03').parentElement as HTMLElement
     expect(within(row).getByRole('switch')).toBeDisabled()
     expandRule('平台官方神券')
     expect(screen.queryByRole('button', { name: '編輯' })).toBeNull()
