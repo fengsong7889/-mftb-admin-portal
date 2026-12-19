@@ -53,6 +53,9 @@ public class LegacyCoreContracts implements SchemaContractProvider {
         // 订单成交定价快照：退款/取消/金额重算的唯一依据，缺列会把下单写入与退款裁决打成 Unknown column，
         // 更会让“读快照”退化成读不到列报错，因此列为关键写入路径、必须启动自愈
         combined.addAll(orderPricingSnapshotContracts());
+        // 精确预约属于投流订单关键写入路径；每次启动自愈，不能仅依赖一次性迁移记账。
+        combined.add(trafficStartAtContract());
+        combined.add(com.mftb.admin.config.AdOrderPromoSchema.contract());
         // 商家权限配置与门店级数据授权（iam）：实体已带 active_app_token 字段，MyBatis-Plus 的显式列清单
         // 会 SELECT 它，缺列会把包括登录在内的全部用户查询打成 Unknown column；门店授权表缺失则会把
         // 数据授权读写打成 500。两者原本只走 applyOnce，一旦版本记账与 DDL 落地脱节就没人兜底，
@@ -96,6 +99,13 @@ public class LegacyCoreContracts implements SchemaContractProvider {
         // 自愈只保证表存在（不带 FK/CHECK，权威 DDL 由 319 脚本的 applyOnce 负责），避免与脚本双份真值。
         combined.add(aiSceneConfigContract());
         return combined;
+    }
+
+    public static ContractSpec trafficStartAtContract() {
+        return new ContractSpec("ad-traffic-start-at", "biz_ad_order_item_traffic", null,
+                List.of(new ContractSpec.ColumnSpec("start_at",
+                        "ALTER TABLE biz_ad_order_item_traffic ADD COLUMN start_at DATETIME NULL"
+                                + " COMMENT '精确起投时刻（澳门时间UTC+08，空则按起投日）'")));
     }
 
     /**

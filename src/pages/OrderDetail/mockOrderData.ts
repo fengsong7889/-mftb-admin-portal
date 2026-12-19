@@ -1,13 +1,14 @@
 import i18n from 'i18next'
 import dayjs from 'dayjs'
-import { AlgorithmType, REGION_LABEL_KEY } from '@mftb/contracts/recommendConstants'
+import { REGION_LABEL_KEY } from '@mftb/contracts/recommendConstants'
 import {
   OrderStatus, AppType, RecommendChannel,
   type OrderItem, type SlotPriceItem, type PromoRecord,
   RecommendType, MEAL_SLOT_LABEL,
   mapAdChannel, mapAdStatus,
 } from './orderUtils'
-import { brandToAppType, type AdOrderDetail } from '@/api/adPromotion'
+import { brandToAppType, type AdOrderDetail, type AdOrderPromotionReport } from '@/api/adPromotion'
+import { promotionRecordsForDisplay } from '@/utils/adPromotionReport'
 
 /* ---- 推广数据 Mock ---- */
 const WATERFALL_NAMES = ['推荐瀑布流A', '推荐瀑布流B', '精选瀑布流C']
@@ -81,23 +82,6 @@ function genPopularPromoData(regionName: string, purchaseDays: string[]): PromoR
   })
 }
 
-/** 時段推薦推廣數據：效果統計 API 未接入，暫按「時段×已投放日期」用 mock 數據代替（統計接口落地後替換） */
-function genTimeSlotPromoData(items: AdOrderDetail['items']): PromoRecord[] {
-  const today = dayjs().format('YYYY-MM-DD')
-  return items
-    .filter(i => i.bizDate <= today)
-    .map((it, i) => {
-      const imp = 800 + i * 160 + Math.floor(Math.random() * 400)
-      const clk = 55 + i * 8 + Math.floor(Math.random() * 30)
-      return {
-        date: it.bizDate, region: '-', slot: it.mealSlot || '',
-        waterfallName: '時段推薦', position: 1,
-        impressions: imp, clicks: clk,
-        clickRate: +((clk / imp) * 100).toFixed(1),
-      }
-    })
-}
-
 /** 后端订单详情 → 详情页 OrderItem（明细折扣还原为定价配置的时段折扣口径） */
 export function toDetailOrder(
   vo: AdOrderDetail,
@@ -111,6 +95,7 @@ export function toDetailOrder(
     slots: { slotName?: string | null; discountEnabled?: boolean | null; discount?: number | null }[]
     daysTiers: { minDays: number; discount: number }[]
   },
+  report?: AdOrderPromotionReport,
 ): OrderItem {
   // 后端 LocalDateTime 统一序列化为毫秒时间戳，兼容字符串/数字两种格式
   const fmt = (t?: string | number) => {
@@ -195,29 +180,7 @@ export function toDetailOrder(
       finalSubtotal,
     }
   }
-  // TODO: 對接推廣效果統計 API；在回流落地前，星星/盤活/時段推薦用 mock 過渡，其餘類型仍為空
-  const mappedStatus = mapAdStatus(vo.status)
-  /**
-   * 無敵星星/盤活復甦的推廣數據：至今没有任何效果回流接口，按既定约定先用 mock 填充。
-   * 此前只有時段推薦(16)走了这套过渡逻辑，真实入库的星星单详情永远是零值 + 「暫無推廣數據」，
-   * 「已推廣完成」恰恰是最该看到效果的狀態。
-   * 只统计已过去的投放日：未到期的格子还没曝光，不能提前给数据（待推廣因此仍为空）。
-   */
-  const deliveredSlots = slotPrices.filter(sp => sp.date <= dayjs().format('YYYY-MM-DD'))
-  const promoRegionName = REGION_LABEL_KEY[(Array.isArray(regions) ? regions[0] : regions) as number]
-    ? i18n.t(REGION_LABEL_KEY[(Array.isArray(regions) ? regions[0] : regions) as number]) : '-'
-  const showsPromoData = mappedStatus === OrderStatus.PROMOTING
-    || mappedStatus === OrderStatus.PROMOTED
-    || mappedStatus === OrderStatus.REFUNDED
-  const starOrRevive = vo.algoType === 1 || vo.algoType === 3
-  const apiPromoData = vo.algoType === 16
-    ? (mappedStatus === OrderStatus.PROMOTING || mappedStatus === OrderStatus.PROMOTED
-      ? genTimeSlotPromoData(vo.items) : undefined)
-    : (starOrRevive && showsPromoData && deliveredSlots.length > 0)
-      ? (vo.algoType === 3
-        ? genRevivePromoData(promoRegionName, deliveredSlots)
-        : genInvincibleStarPromoData(promoRegionName, deliveredSlots))
-      : undefined
+  const apiPromoData = report?.orderNo === vo.orderNo ? promotionRecordsForDisplay(report, key => i18n.t(key)) : undefined
   return {
     id: vo.orderNo,
     orderNo: vo.orderNo,
@@ -393,7 +356,7 @@ function genOrder(
   }
 }
 
-export const mockOrders: OrderItem[] = [
+export const createMockOrders = (): OrderItem[] => [
   // 无敌星星订单 (id: 1-15)
   genOrder('1','ORD20250705001','ALG001','无敌星星·黃金展位',AppType.SHANFENG,RecommendChannel.DELIVERY,[1,6,4],RecommendType.INVINCIBLE_STAR,3,'G10001','澳门美食集团','S20001','澳门總店','2025-07-05',2000,1800,1440,OrderStatus.PENDING_PROMOTION,'2025-07-05 10:30:00','2025-07-05 10:35:00',[0,1,2,3,4,0,1,2,3,4],0,{count:10,discount:8},undefined,true,[[1,6,4],[2,3]]),
   genOrder('2','ORD20250706002','ALG002','无敌星星·首页推荐',AppType.MFOOD,RecommendChannel.DELIVERY,6,RecommendType.INVINCIBLE_STAR,5,'G10002','闪蜂餐饮连锁','S20002','氹仔分店','2025-07-06',1500,1350,1350,OrderStatus.PENDING_PROMOTION,'2025-07-06 14:20:00','2025-07-06 14:25:00',[3],0,null,undefined,false),
@@ -488,7 +451,7 @@ function genNewStoreOrder(
   }
 }
 
-export const newStoreOrders: OrderItem[] = [
+export const createNewStoreOrders = (): OrderItem[] => [
   genNewStoreOrder('201','ORD20250716201',AppType.SHANFENG,RecommendChannel.DELIVERY,1,OrderStatus.PROMOTING,'澳门美食集团','澳门總店',['2026-07-16','2026-07-17','2026-07-18'],'2025-07-16 10:30:00','2025-07-16 10:35:00'),
   genNewStoreOrder('202','ORD20250715202',AppType.MFOOD,RecommendChannel.DELIVERY,3,OrderStatus.PENDING_PROMOTION,'闪蜂餐饮连锁','氹仔分店',['2026-07-15','2026-07-16','2026-07-17'],'2025-07-15 14:20:00','2025-07-15 14:25:00'),
   genNewStoreOrder('203','ORD20250714203',AppType.SHANFENG,RecommendChannel.GROUP_BUY,6,OrderStatus.PROMOTED,'大湾区餐饮集团','珠海旗舰店',['2025-06-20','2025-06-21','2025-06-22'],'2025-07-14 09:15:00',undefined),
@@ -564,7 +527,7 @@ function genPopularOrder(
 }
 
 // 与订单列表一致的15条人气商家订单（待推广×4、推广中×4、已完成×4、已退款×3）
-export const popularOrders: OrderItem[] = [
+export const createPopularOrders = (): OrderItem[] => [
   // 推广中 ×4
   genPopularOrder('301','ORD20260725301','ALG_KA_001','人气商家-首页版',AppType.SHANFENG,RecommendChannel.DELIVERY,1,1,'G10008','威尼斯人餐饮集团','S30021','威尼斯人酒店','紅運当頭',28,'2026-07-26',7,OrderStatus.PROMOTING,'2026-07-25 10:20:00','2026-07-25 10:21:00'),
   genPopularOrder('305','ORD20260724305','ALG_KA_004','人气商家-外卖版',AppType.MFOOD,RecommendChannel.DELIVERY,2,2,'G10011','肯德基餐饮集团','S30025','肯德基','碧海藍天',20,'2026-07-25',7,OrderStatus.PROMOTING,'2026-07-24 11:10:00','2026-07-24 11:12:00'),

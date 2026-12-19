@@ -47,9 +47,13 @@ vi.mock('./StoreBasicInfo', () => ({ default: () => null }))
 vi.mock('./MerchantIntro', () => ({ default: () => null }))
 vi.mock('./MerchantBuy', () => ({ default: () => null }))
 vi.mock('./MerchantBalanceDetail', () => ({ default: () => <div>賬戶正文</div> }))
-vi.mock('./MerchantPromoData', () => ({ default: () => null }))
+vi.mock('./MerchantPromoData', () => ({ default: () => null,
+  MerchantPromotionPaths: ({ orderNo, date }: { orderNo: string; date?: string }) => <div>路徑正文 {orderNo} {date}</div>,
+}))
 vi.mock('./MerchantWeightScore', () => ({ default: () => <div>計分項正文</div> }))
-vi.mock('./MerchantOrders', () => ({ OrdersScreen: () => null, OrderDetailScreen: () => null }))
+vi.mock('./MerchantOrders', () => ({ OrdersScreen: () => null,
+  OrderDetailScreen: ({ orderNo, initialSection }: { orderNo: string; initialSection?: string }) => <div>詳情正文 {orderNo} {initialSection}</div>,
+}))
 vi.mock('./MerchantPurchase', () => ({
   StoreStep: () => null, AlgoStep: () => null, CellsStep: () => null,
   CartStep: () => null, SuccessStep: () => null,
@@ -57,6 +61,8 @@ vi.mock('./MerchantPurchase', () => ({
 vi.mock('./MerchantHome', () => ({ default: ({ nav }: { nav: MobileNavApi<MerchantScreen> }) => <div>
   <button type="button" onClick={() => nav.push({ key: 'weightScore' })}>權重入口</button>
   <button type="button" onClick={() => nav.push({ key: 'balanceDetail', groupCode: 'G1' })}>賬戶入口</button>
+  <button type="button" onClick={() => nav.push({ key: 'promotionPaths', orderNo: 'ORDER1', date: '2026-12-19' })}>路徑入口</button>
+  <button type="button" onClick={() => nav.push({ key: 'promoData', orderNo: 'ORDER1', algoType: 15 })}>舊數據入口</button>
 </div> }))
 
 const i18n = createInstance()
@@ -113,6 +119,24 @@ describe('商户通入口与导航标题', () => {
     expect(container.querySelector('.ap-navbar-title')).toHaveTextContent('到家商戶通')
     fireEvent.click(screen.getByRole('button', { name: '賬戶入口' }))
     expect(container.querySelector('.ap-navbar-title')).toHaveTextContent('虛擬推廣金賬戶')
+  })
+
+  it('曝光路径使用独立导航标题，旧数据入口进入同一订单详情', () => {
+    const { container } = mount()
+    fireEvent.click(screen.getByRole('button', { name: /團購核銷$/ }))
+    fireEvent.click(screen.getByRole('button', { name: /到店商戶通$/ }))
+    fireEvent.click(screen.getByRole('button', { name: '路徑入口' }))
+    expect(container.querySelector('.ap-navbar-title')).toHaveTextContent(zhTW.appAdReport.path)
+    expect(screen.getByText('路徑正文 ORDER1 2026-12-19')).toBeInTheDocument()
+  })
+
+  it('兼容旧推广数据入口，但不再展示另一套推广页面头部', () => {
+    const { container } = mount()
+    fireEvent.click(screen.getByRole('button', { name: /團購核銷$/ }))
+    fireEvent.click(screen.getByRole('button', { name: /到店商戶通$/ }))
+    fireEvent.click(screen.getByRole('button', { name: '舊數據入口' }))
+    expect(container.querySelector('.ap-navbar-title')).toHaveTextContent(zhTW.orderDetail.detailTitle)
+    expect(screen.getByText('詳情正文 ORDER1 promotion')).toBeInTheDocument()
   })
 
   it('到店商户通入口与标题随语言切换', async () => {

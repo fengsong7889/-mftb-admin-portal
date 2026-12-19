@@ -23,7 +23,7 @@
  * 本批未接入，进入时给出明确说明而不是展示假价格。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Drawer, Spin, message } from 'antd'
+import { Spin, message } from 'antd'
 import dayjs from 'dayjs'
 import type { StoreItem } from '@/api/store'
 import { fetchFinAccountBalance } from '@/api/finance'
@@ -39,6 +39,8 @@ import {
   fetchAdSignboardPricingList,
   placeAdSignboardOrder,
   setAdSalesListContext,
+  type AdAlgorithm,
+  type AdPricingHot,
   type AdReviveInventoryCell,
   type AdHotInventoryCell,
   type AdSignboardLabelPrice,
@@ -47,8 +49,9 @@ import {
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import { useMerchant } from './merchantContext'
-import { adTypeName } from './adCatalog'
-import AdExampleBanner from './AdExampleBanner'
+import { adBusinessChannel, adIdSuffix, adTypeName } from './adCatalog'
+import { MerchantAdChoice, MerchantAdPreview } from './AdExampleBanner'
+import MerchantBottomSheet from './MerchantBottomSheet'
 import MerchantReviveBuy from './MerchantReviveBuy'
 import MerchantTrafficBuy from './MerchantTrafficBuy'
 import { readCurrentStore } from './MerchantStorePicker'
@@ -93,6 +96,7 @@ interface MerchantBuyProps {
   algoId: number
   /** 保留给后续“方案名”展示；按用户要求卡片不展示几号位，本页暂不使用 */
   algoName: string
+  algorithms?: AdAlgorithm[]
   /** 后端展示频道（RecommendChannel）：外卖到家=2、团购到店=4 */
   channel: number
   nav: MobileNavApi<MerchantScreen>
@@ -102,11 +106,14 @@ interface MerchantBuyProps {
 export default function MerchantBuy(props: MerchantBuyProps) {
   if (props.algoType === AlgorithmType.HOT_REVIVE_AD) return <MerchantReviveBuy {...props} />
   if (props.algoType === AlgorithmType.TRAFFIC_AD) return <MerchantTrafficBuy {...props} />
-  return <MerchantGenericBuy {...props} />
+  return <MerchantGenericBuy key={`${props.algoType}:${props.channel}:${props.algoId}`} {...props} />
 }
 
 function MerchantGenericBuy(props: MerchantBuyProps) {
   const { algoType, algoId, channel, nav } = props
+  const [selectorOpen, setSelectorOpen] = useState(false)
+  const [pricingKeyword, setPricingKeyword] = useState('')
+  const [pendingAlgoId, setPendingAlgoId] = useState<number | null>(null)
   const { brand, store: contextStore } = useMerchant()
   const backendBrand = UI_TO_BACKEND_BRAND[brand ?? 'mfood']
   const displayChannel = channel === 4 ? 2 : 1
@@ -124,6 +131,7 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
   const [failed, setFailed] = useState(false)
   const [pricingExampleImg, setPricingExampleImg] = useState<string | null | undefined>(undefined)
   const [pricingReady, setPricingReady] = useState(false)
+  const [pricingDisplay, setPricingDisplay] = useState<Pick<AdPricingHot, 'pricingNo' | 'channel' | 'adName'> | null>(null)
   const [chosen, setChosen] = useState<Chosen[]>([])
   const [balance, setBalance] = useState<number | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -143,6 +151,70 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
 
   const dates = useMemo(() => dateWindow(), [])
   const typeName = adTypeName(algoType)
+  // 复用首页已加载的可售方案，仅切换界面选择，不另建取价或资格判定口径。
+  const algorithms = props.algorithms ?? []
+  const selectedAlgorithm = algorithms.find(item => item.id === algoId)
+  const planName = selectedAlgorithm?.algoName || props.algoName || typeName
+  const visibleAlgorithms = algorithms.filter(item => !pricingKeyword.trim()
+    || (item.id === algoId ? pricingDisplay?.adName || item.algoName : item.algoName)
+      .toLowerCase().includes(pricingKeyword.trim().toLowerCase()))
+
+  const applyAlgorithm = (id: number) => {
+    setChosen([])
+    setSkin('')
+    setLabelPick(null)
+    setSelectorOpen(false)
+    setPendingAlgoId(null)
+    // 换方案时重建该购买页，避免上一方案尚未完成的请求覆盖新方案界面。
+    nav.replace({ key: 'buy', algoType, algoId: id, algoName: props.algoName, channel, algorithms })
+  }
+  const handleSelectAlgorithm = (id: number) => {
+    if (id === algoId) { setSelectorOpen(false); return }
+    if (chosen.length > 0) { setSelectorOpen(false); setPendingAlgoId(id); return }
+    applyAlgorithm(id)
+  }
+  const adPreview = (
+    <MerchantAdPreview
+      key={algoId}
+      channel={displayChannel}
+      algoType={algoType}
+      brand={backendBrand}
+      exampleImg={pricingReady ? pricingExampleImg : undefined}
+      name={pricingDisplay?.adName || planName}
+      pricingNo={pricingDisplay?.pricingNo}
+      businessChannel={adBusinessChannel(pricingDisplay ?? selectedAlgorithm ?? { channel })}
+      onOpenPlans={algorithms.length > 1 ? () => setSelectorOpen(true) : undefined}
+    />
+  )
+  const planSelector = (
+    <>
+      <MerchantBottomSheet open={selectorOpen} title="選擇推廣" onClose={() => setSelectorOpen(false)}>
+        <input className="ap-revive-search" value={pricingKeyword}
+          onChange={event => setPricingKeyword(event.target.value)} placeholder="搜索推廣" />
+        <div className="ap-revive-options">
+          {visibleAlgorithms.map(item => (
+            <button key={item.id} type="button"
+              className={`ap-revive-option${item.id === algoId ? ' is-active' : ''}`}
+              aria-pressed={item.id === algoId}
+              onClick={() => item.id != null && handleSelectAlgorithm(item.id)}>
+              <MerchantAdChoice name={item.id === algoId ? pricingDisplay?.adName || item.algoName : item.algoName}
+                              idSuffix={adIdSuffix(item.id === algoId && pricingDisplay ? pricingDisplay : item)}
+                              businessChannel={adBusinessChannel(item.id === algoId && pricingDisplay ? pricingDisplay : item)}
+                              selected={item.id === algoId} />
+            </button>
+          ))}
+          {visibleAlgorithms.length === 0 && <div className="ap-empty-tip">沒有匹配的廣告方案</div>}
+        </div>
+      </MerchantBottomSheet>
+      <MerchantBottomSheet open={pendingAlgoId != null} title="更換推廣？" onClose={() => setPendingAlgoId(null)}
+        footer={<div className="ap-sheet-actions">
+          <button type="button" className="ap-adcard-btn" onClick={() => setPendingAlgoId(null)}>取消</button>
+          <button type="button" className="ap-adcard-btn is-primary" onClick={() => pendingAlgoId != null && applyAlgorithm(pendingAlgoId)}>確認更換</button>
+        </div>}>
+        <div className="ap-revive-confirm-text">更換推廣後，已選日期與結算信息將被清空。</div>
+      </MerchantBottomSheet>
+    </>
+  )
 
   /* 余额：确认页展示，金额以后端扣款结果为准 */
   useEffect(() => {
@@ -161,6 +233,7 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
     setFailed(false)
     setPricingExampleImg(undefined)
     setPricingReady(false)
+    setPricingDisplay(null)
     setChosen([])
     try {
       if (algoType === AlgorithmType.HOT_REVIVE_AD) {
@@ -174,6 +247,7 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
         const pricing = await fetchAdHotPricingList({ algoId, brand: backendBrand, status: 1, page: 1, size: 1 })
         const pricingId = pricing.records?.[0]?.id
         setPricingExampleImg(pricing.records?.[0]?.exampleImg)
+        setPricingDisplay(pricing.records?.[0] ?? null)
         if (!pricingId) throw new Error('NO_PRICING')
         const res = await fetchAdHotInventory(pricingId, store.storeCode, store.groupCode)
         setHotCells(res.cells ?? [])
@@ -181,7 +255,9 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
         const pricing = await fetchAdSignboardPricingList({
           algoId, brand: backendBrand, status: 1, page: 1, size: 200,
         }).catch(() => null)
-        setPricingExampleImg(pricing?.records?.find(item => item.channel === channel)?.exampleImg)
+        const currentPricing = pricing?.records?.find(item => item.channel === channel)
+        setPricingExampleImg(currentPricing?.exampleImg)
+        setPricingDisplay(currentPricing ?? null)
         const res = await fetchAdSignboardInventory(algoId, store.storeCode, store.groupCode, channel)
         setSignLabels(res.labels ?? [])
         setSignCells(res.cells ?? [])
@@ -323,25 +399,43 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
     }
     if (algoType === AlgorithmType.TIME_SLOT_AD) {
       return (
-        <div className="ap-body">
-          <div className="ap-empty">
-            <div className="ap-empty-icon" aria-hidden="true">⏰</div>
-            <div className="ap-empty-title">時段推薦選購將於後續批次接入</div>
-            <div className="ap-empty-sub">該類型需先讀取定價配置才能展示可售時段與單價</div>
+        <>
+          <div className="ap-body ap-ad-purchase">
+            {adPreview}
+            <section className="ap-traffic-section ap-ad-purchase-section" aria-label="投放安排">
+              <div className="ap-traffic-section-title">投放安排</div>
+              <div className="ap-traffic-section-desc ap-ad-purchase-section-desc">選擇投放日期與推薦時段</div>
+              <div className="ap-buy-grid">
+                {dates.map(date => {
+                  const { week, day } = dateLabel(date)
+                  return <button key={date} type="button" className="ap-buy-date is-disabled" disabled>
+                    <span className="ap-buy-date-week">{week}</span>
+                    <span className="ap-buy-date-day">{day}</span>
+                    <span className="ap-buy-date-price">待讀取可售日期</span>
+                  </button>
+                })}
+              </div>
+            </section>
+            <section className="ap-traffic-section ap-ad-purchase-section" aria-label="推薦時段">
+              <div className="ap-traffic-section-title">推薦時段</div>
+              <div className="ap-empty-tip">可售時段與單價尚未接入，暫不可下單</div>
+            </section>
+            <div className="ap-revive-bottom-bar">
+              <div className="ap-revive-bottom-info">
+                <div className="ap-revive-bottom-total">--</div>
+                <div className="ap-revive-bottom-sub">以可售定價與庫存為準</div>
+              </div>
+              <button type="button" className="ap-adcard-btn is-primary" disabled>立即搶購</button>
+            </div>
           </div>
-        </div>
+          {planSelector}
+        </>
       )
     }
     return (
-      <div className="ap-body">
-        {pricingReady && (
-          <AdExampleBanner channel={displayChannel} algoType={algoType} brand={backendBrand} exampleImg={pricingExampleImg} />
-        )}
-        <div className="ap-sec-head">
-          <span className="ap-sec-bar" aria-hidden="true" />
-          <span className="ap-sec-title">選擇投放日期</span>
-          <span className="ap-sec-sub">{store?.storeName}</span>
-        </div>
+      <>
+      <div className="ap-body ap-ad-purchase">
+        {adPreview}
 
         {loading ? (
           <div className="ap-empty-tip"><Spin /></div>
@@ -354,6 +448,14 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
           </div>
         ) : (
           <>
+            <section className="ap-traffic-section ap-ad-purchase-section" aria-label="投放安排">
+              <div className="ap-ad-purchase-section-head">
+                <div>
+                  <div className="ap-traffic-section-title">投放安排</div>
+                  <div className="ap-traffic-section-desc">選擇投放日期{algoType === AlgorithmType.POPULAR_MERCHANT_KA ? '與廣告皮膚' : algoType === AlgorithmType.GOLDEN_SIGNBOARD ? '與招牌標籤' : ''}</div>
+                </div>
+                <span className="ap-sec-sub">{store.storeName}</span>
+              </div>
             {/* 人氣：先選皮膚 */}
             {algoType === AlgorithmType.POPULAR_MERCHANT_KA && (
               <div className="ap-buy-variants">
@@ -362,6 +464,7 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
                     key={s}
                     type="button"
                     className={`ap-buy-variant${(skin || hotSkins[0]) === s ? ' is-active' : ''}`}
+                    aria-pressed={(skin || hotSkins[0]) === s}
                     onClick={() => setSkin(s)}
                   >
                     {s}
@@ -383,6 +486,7 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
                       key={key}
                       type="button"
                       className={`ap-buy-variant${active ? ' is-active' : ''}`}
+                      aria-pressed={active}
                       onClick={() => setLabelPick({ labelType: label.labelType, scenario: label.scenario ?? null })}
                     >
                       {label.labelType}
@@ -448,6 +552,7 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
                     type="button"
                     disabled={soldOut}
                     className={`ap-buy-date${active ? ' is-active' : ''}${soldOut ? ' is-disabled' : ''}`}
+                    aria-pressed={active}
                     onClick={() => toggle(cell)}
                   >
                     <span className="ap-buy-date-week">{week}</span>
@@ -455,33 +560,34 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
                     <span className="ap-buy-date-price">
                       {algoType === AlgorithmType.NEW_STORE_AD ? '贈送' : price > 0 ? `MOP ${Math.round(price)}` : soldOut ? '售罄' : '—'}
                     </span>
+                    {active && <strong className="ap-traffic-tier-check" aria-hidden="true">✓</strong>}
                   </button>
                 )
               })}
             </div>
 
-            {chosen.length > 0 && (
-              <div className="ap-buy-bar">
-                <div className="ap-buy-bar-info">
-                  <div className="ap-buy-bar-total">MOP {formatMop(total)}</div>
-                  <div className="ap-buy-bar-sub">已選 {chosen.length} 個{algoType === AlgorithmType.NEW_STORE_AD ? '天' : '格子'}</div>
-                </div>
-                <button type="button" className="ap-adcard-btn is-primary" onClick={() => setConfirmOpen(true)}>
-                  去結算
-                </button>
+            </section>
+            <div className="ap-revive-bottom-bar">
+              <div className="ap-revive-bottom-info">
+                <div className="ap-revive-bottom-total">{chosen.length > 0 ? `MOP ${formatMop(total)}` : '--'}</div>
+                <div className="ap-revive-bottom-sub">{chosen.length > 0 ? `已選 ${chosen.length} 天` : '請選擇投放日期'}</div>
               </div>
-            )}
+              <button type="button" className="ap-adcard-btn is-primary" disabled={chosen.length === 0} onClick={() => setConfirmOpen(true)}>
+                立即搶購
+              </button>
+            </div>
           </>
         )}
 
-        <Drawer
+      </div>
+        {planSelector}
+        <MerchantBottomSheet
           open={confirmOpen}
           onClose={() => setConfirmOpen(false)}
-          placement="bottom"
-          height="auto"
-          className="ap-buy-sheet"
+          closeDisabled={submitting}
           title="確認訂單"
         >
+          <div className="ap-buy-sheet-row"><span>廣告名稱</span><b>{planName}</b></div>
           <div className="ap-buy-sheet-row"><span>廣告類型</span><b>{typeName}</b></div>
           <div className="ap-buy-sheet-row"><span>門店</span><b>{store?.storeName}</b></div>
           <div className="ap-buy-sheet-row"><span>投放數量</span><b>{chosen.length} 個</b></div>
@@ -501,8 +607,8 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
           >
             {submitting ? '提交中…' : '確認並購買'}
           </button>
-        </Drawer>
-      </div>
+        </MerchantBottomSheet>
+      </>
     )
   }
 

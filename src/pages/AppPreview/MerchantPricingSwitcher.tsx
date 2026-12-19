@@ -4,6 +4,7 @@
  */
 
 import { useEffect, useMemo, useRef } from 'react'
+import { MerchantAdPreview, type MerchantAdPreviewProps } from './AdExampleBanner'
 
 export interface MerchantPricingOption {
   id: number
@@ -18,6 +19,7 @@ interface MerchantPricingSwitcherProps {
   onDefaultSelect?: (id: number) => void
   onOpenAll: () => void
   memoryKey: string
+  preview?: Omit<MerchantAdPreviewProps, 'name' | 'pricingNo' | 'onOpenPlans'>
 }
 
 function readRememberedId(memoryKey: string): number | null {
@@ -37,6 +39,7 @@ export default function MerchantPricingSwitcher({
   onDefaultSelect,
   onOpenAll,
   memoryKey,
+  preview,
 }: MerchantPricingSwitcherProps) {
   const selectedOption = useMemo(
     () => options.find((option) => option.id === selectedId) ?? null,
@@ -76,6 +79,17 @@ export default function MerchantPricingSwitcher({
   }, [memoryKey, selectedId])
 
   if (options.length === 0) return null
+
+  if (preview) {
+    return (
+      <MerchantAdPreview
+        {...preview}
+        name={selectedOption?.name ?? options[0].name}
+        pricingNo={selectedOption?.pricingNo}
+        onOpenPlans={options.length > 1 ? onOpenAll : undefined}
+      />
+    )
+  }
 
   return (
     <section className="ap-pricing-switcher" aria-label="廣告方案">

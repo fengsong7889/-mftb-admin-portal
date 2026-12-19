@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { Empty } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { readCurrentStore } from './MerchantStorePicker'
+import AppSegmentedControl from './AppSegmentedControl'
 
 import type { MerchantScreen, MobileNavApi } from './nav'
 
@@ -26,14 +27,17 @@ export default function MerchantPlatformActivities(_props: { nav: MobileNavApi<M
   return (
     <div className="ap-screen ap-platform-screen ap-screen--dialog-host">
       <div className="ap-platform-tabs-wrap">
-        <div className="ap-brandbar ap-platform-tabs" role="tablist" aria-label={t('merchantApp.activityBrand')}>
-          {BRAND_TABS.map(tab => {
-            const available = allowed.some(option => option.key === tab.key)
-            return <button type="button" key={tab.key} role="tab" aria-selected={activeBrand === tab.key && available}
-              disabled={!available} className={`ap-brandbar-item${activeBrand === tab.key && available ? ' is-active' : ''}${!available ? ' is-disabled' : ''}`}
-              onClick={() => setBrand(tab.key)}>{tab.key === 'other' ? t('merchantApp.otherBrand') : tab.label}</button>
-          })}
-        </div>
+        <AppSegmentedControl
+          ariaLabel={t('merchantApp.activityBrand')}
+          className="ap-platform-tabs"
+          value={activeBrand}
+          onChange={setBrand}
+          items={BRAND_TABS.map((tab) => ({
+            value: tab.key,
+            label: tab.key === 'other' ? t('merchantApp.otherBrand') : tab.label,
+            disabled: !allowed.some((option) => option.key === tab.key),
+          }))}
+        />
       </div>
       <div className="ap-body ap-platform-body">
         <div className="ap-platform-summary">

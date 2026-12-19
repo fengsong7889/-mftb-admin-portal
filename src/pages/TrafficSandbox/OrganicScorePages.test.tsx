@@ -15,11 +15,23 @@ import { getSampleSnapshot } from './organic/fixtures'
 import { setExtension } from '../waterfallConfig/waterfallExtStore'
 import { defaultExtension } from '@mftb/contracts/waterfallTypes'
 import type { Coordinate } from './organic/types'
+import { DEFAULT_ORGANIC_SCORE_RULES } from '../Recommend/organicTrafficConfig'
+import { createMerchantScoreSnapshot, loadRealScoreStores, virtualRuleScore } from './organic/display'
 
 const permissions = vi.hoisted(() => ({ view: true, export: true }))
 const exportMock = vi.hoisted(() => vi.fn())
 const waterfallsMock = vi.hoisted(() => vi.fn())
 const algorithmsMock = vi.hoisted(() => vi.fn())
+const storesMock = vi.hoisted(() => vi.fn())
+const configMock = vi.hoisted(() => vi.fn())
+vi.mock('@/api/store', () => ({ fetchStores: storesMock }))
+vi.mock('@/api/organicScore', () => ({ fetchOrganicScoreConfig: configMock }))
+const sourceStores = () => getSampleSnapshot().stores.filter(store => store.totalScore != null).map((store, index) => ({
+  id: index + 1, storeCode: store.storeId, storeName: `接口門店 ${store.storeId}`,
+  groupId: index + 1, groupCode: store.merchantId, groupName: `接口集團 ${store.merchantId}`,
+  brand: 'flashBee,mFood', region: store.regionId, businessStatus: 1,
+}))
+const realSnapshot = (brand = 'flashBee') => createMerchantScoreSnapshot(sourceStores(), DEFAULT_ORGANIC_SCORE_RULES, brand, 1)
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ hasMenuPermission: () => permissions.view, hasPermission: (key: string) => key.endsWith(':export') ? permissions.export : permissions.view }) }))
 vi.mock('@/utils/exportCSV', () => ({ exportToCSV: exportMock }))
 // 只mock两个取数函数；保留模块的纯映射助手（brandToAppType 等）给页面的品牌导出口径用
@@ -79,6 +91,8 @@ const openDropdown = (name: string) => {
 beforeEach(() => {
   permissions.view = true; permissions.export = true
   localStorage.clear(); exportMock.mockClear()
+  storesMock.mockReset().mockResolvedValue({ records: sourceStores(), total: sourceStores().length })
+  configMock.mockReset().mockResolvedValue({ dimensions: [], rules: [] })
   waterfallsMock.mockReset().mockResolvedValue({ records: [
     { id: 11, strategyCode: 'PB001', strategyName: '外賣首頁瀑布流', brand: 'flashBee', naturalAlgoId: 'SFZR001', naturalAlgoName: '外賣自然流量', status: 1 },
     { id: 12, strategyCode: 'PB002', strategyName: '超市首頁瀑布流', brand: 'mFood', naturalAlgoId: 'SFZR002', naturalAlgoName: '超市自然流量', status: 1 },
@@ -88,7 +102,7 @@ beforeEach(() => {
     { id: 15, strategyCode: 'PB005', strategyName: '外賣停用瀑布流', brand: 'flashBee', naturalAlgoId: 'SFZR001', naturalAlgoName: '外賣自然流量', status: 2 },
     // 內容型瀑布流：可以不綁定算法，此類記錄沒有自然流量算法
     { id: 13, strategyCode: 'PB003', strategyName: '超市門店瀑布流（未綁算法）', brand: 'mFood', naturalAlgoId: null, status: 1 },
-  ], total: 5 })
+  ].map(strategy => ({ ...strategy, businessType: 1, bizChannel: [12, 14].includes(strategy.id) ? 'supermarket' : 'food' })), total: 5 })
   algorithmsMock.mockReset().mockResolvedValue({ records: [
     { id: 1, algoCode: 'SFZR001', algoName: '外賣自然流量', algoType: 7, status: 1, brand: 'flashBee' },
     { id: 2, algoCode: 'SFZR002', algoName: '超市自然流量', algoType: 7, status: 1, brand: 'mFood' },
@@ -209,15 +223,15 @@ describe('商家權重分', () => {
     expect(filename).toBe('商家權重分_SFZR002')
     expect(fields.map(field => field.title)).toEqual(['排名', '算法ID', '算法名稱', '綁定瀑布流', '集團ID', '集團名稱', '門店ID', '門店名稱', '所屬品牌', '業務頻道', '運營商圈', '商業維度分', '店鋪維度分', '平台維度分', '綜合得分', '榜單口徑', '資料性質'])
     // 导出不只当前页：跟当前筛选条件走的全量榜單
-    const snapshot = getSampleSnapshot()
-    const expected = snapshot.stores.filter(s => s.totalScore != null && [1, 6].includes(s.regionId)).length
+    const snapshot = realSnapshot('mFood')
+    const expected = snapshot.stores.filter(s => s.regionId != null && [1, 6].includes(s.regionId)).length
     expect(data).toHaveLength(expected)
     expect(data[0]).toMatchObject({
       rank: 1, algoCode: 'SFZR002', algoName: '超市自然流量',
       wfBindings: '超市首頁瀑布流(PB002)、超市分類瀑布流(PB004)',
       brand: 'mFood', channel: '超市百貨',
       scope: '算法 SFZR002 · 綁定瀑布流 2 條 · 業務頻道 超市百貨',
-      dataNature: '前端演示快照，非真實計分結果',
+      dataNature: '真實門店資料，虛擬分數與排名',
     })
   })
   it('勾选后只导出所选门店，未勾选导出全量，可一键清空选择', async () => {
@@ -236,7 +250,7 @@ describe('商家權重分', () => {
     fireEvent.click(screen.getByRole('button', { name: /清空選擇/ }))
     expect(screen.queryByRole('button', { name: /導出\(2\)/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /導出/ }))  // 已無勾選，按钮回到「導出」
-    const snapshot = getSampleSnapshot()
+    const snapshot = realSnapshot()
     const all = exportMock.mock.calls[1][2] as Record<string, unknown>[]
     expect(all).toHaveLength(snapshot.stores.filter(s => s.totalScore != null).length)
   })
@@ -274,7 +288,9 @@ describe('商家權重分', () => {
     await waitFor(() => expect(bodyRows()).toHaveLength(20))
     const first = bodyRows()[0]
     expect(within(first).getByText('1')).toBeInTheDocument()
-    expect(within(first).getByText('DEMO-001')).toBeInTheDocument()
+    expect(within(first).getByText(realSnapshot().stores[0].storeId)).toBeInTheDocument()
+    expect(first.textContent).toContain('接口門店')
+    expect(first.textContent).not.toContain('示範店')
     const scoreCells = first.querySelectorAll('td')
     // 13 列中第 9~12 列为三个维度分与综合得分
     for (const index of [8, 9, 10, 11]) expect(scoreCells[index].textContent).toMatch(/^\d+\.\d{2}$/)
@@ -284,13 +300,13 @@ describe('商家權重分', () => {
     expect(bodyRows()[2].querySelector('.organic__rank-medal--bronze')).toBeTruthy()
     expect(bodyRows()[9].querySelector('.organic__rank-pill')).toBeTruthy()
     expect(bodyRows()[10].querySelector('.organic__rank-medal, .organic__rank-pill')).toBeNull()
-    const snapshot = getSampleSnapshot()
+    const snapshot = realSnapshot()
     const ranked = snapshot.stores.filter(s => s.totalScore != null)
     expect(screen.getByText(`共 ${ranked.length} 家參排名門店`)).toBeInTheDocument()
   })
   it('区域筛选只收窄榜单并重置名次，不出现非本区域门店', async () => {
-    const snapshot = getSampleSnapshot()
-    const expected = snapshot.stores.filter(s => s.totalScore != null && [1, 6].includes(s.regionId))
+    const snapshot = realSnapshot()
+    const expected = snapshot.stores.filter(s => s.regionId != null && [1, 6].includes(s.regionId))
     await mount('board', '?algo=SFZR001&regions=1,6')
     await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0))
     expect(screen.getByText(`共 ${expected.length} 家參排名門店`)).toBeInTheDocument()
@@ -329,32 +345,28 @@ describe('商家權重分', () => {
     expect(screen.getAllByText('店鋪維度').length).toBeGreaterThan(0)
     expect(screen.getAllByText('平台維度').length).toBeGreaterThan(0)
     // 逐項得分改为维度页签（无全部维度），默认只展示当前维度的 1 张规则表
-    expect(screen.getAllByRole('table')).toHaveLength(1)
+    const ruleGroup = document.querySelector<HTMLElement>('.organic__rule-group')!
+    expect(within(ruleGroup).getAllByRole('table')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: /返\s*回/ }))
     expect(await screen.findByRole('combobox', { name: '門店ID/名稱' })).toBeInTheDocument()
     expect(routeParam('regions')).toBe('1,6')
   })
-  it('展开券类计分项可核对子项与业务指标，未得分项在展开行给出原因', async () => {
-    await mount('board', '?view=detail&storeId=DEMO-090')
+  it('真实门店详情不复用样例活动、金额、订单或命中原因', async () => {
+    await mount('board', '?algo=SFZR001&view=detail&storeId=DEMO-090')
     await screen.findByRole('heading', { name: '門店計分詳情' })
-    // 原因列已移除，未得分原因改为展开行内的「匹配原因」描述
-    const missedRow = bodyRows().find(row => row.textContent?.includes('COM_05'))!
-    fireEvent.click(missedRow.querySelector('.ant-table-row-expand-icon')!)
-    expect(await screen.findByText('樣例門店未報名收藏送券')).toBeInTheDocument()
+    expect(screen.getByText('GROUP-30 / 接口集團 GROUP-30')).toBeInTheDocument()
     const couponRow = bodyRows().find(row => row.textContent?.includes('COM_03'))!
     fireEvent.click(couponRow.querySelector('.ant-table-row-expand-icon')!)
-    const evidence = document.querySelector<HTMLElement>('.organic__rule-evidence')!
-    expect(within(evidence).getByText('報名分').parentElement).toHaveTextContent('+10.00')
-    // 资料依据块已删除，子项卡内展示算法库命中梯度与公式；活动匹配梯度渲染为金额而非参数名
-    expect(within(evidence).getByText('滿25減10')).toBeInTheDocument()
-    expect(within(evidence).getByText('使用門檻 ÷ 門店客單價 = 25 ÷ 50 = 0.5倍 → 命中#2梯度 (+16)')).toBeInTheDocument()
-    expect(within(evidence).getByText('本項合計 56.00 分')).toBeInTheDocument()
-    expect(within(evidence).queryByText('資料依據')).toBeNull()
+    expect(await screen.findByText('虛擬展示分數')).toBeInTheDocument()
+    expect(screen.getByText(/尚無此計分項的真實業務指標或活動記錄/)).toBeInTheDocument()
+    expect(screen.queryByText('滿25減10')).not.toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('ACT-202610')
+    expect(document.body.textContent).not.toContain('樣例門店未報名')
   })
-  it('资料不全门店不给总分和名次，只展示已知分项', async () => {
-    await mount('board', '?view=detail&storeId=DEMO-109')
-    expect((await screen.findAllByText(/缺少可信門店座標，完整計分尚未就緒/)).length).toBeGreaterThan(0)
-    expect(document.querySelector('.organic__total-box')).toHaveTextContent('—')
+  it('不在真实接口返回范围内的门店不能用演示快照补出详情', async () => {
+    await mount('board', '?algo=SFZR001&view=detail&storeId=DEMO-109')
+    expect(await screen.findByText('找不到門店')).toBeInTheDocument()
+    expect(document.querySelector('.organic__total-box')).toBeNull()
     expect(screen.queryByText('第0名')).not.toBeInTheDocument()
   })
   it('无查看权限时不展示排名列表', async () => {
@@ -362,6 +374,70 @@ describe('商家權重分', () => {
     await mount()
     expect(screen.getByText('沒有查看權限')).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+})
+
+describe('真实门店与虚拟分数隔离', () => {
+  it('分数按门店、品牌与频道稳定生成，不随数组顺序或刷新变化', () => {
+    const value = virtualRuleScore('S1', 'flashBee', 1, 'STB_02')
+    expect(virtualRuleScore('S1', 'flashBee', 1, 'STB_02')).toBe(value)
+    expect(virtualRuleScore('S1', 'mFood', 1, 'STB_02')).not.toBe(value)
+    expect(virtualRuleScore('S1', 'flashBee', 2, 'STB_02')).not.toBe(value)
+    const stores = sourceStores().slice(0, 3)
+    const first = createMerchantScoreSnapshot(stores, DEFAULT_ORGANIC_SCORE_RULES, 'flashBee', 1)
+    const reversed = createMerchantScoreSnapshot([...stores].reverse(), DEFAULT_ORGANIC_SCORE_RULES, 'flashBee', 1)
+    expect(first.stores.map(store => [store.storeCode, store.totalScore])).toEqual(reversed.stores.map(store => [store.storeCode, store.totalScore]))
+  })
+
+  it('门店身份、集团、商圈及营业状态来自接口，缺失字段不生成样例值', () => {
+    const source = { id: 1, storeCode: 'REAL-1', storeName: '實際門店', groupId: 2,
+      groupCode: 'REAL-G', groupName: '實際集團', brand: 'flashBee', businessStatus: 2 }
+    const snapshot = createMerchantScoreSnapshot([source], DEFAULT_ORGANIC_SCORE_RULES, 'flashBee', 1)
+    expect(snapshot.stores[0]).toMatchObject({ storeName: source.storeName, merchantId: source.groupCode,
+      merchantName: source.groupName, regionId: null, regionRank: null, realStore: source })
+    expect(snapshot.stores[0].rules.find(rule => rule.ruleCode === 'STB_02')?.inputs[0].value).toBe('休息中')
+    for (const rule of snapshot.stores[0].rules) {
+      expect(rule.activity).toBeUndefined()
+      expect(rule.parts).toBeUndefined()
+      expect(rule.matchedTier).toBeNull()
+      expect(rule.sampleSize).toBeNull()
+    }
+    expect(snapshot.stores[0].totalScore).toBeCloseTo(snapshot.stores[0].dimensions.reduce((sum, item) => sum + (item.rawScore ?? 0), 0))
+  })
+
+  it('分页取全真实门店，而不是只对第一页或样例门店排榜', async () => {
+    const stores = sourceStores().slice(0, 2)
+    storesMock.mockReset().mockResolvedValueOnce({ records: [stores[0]], total: 2 })
+      .mockResolvedValueOnce({ records: [stores[1]], total: 2 })
+    expect(await loadRealScoreStores('flashBee', 1)).toEqual(stores)
+    expect(storesMock).toHaveBeenNthCalledWith(2, expect.objectContaining({ page: 2, brand: 'flashBee', bizType: 'delivery' }))
+  })
+
+  it('离开页面后停止旧口径的后续分页请求', async () => {
+    let active = true
+    storesMock.mockReset().mockResolvedValue({ records: [sourceStores()[0]], total: 2 })
+    const pending = loadRealScoreStores('flashBee', 1, () => active)
+    active = false
+    await expect(pending).rejects.toThrow('Cancelled store request')
+    expect(storesMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('接口失败或分页不全不回退到样例数据', async () => {
+    storesMock.mockReset().mockRejectedValueOnce(new Error('403'))
+    await expect(loadRealScoreStores('flashBee', 1)).rejects.toThrow('403')
+    storesMock.mockReset().mockResolvedValueOnce({ records: [sourceStores()[0]], total: 2 })
+      .mockResolvedValueOnce({ records: [], total: 2 })
+    await expect(loadRealScoreStores('flashBee', 1)).rejects.toThrow('Incomplete store response')
+  })
+
+  it('真实数据失败显示错误，不展示演示排名，重试后恢复真实门店', async () => {
+    storesMock.mockRejectedValueOnce(new Error('403'))
+    await mount('board', '?algo=SFZR001')
+    expect(await screen.findByText('真實門店資料載入失敗，未使用演示榜單替代')).toBeInTheDocument()
+    expect(bodyRows()).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0))
+    expect(bodyRows()[0].textContent).toContain('接口門店')
   })
 })
 

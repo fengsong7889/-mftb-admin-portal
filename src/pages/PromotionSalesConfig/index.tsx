@@ -195,7 +195,7 @@ export default function PromotionSalesConfig() {
                     configs={AD_SALES_TYPE_CONFIGS.filter(config => DELIVERY_CARD_TYPES.includes(config.type))}
                     cardOrder={deliveryCardOrder}
                     selectedAlgorithmType={selectedAlgorithmType}
-                    onCardClick={(config) => navigate(buildCardUrl(config.name))}
+                    onCardClick={handleGoToPurchase}
                     onViewOrders={(config) => navigate(buildCardUrl(config.name))}
                     onBuy={handleGoToPurchase}
                     isPurchasable={isPurchasable}
@@ -213,7 +213,7 @@ export default function PromotionSalesConfig() {
                     configs={AD_SALES_TYPE_CONFIGS.filter(config => GROUP_BUY_CARD_TYPES.includes(config.type))}
                     cardOrder={groupBuyCardOrder}
                     selectedAlgorithmType={selectedAlgorithmType}
-                    onCardClick={(config) => navigate(buildCardUrl(config.name))}
+                    onCardClick={handleGoToPurchase}
                     onViewOrders={(config) => navigate(buildCardUrl(config.name))}
                     onBuy={handleGoToPurchase}
                     isPurchasable={isPurchasable}

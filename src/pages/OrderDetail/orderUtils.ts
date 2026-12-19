@@ -2,7 +2,7 @@ import dayjs from 'dayjs'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { BIZ_CHANNEL } from '@/constants/bizChannel'
 import {
-  type AdOrderDetail, type AdOrderItem,
+  type AdOrderDetail, type AdOrderItem, type AdPromotionPathData,
 } from '@/api/adPromotion'
 
 /* ---- 枚举 ---- */
@@ -56,10 +56,14 @@ export interface SlotPriceItem {
 
 /* ---- 推广数据接口 ---- */
 export interface PromoRecord {
+  /** 服务端快照稳定键及已保存路径；仅旧隔离夹具允许缺省。 */
+  recordKey?: string
+  paths?: AdPromotionPathData
+  consumedAmount?: number
   date: string          // 统计日期
   region: string        // 商圈
-  waterfallName: string // 瀑布流名称
-  position: number      // 展示位置
+  waterfallName?: string // 旧夹具的瀑布流名称；服务端报告使用已保存路径
+  position?: number      // 旧夹具的展示位置
   slot?: string         // 展示时段（无敌星星用）
   labelName?: string    // 标签名称（金字招牌用）
   scenario?: string | null // 场景（金字招牌用: all_macau/district/null）

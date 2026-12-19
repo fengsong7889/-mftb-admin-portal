@@ -111,6 +111,8 @@
                 <targetPath>db/migrations</targetPath>
                 <includes>
                     <include>165_notification_apps_and_scenarios.sql</include>
+                    <include>401_traffic_start_at.sql</include>
+                    <include>402_ad_order_promo_snapshot.sql</include>
                 </includes>
             </resource>
         </resources>

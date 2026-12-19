@@ -3,6 +3,8 @@ package com.mftb.admin.controller;
 import com.mftb.admin.annotation.RequirePermission;
 import com.mftb.admin.common.Result;
 import com.mftb.admin.dto.AdOrderDetailVO;
+import com.mftb.admin.dto.AdOrderPromotionReportVO;
+import com.mftb.admin.service.AdOrderPromotionReportService;
 import com.mftb.admin.dto.AdOrderProductOptionVO;
 import com.mftb.admin.dto.AdOrderSummaryVO;
 import com.mftb.admin.dto.AdOrderVO;
@@ -36,6 +38,7 @@ public class AdOrderController {
 
     private final AdOrderService orderService;
     private final ApiRateLimiter rateLimiter;
+    private final AdOrderPromotionReportService promotionReportService;
 
     /** 订单分页查询 */
     @GetMapping
@@ -59,6 +62,13 @@ public class AdOrderController {
             @RequestParam(required = false) String promotionPhase) {
         return Result.success(orderService.page(page, size, orderNo, algoType, groupCode, storeCode,
                 status, startDate, endDate, targetType, productId, channels, brand, promotionPhase));
+    }
+
+    /** 已鉴权订单的共享推广效果快照；不开放客户端写入。 */
+    @GetMapping("/{orderNo}/promotion-data")
+    @RequirePermission(menu = "promotion-sales-config")
+    public Result<AdOrderPromotionReportVO> promotionData(@PathVariable String orderNo) {
+        return Result.success(promotionReportService.report(orderNo));
     }
 
     /** 订单详情（含明细） */

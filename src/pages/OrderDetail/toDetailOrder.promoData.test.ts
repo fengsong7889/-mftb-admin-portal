@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest'
 import dayjs from 'dayjs'
 import { toDetailOrder } from './mockOrderData'
-import type { AdOrderDetail } from '@/api/adPromotion'
+import type { AdOrderDetail, AdOrderPromotionReport } from '@/api/adPromotion'
 
 const yesterday = dayjs().subtract(2, 'day').format('YYYY-MM-DD')
 const today = dayjs().format('YYYY-MM-DD')
@@ -51,81 +51,89 @@ function starVo(overrides: Partial<AdOrderDetail> = {}): AdOrderDetail {
   } as unknown as AdOrderDetail
 }
 
-describe('toDetailOrder 真實星星/盤活訂單的推廣數據', () => {
-  it('已推廣完成：每格都出曝光/點擊/轉化，不再是一片零值', () => {
-    const order = toDetailOrder(starVo({ status: 3 }))
+function savedReport(vo: AdOrderDetail): AdOrderPromotionReport {
+  const records = vo.items.map((item, index) => ({
+    recordKey: `${vo.algoType}:${item.id}`, date: item.bizDate, region: '-', slot: item.mealSlot ?? undefined,
+    productId: item.productId ?? undefined, productName: item.productName ?? undefined,
+    impressions: 1000 + index * 100, clicks: 100 + index * 10, clickRate: 10,
+    paths: { rows: [], totalImpressions: 1000 + index * 100, totalClicks: 100 + index * 10,
+      unattributedImpressions: 1000 + index * 100, unattributedClicks: 100 + index * 10 },
+  }))
+  return { orderNo: vo.orderNo, algoType: vo.algoType, source: 'MOCK', dataVersion: 3, records,
+    summary: { totalImpressions: records.reduce((sum, r) => sum + r.impressions, 0),
+      totalClicks: records.reduce((sum, r) => sum + r.clicks, 0), averageClickRate: 10, promotionDays: 2, promotionSlots: 3 } }
+}
 
-    const records = order.promoData ?? []
-    expect(records).toHaveLength(3)
-    records.forEach(rec => {
-      expect(rec.impressions).toBeGreaterThan(0)
-      expect(rec.clicks).toBeGreaterThan(0)
-      expect(rec.clickRate).toBeGreaterThan(0)
-      expect(rec.clickRate).toBeLessThan(100)
-      expect(rec.date).toBeTruthy()
-      expect(rec.waterfallName).toBeTruthy()
+const adapt = (vo: AdOrderDetail, report?: AdOrderPromotionReport) => toDetailOrder(vo, undefined, undefined, report)
+
+describe('toDetailOrder 仅消费已保存的推广报告', () => {
+  it('未取得报告时不在本地生成随机曝光，订单身份与金额仍正常', () => {
+    const vo = starVo({ status: 3, adName: '冬季推廣', pricingNo: 'DJ1' })
+    const order = adapt(vo)
+    expect(order.promoData).toBeUndefined()
+    expect(order.adName).toBe('冬季推廣')
+    expect(order.pricingNo).toBe('DJ1')
+    expect(order.actualPrice).toBe(480)
+  })
+
+  it('每个已保存格子的曝光、点击、CTR 与路径原样透传', () => {
+    const vo = starVo({ status: 3 }), report = savedReport(vo)
+    const rows = adapt(vo, report).promoData ?? []
+    expect(rows).toHaveLength(3)
+    rows.forEach((row, index) => {
+      expect(row.recordKey).toBe(report.records[index].recordKey)
+      expect(row.impressions).toBe(report.records[index].impressions)
+      expect(row.clicks).toBe(report.records[index].clicks)
+      expect(row.clickRate).toBe(10)
+      expect(row.paths).toEqual(report.records[index].paths)
+      expect(row.date).toBe(report.records[index].date)
     })
+    expect(adapt(vo, report).promoData).toEqual(rows)
   })
 
-  it('待推廣：不生成推廣數據（還沒投放，给数据就是谎报效果）', () => {
-    expect(toDetailOrder(starVo({ status: 1 })).promoData).toBeUndefined()
+  it('待推广/未来投放：服务端空报告不会被前端补造数字', () => {
+    const vo = starVo({ status: 1, purchaseDays: [nextWeek] }), report = savedReport(vo)
+    report.records = []
+    expect(adapt(vo, report).promoData).toEqual([])
+    expect(adapt(vo).promoData).toBeUndefined()
   })
 
-  it('推廣中：只算已过去的投放日，未到期的格子不提前给量', () => {
-    const order = toDetailOrder(starVo({
-      status: 2,
-      items: [
-        { id: 1, bizDate: yesterday, region: 1, mealSlot: 'breakfast', originalPrice: 200, salePrice: 160, deliveryStatus: 2 },
-        { id: 2, bizDate: nextWeek, region: 1, mealSlot: 'lunch', originalPrice: 200, salePrice: 160, deliveryStatus: 1 },
-        { id: 3, bizDate: nextWeek, region: 1, mealSlot: 'dinner', originalPrice: 200, salePrice: 160, deliveryStatus: 1 },
-      ],
-    }))
-
-    const records = order.promoData ?? []
-    expect(records).toHaveLength(1)
-    expect(records[0].date).toBe(yesterday)
+  it('退款后保留服务端历史，未投放取消仍按空报告展示', () => {
+    const vo = starVo({ status: 4 }), report = savedReport(vo)
+    expect(adapt(vo, report).promoData).toHaveLength(3)
+    report.records = []
+    expect(adapt(starVo({ status: 5 }), report).promoData).toEqual([])
   })
 
-  it('退款前有投放 → 仍保留效果数据；未投放就取消 → 不给', () => {
-    // 后端 4=已退款、5=已取消
-    expect(toDetailOrder(starVo({ status: 4 })).promoData?.length).toBe(3)
-    expect(toDetailOrder(starVo({ status: 5, items: [
-      { id: 1, bizDate: nextWeek, region: 1, mealSlot: 'breakfast', originalPrice: 200, salePrice: 160, deliveryStatus: 1 },
-    ] })).promoData).toBeUndefined()
+  it('七类广告均可消费同一契约，不再只给星星/盘活本地随机数据', () => {
+    for (const algoType of [1, 2, 3, 5, 13, 15, 16]) {
+      const vo = starVo({ algoType, status: 3 }), report = savedReport(vo)
+      expect(adapt(vo, report).promoData?.map(r => r.impressions)).toEqual([1000, 1100, 1200])
+    }
   })
 
-  it('盤活復甦同样补齐（明细无餐段，按日期出条目）', () => {
-    const order = toDetailOrder(starVo({
-      algoType: 3,
-      status: 3,
-      items: [
-        { id: 1, bizDate: yesterday, region: 1, originalPrice: 300, salePrice: 270, deliveryStatus: 2 },
-        { id: 2, bizDate: today, region: 1, originalPrice: 300, salePrice: 270, deliveryStatus: 2 },
-      ],
-    }))
-
-    expect(order.promoData).toHaveLength(2)
-    expect(order.promoData?.[0].impressions).toBeGreaterThan(0)
-  })
-
-  it('商品订单：推广数据按「商品×商圈×时段」出条目，效果才能分商品看', () => {
-    const order = toDetailOrder(starVo({
-      status: 3,
-      items: [
-        { id: 1, bizDate: yesterday, region: 1, mealSlot: 'breakfast', productId: 'GD9001', productName: '火鍋套餐', originalPrice: 200, salePrice: 160, deliveryStatus: 2 },
-        { id: 2, bizDate: yesterday, region: 1, mealSlot: 'lunch', productId: 'GD9002', productName: '代金券', originalPrice: 200, salePrice: 160, deliveryStatus: 2 },
-      ],
-    }))
-
-    const records = order.promoData ?? []
-    expect(records).toHaveLength(2)
-    expect(records.map(r => [r.productId, r.productName])).toEqual([['GD9001', '火鍋套餐'], ['GD9002', '代金券']])
-    // 格子表也要带上商品归属，列表行才能按商品合并
+  it('商品维度与格子归属均保留', () => {
+    const vo = starVo({ status: 3, items: [
+      { id: 1, bizDate: yesterday, region: 1, mealSlot: 'breakfast', productId: 'GD9001', productName: '火鍋套餐', originalPrice: 200, salePrice: 160, deliveryStatus: 2 },
+      { id: 2, bizDate: yesterday, region: 1, mealSlot: 'lunch', productId: 'GD9002', productName: '代金券', originalPrice: 200, salePrice: 160, deliveryStatus: 2 },
+    ] })
+    const order = adapt(vo, savedReport(vo))
+    expect(order.promoData?.map(r => [r.productId, r.productName])).toEqual([['GD9001', '火鍋套餐'], ['GD9002', '代金券']])
     expect(order.slotPrices.map(sp => sp.productId)).toEqual(['GD9001', 'GD9002'])
   })
 
-  it('其他类型不被顺手改动：時段推薦仍走自己的口径，人氣商家仍為空', () => {
-    expect(toDetailOrder(starVo({ algoType: 5, status: 3 })).promoData).toBeUndefined()
-    expect(toDetailOrder(starVo({ algoType: 13, status: 3 })).promoData).toBeUndefined()
+  it('其它订单的报告不能串入当前订单', () => {
+    const vo = starVo(), report = savedReport(vo)
+    report.orderNo = 'OTHER'
+    expect(adapt(vo, report).promoData).toBeUndefined()
+  })
+
+  it('模拟效果改变不改变成交金额与退款开关', () => {
+    const vo = starVo(), report = savedReport(vo)
+    report.records[0].impressions = 12345
+    const order = adapt(vo, report)
+    expect(order.actualPrice).toBe(vo.actualAmount)
+    expect(order.originalPrice).toBe(vo.originalAmount)
+    expect(order.refundEnabled).toBe(true)
   })
 })

@@ -2,7 +2,7 @@
  * Copyright (c) 2026 fengsong7889. All Rights Reserved.
  * 本文件属「MFTB 企业一体化管理平台软件」专有代码，完整许可见根目录 LICENSE。
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import MerchantReviveBuy from './MerchantReviveBuy'
 
@@ -25,7 +25,15 @@ vi.mock('@/hooks/usePaymentRule', () => ({
 }))
 vi.mock('@/hooks/useSystemRules', () => ({ getSystemRuleValue: () => 60 }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
-vi.mock('./AdExampleBanner', () => ({ default: () => null }))
+vi.mock('./AdExampleBanner', () => ({
+  default: () => null,
+  MerchantAdPreview: ({ name, onOpenPlans }: { name: string; onOpenPlans?: () => void }) => (
+    <div>{name}{onOpenPlans && <button type="button" onClick={onOpenPlans}>選擇推廣</button>}</div>
+  ),
+  MerchantAdChoice: ({ name, selected }: { name: string; selected?: boolean }) => (
+    <span data-selected={selected ? 'true' : 'false'}>{name}</span>
+  ),
+}))
 vi.mock('./MerchantMonthCalendar', () => ({
   default: ({ onToggleDate }: { onToggleDate: (date: string) => void }) => (
     <button type="button" onClick={() => onToggleDate('2026-12-18')}>select-date</button>
@@ -64,6 +72,7 @@ const nav = { push: vi.fn(), back: vi.fn(), reset: vi.fn() }
 describe('MerchantReviveBuy', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    window.localStorage.clear()
     api.fetchAdRevivePricingList.mockResolvedValue({ records: [pricing], total: 1 })
     api.fetchAdReviveInventory.mockResolvedValue({
       algoId: 101,
@@ -126,15 +135,19 @@ describe('MerchantReviveBuy', () => {
       />,
     )
 
-    expect(await screen.findByRole('button', { name: '開業方案' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByText('開業方案')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '選擇推廣' }))
+    const firstChoice = within(await screen.findByRole('dialog', { name: '選擇推廣' })).getByRole('button', { name: '開業方案' })
+    expect(firstChoice).toHaveAttribute('aria-pressed', 'true')
+    expect(within(firstChoice).getByText('開業方案')).toHaveAttribute('data-selected', 'true')
     await waitFor(() => expect(api.fetchAdReviveInventory).toHaveBeenCalledWith(
       101, 'S1', 'G1', 2, 11,
     ))
 
-    fireEvent.click(screen.getByRole('button', { name: '第二方案' }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: '選擇推廣' })).getByRole('button', { name: '第二方案' }))
     await waitFor(() => expect(api.fetchAdReviveInventory).toHaveBeenCalledWith(
       101, 'S1', 'G1', 2, 12,
     ))
-    expect(screen.getByRole('button', { name: '第二方案' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('第二方案')).toBeInTheDocument()
   })
 })

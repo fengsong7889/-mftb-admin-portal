@@ -11,7 +11,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { toDetailOrder } from './mockOrderData'
-import type { AdOrderDetail } from '@/api/adPromotion'
+import type { AdOrderDetail, AdOrderPromotionReport } from '@/api/adPromotion'
 
 /** 構造时段推荐订单 VO：午餐 100×2 天(9折)、晚餐 200×1 天(8折) */
 function buildVo(): AdOrderDetail {
@@ -94,17 +94,26 @@ describe('toDetailOrder 時段推薦兩段式折扣', () => {
     expect(order.slotPrices[0].discount).toBe(9)
   })
 
-  it('推廣中：按已投放日期生成 mock 推廣數據（待推廣不生成）', () => {
-    const pending = toDetailOrder(buildVo())
-    expect(pending.promoData).toBeUndefined()
-    const promoting = toDetailOrder({ ...buildVo(), status: 2 })
-    // 3 格全部 bizDate ≤ 今天（構造日期為過去/當天）→ 3 條明細，CTR 合法
+  it('推广中：只透传服务端保存的时段效果，不在本地随机生成', () => {
+    const vo = { ...buildVo(), status: 2 }
+    expect(toDetailOrder(vo).promoData).toBeUndefined()
+    const report: AdOrderPromotionReport = {
+      orderNo: vo.orderNo, algoType: 16, source: 'MOCK', dataVersion: 1,
+      summary: { totalImpressions: 3000, totalClicks: 300, promotionDays: 2, promotionSlots: 3, averageClickRate: 10 },
+      records: vo.items.map((item, index) => ({
+        recordKey: `16:${index}`, date: item.bizDate, slot: item.mealSlot ?? undefined,
+        impressions: 1000, clicks: 100, clickRate: 10,
+        paths: { rows: [], totalImpressions: 1000, totalClicks: 100, unattributedImpressions: 1000, unattributedClicks: 100 },
+      })),
+    }
+    const promoting = toDetailOrder(vo, undefined, undefined, report)
     expect(promoting.promoData).toHaveLength(3)
-    promoting.promoData!.forEach(rec => {
-      expect(rec.impressions).toBeGreaterThan(0)
-      expect(rec.clickRate).toBeGreaterThanOrEqual(0)
-      expect(rec.clickRate).toBeLessThan(100)
-      expect(rec.slot).toBeTruthy()
+    promoting.promoData!.forEach((rec, index) => {
+      expect(rec.impressions).toBe(1000)
+      expect(rec.clicks).toBe(100)
+      expect(rec.clickRate).toBe(10)
+      expect(rec.slot).toBe(report.records[index].slot)
+      expect(rec.paths).toEqual(report.records[index].paths)
     })
   })
 })

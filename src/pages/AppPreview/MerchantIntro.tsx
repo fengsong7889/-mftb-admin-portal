@@ -3,6 +3,7 @@
  * 本文件属「MFTB 企业一体化管理平台软件」专有代码，完整许可见根目录 LICENSE。
  */
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
+import type { AdAlgorithm } from '@/api/adPromotion'
 import { message } from 'antd'
 import { useAdDisplayImageUrl } from '../_shared/ad-promotion/adDisplayAssets'
 import { useAdDisplay } from './adDisplay'
@@ -23,12 +24,14 @@ export default function MerchantIntro({
   algoId,
   algoName,
   channel,
+  algorithms,
 }: {
   nav: MobileNavApi<MerchantScreen>
   algoType: number
   algoId: number
   algoName: string
   channel: number
+  algorithms?: AdAlgorithm[]
 }) {
   const { store, brand, setStore, setBrand } = useMerchant()
   const display = useAdDisplay(channel, algoType, brand === 'shanfeng' ? 'flashBee' : brand === 'mfood' ? 'mFood' : undefined)
@@ -54,7 +57,7 @@ export default function MerchantIntro({
     }
     // MerchantBuy 吃的是后端展示频道（RecommendChannel：外卖到家=2 / 团购到店=4），
     // 本页拿到的是业务频道（1/2）；不换算的话团购会按外卖口径取数与查库存。
-    nav.push({ key: 'buy', algoType, algoId, algoName, channel: channel === 2 ? 4 : 2 })
+    nav.push({ key: 'buy', algoType, algoId, algoName, channel: channel === 2 ? 4 : 2, algorithms })
   }
 
   return (

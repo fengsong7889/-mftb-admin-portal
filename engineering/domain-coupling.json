@@ -227,7 +227,7 @@
         "Finance"
       ],
       "classCount": 61,
-      "forwardClasses": 18,
+      "forwardClasses": 20,
       "reverseClasses": 16,
       "reverseFiles": 7,
       "reverseEdges": [
@@ -494,16 +494,23 @@
       "prefixes": [
         "Ad"
       ],
-      "classCount": 166,
-      "forwardClasses": 26,
-      "reverseClasses": 2,
-      "reverseFiles": 1,
+      "classCount": 185,
+      "forwardClasses": 29,
+      "reverseClasses": 3,
+      "reverseFiles": 2,
       "reverseEdges": [
         {
           "class": "AdDiscountTier",
           "referencingFiles": 1,
           "examples": [
             "HotDiscountPolicy"
+          ]
+        },
+        {
+          "class": "AdOrderPromoSchema",
+          "referencingFiles": 1,
+          "examples": [
+            "LegacyCoreContracts"
           ]
         },
         {
@@ -522,15 +529,15 @@
       "classCount": 84,
       "forwardClasses": 5,
       "reverseClasses": 13,
-      "reverseFiles": 7,
+      "reverseFiles": 8,
       "reverseEdges": [
         {
           "class": "DocObjectStorage",
-          "referencingFiles": 3,
+          "referencingFiles": 4,
           "examples": [
+            "AdDisplayAssetService",
             "LocalDocObjectStorage",
-            "MeetingMinutesAttachmentService",
-            "S3DocObjectStorage"
+            "MeetingMinutesAttachmentService"
           ]
         },
         {
@@ -627,11 +634,11 @@
       "classCount": 91,
       "forwardClasses": 21,
       "reverseClasses": 2,
-      "reverseFiles": 18,
+      "reverseFiles": 19,
       "reverseEdges": [
         {
           "class": "MeetingMinutesSchema",
-          "referencingFiles": 16,
+          "referencingFiles": 17,
           "examples": [
             "AdTagDecaySchema",
             "AiSceneConfigSchemaInitializer",

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
-import dayjs, { type Dayjs } from 'dayjs'
-import { Button, Card, DatePicker, Empty, Form, InputNumber, Modal, Radio, Select, Space, Tag, message } from 'antd'
+import dayjs from 'dayjs'
+import { Button, Card, Empty, Form, InputNumber, Modal, Radio, Select, Space, Tag, message } from 'antd'
 import { ReloadOutlined, SearchOutlined, ShoppingCartOutlined, WalletOutlined } from '@ant-design/icons'
 import { BIZ_CHANNEL } from '@/constants/bizChannel'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
@@ -28,10 +28,98 @@ const GIFT_AD_TYPE_TRAFFIC = 'traffic_ad'
 /**
  * 開始推廣日期最遠可預約天數（相對今天）。
  * <p>
- * 預約過遠會讓定價、門店狀態與推廣金長期掛賬（且商家可能改主意），30 天足以覆蓋「幾天後開業」，
+ * 預約過遠會讓定價、門店狀態與推廣金長期掛賬（且商家可能改主意），7 天足以覆蓋短期促銷排期，
  * 又不允許「明年才推」這種已經失去售賣意義的預約。改口徑只改這一個常量。
  */
-const MAX_PROMO_START_OFFSET_DAYS = 30
+const MAX_PROMO_START_OFFSET_DAYS = 7
+const MIN_BOOKING_LEAD_MS = 60 * 60 * 1000
+const TIME_STEP_MINUTES = 30
+
+type TrafficDeliverySlot = 'business' | 'allday'
+interface TrafficStartChoice { date: string; time: string }
+
+function trafficBookingDateAvailable(date: string, now: number, slot: TrafficDeliverySlot, mainStart?: number): boolean {
+  const day = dayjs(date)
+  if (!day.isValid() || day.isBefore(dayjs(now), 'day')
+    || day.isAfter(dayjs(now).add(MAX_PROMO_START_OFFSET_DAYS, 'day'), 'day')) return false
+  return slot === 'allday' ? day.hour(23).minute(30).valueOf() > now + MIN_BOOKING_LEAD_MS
+    : mainStart != null && day.startOf('day').add(mainStart, 'minute').valueOf() > now
+}
+
+function trafficBookingTimes(date: string, now: number): string[] {
+  if (!date) return []
+  return Array.from({ length: 24 * 60 / TIME_STEP_MINUTES }, (_, index) => {
+    const minutes = index * TIME_STEP_MINUTES
+    return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+  }).filter(time => dayjs(`${date}T${time}`).valueOf() > now + MIN_BOOKING_LEAD_MS)
+}
+
+/** 日期与时刻仅作为弹层草稿，确定才保存；关闭不改变购买页的安排。 */
+function TrafficTimingPicker({ dates, initial, slot, mainStart, mainPeriodText, now, onClose, onConfirm }: {
+  dates: string[]; initial?: TrafficStartChoice; slot: TrafficDeliverySlot; mainStart?: number
+  mainPeriodText: string | null; now: number; onClose: () => void; onConfirm: (choice: TrafficStartChoice) => void
+}) {
+  const { t } = useTranslation('adSales')
+  const allDay = slot === 'allday'
+  const [draft, setDraft] = useState<TrafficStartChoice>(() => {
+    const cutoff = Date.now()
+    const date = initial && trafficBookingDateAvailable(initial.date, cutoff, slot, mainStart)
+      ? initial.date : dates.find(value => trafficBookingDateAvailable(value, cutoff, slot, mainStart)) ?? ''
+    const times = allDay ? trafficBookingTimes(date, cutoff) : []
+    return { date, time: initial && times.includes(initial.time) ? initial.time : times[0] ?? '' }
+  })
+  const times = useMemo(() => allDay ? trafficBookingTimes(draft.date, now) : [], [allDay, draft.date, now])
+  const valid = trafficBookingDateAvailable(draft.date, now, slot, mainStart) && (!allDay || times.includes(draft.time))
+  const handleDateChange = (date: string) => {
+    const options = allDay ? trafficBookingTimes(date, Date.now()) : []
+    setDraft(current => ({ date, time: options.includes(current.time) ? current.time : options[0] ?? '' }))
+  }
+  const handleConfirm = () => {
+    const cutoff = Date.now()
+    if (!trafficBookingDateAvailable(draft.date, cutoff, slot, mainStart)) {
+      message.warning(allDay ? t('adSales:trafficTiming.dateExpired') : t('adSales:trafficTiming.businessExpired'))
+      return
+    }
+    if (allDay && !trafficBookingTimes(draft.date, cutoff).includes(draft.time)) {
+      message.warning(t('adSales:trafficTiming.timeTooSoon'))
+      return
+    }
+    onConfirm({ date: draft.date, time: allDay ? draft.time : '' })
+  }
+  return <Modal open centered title={allDay ? t('adSales:trafficTiming.chooseTimeTitle') : t('adSales:trafficTiming.chooseDate')} width={560}
+    onCancel={onClose} footer={[
+      <Button key="cancel" onClick={onClose}>{t('common:cancel')}</Button>,
+      <Button key="confirm" type="primary" disabled={!valid} onClick={handleConfirm}>{allDay ? t('adSales:trafficTiming.savePreview') : t('adSales:trafficTiming.confirmDate')}</Button>,
+    ]}>
+    <div className="ad-traffic-timing__hint">
+      {allDay ? t('adSales:trafficTiming.timePickerHint')
+        : t('adSales:trafficTiming.businessPickerHint', { name: mainPeriodText ?? t('adSales:trafficTiming.business') })}
+    </div>
+    <div className="ad-traffic-timing__picker-head"><b>{t('adSales:trafficTiming.dateLabel')}</b><span>{t('adSales:trafficTiming.dateRange')}</span></div>
+    <div className="ad-traffic-timing__dates" role="group" aria-label={t('adSales:trafficTiming.chooseDate')}>
+      {dates.map(date => {
+        const day = dayjs(date)
+        const available = trafficBookingDateAvailable(date, now, slot, mainStart)
+        const label = day.isSame(dayjs(now), 'day') ? t('adSales:trafficTiming.today') : day.isSame(dayjs(now).add(1, 'day'), 'day') ? t('adSales:trafficTiming.tomorrow')
+          : t(`adSales:trafficTiming.weekdays.${day.day()}`)
+        return <Button key={date} disabled={!available} type={draft.date === date ? 'primary' : 'default'}
+          className="ad-traffic-timing__date" aria-pressed={draft.date === date} onClick={() => handleDateChange(date)}>
+          <span>{label}</span><b>{day.format('M/D')}</b>
+          <small>{available ? draft.date === date ? t('adSales:trafficTiming.selected') : '\u00a0' : mainStart == null && !allDay ? t('adSales:trafficTiming.unconfigured') : t('adSales:trafficTiming.unavailable')}</small>
+        </Button>
+      })}
+    </div>
+    {!allDay && <div className="ad-traffic-timing__hint">{t('adSales:trafficTiming.dateRule')}</div>}
+    {allDay && <div className="ad-traffic-timing__time">
+      <span>{t('adSales:trafficTiming.timeLabel')}</span>
+      <Select aria-label={t('adSales:trafficTiming.timeLabel')} value={times.includes(draft.time) ? draft.time : undefined} placeholder={t('adSales:trafficTiming.chooseTime')}
+        options={times.map(value => ({ value, label: value }))}
+        onChange={time => setDraft(current => ({ ...current, time }))} />
+      <small>{t('adSales:trafficTiming.timeStep')}</small>
+    </div>}
+    {!valid && <div className="ad-traffic-timing__error" role="status">{t('adSales:trafficTiming.invalidSelection')}</div>}
+  </Modal>
+}
 
 /**
  * 投流廣告購買頁（廣告銷售）
@@ -84,17 +172,15 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
   const [customQtyDraft, setCustomQtyDraft] = useState<number | null>(null) // 自定義數量草稿（輸入中，未確認）
   const [customQty, setCustomQty] = useState<number | null>(null)           // 自定義數量已確認值（計入當前所選）
   // 投流時段：主營時段投流 / 全天投流（門店打烊不投流不消耗）
-  const [deliverySlot, setDeliverySlot] = useState<'business' | 'allday'>('business')
-  /**
-   * 開始推廣日期：投流是預付流量包，購買即投會讓「剛買就退要扣手續費」與「開業當天才推」都無法表達。
-   * 默認當天（保持現有「購買即投」行為），商家可改成未來 30 天內的任一天。
-   */
-  const [promoStartDate, setPromoStartDate] = useState<Dayjs | null>(() => dayjs().startOf('day'))
-  /** 可選起投日：今天 ~ 今天 + MAX_PROMO_START_OFFSET_DAYS（當天起投＝付款後立即開始消耗） */
-  const disabledPromoStartDate = (d: Dayjs) => {
-    const today = dayjs().startOf('day')
-    return d.isBefore(today, 'day') || d.isAfter(today.add(MAX_PROMO_START_OFFSET_DAYS, 'day'), 'day')
-  }
+  const [deliverySlot, setDeliverySlot] = useState<TrafficDeliverySlot>('business')
+  const [timingMode, setTimingMode] = useState<'immediate' | 'custom'>('immediate')
+  const [customStarts, setCustomStarts] = useState<Partial<Record<TrafficDeliverySlot, TrafficStartChoice>>>({})
+  const [timingPickerOpen, setTimingPickerOpen] = useState(false)
+  const [clockNow, setClockNow] = useState(Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(Date.now()), 30000)
+    return () => window.clearInterval(timer)
+  }, [])
   const [confirmOpen, setConfirmOpen] = useState(false)
   /** 下單提交中（真實接口，失敗時不關彈窗讓用戶看到原因） */
   const [submitting, setSubmitting] = useState(false)
@@ -231,6 +317,8 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
   /** 門店變更：帶出BD與贈送曝光次數餘額（真實數據，不再使用固定值） */
   const handleStoreChange = (value: string | null) => {
     setSearchStoreName(value)
+    setTimingPickerOpen(false)
+    setCustomStarts({})
     setGiftExposureUsed(0)
     const store = value ? storeMap[value] : undefined
     const bds = (store?.bdList ?? []).map(b => ({ label: b.bdName || b.bdEmpId, value: b.bdEmpId }))
@@ -252,7 +340,10 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
     setCustomQtyDraft(null)
     setCustomQty(null)
     setDeliverySlot('business')
-    setPromoStartDate(dayjs().startOf('day'))
+    setTimingMode('immediate')
+    setCustomStarts({})
+    setTimingPickerOpen(false)
+    setClockNow(Date.now())
     setHasSearched(false)
     setGiftExposureBalance(0)
     setGiftExposureUsed(0)
@@ -297,16 +388,64 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
       : null
 
   const discountAmount = summary ? Math.round((summary.original - summary.amount) * 100) / 100 : 0
-  const canSubmit = (storeMode || !!searchStoreName) && !!summary
 
-  /** 當前門店主營時段文案：mainPeriod 碼值 1~5 → 餐段名 + 時間窗（選「主營時段投流」時帶出） */
-  const storeMainPeriodText = useMemo(() => {
+  const storeMainPeriod = useMemo(() => {
     const code = searchStoreName ? storeMap[searchStoreName]?.mainPeriod : undefined
     if (code == null || code < 1 || code > MEAL_SLOT_KEYS.length) return null
     const key = MEAL_SLOT_KEYS[code - 1]
-    const win = getMealSlotWindow(key)
-    return `${MEAL_SLOT_LABELS[key]} ${win.startLabel}-${win.endLabel}`
+    const window = getMealSlotWindow(key)
+    return { window, text: `${MEAL_SLOT_LABELS[key]} ${window.startLabel}-${window.endLabel}` }
   }, [searchStoreName, storeMap])
+  const storeMainPeriodText = storeMainPeriod?.text ?? null
+  const today = dayjs(clockNow).format('YYYY-MM-DD')
+  const startDates = useMemo(() => Array.from({ length: MAX_PROMO_START_OFFSET_DAYS + 1 }, (_, index) => (
+    dayjs(today).add(index, 'day').format('YYYY-MM-DD')
+  )), [today])
+  const customStart = customStarts[deliverySlot]
+  const promoStartDate = timingMode === 'immediate' ? dayjs(today) : customStart?.date ? dayjs(customStart.date) : null
+  const scheduleReady = timingMode === 'immediate' || !!customStart
+    && trafficBookingDateAvailable(customStart.date, clockNow, deliverySlot, storeMainPeriod?.window.startMin)
+    && (deliverySlot === 'business' || trafficBookingTimes(customStart.date, clockNow).includes(customStart.time))
+  // 全天预约同时提交具体时刻，服务端重验预约提前量、日期及门店归属。
+  const canSubmit = (storeMode || !!searchStoreName) && !!summary && scheduleReady
+  const currentMinutes = dayjs(clockNow).hour() * 60 + dayjs(clockNow).minute()
+  const mainWindow = storeMainPeriod?.window
+  const inMainPeriod = !!mainWindow && (currentMinutes >= mainWindow.startMin && currentMinutes < mainWindow.endMin
+    || mainWindow.endMin > 24 * 60 && currentMinutes < mainWindow.endMin - 24 * 60)
+  const immediateBusinessHint = !mainWindow ? t('adSales:trafficTiming.businessUnconfiguredHint')
+    : inMainPeriod ? t('adSales:trafficTiming.businessCurrentHint')
+      : currentMinutes < mainWindow.startMin ? t('adSales:trafficTiming.businessBeforeHint', { time: mainWindow.startLabel })
+        : t('adSales:trafficTiming.businessAfterHint')
+  const timingHint = timingMode === 'immediate'
+    ? deliverySlot === 'allday' ? t('adSales:trafficTiming.immediateAllDayHint') : immediateBusinessHint
+    : deliverySlot === 'allday' ? t('adSales:trafficTiming.customAllDayHint')
+      : t('adSales:trafficTiming.customBusinessHint')
+  const scheduleIssue = !scheduleReady ? !mainWindow && deliverySlot === 'business' ? t('adSales:trafficTiming.missingBusiness')
+      : customStart ? t('adSales:trafficTiming.invalidDate') : t('adSales:trafficTiming.dateRequired') : ''
+  const scheduleSummary = timingMode === 'immediate'
+    ? deliverySlot === 'allday' ? t('adSales:trafficTiming.summaryAllDayImmediate') : t('adSales:trafficTiming.summaryBusinessImmediate')
+    : !customStart ? t('adSales:trafficTiming.summaryUnselected')
+      : t('adSales:trafficTiming.summaryCustom', { date: dayjs(customStart.date).format('YYYY-MM-DD'),
+        time: deliverySlot === 'allday' ? customStart.time : mainWindow?.startLabel ?? t('adSales:trafficTiming.businessStart') })
+  const handleTimingChange = (next: 'immediate' | 'custom') => {
+    setTimingMode(next)
+    setClockNow(Date.now())
+  }
+  const handleDeliverySlotChange = (next: TrafficDeliverySlot) => {
+    setDeliverySlot(next)
+    setClockNow(Date.now())
+  }
+  const validateSchedule = () => {
+    const cutoff = Date.now()
+    setClockNow(cutoff)
+    if (timingMode === 'custom' && (!customStart
+      || !trafficBookingDateAvailable(customStart.date, cutoff, deliverySlot, mainWindow?.startMin)
+      || deliverySlot === 'allday' && !trafficBookingTimes(customStart.date, cutoff).includes(customStart.time))) {
+      message.warning(t('adSales:trafficTiming.dateRevalidate'))
+      return false
+    }
+    return true
+  }
 
   /* ── 贈送曝光次數抵扣（投流按曝光計價：1 個贈送名額 = 1 次曝光，按訂單折算單價抵扣） ── */
   // 每次曝光折算金額：訂單金額 ÷ 購買曝光數（下單前以檔位/自定義原價折算；未選檔位時兜底 0.05）
@@ -329,7 +468,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
 
   /* ── 支付前校驗（與金字招牌/人氣商家一致） ── */
   const handlePayment = () => {
-    if (!summary) return
+    if (!summary || !validateSchedule()) return
     if (!mixedPayment && activeMode === 'gift') {
       if (giftExposureBalance * giftUnitValue < orderAmount) {
         message.error('贈送曝光次數餘額不足，無法全額抵扣')
@@ -345,7 +484,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
   /* ── 提交訂單（真實下單：金額/抵扣/起投日由服務端裁決，成功後跳訂單管理） ── */
   const handleConfirm = async () => {
     const store = searchStoreName ? storeMap[searchStoreName] : undefined
-    if (!store || !summary || !current?.pricingId) return
+    if (!store || !summary || !current?.pricingId || submitting || !validateSchedule()) return
     try {
       setSubmitting(true)
       // 金額、抵扣與起投日一律由服務端按定價裁決，前端只傳選購意圖
@@ -356,6 +495,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
         impressions: summary.tierName ? undefined : summary.impressions,
         deliverySlot,
         promoStartDate: promoStartDate ? promoStartDate.format('YYYY-MM-DD') : undefined,
+        promoStartAt: timingMode === 'custom' && deliverySlot === 'allday' && customStart ? `${customStart.date}T${customStart.time}:00` : undefined,
         entryLine,
         groupCode: store.groupCode ?? '',
         storeCode: store.storeCode,
@@ -580,47 +720,40 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
                 )}
               </div>
 
-              {/* ── ③ 開始推廣日期：下單參數，不隨檔位/自定義數量是否選中而隱藏 ── */}
-              <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px dashed #E8E8E8' }}>
-                <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 8, fontWeight: 500 }}>📅 {t('trafficPromoDateLabel')}</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <DatePicker
-                    allowClear={false}
-                    value={promoStartDate}
-                    onChange={v => setPromoStartDate(v ? v.startOf('day') : null)}
-                    disabledDate={disabledPromoStartDate}
-                    format="YYYY-MM-DD"
-                    style={{ width: 150 }}
-                  />
-                  <span style={{ fontSize: 11, color: 'var(--warning)', lineHeight: '18px' }}>
-                    🕐 {promoStartDate && promoStartDate.isSame(dayjs(), 'day')
-                      ? t('trafficPromoDateTodayHint')
-                      : t('trafficPromoDateFutureHint', { date: promoStartDate ? promoStartDate.format('YYYY-MM-DD') : '—', max: MAX_PROMO_START_OFFSET_DAYS })}
-                  </span>
+              <section className="ad-traffic-timing" aria-label={t('adSales:trafficTiming.title')}>
+                <div className="ad-traffic-timing__head"><b>{t('adSales:trafficTiming.title')}</b><span>{t('adSales:trafficTiming.description')}</span></div>
+                <div className="ad-traffic-timing__group">
+                  <div className="ad-traffic-timing__label"><i aria-hidden="true">1</i>{t('adSales:trafficTiming.slot')}</div>
+                  <div className="ad-traffic-timing__control">
+                    <Radio.Group value={deliverySlot} onChange={e => handleDeliverySlotChange(e.target.value)} buttonStyle="solid">
+                      <Radio.Button value="business">{t('adSales:trafficTiming.business')}</Radio.Button>
+                      <Radio.Button value="allday">{t('adSales:trafficTiming.allDay')}</Radio.Button>
+                    </Radio.Group>
+                    {deliverySlot === 'business' && <span className="ad-traffic-timing__period">{storeMainPeriodText ?? t('trafficMainPeriodEmpty')}</span>}
+                  </div>
                 </div>
-              </div>
-
-              {/* ── ④ 投流時段：主營時段投流 / 全天投流 ── */}
-              <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px dashed #E8E8E8' }}>
-                <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 8, fontWeight: 500 }}>⏰ {t('trafficDeliverySlot')}</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <Radio.Group
-                    value={deliverySlot}
-                    onChange={e => setDeliverySlot(e.target.value)}
-                    optionType="button"
-                    buttonStyle="solid"
-                  >
-                    <Radio.Button value="business">{t('trafficSlotBusiness')}</Radio.Button>
-                    <Radio.Button value="allday">{t('trafficSlotAllDay')}</Radio.Button>
-                  </Radio.Group>
-                  {/* 選「主營時段投流」時帶出當前門店主營時段，讓商家知道實際投放時間窗 */}
-                  {deliverySlot === 'business' && (
-                    <span style={{ fontSize: 12, color: 'var(--text-2)' }}>
-                      {t('trafficStoreMainPeriod')}：{storeMainPeriodText ?? t('trafficMainPeriodEmpty')}
-                    </span>
-                  )}
+                <div className="ad-traffic-timing__group">
+                  <div className="ad-traffic-timing__label"><i aria-hidden="true">2</i>{t('adSales:trafficTiming.mode')}</div>
+                  <div className="ad-traffic-timing__control">
+                    <Radio.Group value={timingMode} onChange={e => handleTimingChange(e.target.value)} buttonStyle="solid">
+                      <Radio.Button value="immediate">{t('adSales:trafficTiming.immediate')}</Radio.Button>
+                      <Radio.Button value="custom">{t('adSales:trafficTiming.custom')}</Radio.Button>
+                    </Radio.Group>
+                  </div>
+                  <div className="ad-traffic-timing__hint">{timingHint}</div>
+                  {timingMode === 'custom' && <Button className="ad-traffic-timing__trigger"
+                    disabled={deliverySlot === 'business' && !mainWindow} aria-haspopup="dialog"
+                    onClick={() => { setClockNow(Date.now()); setTimingPickerOpen(true) }}>
+                    <span><b>{customStart ? `${dayjs(customStart.date).format('YYYY-MM-DD')}${deliverySlot === 'allday' ? ` ${customStart.time}` : ''}`
+                      : deliverySlot === 'allday' ? t('adSales:trafficTiming.chooseDateTime') : t('adSales:trafficTiming.chooseDate')}</b>
+                      <small>{deliverySlot === 'allday' ? t('adSales:trafficTiming.previewBookingHint')
+                        : mainWindow ? t('adSales:trafficTiming.businessBookingHint', { time: mainWindow.startLabel }) : t('adSales:trafficTiming.businessNotConfigured')}</small></span>
+                    <em>{customStart ? t('common:edit') : t('common:select')} ›</em>
+                  </Button>}
+                  {timingMode === 'custom' && !scheduleReady && (customStart || !mainWindow && deliverySlot === 'business')
+                    && <div className="ad-traffic-timing__error" role="status">{scheduleIssue}</div>}
                 </div>
-              </div>
+              </section>
             </Card>
           </div>
 
@@ -778,16 +911,13 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
                   </div>
                 )}
               </div>
-              <div style={{ fontSize: 11, color: '#8c8c8c', lineHeight: '18px', marginBottom: 12 }}>{t('trafficPayHint')}</div>
+              <div className="ad-traffic-timing__pay-hint">{t('adSales:trafficTiming.payHint')}</div>
+              {scheduleIssue && <div className="ad-traffic-timing__error" role="status">{scheduleIssue}</div>}
               <Button
                 type="primary" block size="large" icon={<ShoppingCartOutlined />}
                 disabled={!canSubmit}
                 onClick={handlePayment}
-                style={{
-                  background: canSubmit ? '#E8720C' : '#d9d9d9',
-                  borderColor: canSubmit ? '#E8720C' : '#d9d9d9',
-                  height: 44, fontSize: 16, fontWeight: 600,
-                }}
+                style={{ height: 44, fontSize: 16, fontWeight: 600 }}
               >
                 {t('payButton')}
               </Button>
@@ -795,6 +925,15 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
           </div>
         </div>
       )}
+
+      {timingPickerOpen && <TrafficTimingPicker dates={startDates} initial={customStart} slot={deliverySlot}
+        mainStart={mainWindow?.startMin} mainPeriodText={storeMainPeriodText} now={clockNow}
+        onClose={() => setTimingPickerOpen(false)}
+        onConfirm={choice => {
+          setCustomStarts(current => ({ ...current, [deliverySlot]: choice }))
+          setTimingPickerOpen(false)
+          setClockNow(Date.now())
+        }} />}
 
       {/* 確認訂單彈窗（同全局規範） */}
       <Modal
@@ -804,7 +943,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
         onCancel={() => setConfirmOpen(false)}
         okText={t('confirmPay')}
         cancelText={t('common:cancel')}
-        okButtonProps={{ style: { background: '#E8720C', borderColor: '#E8720C' }, loading: submitting }}
+        okButtonProps={{ loading: submitting, disabled: !canSubmit }}
       >
         {summary && (
           <div style={{ fontSize: 13, color: '#595959', lineHeight: '24px' }}>
@@ -813,8 +952,10 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
             <div>{t('channelLabel')}：{searchChannel != null ? (BIZ_CHANNEL_I18N_MAP[String(searchChannel)] ?? String(searchChannel)) : '-'}</div>
             <div>{t('trafficPackageNameLabel')}：{summary.tierName ?? t('trafficCustomPackageName')}</div>
             <div>{t('trafficImpressions')}：{summary.impressions.toLocaleString()} {t('trafficImpressionsUnit')}</div>
-            <div>{t('trafficDeliverySlot')}：{deliverySlot === 'allday' ? t('trafficSlotAllDay') : t('trafficSlotBusiness')}</div>
-            <div>{t('trafficPromoDateLabel')}：{promoStartDate ? promoStartDate.format('YYYY-MM-DD') : '—'}（{promoStartDate && promoStartDate.isSame(dayjs(), 'day') ? t('trafficPromoDateTodayTag') : t('trafficPromoDateFutureTag')}）</div>
+            <div>{t('adSales:trafficTiming.slot')}：{deliverySlot === 'allday' ? t('adSales:trafficTiming.allDay') : storeMainPeriodText ?? t('trafficSlotBusiness')}</div>
+            <div>{t('adSales:trafficTiming.title')}：{timingMode === 'immediate' ? t('adSales:trafficTiming.immediate') : t('adSales:trafficTiming.custom')}</div>
+            <div>{t('adSales:trafficTiming.arrangement')}：{scheduleSummary}</div>
+            {!scheduleReady && <div className="ad-traffic-timing__error" role="status">{t('adSales:trafficTiming.confirmExpired')}</div>}
             <div style={{ marginTop: 4, fontSize: 11, color: '#FA8C16' }}>🕐 {t('trafficClosedHint')}</div>
             {/* 結算區 */}
             <div style={{ background: '#fafafa', padding: 16, borderRadius: 8, marginTop: 12 }}>

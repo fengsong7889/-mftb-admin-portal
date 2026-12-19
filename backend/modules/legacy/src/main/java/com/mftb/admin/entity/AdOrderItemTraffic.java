@@ -48,6 +48,9 @@ public class AdOrderItemTraffic {
     /** 起投日（预约起投；为空表示购买即投）。未到起投日订单为待推广，退款不收手续费 */
     private LocalDate startDate;
 
+    /** 精确起投时刻（澳门业务时间 UTC+08:00）；可空，存量订单仍按 startDate 判定。 */
+    private LocalDateTime startAt;
+
     /** 订单原价（档位原价/阶梯计价） */
     private BigDecimal originalPrice;
 

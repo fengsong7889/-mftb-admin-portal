@@ -6,6 +6,7 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 import type { AppType, Region } from '@mftb/contracts/recommendConstants'
+import type { StoreItem } from '@/api/store'
 
 /** 仅供沙盘展示的模型，不是生产计分接口。 */
 export type Dimension = 'commercial' | 'store' | 'platform'
@@ -104,6 +105,20 @@ export interface StoreResult {
   dimensions: DimensionResult[]
   rules: RuleResult[]
 }
+/** 真实门店与虚拟展示分数分开建模，不把样例业务指标带入实际门店。 */
+export interface MerchantScoreStore extends Pick<StoreResult,
+  'storeId' | 'storeCode' | 'storeName' | 'merchantId' | 'merchantName' | 'totalScore' |
+  'dimensions' | 'rules' | 'globalRank' | 'regionRank' | 'rankPopulation' | 'regionPopulation' |
+  'sameScore' | 'eligibility' | 'eligibilityReason'> {
+  regionId: Region | null
+  realStore: StoreItem
+}
+export interface MerchantScoreSnapshot {
+  dataMode: 'real-stores-virtual-score'
+  observedAt: string
+  stores: MerchantScoreStore[]
+}
+
 export interface ScoreSnapshot {
   dataMode: 'demo'
   scenarioId: string

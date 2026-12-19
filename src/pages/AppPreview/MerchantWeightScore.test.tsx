@@ -22,12 +22,14 @@ const state = vi.hoisted(() => ({
   } | null,
   fetchOrganicScoreConfig: vi.fn(),
   fetchAdAlgorithms: vi.fn(),
+  fetchStores: vi.fn(),
 }))
 vi.mock('./merchantContext', () => ({ useMerchant: () => state }))
 vi.mock('./MerchantStorePicker', () => ({ readCurrentStore: () => state.store }))
 vi.mock('@/api/merchantAuth', () => ({ getSessionType: () => state.session }))
 vi.mock('@/api/organicScore', () => ({ fetchOrganicScoreConfig: state.fetchOrganicScoreConfig }))
 vi.mock('@/api/adPromotion', () => ({ fetchAdAlgorithms: state.fetchAdAlgorithms }))
+vi.mock('@/api/store', () => ({ fetchStores: state.fetchStores }))
 
 const i18n = createInstance()
 void i18n.init({ lng: 'zh-TW', fallbackLng: 'en', initAsync: false,
@@ -53,22 +55,28 @@ beforeEach(async () => {
   state.store = { storeCode: 'S1', storeName: '測試門店', brand: 'flashBee,mFood' }
   state.fetchOrganicScoreConfig.mockResolvedValue({ dimensions: [], rules: [] })
   state.fetchAdAlgorithms.mockResolvedValue({ records: [], total: 0 })
+  state.fetchStores.mockResolvedValue({ records: [{ id: 1, storeCode: 'S1', storeName: '接口門店',
+    groupId: 1, groupCode: 'G1', groupName: '接口集團', brand: 'flashBee,mFood', region: 1, businessStatus: 1 }], total: 1 })
   await i18n.changeLanguage('zh-TW')
 })
 
 describe('商户权重分详情第二阶段', () => {
-  it('外卖仅显示外卖目录，距离项隐藏且活动加分最后，不显示原型数值与进度条', async () => {
+  it('外卖读取真实门店，仅分数与排名虚拟，距离项隐藏且活动加分最后', async () => {
     const { container } = mount()
-    await screen.findByText(zhTW.merchantApp.configUnavailable)
+    await waitFor(() => expect(document.querySelector('.ap-ws-body')).toHaveAttribute('aria-busy', 'false'))
     const names = [...container.querySelectorAll('.ap-ws-rule-name')].map(node => node.textContent)
     expect(names).toHaveLength(DEFAULT_ORGANIC_SCORE_RULES.length - 1)
     expect(names.at(-1)).toBe('活動加分')
     expect(names).not.toContain('距離衰減')
     expect(names).not.toContain('店標-新店')
-    expect(container.querySelector('.ap-ws-header-score')).toHaveTextContent('--')
-    expect(container.querySelector('.ap-ws-header-rank-value')).toHaveTextContent('--')
+    await waitFor(() => expect(container.querySelector('.ap-ws-header-score')?.textContent).toMatch(/^\d+\.\d{2}$/))
+    expect(container.querySelector('.ap-ws-header-rank-value')).toHaveTextContent('1')
+    expect(state.fetchStores).toHaveBeenCalledWith(expect.objectContaining({ brand: 'flashBee', bizType: 'delivery' }))
     expect(container.querySelectorAll('.ap-ws-rule-score')).toHaveLength(names.length)
-    for (const node of container.querySelectorAll('.ap-ws-rule-score')) expect(node.textContent).toBe('--')
+    for (const node of container.querySelectorAll('.ap-ws-rule-score')) expect(node.textContent).toMatch(/^\d+\.\d{2}$/)
+    expect(container.textContent).not.toContain('分數為虛擬展示')
+    expect(container.textContent).not.toContain('虛擬分數')
+    expect(container.textContent).not.toContain('可見門店')
     expect(container.querySelector('.ap-ws-rule-bar')).toBeNull()
     expect(container.querySelector('.ap-ws-dim-grid')).toBeNull()
     expect(container.textContent).not.toContain('72.3')
@@ -113,7 +121,7 @@ describe('商户权重分详情第二阶段', () => {
 
   it('活动展开显示待同步状态，不用配置活动或虚构记录冒充参与明细', async () => {
     const { container } = mount()
-    await screen.findByText(zhTW.merchantApp.configUnavailable)
+    await waitFor(() => expect(document.querySelector('.ap-ws-body')).toHaveAttribute('aria-busy', 'false'))
     const detail = container.querySelector('details')!
     expect(detail).not.toHaveAttribute('open')
     fireEvent.click(detail.querySelector('summary')!)
@@ -127,7 +135,7 @@ describe('商户权重分详情第二阶段', () => {
   it('商家令牌不请求未开放的外卖全局配置，不切换到平台令牌', async () => {
     state.session = 'merchant'
     mount()
-    await screen.findByText(zhTW.merchantApp.configUnavailable)
+    await waitFor(() => expect(document.querySelector('.ap-ws-body')).toHaveAttribute('aria-busy', 'false'))
     expect(state.fetchOrganicScoreConfig).not.toHaveBeenCalled()
     expect(state.fetchAdAlgorithms).not.toHaveBeenCalled()
   })
@@ -135,11 +143,11 @@ describe('商户权重分详情第二阶段', () => {
   it('缺少门店或品牌不匹配时不发取数请求', async () => {
     state.store = null
     const view = mount()
-    await screen.findByText(zhTW.merchantApp.configUnavailable)
+    await waitFor(() => expect(document.querySelector('.ap-ws-body')).toHaveAttribute('aria-busy', 'false'))
     expect(state.fetchOrganicScoreConfig).not.toHaveBeenCalled()
     state.store = { storeCode: 'S1', storeName: '門店', brand: 'mFood' }
     view.rerender(<I18nextProvider i18n={i18n}><MerchantWeightScore /></I18nextProvider>)
-    await screen.findByText(zhTW.merchantApp.configUnavailable)
+    await waitFor(() => expect(document.querySelector('.ap-ws-body')).toHaveAttribute('aria-busy', 'false'))
     expect(state.fetchOrganicScoreConfig).not.toHaveBeenCalled()
   })
 
@@ -147,24 +155,23 @@ describe('商户权重分详情第二阶段', () => {
     state.channel = 2
     state.fetchAdAlgorithms.mockResolvedValue({ records: [algo], total: 1 })
     mount()
-    await screen.findByText(zhTW.merchantApp.configUnavailable)
+    await waitFor(() => expect(document.querySelector('.ap-ws-body')).toHaveAttribute('aria-busy', 'false'))
   })
 
   it('多个自然算法没有确定榜单口径时不任意采用第一条', async () => {
     state.channel = 2
     state.fetchAdAlgorithms.mockResolvedValue({ records: [groupAlgorithm(), groupAlgorithm()], total: 2 })
     mount()
-    await screen.findByText(zhTW.merchantApp.configUnavailable)
+    await waitFor(() => expect(document.querySelector('.ap-ws-body')).toHaveAttribute('aria-busy', 'false'))
   })
 
-  it('配置失败可重试，拿到配置后未知分数仍为 --', async () => {
+  it('配置不可用时回退计分目录，不显示顶部提示栏', async () => {
     state.fetchOrganicScoreConfig.mockRejectedValueOnce(new Error('403'))
     const { container } = mount()
-    await screen.findByText(zhTW.merchantApp.configUnavailable)
-    state.fetchOrganicScoreConfig.mockResolvedValue({ dimensions: [], rules: [deliveryRule('STB_20', '已載入項')] })
-    fireEvent.click(screen.getByRole('button', { name: zhTW.merchantApp.retry }))
-    await screen.findByText('已載入項')
-    expect(container.querySelector('.ap-ws-rule-score')).toHaveTextContent('--')
+    await waitFor(() => expect(document.querySelector('.ap-ws-body')).toHaveAttribute('aria-busy', 'false'))
+    expect(container.querySelector('.ap-ws-config-note')).toBeNull()
+    expect(container.querySelectorAll('.ap-ws-rule-name').length).toBeGreaterThan(0)
+    expect(container.querySelector('.ap-ws-header-score')?.textContent).toMatch(/^\d+\.\d{2}$/)
   })
 
   it('切换频道后旧请求晚到不会把外卖目录覆盖到团购', async () => {
@@ -182,8 +189,25 @@ describe('商户权重分详情第二阶段', () => {
   it('MFOOD 按品牌过滤专属计分项', async () => {
     state.brand = 'mfood'
     mount()
-    await screen.findByText(zhTW.merchantApp.configUnavailable)
+    await waitFor(() => expect(document.querySelector('.ap-ws-body')).toHaveAttribute('aria-busy', 'false'))
     expect(screen.queryByText('平台官方神券')).not.toBeInTheDocument()
+  })
+
+  it('真实门店接口失败时不构造演示门店、分数或排名', async () => {
+    state.fetchStores.mockRejectedValue(new Error('403'))
+    const { container } = mount()
+    await screen.findByText('門店資料載入失敗，請重新載入。')
+    expect(container.querySelector('.ap-ws-header-score')).toHaveTextContent('--')
+    expect(container.querySelector('.ap-ws-header-rank-value')).toHaveTextContent('--')
+    expect(container.textContent).not.toContain('DEMO-')
+  })
+
+  it('真实门店没有商圈时不编造区域或名次', async () => {
+    state.fetchStores.mockResolvedValue({ records: [{ id: 1, storeCode: 'S1', storeName: '接口門店',
+      groupId: 1, groupCode: 'G1', groupName: '接口集團', brand: 'flashBee' }], total: 1 })
+    const { container } = mount()
+    await waitFor(() => expect(container.querySelector('.ap-ws-header-score')?.textContent).toMatch(/^\d+\.\d{2}$/))
+    expect(container.querySelector('.ap-ws-header-rank-value')).toHaveTextContent('--')
   })
 
   it.each(['en', 'zh-CN'])('语言 %s 的标签及说明不回退到 key 或公式', async language => {
@@ -191,7 +215,7 @@ describe('商户权重分详情第二阶段', () => {
     const { container } = mount()
     await waitFor(() => expect(container.querySelector('.ap-ws-body')).toHaveAttribute('aria-busy', 'false'))
     const texts = language === 'en' ? en.merchantApp : zhCN.merchantApp
-    expect(screen.getByText(texts.regionRank)).toBeInTheDocument()
+    expect(container.querySelector('.ap-ws-header-rank-label')).toHaveTextContent(texts.regionRank)
     expect(screen.getByText(texts.exposureHint)).toBeInTheDocument()
     expect(screen.getByText(texts.rules.COM_01.name)).toBeInTheDocument()
     expect(container.textContent).not.toContain('merchantApp.')

@@ -18,6 +18,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AdSales from './index'
+import PromotionSalesConfig from '../PromotionSalesConfig'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import type { RecommendTypeConfig } from './types'
 
@@ -45,25 +46,32 @@ vi.mock('./NewStoreDayPicker', () => ({ default: () => null }))
 vi.mock('./PopularSkinPicker', () => ({ default: () => <div data-testid="picker-delivery" /> }))
 vi.mock('./PopularSkinPickerGb', () => ({ default: () => <div data-testid="picker-groupbuy" /> }))
 vi.mock('./GoldenSignboardLabelPicker', () => ({ default: () => null }))
-vi.mock('./TrafficPackagePicker', () => ({ default: () => null }))
+vi.mock('./TrafficPackagePicker', () => ({ default: (props: { entryLine?: string; allowedChannels?: number[] }) =>
+  <div data-testid="traffic-picker" data-entry-line={props.entryLine} data-channels={props.allowedChannels?.join(',')} /> }))
 vi.mock('./TimeSlotAdPicker', () => ({ default: () => null }))
 vi.mock('../_shared/ad-promotion/AdPromotionPageHeader', () => ({ AdPromotionPageHeader: () => null }))
 vi.mock('../_shared/ad-promotion/AdPromotionCardList', () => ({
-  AdPromotionCardList: ({ configs, onBuy }: { configs: RecommendTypeConfig[]; onBuy: (c: RecommendTypeConfig) => void }) => (
+  AdPromotionCardList: ({ configs, onBuy, onCardClick, onViewOrders }: {
+    configs: RecommendTypeConfig[]; onBuy: (c: RecommendTypeConfig) => void
+    onCardClick: (c: RecommendTypeConfig) => void; onViewOrders: (c: RecommendTypeConfig) => void
+  }) => (
     <div>
-      {configs.map(c => (
-        <button key={c.type} type="button" onClick={() => onBuy(c)}>{`buy-${c.type}`}</button>
-      ))}
+      {configs.map(c => <div key={c.type}>
+        <button type="button" onClick={() => onBuy(c)}>{`buy-${c.type}`}</button>
+        <button type="button" onClick={() => onCardClick(c)}>{`card-${c.type}`}</button>
+        <button type="button" onClick={() => onViewOrders(c)}>{`orders-${c.type}`}</button>
+      </div>)}
     </div>
   ),
 }))
 vi.mock('@/hooks/useCardOrder', () => ({ useCardOrder: () => ({}) }))
 
-function renderAdSales() {
+function renderAdSales(Page = AdSales) {
   return render(
     <MemoryRouter initialEntries={['/ad-sales']}>
       <Routes>
-        <Route path="/ad-sales" element={<AdSales />} />
+        <Route path="/ad-sales" element={<Page />} />
+        <Route path="/promotion-order-manage" element={<div data-testid="orders-page" />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -74,6 +82,28 @@ const activePane = () => within(document.querySelector('.ant-tabs-tabpane-active
 
 beforeEach(() => {
   vi.clearAllMocks()
+})
+
+describe.each([['广告销售', AdSales], ['店铺随心推', PromotionSalesConfig]] as const)('%s 卡片入口', (_name, Page) => {
+  it('投流卡片主体进入购买，不进入订单列表', () => {
+    renderAdSales(Page)
+    fireEvent.click(activePane().getByText(`card-${AlgorithmType.TRAFFIC_AD}`))
+    expect(screen.getByTestId('traffic-picker')).toHaveAttribute('data-entry-line', 'delivery')
+    expect(screen.getByTestId('traffic-picker')).toHaveAttribute('data-channels', '1,2')
+    expect(screen.queryByTestId('orders-page')).not.toBeInTheDocument()
+  })
+  it('团购投流卡片主体保留入口业务线，查看订单独立按钮仍可进入订单页', () => {
+    const { unmount } = renderAdSales(Page)
+    fireEvent.click(screen.getByText('groupBuyTab'))
+    fireEvent.click(activePane().getByText(`card-${AlgorithmType.TRAFFIC_AD}`))
+    expect(screen.getByTestId('traffic-picker')).toHaveAttribute('data-entry-line', 'groupBuy')
+    expect(screen.getByTestId('traffic-picker')).toHaveAttribute('data-channels', '3')
+    unmount()
+    renderAdSales(Page)
+    fireEvent.click(activePane().getByText(`orders-${AlgorithmType.TRAFFIC_AD}`))
+    expect(screen.getByTestId('orders-page')).toBeInTheDocument()
+    expect(screen.queryByTestId('traffic-picker')).not.toBeInTheDocument()
+  })
 })
 
 describe('广告销售·团购到店无敌星星购买入口', () => {

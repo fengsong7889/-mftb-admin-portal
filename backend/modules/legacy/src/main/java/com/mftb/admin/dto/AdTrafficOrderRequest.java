@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
  * 投流广告下单请求（从推广金账户扣款，支持赠送天数抵扣）
@@ -35,9 +36,12 @@ public class AdTrafficOrderRequest {
 
     /**
      * 起投日（可空=今天，即购买即投）。
-     * <p>不允许早于今天，也不允许超过今天 + 30 天：预约过远会让定价、门店状态与推广金长期挂账。
+     * <p>不允许早于今天，也不允许超过今天 + 7 天：预约过远会让定价、门店状态与推广金长期挂账。
      */
     private LocalDate promoStartDate;
+
+    /** 精确起投时刻（澳门业务时间 UTC+08:00），仅全天预约使用；可空兼容旧的按日期下单。 */
+    private LocalDateTime promoStartAt;
 
     /**
      * 下单入口业务线：delivery=外卖到家（仅美食外卖/超市百货） groupBuy=团购到店（仅团购到店）。

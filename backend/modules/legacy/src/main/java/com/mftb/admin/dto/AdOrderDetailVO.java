@@ -12,6 +12,7 @@ import lombok.EqualsAndHashCode;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -24,6 +25,22 @@ public class AdOrderDetailVO extends AdOrderVO {
 
     /** 订单明细（格子列表） */
     private List<Item> items = new ArrayList<>();
+
+    /** 仅由真实投流明细计算，绝不采用推广展示 Mock。 */
+    private TrafficRefundPreview trafficRefundPreview;
+
+    @Data
+    public static class TrafficRefundPreview {
+        private long purchased;
+        private long consumed;
+        private long remaining;
+        private BigDecimal unitPrice = BigDecimal.ZERO;
+        private int feePercent;
+        private BigDecimal grossRefund = BigDecimal.ZERO;
+        private BigDecimal feeAmount = BigDecimal.ZERO;
+        private BigDecimal refundAmount = BigDecimal.ZERO;
+        private boolean allowRefund;
+    }
 
     /**
      * 推广商品行（仅商品订单 target_type=2）：按商品归属汇总格子数、金额与可售（核销）门店。
@@ -41,6 +58,8 @@ public class AdOrderDetailVO extends AdOrderVO {
         vo.setAlgoId(order.getAlgoId());
         vo.setAlgoName(order.getAlgoName());
         vo.setAlgoCode(order.getAlgoCode());
+        vo.setPricingNo(order.getPricingNo());
+        vo.setAdName(order.getAdName());
         // 推广对象与商品快照必须随详情下发：前端靠 targetType/productCount 判定
         // 「商品订单」与多商品子行区域，漏拷贝会让团购到店商品单退化成门店单展示
         vo.setTargetType(order.getTargetType());
@@ -125,6 +144,8 @@ public class AdOrderDetailVO extends AdOrderVO {
         private String deliverySlot;
         /** 起投日（投流广告：预约起投；为空表示购买即投） */
         private LocalDate trafficStartDate;
+        /** 精确起投时刻（澳门时间 UTC+08:00），旧订单为空。 */
+        private LocalDateTime trafficStartAt;
         private BigDecimal originalPrice;
         private BigDecimal salePrice;
         private BigDecimal refundPrice;
@@ -237,6 +258,7 @@ public class AdOrderDetailVO extends AdOrderVO {
             item.setUnitPrice(entity.getUnitPrice());
             item.setDeliverySlot(entity.getDeliverySlot());
             item.setTrafficStartDate(entity.getStartDate());
+            item.setTrafficStartAt(entity.getStartAt());
             item.setOriginalPrice(entity.getOriginalPrice());
             item.setSalePrice(entity.getSalePrice());
             item.setRefundPrice(entity.getRefundPrice());

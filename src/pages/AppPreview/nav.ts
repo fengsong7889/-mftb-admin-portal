@@ -12,6 +12,10 @@
  * 后退时 react-router 读到的仍是同一路由，不会误判成业务菜单跳转。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { AdAlgorithm } from '@/api/adPromotion'
+
+export type MerchantOrderSection = 'order' | 'promotion'
+export type MerchantPromotionView = 'chart' | 'list'
 
 /** 商家端屏幕（buy 系列为购买闭环的连续步骤） */
 export type MerchantScreen =
@@ -23,14 +27,15 @@ export type MerchantScreen =
   | { key: 'cart' }
   | { key: 'success'; orderNo: string; amount: number }
   | { key: 'orders'; algoType?: number }
-  | { key: 'orderDetail'; orderNo: string }
+  | { key: 'orderDetail'; orderNo: string; section?: MerchantOrderSection; promotionView?: MerchantPromotionView; promotionDate?: string }
+  | { key: 'promotionPaths'; orderNo: string; recordKeys?: string[]; date?: string }
   /** 推广金明细：集团由首页解析后传入，避免详情页重复取数 */
   | { key: 'balanceDetail'; groupCode: string | null }
   /** 活动介绍页（图2 纯图）：卡片「購買廣告」进入，再点「購買廣告」进购买动线 */
-  | { key: 'intro'; algoType: number; algoId: number; algoName: string; channel: number }
+  | { key: 'intro'; algoType: number; algoId: number; algoName: string; channel: number; algorithms?: AdAlgorithm[] }
   /** 非无敌星星类型的选购动线（第 3 批）：组件内部自管步骤，不占用导航栈 */
-  | { key: 'buy'; algoType: number; algoId: number; algoName: string; channel: number }
-  /** 订单推广数据（第 4 批）：真实回流链路未建，页面为结构占位 */
+  | { key: 'buy'; algoType: number; algoId: number; algoName: string; channel: number; algorithms?: AdAlgorithm[] }
+  /** 兼容旧推广数据入口：实际渲染统一订单详情的推广页签。 */
   | { key: 'promoData'; orderNo: string; algoType: number }
   /* ── 2026-12-16 新增：门店经营五 tab（推广业务本轮先隐藏，类型保留）── */
   | { key: 'deliveryOrders' }
@@ -79,6 +84,8 @@ export interface MobileNavApi<S> {
   back: () => void
   reset: (screen: S) => void
   replace: (screen: S) => void
+  /** 仅更新当前页的展示状态，不清空导航栈或新增浏览器历史。 */
+  updateCurrent?: (screen: S) => void
 }
 
 /** 本 hook 压入的 history 条目携带的栈深；宿主条目没有该字段 */
@@ -147,6 +154,12 @@ export function useMobileNav<S>(root: S): MobileNavApi<S> {
     trimToRoot()
   }, [apply, trimToRoot])
 
+  const updateCurrent = useCallback((screen: S) => {
+    const next = [...stackRef.current]
+    next[next.length - 1] = screen
+    apply(next)
+  }, [apply])
+
   /** 成功后清空历史栈并停留在结果页，避免用户返回到已提交的购物车 */
   const replace = useCallback((screen: S) => {
     apply([screen])
@@ -156,5 +169,5 @@ export function useMobileNav<S>(root: S): MobileNavApi<S> {
   const current = stack[stack.length - 1]
   const canGoBack = stack.length > 1
 
-  return { current, stack, canGoBack, push, back, reset, replace }
+  return { current, stack, canGoBack, push, back, reset, replace, updateCurrent }
 }

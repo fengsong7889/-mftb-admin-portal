@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Tag, Button } from 'antd'
-import { ShoppingCartOutlined, ReconciliationOutlined, PictureOutlined } from '@ant-design/icons'
+import { ShoppingCartOutlined, ReconciliationOutlined } from '@ant-design/icons'
 import { ALGO_CARD_COLOR_MAP, AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { HERO_CARD_STYLES, renderHeroMark } from './heroCardStyles'
 import { putSoldOutLast } from './soldOutOrdering'
@@ -20,7 +20,7 @@ import type { RecommendTypeConfig } from './types'
  * 展示素材（封面图 / 宣传语 / 介绍图）来自销售定价「廣告設置」落库的配置：
  * - 封面图作底图替换渐变（未配置回落渐变）；
  * - 宣传语覆盖卡片两行文案（未配置回落 i18n）；
- * - 介紹圖通過卡片右下角「素材」按鈕在彈窗內查看；新店廣告額外展示廣告級示例圖。
+ * - 介绍图通过卡片内的文字入口查看；新店广告的介绍图与示例图在同一弹窗内切换。
  */
 export function AdPromotionCardList({
   configs,
@@ -73,9 +73,9 @@ export function AdPromotionCardList({
         return (
         <div
           key={config.type}
-          className={`algo-card-wrapper${hero ? ` algo-card-hero algo-card-hero--${hero.variant}` : ` algo-card-wrapper--${ALGO_CARD_COLOR_MAP[config.type]}`}${!config.enabled ? ' disabled' : ''}${off ? ' ad-card-off' : ''}`}
+          className={`ad-sales-card algo-card-wrapper${hero ? ` algo-card-hero algo-card-hero--${hero.variant}` : ` algo-card-wrapper--${ALGO_CARD_COLOR_MAP[config.type]}`}${!config.enabled ? ' disabled' : ''}${off ? ' ad-card-off' : ''}`}
           onClick={() => onCardClick(config)}
-          style={selectedAlgorithmType === config.type ? { outline: '2px solid #1890ff', outlineOffset: -2 } : undefined}
+          style={selectedAlgorithmType === config.type ? { outline: '2px solid var(--info)', outlineOffset: -2 } : undefined}
           {...(orderReadonly ? {} : cardOrder.getDragProps(config.type))}
         >
           {/* 跨命名空間顯式寫法：消費方（廣告銷售/店鋪隨心推）傳的是 adSales 的 t，點號寫法不會回退到 translation */}
@@ -84,15 +84,22 @@ export function AdPromotionCardList({
             {/* 封面底圖層：未配置或加載失敗不渲染，inner 的漸變底即兜底 */}
             <AdCardCover objectKey={display?.coverImg} />
             <div className="algo-card-icon">{hero ? renderHeroMark(config.type) : config.icon}</div>
-            <h3 className="algo-card-title">{config.labelKey ? t(config.labelKey) : config.name}</h3>
+            <h3 className="algo-card-title ad-sales-card-title">
+              <span>{config.labelKey ? t(config.labelKey) : config.name}</span>
+              {hasMaterial && <Button size="small" className="ad-card-action-btn ad-sales-card-intro"
+                aria-label={t(display?.introImg ? 'recommend:adDisplay.viewIntro' : 'recommend:adDisplay.viewExample')} aria-haspopup="dialog"
+                onClick={event => { event.stopPropagation(); setMaterialConfig(display ?? null) }}>
+                {t(display?.introImg ? 'recommend:adDisplay.introShort' : 'recommend:adDisplay.exampleShort')}
+              </Button>}
+            </h3>
             <AdPromotionDescription type={config.type} text={display?.slogan} />
-            <div className="algo-card-tag">
+            <div className="algo-card-tag ad-sales-card-footer">
               {!config.enabled && (
                 <Tag color="default">{t('comingSoon')}</Tag>
               )}
               {config.enabled && (
                 /* 按鈕行與「銷售定價」卡片同一套玻璃膠囊（.ad-card-actions / .ad-card-action-btn） */
-                <div className="ad-card-actions">
+                <div className="ad-card-actions ad-sales-card-actions">
                   <Button
                     className="ad-card-action-btn"
                     size="small"
@@ -119,21 +126,6 @@ export function AdPromotionCardList({
                 </div>
               )}
             </div>
-            {/* 素材入口：介紹圖/示例圖任一已配置才出現；銷售定價本身不掛（抽屜裏已能看） */}
-            {hasMaterial && (
-              <Button
-                className="ad-card-action-btn"
-                size="small"
-                icon={<PictureOutlined />}
-                title={t('recommend:adDisplay.materialBtn')}
-                aria-label={t('recommend:adDisplay.materialBtn')}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setMaterialConfig(display ?? null)
-                }}
-                style={{ position: 'absolute', right: 14, bottom: 14, zIndex: 3 }}
-              />
-            )}
           </div>
         </div>
         )

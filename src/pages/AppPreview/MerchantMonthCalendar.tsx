@@ -70,11 +70,13 @@ export default function MerchantMonthCalendar({
             return <span key={`${weekIndex}-${dayIndex}`} className="ap-cal-cell is-empty" />
           }
           const dateStr = date.format('YYYY-MM-DD')
-          const presale = isPresaleDate(date, presaleDays)
+          // 与后台购买页按自然日判断一致，过去日期不因残留库存显示为可购或售罄。
+          const past = date.isBefore(dayjs(), 'day')
+          const presale = !past && isPresaleDate(date, presaleDays)
           const cell = cellMap.get(dateStr)
-          const selected = selectedDates.includes(dateStr)
-          const soldOut = !presale && !!cell && (cell.remaining <= 0 || cell.status === 'soldOut')
-          const unavailable = !presale && !cell
+          const selected = !past && selectedDates.includes(dateStr)
+          const soldOut = !past && !presale && !!cell && (cell.remaining <= 0 || cell.status === 'soldOut')
+          const unavailable = past || (!presale && !cell)
           const className = [
             'ap-cal-cell',
             selected ? 'is-selected' : '',
@@ -99,7 +101,10 @@ export default function MerchantMonthCalendar({
               ) : soldOut ? (
                 <span className="ap-cal-stock">售罄</span>
               ) : unavailable ? (
-                <span className="ap-cal-stock">無庫存</span>
+                <>
+                  <span className="ap-cal-stock">不可售</span>
+                  <span className="ap-cal-price">—</span>
+                </>
               ) : (
                 <>
                   <span className="ap-cal-price">${Math.round(cell?.dailyPrice ?? 0)}</span>

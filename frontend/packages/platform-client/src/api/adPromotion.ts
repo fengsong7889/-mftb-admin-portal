@@ -1,4 +1,5 @@
 import request, { SILENT_HEADER, isBackendUnavailable } from './request'
+import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 
 /**
  * 推廣廣告（無敵星星）接口封装
@@ -615,13 +616,45 @@ export interface AdOrderItem {
   deliverySlot?: string | null
   /** 起投日（預約起投；為空表示購買即投） */
   trafficStartDate?: string | null
+  /** 精确起投时刻，服务端按澳门时间转换为毫秒时间戳；旧订单为空。 */
+  trafficStartAt?: number | null
 }
 
 /** 訂單詳情（含明細） */
 export interface AdOrderDetail extends AdOrder {
+  /** 服务端按真实消费明细裁决的退款预估；不采用推广效果 Mock。 */
+  trafficRefundPreview?: {
+    purchased: number; consumed: number; remaining: number; unitPrice: number
+    feePercent: number; grossRefund: number; feeAmount: number; refundAmount: number; allowRefund: boolean
+  }
   items: AdOrderItem[]
   /** 推廣商品行（僅商品訂單）：按商品歸屬匯總格子數/金額與可核銷門店 */
   products?: AdOrderProductLine[]
+}
+
+/** 共享快照路径，服务端保存并对账，前端不得重新随机生成。 */
+export interface AdPromotionPathRow {
+  waterfallId: string; strategyCode: string; strategyName: string; impressions: number; clicks: number
+}
+export interface AdPromotionPathData {
+  rows: AdPromotionPathRow[]; totalImpressions: number; totalClicks: number
+  unattributedImpressions: number; unattributedClicks: number
+}
+export interface AdPromotionRecord {
+  recordKey: string; date: string; regionCode?: number; region?: string; slot?: string
+  productId?: string; productName?: string; labelName?: string; scenario?: string | null
+  skinName?: string; packageName?: string; impressions: number; clicks: number; clickRate: number
+  consumedAmount?: number; paths: AdPromotionPathData
+}
+export interface AdOrderPromotionReport {
+  orderNo: string; algoType: number; adName?: string; pricingNo?: string; brand?: string
+  channel?: number; storeName?: string; source: 'MOCK' | 'REAL' | 'EMPTY'; dataVersion: number
+  generatedAt?: number
+  summary: {
+    totalImpressions: number; totalClicks: number; promotionDays: number; promotionSlots: number
+    averageClickRate: number; purchasedImpressions?: number; consumedImpressions?: number; remainingImpressions?: number
+  }
+  records: AdPromotionRecord[]
 }
 
 /** 訂單詳情裡的推廣商品行 */
@@ -754,6 +787,46 @@ export function fetchAdOrderProductOptions(params: AdOrderProductOptionQuery) {
 /** 訂單詳情（含明細） */
 export function fetchAdOrderDetail(orderNo: string) {
   return request.get<unknown, AdOrderDetail>(`/ad/orders/${orderNo}`, SILENT)
+}
+
+/** 两端唯一推广效果数据源，身份与效果均由服务端校验。 */
+export async function fetchAdOrderPromotionData(orderNo: string): Promise<AdOrderPromotionReport> {
+  const report = await request.get<unknown, AdOrderPromotionReport>(`/ad/orders/${encodeURIComponent(orderNo)}/promotion-data`, SILENT)
+  const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+  const rate = (value: number) => Number.isFinite(value) && value >= 0 && value <= 100
+  if (!report || report.orderNo !== orderNo || !['MOCK', 'REAL', 'EMPTY'].includes(report.source)
+    || !Number.isInteger(report.algoType) || !count(report.dataVersion)
+    || (report.source !== 'EMPTY' && report.dataVersion === 0) || !report.summary || !Array.isArray(report.records)
+    || !count(report.summary.totalImpressions) || !count(report.summary.totalClicks)
+    || report.summary.totalClicks > report.summary.totalImpressions
+    || !count(report.summary.promotionDays) || !count(report.summary.promotionSlots)
+    || !rate(report.summary.averageClickRate)
+    || report.records.some(r => !r || typeof r.recordKey !== 'string' || !r.recordKey || typeof r.date !== 'string'
+      || !count(r.impressions) || !count(r.clicks) || r.clicks > r.impressions || !rate(r.clickRate)
+      || (r.consumedAmount != null && (!Number.isFinite(r.consumedAmount) || r.consumedAmount < 0))
+      || !r.paths || !Array.isArray(r.paths.rows)
+      || !count(r.paths.totalImpressions) || !count(r.paths.totalClicks)
+      || r.paths.totalImpressions !== r.impressions || r.paths.totalClicks !== r.clicks
+      || !count(r.paths.unattributedImpressions) || !count(r.paths.unattributedClicks)
+      || r.paths.unattributedClicks > r.paths.unattributedImpressions
+      || r.paths.rows.some(p => !p || typeof p.waterfallId !== 'string' || !p.waterfallId
+        || typeof p.strategyCode !== 'string' || typeof p.strategyName !== 'string'
+        || !count(p.impressions) || !count(p.clicks) || p.clicks > p.impressions)
+      || new Set(r.paths.rows.map(p => p.waterfallId)).size !== r.paths.rows.length
+      || r.paths.rows.reduce((sum, p) => sum + p.impressions, r.paths.unattributedImpressions) !== r.impressions
+      || r.paths.rows.reduce((sum, p) => sum + p.clicks, r.paths.unattributedClicks) !== r.clicks)
+    || new Set(report.records.map(r => r.recordKey)).size !== report.records.length
+    || report.records.reduce((sum, r) => sum + r.impressions, 0) !== report.summary.totalImpressions
+    || report.records.reduce((sum, r) => sum + r.clicks, 0) !== report.summary.totalClicks) {
+    throw new Error('推廣數據格式不完整')
+  }
+  if (report.algoType === AlgorithmType.TRAFFIC_AD) {
+    const { purchasedImpressions, consumedImpressions, remainingImpressions } = report.summary
+    if (!count(purchasedImpressions) || !count(consumedImpressions) || !count(remainingImpressions)
+      || consumedImpressions > purchasedImpressions || consumedImpressions !== report.summary.totalImpressions
+      || remainingImpressions !== purchasedImpressions - consumedImpressions) throw new Error('推廣曝光數據不一致')
+  }
+  return report
 }
 
 /** 退款（按取消扣费梯度計算後回補推廣金賬戶） */
@@ -1591,6 +1664,8 @@ export interface AdTrafficOrderRequest {
   deliverySlot?: 'business' | 'allday'
   /** 起投日 YYYY-MM-DD（空 = 今天，即購買即投） */
   promoStartDate?: string
+  /** 全天预约起投时刻（澳门时间 UTC+08:00，YYYY-MM-DDTHH:mm:ss）；须晚于当前一小时且日期与 promoStartDate 一致。 */
+  promoStartAt?: string
   /** 下單入口業務線：delivery=外賣到家 groupBuy=團購到店（服務端會再按門店實際頻道裁決） */
   entryLine?: 'delivery' | 'groupBuy'
   groupCode: string

@@ -350,6 +350,7 @@ public class AdOrderServiceImpl implements AdOrderService {
                             .eq(AdOrderItemTraffic::getOrderId, order.getId())
                             .orderByAsc(AdOrderItemTraffic::getId));
             items.forEach(item -> vo.getItems().add(AdOrderDetailVO.Item.from(item)));
+            vo.setTrafficRefundPreview(trafficRefundPreview(order, items, vo.getStatus()));
         } else {
             List<AdOrderItemStar> items = itemMapper.selectList(
                     new LambdaQueryWrapper<AdOrderItemStar>()
@@ -978,19 +979,25 @@ public class AdOrderServiceImpl implements AdOrderService {
             // 投流广告: 未到起投日 → 待推广；起投后仍有投放中明细 → 推广中，否则 → 已推广（曝光消耗完毕或已退款）
             List<AdOrderItemTraffic> trafficItems = trafficItemMapper.selectList(
                     new LambdaQueryWrapper<AdOrderItemTraffic>().eq(AdOrderItemTraffic::getOrderId, vo.getId()));
-            LocalDate startDate = trafficItems.stream()
-                    .map(AdOrderItemTraffic::getStartDate)
-                    .filter(java.util.Objects::nonNull)
-                    .min(LocalDate::compareTo)
-                    .orElse(null);
-            if (startDate != null && today.isBefore(startDate)) {
-                return 1; // 待推广
-            }
-            boolean delivering = trafficItems.stream()
-                    .anyMatch(i -> Integer.valueOf(1).equals(i.getDeliveryStatus()));
-            return delivering ? 2 : 3;
+            return computeTrafficEffectiveStatus(trafficItems, LocalDateTime.now(java.time.ZoneId.of("Asia/Macau")));
         }
         return status;
+    }
+
+    /** 精确时刻优先于日期；到时动态生效，不需要任务改状态，也不提前消耗曝光。 */
+    private static int computeTrafficEffectiveStatus(List<AdOrderItemTraffic> items, LocalDateTime now) {
+        boolean pending = false;
+        for (AdOrderItemTraffic item : items) {
+            if (!Integer.valueOf(1).equals(item.getDeliveryStatus())) continue;
+            if (trafficNotStarted(item, now)) pending = true;
+            else return 2;
+        }
+        return pending ? 1 : 3;
+    }
+
+    private static boolean trafficNotStarted(AdOrderItemTraffic item, LocalDateTime now) {
+        return item.getStartAt() != null ? now.isBefore(item.getStartAt())
+                : item.getStartDate() != null && now.toLocalDate().isBefore(item.getStartDate());
     }
 
     /**
@@ -1535,13 +1542,40 @@ public class AdOrderServiceImpl implements AdOrderService {
      * （抖+/巨量/腾讯等投流产品均无「未投放还收手续费」的做法，手续费只对已投放部分收）。
      * <p>已起投：剩余未消耗曝光 × 实际单价 × (100 − 手续费比例) / 100。
      */
+    private static AdOrderDetailVO.TrafficRefundPreview trafficRefundPreview(AdOrder order,
+            List<AdOrderItemTraffic> items, Integer status) {
+        AdOrderDetailVO.TrafficRefundPreview preview = new AdOrderDetailVO.TrafficRefundPreview();
+        BigDecimal gross = BigDecimal.ZERO, refund = BigDecimal.ZERO;
+        LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Macau"));
+        for (AdOrderItemTraffic item : items) {
+            long purchased = item.getImpressions() == null ? 0 : item.getImpressions();
+            long consumed = item.getConsumedImpressions() == null ? 0 : item.getConsumedImpressions();
+            long remaining = Math.max(0, purchased - consumed);
+            preview.setPurchased(preview.getPurchased() + purchased);
+            preview.setConsumed(preview.getConsumed() + consumed);
+            preview.setRemaining(preview.getRemaining() + remaining);
+            BigDecimal unit = item.getUnitPrice() == null ? BigDecimal.ZERO : item.getUnitPrice();
+            preview.setUnitPrice(unit);
+            preview.setFeePercent(trafficNotStarted(item, now) || consumed <= 0 ? 0
+                    : (item.getRefundFeePercent() == null ? 0 : item.getRefundFeePercent()));
+            if (Integer.valueOf(1).equals(item.getDeliveryStatus()) || Integer.valueOf(2).equals(item.getDeliveryStatus())) {
+                gross = gross.add(AdCalcUtils.round2(unit.multiply(BigDecimal.valueOf(remaining))));
+                refund = refund.add(calcTrafficRefundPrice(item));
+            }
+        }
+        preview.setGrossRefund(gross); preview.setRefundAmount(refund); preview.setFeeAmount(gross.subtract(refund));
+        preview.setAllowRefund(Integer.valueOf(1).equals(order.getRefundEnabled())
+                && (Integer.valueOf(1).equals(status) || Integer.valueOf(2).equals(status)));
+        return preview;
+    }
+
     private static BigDecimal calcTrafficRefundPrice(AdOrderItemTraffic item) {
         int purchased = item.getImpressions() == null ? 0 : item.getImpressions();
         int consumed = item.getConsumedImpressions() == null ? 0 : item.getConsumedImpressions();
         int remaining = Math.max(0, purchased - consumed);
         BigDecimal unitPrice = item.getUnitPrice() == null ? BigDecimal.ZERO : item.getUnitPrice();
         BigDecimal gross = unitPrice.multiply(BigDecimal.valueOf(remaining));
-        boolean notStarted = item.getStartDate() != null && LocalDate.now().isBefore(item.getStartDate());
+        boolean notStarted = trafficNotStarted(item, LocalDateTime.now(java.time.ZoneId.of("Asia/Macau")));
         if (notStarted || consumed <= 0) {
             return AdCalcUtils.round2(gross);
         }

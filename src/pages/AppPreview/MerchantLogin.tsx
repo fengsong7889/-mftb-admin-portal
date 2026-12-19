@@ -9,6 +9,7 @@ import GroupLogo from '@/components/GroupLogo'
 import SliderCaptcha from '@/components/SliderCaptcha'
 import { fetchCaptchaToken } from '@/api/auth'
 import { merchantLogin, merchantStaffLogin, clearAppLoggedOut } from '@/api/merchantAuth'
+import AppSegmentedControl from './AppSegmentedControl'
 
 /**
  * 商家端 APP 登录屏（手机外壳内）。
@@ -94,27 +95,17 @@ export default function MerchantLogin({ onSuccess, onApply }: { onSuccess: () =>
 
       <div className="ap-login-body">
         <div className="ap-login-card">
-          {/* 身份切换：小号胶囊开关，不做成两个大按钮 */}
-          <div className="ap-login-identity" role="tablist" aria-label="登入身份">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={identity === 'merchant'}
-              className={`ap-login-identity-item${identity === 'merchant' ? ' is-active' : ''}`}
-              onClick={() => setIdentity('merchant')}
-            >
-              商戶
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={identity === 'staff'}
-              className={`ap-login-identity-item${identity === 'staff' ? ' is-active' : ''}`}
-              onClick={() => setIdentity('staff')}
-            >
-              集團員工
-            </button>
-          </div>
+          {/* 身份切换：沿用全局滑块分段控件，保持与品牌/套餐切换一致 */}
+          <AppSegmentedControl
+            ariaLabel="登入身份"
+            size="small"
+            value={identity}
+            onChange={setIdentity}
+            items={[
+              { value: 'merchant', label: '商戶' },
+              { value: 'staff', label: '集團員工' },
+            ]}
+          />
 
           <label className="ap-login-field" htmlFor="ap-login-account">
             <span className="ap-login-label">帳戶</span>

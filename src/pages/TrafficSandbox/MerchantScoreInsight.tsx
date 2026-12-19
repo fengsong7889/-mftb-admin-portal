@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type Key } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Button, Empty, InputNumber, message, Popover, Result, Select, Table, Tag, TreeSelect } from 'antd'
+import { Alert, Button, Empty, InputNumber, message, Popover, Result, Select, Table, Tag, TreeSelect } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { ReloadOutlined, ExportOutlined, SearchOutlined, ColumnHeightOutlined } from '@ant-design/icons'
 import { AlgorithmType, REGION_LABEL_KEY, REGION_TREE_DATA, ServiceStatus, type Region } from '@mftb/contracts/recommendConstants'
@@ -11,14 +11,12 @@ import HelpPopover from '@/components/HelpPopover'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
 import { exportToCSV } from '@/utils/exportCSV'
 import { brandToAppType, fetchAdAlgorithms, fetchWaterfallList, type AdAlgorithm, type WaterfallStrategy } from '@/api/adPromotion'
-import { mergeServerToStrategies } from '../waterfallConfig/waterfallExtStore'
-import { getSampleSnapshot } from './organic/fixtures'
-import { brandLabel, expandRegions, scoreText } from './organic/display'
+import { brandLabel, expandRegions, scoreText, useMerchantScoreData, merchantScoreChannel } from './organic/display'
 import StoreScoreDetail from './organic/StoreScoreDetail'
-import type { Dimension, StoreResult } from './organic/types'
+import type { Dimension, MerchantScoreStore } from './organic/types'
 import './organic/organic.css'
 
-interface RankedRow { store: StoreResult; rank: number }
+interface RankedRow { store: MerchantScoreStore; rank: number }
 interface Filters { rankMin: number | null; rankMax: number | null; merchant: string; store: string; algo: string; wf: string; regions: Region[] }
 
 const PAGE_SIZES = [10, 20, 50, 100]
@@ -26,7 +24,7 @@ const PAGE_SIZES = [10, 20, 50, 100]
 // 因此榜单口径 = 自然流量算法（必选）；瀑布流只是「记得配置不记得算法」时的带出入口，以及绑定关系的展示来源。
 // 未绑定任何瀑布流的算法同样可以出榜（业务要先看分再决定上不上频道），此时绑定列与频道列显示「無」。
 const EMPTY_FILTERS: Filters = { rankMin: null, rankMax: null, merchant: '', store: '', algo: '', wf: '', regions: [] }
-const dimensionScore = (store: StoreResult, dimension: Dimension) => store.dimensions.find(d => d.dimension === dimension)?.rawScore
+const dimensionScore = (store: MerchantScoreStore, dimension: Dimension) => store.dimensions.find(d => d.dimension === dimension)?.rawScore
 // 列配置面板用的纯文字列名（表格列标题带 HelpPopover 节点，不能直接给面板用）
 const COLUMN_META = [
   { key: 'rank', title: '排名' },
@@ -82,12 +80,12 @@ const readFilters = (params: URLSearchParams): Filters => ({
   wf: (params.get('wf') ?? '').slice(0, 40),
   regions: expandRegions((params.get('regions') ?? '').split(',').filter(Boolean)),
 })
-// 瀑布流的業務頻道解析必须与「瀑布流策略」列表页同源：复用同一个合并函数
-// （配置记录优先 → 按坑位引用算法频道推断 → 外卖到家默认美食外賣），禁止另写一套规则造成两页口径不一致。
-const waterfallChannelText = (strategy: WaterfallStrategy, algoChannelByCode: Record<string, number>): string => {
-  const view = mergeServerToStrategies([strategy], algoChannelByCode)[0]
-  if (view.businessType === 'groupBuy') return '團購到店'
-  return view.bizChannel === 'supermarket' ? '超市百貨' : '美食外賣'
+// 权重分只展示服务端已保存的瀑布流频道；本地未发布草稿和默认频道不充当真实业务数据。
+const waterfallChannelText = (strategy: WaterfallStrategy): string => {
+  if (strategy.businessType === 2) return '團購到店'
+  if (strategy.bizChannel === 'supermarket') return '超市百貨'
+  if (strategy.bizChannel === 'food') return '美食外賣'
+  return '未設定'
 }
 const waterfallLabel = (strategy: WaterfallStrategy) => `${strategy.strategyName}(${strategy.strategyCode ?? ''})${strategy.status === ServiceStatus.DISABLED ? '(停用)' : ''}`
 
@@ -103,8 +101,8 @@ const waterfallLabel = (strategy: WaterfallStrategy) => `${strategy.strategyName
 export default function MerchantScoreInsight() {
   const { t } = useTranslation()
   const { hasMenuPermission, hasPermission } = useAuth()
+  const canView = hasMenuPermission('merchant-score-insight')
   const [params, setParams] = useSearchParams()
-  const snapshot = useMemo(() => getSampleSnapshot(), [])
   const filters = useMemo(() => readFilters(params), [params])
   const sizeParam = Number(params.get('size'))
   const size = PAGE_SIZES.includes(sizeParam) ? sizeParam : 20
@@ -121,43 +119,55 @@ export default function MerchantScoreInsight() {
   ])
   // 瀑布流策略（全量，含停用）：绑定关系展示与「瀑布流 → 算法」带出入口的数据源
   const [strategies, setStrategies] = useState<WaterfallStrategy[]>([])
+  const [strategiesFailed, setStrategiesFailed] = useState(false)
+  const [strategiesLoading, setStrategiesLoading] = useState(true)
+  const relationsUnavailable = strategiesFailed || strategiesLoading
+  const [relationRevision, setRelationRevision] = useState(0)
   useEffect(() => {
+    if (!canView) return
     let active = true
+    setStrategiesFailed(false)
+    setStrategiesLoading(true)
     fetchWaterfallList({ page: 1, size: 500 })
-      .then(res => { if (active) setStrategies((res.records ?? []).filter(s => s.strategyCode)) })
-      .catch(() => { /* 接口不可用时降级为空：绑定列显示「無」，不阻断榜单 */ })
+      .then(res => {
+        if (!Array.isArray(res?.records) || res.total > res.records.length) throw new Error('Incomplete waterfall list')
+        if (active) setStrategies(res.records.filter(s => s.strategyCode))
+      })
+      .catch(() => { if (active) { setStrategies([]); setStrategiesFailed(true) } })
+      .finally(() => { if (active) setStrategiesLoading(false) })
     return () => { active = false }
-  }, [])
+  }, [relationRevision, canView])
   const view = params.get('view') === 'detail' ? 'detail' : 'overview'
   // 算法库（全量一次拉取）：启用中的自然流量算法作为榜单口径候选；algoCode→频道映射供瀑布流业务线推断（与列表页同源）
   const [algorithms, setAlgorithms] = useState<AdAlgorithm[]>([])
-  const [algoChannelByCode, setAlgoChannelByCode] = useState<Record<string, number>>({})
   useEffect(() => {
+    if (!canView) return
     let active = true
     fetchAdAlgorithms({ page: 1, size: 500 })
       .then(res => {
         if (!active) return
-        const map: Record<string, number> = {}
         const organic: AdAlgorithm[] = []
         for (const algo of res.records ?? []) {
           if (!algo.algoCode) continue
-          map[algo.algoCode] = algo.channel ?? 0
           if (algo.algoType === AlgorithmType.ORGANIC_TRAFFIC && algo.status === ServiceStatus.ENABLED) organic.push(algo)
         }
-        setAlgoChannelByCode(map)
         setAlgorithms(organic)
       })
       .catch(() => { /* 接口不可用时降级为空选项，不阻断页面 */ })
     return () => { active = false }
-  }, [])
+  }, [canView])
   // 已生效口径：算法必选；算法库未就绪或所选算法不存在/未启用时不出榜（不展示无口径榜单）
   const selectedAlgo = useMemo(() => algorithms.find(algo => algo.algoCode === filters.algo), [algorithms, filters.algo])
+  const { snapshot, loading: scoreLoading, failed: scoreFailed, retry: retryScores } = useMerchantScoreData({
+    brand: selectedAlgo?.brand, channel: merchantScoreChannel(selectedAlgo), algorithm: selectedAlgo,
+    enabled: canView && !!selectedAlgo,
+  })
   // 该算法被哪些瀑布流引用（含停用）：绑定列与频道集合列的唯一来源
   const boundWaterfalls = useMemo(() => {
     const code = selectedAlgo?.algoCode
     return code ? strategies.filter(strategy => strategy.naturalAlgoId?.trim() === code) : []
   }, [strategies, selectedAlgo])
-  const boundChannelTexts = useMemo(() => [...new Set(boundWaterfalls.map(strategy => waterfallChannelText(strategy, algoChannelByCode)))], [boundWaterfalls, algoChannelByCode])
+  const boundChannelTexts = useMemo(() => [...new Set(boundWaterfalls.map(strategy => waterfallChannelText(strategy)))], [boundWaterfalls])
   // 旧链接/瀑布流入口：URL 只有 wf 没有 algo 时，把该瀑布流绑定的算法补进口径（榜单口径始终以算法为准）
   useEffect(() => {
     if (!filters.wf || filters.algo || !strategies.length) return
@@ -170,7 +180,7 @@ export default function MerchantScoreInsight() {
   const rows = useMemo<RankedRow[]>(() => {
     if (!selectedAlgo) return []
     const list = snapshot.stores
-      .filter(s => s.totalScore != null && (!filters.regions.length || filters.regions.includes(s.regionId)))
+      .filter(s => s.totalScore != null && (!filters.regions.length || (s.regionId != null && filters.regions.includes(s.regionId))))
       .filter(s => !filters.merchant || s.merchantId === filters.merchant)
       .filter(s => !filters.store || s.storeId === filters.store)
       .map((store, index) => ({ store, rank: index + 1 }))
@@ -195,7 +205,7 @@ export default function MerchantScoreInsight() {
     if (next.storeId) query.set('storeId', next.storeId)
     setParams(query)
   }
-  const openDetail = (store: StoreResult) => apply({ page, view: 'detail', storeId: store.storeId })
+  const openDetail = (store: MerchantScoreStore) => apply({ page, view: 'detail', storeId: store.storeId })
   const handleBack = () => apply({ page })
   const handleSearch = () => {
     if (!draft.algo) { message.warning('自然流量算法為必選條件，請先選擇算法'); return }
@@ -216,8 +226,8 @@ export default function MerchantScoreInsight() {
   // 口径列整榜同值：品牌取算法自身配置；频道取绑定瀑布流的归类集合
   const scopeFallback = <span className="organic__muted">未設定</span>
   const scopeBrandCell = selectedAlgo?.brand ? <BrandTag value={selectedAlgo.brand} /> : scopeFallback
-  const scopeWfText = boundWaterfalls.map(waterfallLabel).join('、')
-  const scopeChannelText = boundChannelTexts.join('、')
+  const scopeWfText = relationsUnavailable ? '未同步' : boundWaterfalls.map(waterfallLabel).join('、')
+  const scopeChannelText = relationsUnavailable ? '未同步' : boundChannelTexts.join('、')
   const scopeChannelCell = scopeChannelText || <span className="organic__muted">無</span>
   const scopeAlgoCell = selectedAlgo ? idNameStatic(selectedAlgo.algoCode, selectedAlgo.algoName) : scopeFallback
   // 綁定瀑布流列只放第一条，超出收进 +N 面板（面板逐条展示名称/编号/频道/状态），避免长串名称撑爆列宽
@@ -237,7 +247,7 @@ export default function MerchantScoreInsight() {
             <div className="organic__wf-title" title={strategy.strategyName}>{strategy.strategyName}</div>
             <div className="organic__wf-meta">
               <span className="organic__wf-code">{strategy.strategyCode}</span>
-              <span className="organic__wf-channel">{waterfallChannelText(strategy, algoChannelByCode)}</span>
+              <span className="organic__wf-channel">{waterfallChannelText(strategy)}</span>
             </div>
           </div>
           {disabled && <Tag className="organic__wf-status" color="default">{t('recommend.statusDisabled')}</Tag>}
@@ -247,7 +257,7 @@ export default function MerchantScoreInsight() {
     {/* 尾注是长句业务口径（与同页其它口径说明同一惯例），按项目口径保留硬编码繁中，只把短标签接 i18n */}
     <div className="organic__wf-foot">含已停用策略 · 僅展示綁定關係，不影響計分</div>
   </div>
-  const scopeWfCell = boundWaterfalls.length === 0
+  const scopeWfCell = relationsUnavailable ? <span className="organic__muted">未同步</span> : boundWaterfalls.length === 0
     ? <span className="organic__muted">無</span>
     : <div className="organic__wf-cell">
         <span className="organic__wf-name" title={waterfallLabel(boundWaterfalls[0])}>{waterfallLabel(boundWaterfalls[0])}</span>
@@ -260,7 +270,7 @@ export default function MerchantScoreInsight() {
     if (!hasPermission('merchant-score-insight:export') || !selectedAlgo) return
     const picked = selectedKeys.length ? rows.filter(r => selectedKeys.includes(r.store.storeId)) : rows
     if (!picked.length) { message.warning('沒有可導出的資料'); return }
-    const scope = `算法 ${selectedAlgo.algoCode} · 綁定瀑布流 ${boundWaterfalls.length} 條 · 業務頻道 ${scopeChannelText || '無'}`
+    const scope = `算法 ${selectedAlgo.algoCode} · 綁定瀑布流 ${relationsUnavailable ? '未同步' : `${boundWaterfalls.length} 條`} · 業務頻道 ${scopeChannelText || '無'}`
     const data = picked.map(r => ({
       rank: r.rank,
       algoCode: selectedAlgo.algoCode,
@@ -269,14 +279,14 @@ export default function MerchantScoreInsight() {
       merchantId: r.store.merchantId, merchantName: r.store.merchantName,
       storeId: r.store.storeId, storeName: r.store.storeName,
       brand: brandText(selectedAlgo.brand), channel: scopeChannelText || '無',
-      region: t(REGION_LABEL_KEY[r.store.regionId] ?? ''),
+      region: r.store.regionId == null ? '未設定' : t(REGION_LABEL_KEY[r.store.regionId] ?? ''),
       commercial: scoreText(dimensionScore(r.store, 'commercial')),
       storeScore: scoreText(dimensionScore(r.store, 'store')),
       platform: scoreText(dimensionScore(r.store, 'platform')),
       total: scoreText(r.store.totalScore),
       scope,
-      // 榜单目前取前端演示快照，导出必须带性质标记，避免被当成真实计分结果流转
-      dataNature: '前端演示快照，非真實計分結果',
+      // 身份资料来自真实门店，但导出的分数与排名仍是虚拟值，必须带性质标记。
+      dataNature: '真實門店資料，虛擬分數與排名',
     }))
     exportToCSV(`商家權重分_${selectedAlgo.algoCode}`, EXPORT_FIELDS, data)
   }
@@ -288,7 +298,7 @@ export default function MerchantScoreInsight() {
     { key: 'rank', title: <span className="organic__th">排名<HelpPopover title="排名口徑" ariaLabel="排名口徑說明" placement="bottomLeft" content={[
       { tone: 'info', label: '綜合得分', body: '綜合得分＝商業維度分＋店鋪維度分＋平台維度分。占比（權重）配置模塊已停用，不參與計算。' },
       { tone: 'neutral', label: '排名範圍', body: '需先選擇自然流量算法；計分只依賴算法配置與品牌，與是否綁定瀑布流無關，名次按當前篩選條件從 1 連續重新編號。' },
-      { tone: 'warn', label: '同分處理', body: '同分依次按店鋪綜合分、近30天訂單量、距離、門店ID穩定排序，不使用並列名次。' },
+      { tone: 'warn', label: '同分處理', body: '目前分數為虛擬展示；同分按真實門店ID穩定排序，不虛構訂單量或用戶距離。' },
     ]} /></span>, width: 92, render: (_, r) => rankBadge(r.rank) },
     { key: 'algo', title: <span className="organic__th">算法ID/名稱<HelpPopover title="自然流量算法口徑" ariaLabel="自然流量算法口徑說明" placement="bottomLeft" width={380} content={[
       { tone: 'info', label: '榜單口徑', body: '榜單口徑＝所選自然流量算法。計分規則與品牌都配置在算法上，因此未綁定任何瀑布流的算法同樣可以出榜。' },
@@ -303,10 +313,10 @@ export default function MerchantScoreInsight() {
     ]} /></span>, width: 110, render: () => scopeBrandCell },
     { key: 'channel', title: <span className="organic__th">業務頻道<HelpPopover title="業務頻道口徑" ariaLabel="業務頻道口徑說明" placement="bottomLeft" width={420} content={[
       { tone: 'info', label: '頻道是投放歸類', body: '業務頻道由「瀑布流策略」歸類：本列展示綁定該算法的各條瀑布流所屬頻道的集合，跨頻道復用時會並列多個。' },
-      { tone: 'neutral', label: '與瀑布流策略同口徑', body: '每條瀑布流的頻道解析直接复用「瀑布流策略」列表页規則：配置記錄優先 → 按坑位引用算法頻道推断 → 外賣到家默认美食外賣。' },
+      { tone: 'neutral', label: '與瀑布流策略同口徑', body: '直接讀取服務端瀑布流的業務類型與頻道配置，不使用本地草稿或演示值補齊；未配置時顯示「未設定」。' },
       { tone: 'warn', label: '無＝未綁定', body: '顯示「無」表示該算法尚未綁定任何瀑布流，因此還沒有頻道歸類；不影響算分。' },
     ]} /></span>, width: 140, render: () => scopeChannelCell },
-    { key: 'region', title: '運營商圈', width: 120, render: (_, r) => t(REGION_LABEL_KEY[r.store.regionId] ?? '') },
+    { key: 'region', title: '運營商圈', width: 120, render: (_, r) => r.store.regionId == null ? '未設定' : t(REGION_LABEL_KEY[r.store.regionId] ?? '') },
     { key: 'commercial', title: '商業維度分', width: 130, align: 'right', render: (_, r) => scoreText(dimensionScore(r.store, 'commercial')) },
     { key: 'storeScore', title: '店鋪維度分', width: 130, align: 'right', render: (_, r) => scoreText(dimensionScore(r.store, 'store')) },
     { key: 'platform', title: '平台維度分', width: 130, align: 'right', render: (_, r) => scoreText(dimensionScore(r.store, 'platform')) },
@@ -319,13 +329,19 @@ export default function MerchantScoreInsight() {
     ]} /></span>, width: 200, render: () => scopeWfCell },
     { key: 'action', title: '操作', width: 96, fixed: 'right', render: (_, r) => <Button type="link" size="small" onClick={() => openDetail(r.store)}>詳情</Button> },
   ]
-  if (!hasMenuPermission('merchant-score-insight')) return <Result status="403" title="沒有查看權限" subTitle="請聯絡管理員授予商家權重分查看權限。" />
+  if (!canView) return <Result status="403" title="沒有查看權限" subTitle="請聯絡管理員授予商家權重分查看權限。" />
   if (view === 'detail') {
+    if (scoreLoading) return <Result title="正在載入真實門店資料" />
+    if (scoreFailed) return <Result status="error" title="真實門店資料載入失敗"
+      extra={<Button onClick={retryScores}>重新載入</Button>} />
     const store = snapshot.stores.find(s => s.storeId === params.get('storeId'))
     return store ? <StoreScoreDetail key={store.storeId} store={store} snapshot={snapshot} onBack={handleBack} />
-      : <Result status="404" title="找不到演示門店" extra={<Button onClick={handleBack}>返回排名</Button>} />
+      : <Result status="404" title="找不到門店" subTitle="請先選擇算法；門店必須位於當前品牌及授權範圍內。" extra={<Button onClick={handleBack}>返回排名</Button>} />
   }
   return <div className="content-area organic">
+    {(scoreFailed || strategiesFailed) && <Alert type="error" showIcon
+      message={scoreFailed ? '真實門店資料載入失敗，未使用演示榜單替代' : '瀑布流綁定資料未同步，未知關係不按「無」展示'}
+      action={<Button size="small" onClick={() => { retryScores(); setRelationRevision(value => value + 1) }}>重新載入</Button>} />}
     <div className="search-section organic__search">
       <div className="organic__filter-grid">
         {/* 算法是榜单唯一必选口径：计分与绑定无关，未绑定瀑布流的算法也在这里出榜 */}
@@ -348,7 +364,7 @@ export default function MerchantScoreInsight() {
       </div>
       <div className="action-section-right">{configComponent}</div>
     </div>
-    <Table<RankedRow> rowKey={r => r.store.storeId} columns={applyConfig(columns)} dataSource={pageRows} size="small" rowSelection={{ selectedRowKeys: selectedKeys, onChange: keys => setSelectedKeys(keys), columnWidth: 44 }} scroll={{ x: 2034 }} pagination={{ current: page, pageSize: size, total: rows.length, showSizeChanger: true, showQuickJumper: true, pageSizeOptions: PAGE_SIZES, showTotal: count => `共 ${count} 家參排名門店`, onChange: (next, nextSize) => apply({ page: nextSize !== size ? 1 : next, size: nextSize }) }} locale={{ emptyText: <Empty description={emptyHint(filters, algorithms.length, selectedAlgo, wfHasNoAlgo)} /> }} />
+    <Table<RankedRow> rowKey={r => r.store.storeId} columns={applyConfig(columns)} dataSource={pageRows} loading={scoreLoading} size="small" rowSelection={{ selectedRowKeys: selectedKeys, onChange: keys => setSelectedKeys(keys), columnWidth: 44 }} scroll={{ x: 2034 }} pagination={{ current: page, pageSize: size, total: rows.length, showSizeChanger: true, showQuickJumper: true, pageSizeOptions: PAGE_SIZES, showTotal: count => `共 ${count} 家參排名門店`, onChange: (next, nextSize) => apply({ page: nextSize !== size ? 1 : next, size: nextSize }) }} locale={{ emptyText: <Empty description={emptyHint(filters, algorithms.length, selectedAlgo, wfHasNoAlgo)} /> }} />
   </div>
 }
 

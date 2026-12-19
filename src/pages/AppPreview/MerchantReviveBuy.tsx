@@ -30,8 +30,9 @@ import {
   getPresaleOpenTime,
   parseDayTiers,
 } from '../_shared/ad-promotion/dayPickerConstants'
-import AdExampleBanner from './AdExampleBanner'
 import MerchantBottomSheet from './MerchantBottomSheet'
+import { adBusinessChannel, adIdSuffix } from './adCatalog'
+import { MerchantAdChoice } from './AdExampleBanner'
 import MerchantMonthCalendar from './MerchantMonthCalendar'
 import MerchantPricingSwitcher, { type MerchantPricingOption } from './MerchantPricingSwitcher'
 import { useMerchant } from './merchantContext'
@@ -350,11 +351,7 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
   const visiblePricings = useMemo(() => {
     const keyword = pricingKeyword.trim().toLowerCase()
     if (!keyword) return eligiblePricings
-    return eligiblePricings.filter((pricing) => [
-      revivePricingName(pricing),
-      pricing.pricingNo,
-      pricing.algoName,
-    ].some((value) => (value ?? '').toLowerCase().includes(keyword)))
+    return eligiblePricings.filter((pricing) => revivePricingName(pricing).toLowerCase().includes(keyword))
   }, [eligiblePricings, pricingKeyword])
 
   if (step === 'success') {
@@ -403,15 +400,14 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
               onDefaultSelect={applyPricing}
               onOpenAll={() => setSelectorOpen(true)}
               memoryKey={pricingMemoryKey}
+              preview={{
+                channel: salesChannel,
+                algoType: AlgorithmType.HOT_REVIVE_AD,
+                brand: backendBrand,
+                exampleImg: selectedPricing?.exampleImg,
+                businessChannel: adBusinessChannel(selectedPricing ?? { channel }),
+              }}
             />
-            {selectedPricing && (
-              <AdExampleBanner
-                channel={salesChannel}
-                algoType={AlgorithmType.HOT_REVIVE_AD}
-                brand={backendBrand}
-                exampleImg={selectedPricing.exampleImg}
-              />
-            )}
 
             {pricingLoading ? (
               <div className="ap-empty-tip">載入廣告方案…</div>
@@ -453,72 +449,74 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
                   </div>
                 )}
 
-                <div className="ap-sec-head">
-                  <span className="ap-sec-bar" aria-hidden="true" />
-                  <span className="ap-sec-title">選擇投放日期</span>
-                  <span className="ap-sec-sub">{regionLabel}</span>
-                </div>
-
-                {inventoryLoading ? (
-                  <div className="ap-empty-tip">載入可售日期…</div>
-                ) : inventoryError ? (
-                  <div className="ap-empty">
-                    <div className="ap-empty-title">庫存加載失敗</div>
-                    <div className="ap-empty-sub">可能尚未配置定價，或網絡/權限異常</div>
-                    <button type="button" className="ap-retry" onClick={() => void loadInventory(false)}>重新載入</button>
+                <section className="ap-traffic-section ap-ad-purchase-section" aria-label="投放安排">
+                  <div className="ap-ad-purchase-section-head">
+                    <div>
+                      <div className="ap-traffic-section-title">投放安排</div>
+                      <div className="ap-traffic-section-desc">選擇投放日期與商圈</div>
+                    </div>
+                    <span className="ap-sec-sub">{regionLabel}</span>
                   </div>
-                ) : (
-                  <>
-                    <MerchantMonthCalendar
-                      presaleDays={selectedPricing.presaleDays ?? inventory?.presaleDays ?? 180}
-                      cells={regionCells}
-                      selectedDates={selectedDates}
-                      onToggleDate={toggleDate}
-                      onPresaleClick={handlePresaleClick}
-                    />
-                    {selectedDates.length > 0 && (
-                      <div className="ap-revive-selected">
-                        <div className="ap-revive-selected-head">
-                          <span>已選 {selectedDates.length} 天</span>
-                          <button type="button" onClick={() => setSelectedDates([])}>清空</button>
+
+                  {inventoryLoading ? (
+                    <div className="ap-empty-tip">載入可售日期…</div>
+                  ) : inventoryError ? (
+                    <div className="ap-empty">
+                      <div className="ap-empty-title">庫存加載失敗</div>
+                      <div className="ap-empty-sub">可能尚未配置定價，或網絡/權限異常</div>
+                      <button type="button" className="ap-retry" onClick={() => void loadInventory(false)}>重新載入</button>
+                    </div>
+                  ) : (
+                    <>
+                      <MerchantMonthCalendar
+                        presaleDays={selectedPricing.presaleDays ?? inventory?.presaleDays ?? 180}
+                        cells={regionCells}
+                        selectedDates={selectedDates}
+                        onToggleDate={toggleDate}
+                        onPresaleClick={handlePresaleClick}
+                      />
+                      {selectedDates.length > 0 && (
+                        <div className="ap-revive-selected">
+                          <div className="ap-revive-selected-head">
+                            <span>已選 {selectedDates.length} 天</span>
+                            <button type="button" onClick={() => setSelectedDates([])}>清空</button>
+                          </div>
+                          <div className="ap-revive-selected-chips">
+                            {selectedDates.map((date) => (
+                              <button key={date} type="button" onClick={() => toggleDate(date)}>
+                                {dayjs(date).format('M月D日')} ×
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                        <div className="ap-revive-selected-chips">
-                          {selectedDates.map((date) => (
-                            <button key={date} type="button" onClick={() => toggleDate(date)}>
-                              {dayjs(date).format('M月D日')} ×
-                            </button>
-                          ))}
-                        </div>
+                      )}
+                    </>
+                  )}
+                </section>
+                <div className={`ap-revive-bottom-bar${giftInsufficient || balanceInsufficient ? ' has-warn' : ''}`}>
+                  <div className="ap-revive-bottom-info">
+                    <div className="ap-revive-bottom-total">{selectedDates.length > 0 ? `MOP ${formatMop(quote.payableAmount)}` : '--'}</div>
+                    {giftInsufficient || balanceInsufficient ? (
+                      <div className="ap-revive-bottom-warn">
+                        {giftInsufficient ? '贈送天數不足，無法使用贈送抵扣' : '推廣金餘額不足，請先充值'}
+                      </div>
+                    ) : (
+                      <div className="ap-revive-bottom-sub">
+                        {selectedDates.length === 0 ? '請選擇投放日期' : `原價 ${formatMop(quote.originalTotal)}`}
+                        {quote.discountAmount > 0 ? ` · 優惠 ${formatMop(quote.discountAmount)}` : ''}
+                        {quote.giftDeduction > 0 ? ` · 贈送抵扣 ${formatMop(quote.giftDeduction)}` : ''}
                       </div>
                     )}
-                    {selectedDates.length > 0 && (
-                      <div className={`ap-revive-bottom-bar${giftInsufficient || balanceInsufficient ? ' has-warn' : ''}`}>
-                        <div className="ap-revive-bottom-info">
-                          <div className="ap-revive-bottom-total">MOP {formatMop(quote.payableAmount)}</div>
-                          {giftInsufficient || balanceInsufficient ? (
-                            <div className="ap-revive-bottom-warn">
-                              {giftInsufficient ? '贈送天數不足，無法使用贈送抵扣' : '推廣金餘額不足，請先充值'}
-                            </div>
-                          ) : (
-                            <div className="ap-revive-bottom-sub">
-                              原價 {formatMop(quote.originalTotal)}
-                              {quote.discountAmount > 0 ? ` · 優惠 ${formatMop(quote.discountAmount)}` : ''}
-                              {quote.giftDeduction > 0 ? ` · 贈送抵扣 ${formatMop(quote.giftDeduction)}` : ''}
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          className="ap-adcard-btn is-primary"
-                          disabled={locking || giftInsufficient || balanceInsufficient}
-                          onClick={() => void openSettlement()}
-                        >
-                          {locking ? '鎖定中…' : '立即搶購'}
-                        </button>
-                      </div>
-                    )}
-                  </>
-                )}
+                  </div>
+                  <button
+                    type="button"
+                    className="ap-adcard-btn is-primary"
+                    disabled={selectedDates.length === 0 || inventoryLoading || inventoryError || locking || giftInsufficient || balanceInsufficient}
+                    onClick={() => void openSettlement()}
+                  >
+                    {locking ? '鎖定中…' : '立即搶購'}
+                  </button>
+                </div>
               </>
             )}
           </>
@@ -527,56 +525,44 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
 
       <MerchantBottomSheet
         open={selectorOpen}
-        title="選擇廣告名稱"
+        title="選擇推廣"
         onClose={() => setSelectorOpen(false)}
-        footer={<button type="button" className="ap-adcard-btn is-block" onClick={() => setSelectorOpen(false)}>取消</button>}
       >
         <input
           className="ap-revive-search"
           value={pricingKeyword}
           onChange={(event) => setPricingKeyword(event.target.value)}
-          placeholder="搜索廣告名稱 / 定價編號 / 算法名稱"
+          placeholder="搜索推廣"
         />
         <div className="ap-revive-options">
-          {visiblePricings.map((pricing) => {
-            const regionPrice = pricing.regionPrices?.find((item) => item.region === store?.region)
-            return (
-              <button
-                key={pricing.id}
-                type="button"
-                className={`ap-revive-option${pricing.id === selectedPricingId ? ' is-active' : ''}`}
-                onClick={() => pricing.id != null && handleSelectPricing(pricing.id)}
-              >
-                <div className="ap-revive-option-main">
-                  <b>{revivePricingName(pricing)}</b>
-                  {pricing.id === selectedPricingId ? <span>已選</span> : null}
-                </div>
-                <div className="ap-revive-option-sub">
-                  {pricing.pricingNo || '無定價編號'} · {pricing.algoName || ''}
-                </div>
-                <div className="ap-revive-option-meta">
-                  <span>當前商圈 MOP {formatMop(Number(regionPrice?.dailyPrice ?? 0))}/天</span>
-                  <span>預售 {pricing.presaleDays ?? 180} 天</span>
-                </div>
-              </button>
-            )
-          })}
+          {visiblePricings.map((pricing) => (
+            <button
+              key={pricing.id}
+              type="button"
+              className={`ap-revive-option${pricing.id === selectedPricingId ? ' is-active' : ''}`}
+              aria-pressed={pricing.id === selectedPricingId}
+              onClick={() => pricing.id != null && handleSelectPricing(pricing.id)}
+            >
+              <MerchantAdChoice name={revivePricingName(pricing)} idSuffix={adIdSuffix(pricing)}
+                              businessChannel={adBusinessChannel(pricing)} selected={pricing.id === selectedPricingId} />
+            </button>
+          ))}
           {visiblePricings.length === 0 && <div className="ap-empty-tip">沒有匹配的廣告方案</div>}
         </div>
       </MerchantBottomSheet>
 
       <MerchantBottomSheet
         open={pendingPricingId != null}
-        title="切換廣告名稱？"
+        title="更換推廣？"
         onClose={() => setPendingPricingId(null)}
         footer={(
           <div className="ap-sheet-actions">
             <button type="button" className="ap-adcard-btn" onClick={() => setPendingPricingId(null)}>取消</button>
-            <button type="button" className="ap-adcard-btn is-primary" onClick={() => applyPricing(pendingPricingId)}>確認切換</button>
+            <button type="button" className="ap-adcard-btn is-primary" onClick={() => applyPricing(pendingPricingId)}>確認更換</button>
           </div>
         )}
       >
-        <div className="ap-revive-confirm-text">切換廣告名稱後，已選日期與結算信息將被清空。</div>
+        <div className="ap-revive-confirm-text">更換推廣後，已選日期與結算信息將被清空。</div>
       </MerchantBottomSheet>
 
       <MerchantBottomSheet

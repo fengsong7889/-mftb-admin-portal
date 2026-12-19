@@ -29,7 +29,7 @@ import MerchantHome from './MerchantHome'
 import MerchantIntro from './MerchantIntro'
 import MerchantBuy from './MerchantBuy'
 import MerchantBalanceDetail from './MerchantBalanceDetail'
-import MerchantPromoData from './MerchantPromoData'
+import { MerchantPromotionPaths } from './MerchantPromoData'
 import MerchantWeightScore from './MerchantWeightScore'
 import MerchantAccountInfo from './MerchantAccountInfo'
 import MerchantChangePassword from './MerchantChangePassword'
@@ -87,7 +87,8 @@ const NAV_TITLE: Partial<Record<MerchantScreen['key'], string>> = {
   balanceDetail: '虛擬推廣金賬戶',
   intro: '活動介紹',
   buy: '購買廣告',
-  promoData: '推廣數據',
+  promoData: '訂單詳情',
+  promotionPaths: '曝光路徑',
   storeInfo: '基礎信息',
   weightScore: '權重分詳情',
   accountInfo: '賬戶信息',
@@ -199,7 +200,8 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
       case 'cart': return <CartStep nav={nav} />
       case 'success': return <SuccessStep nav={nav} orderNo={current.orderNo} amount={current.amount} />
       case 'orders': return <OrdersScreen key={`orders-${current.algoType ?? 'all'}`} nav={nav} initialAlgoType={current.algoType} />
-      case 'orderDetail': return <OrderDetailScreen nav={nav} orderNo={current.orderNo} />
+      case 'orderDetail': return <OrderDetailScreen key={`order-${current.orderNo}`} nav={nav} orderNo={current.orderNo}
+        initialSection={current.section} initialPromotionView={current.promotionView} initialPromotionDate={current.promotionDate} />
       case 'balanceDetail': return <MerchantBalanceDetail groupCode={current.groupCode} />
       case 'intro': return (
         <MerchantIntro
@@ -208,6 +210,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
           algoId={current.algoId}
           algoName={current.algoName}
           channel={current.channel}
+          algorithms={current.algorithms}
         />
       )
       case 'buy': return (
@@ -217,9 +220,11 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
           algoId={current.algoId}
           algoName={current.algoName}
           channel={current.channel}
+          algorithms={current.algorithms}
         />
       )
-      case 'promoData': return <MerchantPromoData orderNo={current.orderNo} algoType={current.algoType} />
+      case 'promoData': return <OrderDetailScreen key={`order-${current.orderNo}`} nav={nav} orderNo={current.orderNo} initialSection="promotion" />
+      case 'promotionPaths': return <MerchantPromotionPaths orderNo={current.orderNo} recordKeys={current.recordKeys} date={current.date} />
       case 'weightScore': return <MerchantWeightScore />
       default: return <DeliveryOrders />
     }
@@ -243,6 +248,8 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
               : current.key === 'balanceDetail' ? t('merchantApp.virtualAccount')
               : current.key === 'weightScore' ? t('merchantApp.weightDetails')
               : current.key === 'orders' ? t('merchantApp.promotionRecords')
+              : current.key === 'orderDetail' || current.key === 'promoData' ? t('orderDetail.detailTitle')
+              : current.key === 'promotionPaths' ? t('appAdReport.path')
               : current.key === 'accountInfo' ? t('merchantApp.accountInfo')
               : current.key === 'changePassword' ? t('header.changePassword')
               : current.key === 'marketingTools' ? t('merchantApp.marketingTools')
@@ -251,7 +258,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
           </span>
           {current.key === 'platformActivities' || current.key === 'platformActivityDetail' ? (
             <button type="button" className="ap-navbar-action" onClick={() => setActivityConsultOpen(true)}>{t('merchantApp.consult')}</button>
-          ) : current.key === 'buy' && current.algoType === AlgorithmType.HOT_REVIVE_AD ? (
+          ) : current.key === 'buy' && (current.algoType === AlgorithmType.HOT_REVIVE_AD || current.algoType === AlgorithmType.TRAFFIC_AD) ? (
             <button
               type="button"
               className="ap-navbar-action"

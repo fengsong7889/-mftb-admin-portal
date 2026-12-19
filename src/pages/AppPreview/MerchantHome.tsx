@@ -31,7 +31,7 @@
  */
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { Spin, message } from 'antd'
-import { FilterOutlined, RightOutlined } from '@ant-design/icons'
+import { ArrowDownOutlined, ArrowUpOutlined, FilterOutlined, RightOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import {
   fetchAdAlgorithms,
@@ -61,7 +61,9 @@ import {
 } from './adCatalog'
 import { useAdDisplayConfigs } from './adDisplay'
 import MerchantBottomSheet from './MerchantBottomSheet'
+import AppSegmentedControl from './AppSegmentedControl'
 import { readCurrentStore } from './MerchantStorePicker'
+import { merchantRankTrendText, useMerchantRankTrend, useMerchantScoreData } from '../TrafficSandbox/organic/display'
 
 /** 金额展示：千分位 + 两位小数，与财务报表口径一致；无数据时由调用方显示 `--` */
 function formatMop(value: number): string {
@@ -113,6 +115,10 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
     ? brand
     : allowedBrands[0]?.value ?? null
   const backendBrand = activeBrand ? UI_TO_BACKEND_BRAND[activeBrand] : undefined
+  const { snapshot: scoreSnapshot } = useMerchantScoreData({ brand: backendBrand, channel,
+    storeCode: currentStore?.storeCode, enabled: !!currentStore?.storeCode && !!backendBrand })
+  const currentScore = scoreSnapshot.stores.find(item => item.storeCode === currentStore?.storeCode)
+  const rankTrend = useMerchantRankTrend(`${backendBrand ?? ''}:${channel}:${currentStore?.storeCode ?? ''}:${currentScore?.regionId ?? ''}`, currentScore?.regionRank)
   const { configs: displayConfigs, loading: displayLoading } = useAdDisplayConfigs(channel, backendBrand)
 
   /** 团购频道的推广对象：门店推广 / 商品推广（对应后台 groupBuyStarTarget） */
@@ -267,14 +273,14 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
     }
     const display = displayConfigs.find((item) => item.algoType === type)
     if (display?.introImg) {
-      nav.push({ key: 'intro', algoType: type, algoId: list[0]?.id ?? 0, algoName: adName, channel })
+      nav.push({ key: 'intro', algoType: type, algoId: list[0]?.id ?? 0, algoName: adName, channel, algorithms: list })
       return
     }
     if (type === AlgorithmType.INVINCIBLE_STAR) {
       nav.push({ key: 'algo' })
       return
     }
-    nav.push({ key: 'buy', algoType: type, algoId: list[0]?.id ?? 0, algoName: adName, channel: channel === 2 ? 4 : 2 })
+    nav.push({ key: 'buy', algoType: type, algoId: list[0]?.id ?? 0, algoName: adName, channel: channel === 2 ? 4 : 2, algorithms: list })
   }
 
   return (
@@ -284,29 +290,19 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
         <div className="ap-promo-warning">門店未配置可購買品牌，請先完善門店資料</div>
       )}
 
-      {/* 参考设计稿的三段品牌胶囊；不可购买品牌保留展示但禁用，避免破坏品牌隔离 */}
-      <div className="ap-brandbar" role="tablist" aria-label="品牌">
-        {BRAND_TABS.map((tab) => {
-          const allowed = tab.value !== 'other' && allowedBrands.some(option => option.value === tab.value)
-          const selected = activeBrand === tab.value
-          return (
-            <button
-              key={tab.value}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              disabled={!allowed}
-              className={`ap-brandbar-item${selected ? ' is-active' : ''}${!allowed ? ' is-disabled' : ''}`}
-              onClick={() => {
-                if (tab.value === 'other') return
-                if (allowedBrands.some(option => option.value === tab.value)) setBrand(tab.value)
-              }}
-            >
-              {tab.label}
-            </button>
-          )
-        })}
-      </div>
+      {/* 品牌切换统一使用全局滑块分段控件；不可购买品牌保留展示但禁用 */}
+      <AppSegmentedControl
+        ariaLabel="品牌"
+        value={activeBrand}
+        onChange={(value) => {
+          if (value !== 'other' && allowedBrands.some((option) => option.value === value)) setBrand(value)
+        }}
+        items={BRAND_TABS.map((tab) => ({
+          value: tab.value,
+          label: tab.label,
+          disabled: tab.value === 'other' || !allowedBrands.some((option) => option.value === tab.value),
+        }))}
+      />
 
       {/* 业务频道不在本页切换：由「外卖管理 · 到家商户通」与「团购核销 · 到店商户通」两个入口决定 */}
 
@@ -342,10 +338,14 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
         <button type="button" className="ap-promo-record-entry ap-ws-row" onClick={() => nav.push({ key: 'weightScore' })}>
           <span className="ap-promo-account-label">{t('merchantApp.weightAndRank')}</span>
           <div className="ap-promo-account-value-row">
-            {/* 真实评分与排名接口未建设，不能沿用原型数字或把未知趋势当持平 */}
-            <span className="ap-ws-score-big">--</span>
+            {/* 展示分数独立虚拟生成，门店及参排数量来自当前会话的真实门店数据。 */}
+            <span className="ap-ws-score-big">{currentScore?.totalScore?.toFixed(2) ?? '--'}</span>
             <span className="ap-ws-inline-right">
-              <span className="ap-ws-inline-rank">{t('merchantApp.rankingPending')}</span>
+              <span className="ap-ws-inline-rank">排名 <b>{currentScore?.regionRank ?? '--'}</b></span>
+              {rankTrend != null && <span className={`ap-ws-inline-trend${rankTrend < 0 ? ' is-down' : ''}`}>
+                {rankTrend > 0 ? <ArrowUpOutlined /> : rankTrend < 0 ? <ArrowDownOutlined /> : null}
+                {merchantRankTrendText(rankTrend)}
+              </span>}
               <RightOutlined className="ap-promo-record-caret" />
             </span>
           </div>
@@ -375,20 +375,14 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
         </button>
         {/* 第三级（仅团购）：放在区块标题右侧，避免三行 Tab 堆叠 */}
         {channel === 2 && (
-          <div className="ap-targetseg" role="tablist" aria-label="推廣對象">
-            {TARGET_OPTIONS.map((t) => (
-              <button
-                key={t.value}
-                type="button"
-                role="tab"
-                aria-selected={target === t.value}
-                className={`ap-targetseg-item${target === t.value ? ' is-active' : ''}`}
-                onClick={() => setTarget(t.value)}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+          <AppSegmentedControl
+            ariaLabel="推廣對象"
+            className="ap-targetseg"
+            size="small"
+            value={target}
+            onChange={setTarget}
+            items={TARGET_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+          />
         )}
       </div>
 

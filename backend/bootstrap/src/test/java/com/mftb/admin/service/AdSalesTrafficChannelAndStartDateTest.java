@@ -30,6 +30,11 @@ import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import com.mftb.admin.dto.AdOrderDetailVO;
+import com.mftb.admin.service.impl.AdOrderServiceImpl;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -125,7 +130,7 @@ class AdSalesTrafficChannelAndStartDateTest {
     }
 
     @Test
-    @DisplayName("起投日早于今天或超过 30 天 → 拒绝")
+    @DisplayName("起投日早于今天或超过 7 天 → 拒绝")
     void rejectsStartDateOutOfRange() {
         stubPricing(1);
         when(orderSupport.findStore("S001")).thenReturn(store("1"));
@@ -135,7 +140,7 @@ class AdSalesTrafficChannelAndStartDateTest {
         assertThrows(BusinessException.class, () -> service.placeOrder(yesterday));
 
         AdTrafficOrderRequest tooFar = request();
-        tooFar.setPromoStartDate(LocalDate.now().plusDays(31));
+        tooFar.setPromoStartDate(LocalDate.now().plusDays(8));
         assertThrows(BusinessException.class, () -> service.placeOrder(tooFar));
     }
 
@@ -146,12 +151,110 @@ class AdSalesTrafficChannelAndStartDateTest {
         when(orderSupport.findStore("S001")).thenReturn(store("1"));
 
         AdTrafficOrderRequest scheduled = request();
-        LocalDate target = LocalDate.now().plusDays(3);
+        LocalDate target = LocalDate.now().plusDays(7);
         scheduled.setPromoStartDate(target);
         service.placeOrder(scheduled);
 
         ArgumentCaptor<AdOrderItemTraffic> saved = ArgumentCaptor.forClass(AdOrderItemTraffic.class);
         org.mockito.Mockito.verify(itemMapper).insert(saved.capture());
         assertEquals(target, saved.getValue().getStartDate());
+    }
+
+    @Test
+    void persistsExactStartAndReturnsItInDetail() {
+        stubPricing(1);
+        when(orderSupport.findStore("S001")).thenReturn(store("1"));
+        AdTrafficOrderRequest req = request();
+        LocalDateTime target = LocalDateTime.now(ZoneId.of("Asia/Macau")).plusDays(2).withNano(0);
+        req.setDeliverySlot("allday");
+        req.setPromoStartDate(target.toLocalDate());
+        req.setPromoStartAt(target);
+        service.placeOrder(req);
+        ArgumentCaptor<AdOrderItemTraffic> saved = ArgumentCaptor.forClass(AdOrderItemTraffic.class);
+        org.mockito.Mockito.verify(itemMapper).insert(saved.capture());
+        assertEquals(target, saved.getValue().getStartAt());
+        assertEquals(target.toLocalDate(), saved.getValue().getStartDate());
+        assertEquals(target, AdOrderDetailVO.Item.from(saved.getValue()).getTrafficStartAt());
+    }
+
+    @Test
+    void rejectsDateMismatchAndBusinessTimeBeforeAnyWrite() {
+        stubPricing(1);
+        when(orderSupport.findStore("S001")).thenReturn(store("1"));
+        LocalDateTime target = LocalDateTime.now(ZoneId.of("Asia/Macau")).plusDays(2);
+        AdTrafficOrderRequest mismatch = request();
+        mismatch.setDeliverySlot("allday");
+        mismatch.setPromoStartDate(target.toLocalDate().plusDays(1));
+        mismatch.setPromoStartAt(target);
+        assertThrows(BusinessException.class, () -> service.placeOrder(mismatch));
+        mismatch.setDeliverySlot("business");
+        mismatch.setPromoStartDate(target.toLocalDate());
+        assertThrows(BusinessException.class, () -> service.placeOrder(mismatch));
+        mismatch.setDeliverySlot("invalid");
+        assertThrows(BusinessException.class, () -> service.placeOrder(mismatch));
+        org.mockito.Mockito.verifyNoInteractions(orderMapper, itemMapper);
+    }
+
+    @Test
+    void validatesStrictOneHourAndSevenDayBoundary() {
+        LocalDateTime now = LocalDateTime.of(2026, 12, 19, 10, 0);
+        for (LocalDateTime rejected : java.util.List.of(now.minusMinutes(1), now.plusMinutes(59), now.plusHours(1), now.plusDays(8))) {
+            assertThrows(BusinessException.class, () -> ReflectionTestUtils.invokeMethod(AdSalesTrafficServiceImpl.class,
+                    "validatePromoStartAt", rejected, rejected.toLocalDate(), "allday", now));
+        }
+        ReflectionTestUtils.invokeMethod(AdSalesTrafficServiceImpl.class, "validatePromoStartAt",
+                now.plusHours(1).plusSeconds(1), now.toLocalDate(), "allday", now);
+        ReflectionTestUtils.invokeMethod(AdSalesTrafficServiceImpl.class, "validatePromoStartAt",
+                now.plusDays(7), now.toLocalDate().plusDays(7), "allday", now);
+    }
+
+    @Test
+    void exactStartKeepsPendingUntilInstantAndPreservesTerminalState() {
+        LocalDateTime start = LocalDateTime.of(2026, 12, 21, 13, 0);
+        AdOrderItemTraffic item = new AdOrderItemTraffic();
+        item.setStartAt(start);
+        item.setStartDate(start.toLocalDate());
+        item.setDeliveryStatus(1);
+        assertEquals(1, trafficStatus(item, start.minusSeconds(1)));
+        assertEquals(2, trafficStatus(item, start));
+        item.setDeliveryStatus(3);
+        assertEquals(3, trafficStatus(item, start.minusSeconds(1)));
+        item.setDeliveryStatus(1);
+        item.setStartAt(null);
+        assertEquals(1, trafficStatus(item, start.minusDays(1)));
+        assertEquals(2, trafficStatus(item, start.toLocalDate().atStartOfDay()));
+    }
+
+    @Test
+    void exactStartBeforeDeliveryDoesNotChargeRefundFee() {
+        AdOrderItemTraffic item = new AdOrderItemTraffic();
+        item.setStartAt(LocalDateTime.now(ZoneId.of("Asia/Macau")).plusHours(2));
+        item.setStartDate(item.getStartAt().toLocalDate());
+        item.setImpressions(1000);
+        item.setConsumedImpressions(100);
+        item.setUnitPrice(new BigDecimal("0.20"));
+        item.setRefundFeePercent(5);
+        BigDecimal refund = ReflectionTestUtils.invokeMethod(AdOrderServiceImpl.class, "calcTrafficRefundPrice", item);
+        assertEquals(new BigDecimal("180.00"), refund);
+    }
+
+    @Test
+    void wireContractAcceptsIsoRequestAndReturnsTimestamp() throws Exception {
+        var builder = new org.springframework.http.converter.json.Jackson2ObjectMapperBuilder();
+        new com.mftb.admin.config.JacksonConfig().jacksonCustomizer().customize(builder);
+        com.fasterxml.jackson.databind.ObjectMapper mapper = builder.build();
+        AdTrafficOrderRequest req = mapper.readValue("{\"pricingId\":1,\"mode\":\"tier\",\"groupCode\":\"G1\","
+                + "\"deliverySlot\":\"allday\",\"promoStartDate\":\"2026-12-21\",\"promoStartAt\":\"2026-12-21T13:00:00\"}", AdTrafficOrderRequest.class);
+        LocalDateTime expected = LocalDateTime.of(2026, 12, 21, 13, 0);
+        assertEquals(expected, req.getPromoStartAt());
+        AdOrderItemTraffic item = new AdOrderItemTraffic();
+        item.setStartAt(expected);
+        long timestamp = mapper.valueToTree(AdOrderDetailVO.Item.from(item)).get("trafficStartAt").asLong();
+        assertEquals(expected.atZone(ZoneId.of("Asia/Macau")).toInstant().toEpochMilli(), timestamp);
+    }
+
+    private int trafficStatus(AdOrderItemTraffic item, LocalDateTime now) {
+        Integer status = ReflectionTestUtils.invokeMethod(AdOrderServiceImpl.class, "computeTrafficEffectiveStatus", java.util.List.of(item), now);
+        return status;
     }
 }

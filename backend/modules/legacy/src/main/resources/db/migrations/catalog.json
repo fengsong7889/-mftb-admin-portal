@@ -5453,6 +5453,31 @@
       "comment": "投流是预付曝光包，之前的口径是下单即投放：商家当时休息、或几天后才开业都无法表达，且「刚买就退」会被按已起投扣手续费。本次只加列不改存量语义——存量行 start_date 为空即「购买即投」，状态判定与退款口径对空值完全兼容。补列走 addColumnIfAbsent（先查 INFORMATION_SCHEMA 再加，MySQL 不支持 ADD COLUMN IF NOT EXISTS），并带后置校验：列未就绪不记版本、下次启动重试。参考 SQL: sql/387_traffic_start_date.sql（仅参照文档）。"
     },
     {
+      "versionKey": "adpromo:order-promo-snapshot-v1.0",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adPromotionDataInitializer",
+      "dependencies": ["adpromo:traffic-start-at-v1.0"],
+      "status": "ACTIVE",
+      "scriptFiles": ["402_ad_order_promo_snapshot.sql"],
+      "intent": "订单推广效果共享快照，MOCK/REAL 独立展示，不参与资金或投放消费计算",
+      "author": "fengsong7889"
+    },
+    {
+      "versionKey": "adpromo:traffic-start-at-v1.0",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adPromotionDataInitializer",
+      "dependencies": ["adpromo:traffic-start-date-v1.0"],
+      "status": "ACTIVE",
+      "scriptFiles": ["401_traffic_start_at.sql"],
+      "intent": "投流订单新增可空 start_at，支持全天广告预约精确时刻；未到时刻保持待推广",
+      "author": "fengsong7889",
+      "comment": "旧订单 start_at 为空继续按起投日判定。补列走 INFORMATION_SCHEMA 检查、applyOnce 后置校验以及 LegacyCoreContracts 每次启动自愈，不回填或删除存量记录。服务端校验预约晚于当前一小时、七天日期窗口、日期时刻一致与全天时段；订单详情、有效状态和未起投退款均读取该时刻。回滚应用保留列及预约记录，不回滚到不识别预约时刻的执行端。"
+    },
+    {
       "versionKey": "adpromo:pricing-ad-name-v1.0",
       "module": "adpromo",
       "phase": "MODULE_STRUCTURE",

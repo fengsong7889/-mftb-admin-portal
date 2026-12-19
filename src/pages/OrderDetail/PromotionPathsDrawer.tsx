@@ -25,6 +25,7 @@ import HelpPopover from '@/components/HelpPopover'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
 import { exportToCSV, type ExportColumn } from '@/utils/exportCSV'
 import './PromotionPathsDrawer.css'
+import type { AdPromotionPathData, AdPromotionPathRow } from '@/api/adPromotion'
 
 /** 下钻统计范围：行入口继承该行维度与该行总量，整单入口为整单累计 */
 export interface PromotionPathScope {
@@ -36,105 +37,14 @@ export interface PromotionPathScope {
   /** 该范围总曝光（曝光占比分母）；不是当前分页合计 */
   totalImpressions: number
   totalClicks: number
+  recordKeys?: string[]
+  savedPaths?: AdPromotionPathData
 }
 
-interface PromotionPathRow {
-  /** 稳定关联键（技术主键），不随策略改名/删除变化 */
-  waterfallId: string
-  /** 与配置一致的业务编号 */
-  strategyCode: string
-  /** 投放时策略名称快照 */
-  strategyName: string
-  impressions: number
-  clicks: number
-}
+type PromotionPathRow = AdPromotionPathRow
+type PathData = AdPromotionPathData
 
-interface PathData {
-  rows: PromotionPathRow[]
-  totalImpressions: number
-  totalClicks: number
-  unattributedImpressions: number
-  unattributedClicks: number
-}
-
-/** 策略池：名称与编号为示例数据，接口接入后由服务端下发 */
-const STRATEGY_POOL: Omit<PromotionPathRow, 'impressions' | 'clicks'>[] = [
-  { waterfallId: '1001', strategyCode: 'PB202608120001', strategyName: '大首頁信息流' },
-  { waterfallId: '1002', strategyCode: 'PB202608120002', strategyName: '外賣頻道頁瀑布流' },
-  { waterfallId: '1003', strategyCode: 'PB202608120003', strategyName: '其他頻道瀑布流' },
-  { waterfallId: '1004', strategyCode: 'PB202608120004', strategyName: '團購頻道頁瀑布流' },
-]
-
-/** 权重档：路径条数 1~4（一条瀑布流一行），同一范围永远命中同一档 */
-const WEIGHT_PROFILES = [[100], [68, 32], [52, 31, 17], [45, 28, 17, 10]]
-
-/** 稳定哈希（FNV-1a）：同一范围每次打开得到同一组数字 */
-function hashOf(key: string): number {
-  let h = 2166136261
-  for (let i = 0; i < key.length; i++) {
-    h ^= key.charCodeAt(i)
-    h = Math.imul(h, 16777619)
-  }
-  return Math.abs(h)
-}
-
-function scopeKeyOf(scope: PromotionPathScope): string {
-  return [scope.kind, scope.orderNo, ...scope.dimensions.map(d => `${d.label}=${d.value}`)].join('|')
-}
-
-/** 按权重把总量拆成整数，保证各份之和严格等于总量（否则四舍五入后与汇总对不上账） */
-function allocate(total: number, weights: number[]): number[] {
-  if (total <= 0) return weights.map(() => 0)
-  const sum = weights.reduce((s, w) => s + w, 0)
-  const raw = weights.map(w => (total * w) / sum)
-  const base = raw.map(v => Math.floor(v))
-  let rest = total - base.reduce((s, v) => s + v, 0)
-  const byFraction = raw
-    .map((v, i) => ({ i, frac: v - Math.floor(v) }))
-    .sort((a, b) => b.frac - a.frac || a.i - b.i)
-  for (let k = 0; k < byFraction.length && rest > 0; k++) {
-    base[byFraction[k].i] += 1
-    rest -= 1
-  }
-  return base
-}
-
-/**
- * 由范围总量生成路径：路径合计 + 未归因 = 范围总量（曝光与点击分别对账）。
- * 未归因只在部分范围出现，用来体现「已归因占比合计可以不足 100%」。
- */
-function buildPaths(scope: PromotionPathScope): PathData {
-  const h = hashOf(scopeKeyOf(scope))
-  const profile = WEIGHT_PROFILES[h % WEIGHT_PROFILES.length]
-  const impTotal = Math.max(0, Math.round(scope.totalImpressions))
-  const clkTotal = Math.max(0, Math.round(scope.totalClicks))
-  // 点击不可能多于曝光：超出部分只能落在未归因，否则路径行会出现 CTR > 100%
-  const clkAttributable = Math.min(clkTotal, impTotal)
-  const withUnattributed = ((h >> 3) % 3) === 0
-  const unattributedImpressions = withUnattributed ? Math.floor(impTotal * 0.08) : 0
-  const unattributedClicks = Math.min(Math.floor(clkAttributable * 0.06), unattributedImpressions)
-
-  const impressions = allocate(impTotal - unattributedImpressions, profile)
-  const clicks = allocate(clkAttributable - unattributedClicks, profile)
-  const rows: PromotionPathRow[] = profile.map((_, i) => ({
-    ...STRATEGY_POOL[i],
-    impressions: impressions[i],
-    clicks: clicks[i],
-  }))
-  // 单路径点击不得超过自身曝光；被挤出的部分由下面的差额回填记入未归因
-  rows.forEach(r => {
-    if (r.clicks > r.impressions) r.clicks = r.impressions
-  })
-  const attributedImpressions = rows.reduce((s, r) => s + r.impressions, 0)
-  const attributedClicks = rows.reduce((s, r) => s + r.clicks, 0)
-  return {
-    rows,
-    totalImpressions: impTotal,
-    totalClicks: clkTotal,
-    unattributedImpressions: impTotal - attributedImpressions,
-    unattributedClicks: clkTotal - attributedClicks,
-  }
-}
+// 路径已由服务端随快照保存，缺失时展示空态，禁止按界面标签重新拆分。
 
 const EMPTY_DATA: PathData = {
   rows: [],
@@ -162,7 +72,7 @@ export default function PromotionPathsDrawer({ open, onClose, scope }: Props) {
   // 换范围时回到第 1 页：上一个范围的翻页状态不能带到新范围
   useEffect(() => { setPage(1) }, [scope])
 
-  const data = useMemo<PathData>(() => (scope ? buildPaths(scope) : EMPTY_DATA), [scope])
+  const data = useMemo<PathData>(() => scope?.savedPaths ?? EMPTY_DATA, [scope])
   const rows = useMemo(
     () => [...data.rows].sort((a, b) => b.impressions - a.impressions || a.strategyCode.localeCompare(b.strategyCode)),
     [data],

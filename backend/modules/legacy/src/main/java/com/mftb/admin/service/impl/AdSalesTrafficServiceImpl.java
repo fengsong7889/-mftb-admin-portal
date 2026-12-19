@@ -31,6 +31,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
@@ -50,6 +51,7 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
 
     /** 投流定价配置固定算法类型 */
     public static final int ALGO_TYPE_TRAFFIC = 15;
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Macau");
 
     private final AdOrderMapper orderMapper;
     private final AdOrderItemTrafficMapper itemMapper;
@@ -129,7 +131,14 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
             throw new BusinessException("投流廣告必須選擇門店後再下單");
         }
         validateChannelForStore(pricing, store, request.getEntryLine());
-        LocalDate promoStartDate = resolvePromoStartDate(request.getPromoStartDate());
+        String deliverySlot = StringUtils.hasText(request.getDeliverySlot()) ? request.getDeliverySlot() : "business";
+        if (!"business".equals(deliverySlot) && !"allday".equals(deliverySlot)) {
+            throw new BusinessException("非法的投流時段");
+        }
+        LocalDateTime promoStartAt = request.getPromoStartAt() == null ? null : request.getPromoStartAt().withNano(0);
+        LocalDate promoStartDate = resolvePromoStartDate(request.getPromoStartDate() != null
+                ? request.getPromoStartDate() : promoStartAt == null ? null : promoStartAt.toLocalDate());
+        validatePromoStartAt(promoStartAt, promoStartDate, deliverySlot, LocalDateTime.now(BUSINESS_ZONE));
 
         // 3. 赠送曝光次数抵扣：按订单折后单价折算（与其它广告类型的「按份数分摊」同一算法，但文案按次数）
         int giftImpressions = request.getGiftImpressions() == null ? 0 : request.getGiftImpressions();
@@ -202,9 +211,9 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         item.setPackageName(packageName);
         item.setImpressions(impressions);
         item.setUnitPrice(unitPrice);
-        item.setDeliverySlot(StringUtils.hasText(request.getDeliverySlot())
-                ? request.getDeliverySlot() : "business");
+        item.setDeliverySlot(deliverySlot);
         item.setStartDate(promoStartDate);
+        item.setStartAt(promoStartAt);
         item.setOriginalPrice(originalTotal);
         item.setSalePrice(actualTotal);
         item.setRefundPrice(BigDecimal.ZERO);
@@ -233,8 +242,8 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
             "delivery", List.of(1, 2),
             "groupBuy", List.of(3));
 
-    /** 起投日最远可预约天数（与前端 TrafficPackagePicker.MAX_PROMO_START_OFFSET_DAYS 同口径） */
-    private static final int MAX_PROMO_START_OFFSET_DAYS = 30;
+    /** 起投日最远可预约天数（与前端投流购买页常量同口径） */
+    private static final int MAX_PROMO_START_OFFSET_DAYS = 7;
 
     /**
      * 频道校验：定价频道必须属于门店实际开通的业务频道（数据真值，不信任前端传的频道），
@@ -280,9 +289,9 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
                 .toList();
     }
 
-    /** 起投日：空=今天；不允许早于今天，也不允许超过今天 + 30 天 */
+    /** 起投日：空=今天；不允许早于今天，也不允许超过今天 + 7 天 */
     private static LocalDate resolvePromoStartDate(LocalDate requested) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(BUSINESS_ZONE);
         if (requested == null) {
             return today;
         }
@@ -293,6 +302,23 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
             throw new BusinessException("起投日最多可預約 " + MAX_PROMO_START_OFFSET_DAYS + " 天內");
         }
         return requested;
+    }
+
+    /** 预约时刻由服务端重验，且在任何扣款和订单写入之前完成；不传时保留旧日期契约。 */
+    private static void validatePromoStartAt(LocalDateTime requested, LocalDate date, String slot, LocalDateTime now) {
+        if (requested == null) return;
+        if (!"allday".equals(slot)) {
+            throw new BusinessException("主營時段只需選擇日期，不能指定起投時刻");
+        }
+        if (!requested.toLocalDate().equals(date)) {
+            throw new BusinessException("起投日期與時刻不一致，請重新選擇");
+        }
+        if (!requested.isAfter(now.plusHours(1))) {
+            throw new BusinessException("投流時間須晚於當前時間 1 小時");
+        }
+        if (requested.toLocalDate().isAfter(now.toLocalDate().plusDays(MAX_PROMO_START_OFFSET_DAYS))) {
+            throw new BusinessException("起投日最多可預約 " + MAX_PROMO_START_OFFSET_DAYS + " 天內");
+        }
     }
 
     /** 业务频道 → 订单频道: 1=美食外卖→2, 2=超市百货→3, 3=团购到店→4 */

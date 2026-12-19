@@ -14,7 +14,7 @@ import { DIMENSIONS } from './fixtures'
 import { scoreText } from './display'
 import { MatchTag, Section } from './ScoreParts'
 import DimensionGauge from './DimensionGauge'
-import type { RuleResult, ScoreSnapshot, StoreResult } from './types'
+import type { MerchantScoreStore, RuleResult, ScoreSnapshot, StoreResult } from './types'
 
 /** 距离衰减算法库真值（分时段满分/衰减系数），不在前端另写一套数 */
 const DECAY_RULE = DEFAULT_ORGANIC_SCORE_RULES.find(item => item.id === 'PLT_01')
@@ -32,9 +32,10 @@ const BALANCE_ORDER_TYPE_LABELS: Record<string, string> = { DELIVERY: '外賣訂
  * 不計算權重、不展示占比與加權貢獻，避免把已下線的配置口徑帶回頁面。
  */
 export default function StoreScoreDetail({ store, snapshot, onBack }: {
-  store: StoreResult; snapshot: ScoreSnapshot; onBack: () => void
+  store: StoreResult | MerchantScoreStore; snapshot: Pick<ScoreSnapshot, 'observedAt'>; onBack: () => void
 }) {
   const [expanded, setExpanded] = useState<readonly Key[]>([])
+  const realStore = 'realStore' in store ? store.realStore : null
   const [dimension, setDimension] = useState('commercial')
   /** 距离衰减计算器：默认 3km（行业调研综合取值），用户可调；顶部「距離衰減得分」卡实时跟随 */
   const [simDistance, setSimDistance] = useState<number>(SIM_DEFAULT_DISTANCE)
@@ -47,10 +48,23 @@ export default function StoreScoreDetail({ store, snapshot, onBack }: {
   const columns: TableColumnsType<RuleResult> = [
     { key: 'code', title: '計分ID', width: 120, render: (_, r) => <span className="organic__muted">{r.ruleCode}</span> },
     { key: 'name', title: '計分名稱', width: 220, render: (_, r) => <b>{r.name}</b> },
-    { key: 'status', title: '匹配狀態', width: 110, render: (_, r) => <MatchTag status={r.matchStatus} /> },
+    { key: 'status', title: '匹配狀態', width: 110, render: (_, r) => realStore ? <Tag>業務資料待同步</Tag> : <MatchTag status={r.matchStatus} /> },
     { key: 'raw', title: '得分', width: 100, align: 'right', render: (_, r) => <b className={r.rawScore != null && r.rawScore < 0 ? 'organic__negative' : undefined}>{scoreText(r.rawScore)}</b> },
   ]
   const renderRuleTable = (list: RuleResult[]) => <Table<RuleResult> columns={columns} dataSource={list} rowKey="ruleCode" size="small" pagination={false} scroll={{ x: 640 }} locale={{ emptyText: <Empty description="沒有符合條件的計分項" /> }} expandable={{ expandedRowKeys: expanded, onExpandedRowsChange: setExpanded, expandedRowRender: r => {
+    if (realStore) return <div className="organic__rule-evidence">
+      <div className="organic__ev-block">
+        <h5>真實業務資料</h5>
+        {r.inputs.length > 0 ? <Descriptions column={2} size="small">
+          {r.inputs.map(input => <Descriptions.Item key={input.label} label={input.label}>{input.value == null ? '待同步' : String(input.value)}{input.unit ?? ''}</Descriptions.Item>)}
+        </Descriptions> : <p className="organic__muted">尚無此計分項的真實業務指標或活動記錄，不展示演示活動、訂單或默認命中結果。</p>}
+      </div>
+      <div className="organic__ev-block">
+        <h5>虛擬展示分數</h5>
+        <div className="organic__score-cards"><div className="organic__score-card"><span>{r.name}</span><b>{scoreText(r.rawScore)}</b></div></div>
+        <p className="organic__muted">{r.expression}</p>
+      </div>
+    </div>
     const activity = r.activity
     const guard = r.guard
     return <div className="organic__rule-evidence">
@@ -86,6 +100,18 @@ export default function StoreScoreDetail({ store, snapshot, onBack }: {
 } }} />
   return <div className="content-area organic">
     <DetailPageHeader title="門店計分詳情" meta={`${store.storeId} · ${store.storeName}`} onBack={onBack} />
+    {realStore && <>
+      <section className="organic__section">
+        <Descriptions column={2} size="small">
+          <Descriptions.Item label="集團ID/名稱">{realStore.groupCode || '未設定'} / {realStore.groupName || '未設定'}</Descriptions.Item>
+          <Descriptions.Item label="門店ID/名稱">{realStore.storeCode} / {realStore.storeName}</Descriptions.Item>
+          <Descriptions.Item label="門店品類">{realStore.categoryName || realStore.category || '未設定'}</Descriptions.Item>
+          <Descriptions.Item label="門店地址">{realStore.address || '未設定'}</Descriptions.Item>
+          <Descriptions.Item label="營業狀態">{realStore.businessStatus === 1 ? '營業中' : realStore.businessStatus === 2 ? '休息中' : '未設定'}</Descriptions.Item>
+          <Descriptions.Item label="最後更新">{realStore.updatedAt || '未提供'}</Descriptions.Item>
+        </Descriptions>
+      </section>
+    </>}
     {/* 仪表盘上方的门店信息已删除（页头 meta 已展示门店ID/名称），此处只保留得分卡片 */}
     <section className="organic__section">
       {store.eligibility !== 'ranked' && <p className="organic__muted">{store.eligibilityReason}；未參與本次排名，已知分項僅作查看。</p>}
@@ -93,16 +119,16 @@ export default function StoreScoreDetail({ store, snapshot, onBack }: {
         {DIMENSIONS.map(meta => {
           const enabled = store.rules.filter(r => r.dimension === meta.key && r.ruleStatus === 'enabled')
           // 表盘满分取启用分项的配置满分合计，仅作演示刻度参照，不是正式归一口径。
-          const max = enabled.reduce((sum, r) => sum + (r.effectiveMax ?? 0), 0)
+          const max = realStore ? Math.max(100, dimensionScore(meta.key) ?? 0) : enabled.reduce((sum, r) => sum + (r.effectiveMax ?? 0), 0)
           return <div key={meta.key}>
             <DimensionGauge label={meta.label} color={meta.color} score={dimensionScore(meta.key)} max={max} />
-            <p className="organic__gauge-note">{enabled.length} 個啟用計分項的得分合計</p>
+            <p className="organic__gauge-note">{enabled.length} 個啟用計分項的{realStore ? '虛擬' : ''}得分合計</p>
           </div>
         })}
       </div>
       <div className="organic__total-box"><span>綜合得分＝商業維度＋店鋪維度＋平台維度</span><b>{scoreText(store.totalScore)}</b></div>
     </section>
-    <Section title="逐項得分與原因" description={`本品牌適用 ${store.rules.filter(r => r.ruleStatus !== 'inapplicable').length} 項；展開行可查看指標、檔位與來源。`}>
+    <Section title="逐項得分與原因" description={`本品牌適用 ${store.rules.filter(r => r.ruleStatus !== 'inapplicable').length} 項；展開行可查看${realStore ? '真實業務資料與虛擬分數' : '指標、檔位與來源'}。`}>
       {/* 只保留三個維度按鈕，無「全部維度」選項，默認商業維度 */}
       <div className="organic__rule-filters"><Segmented value={dimension} onChange={setDimension} options={DIMENSIONS.map(d => ({ value: d.key, label: d.label }))} /></div>
       {DIMENSIONS.filter(meta => meta.key === dimension).map(meta => {
@@ -113,6 +139,6 @@ export default function StoreScoreDetail({ store, snapshot, onBack }: {
         </div>
       })}
     </Section>
-    <footer className="organic__footer"><span>資料時間：{snapshot.observedAt}（澳門）</span><span>資料性質：前端演示快照，非真實計分結果</span></footer>
+    <footer className="organic__footer"><span>資料{realStore ? '讀取' : ''}時間：{snapshot.observedAt}（澳門）</span><span>資料性質：{realStore ? '真實門店資料，虛擬分數與排名' : '前端演示快照，非真實計分結果'}</span></footer>
   </div>
 }

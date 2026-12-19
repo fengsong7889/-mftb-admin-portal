@@ -25,6 +25,7 @@ import dayjs from 'dayjs'
 import { fetchFinAccountBalance, fetchFinDetails, type FinDetail } from '@/api/finance'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import { useMerchant } from './merchantContext'
+import AppSegmentedControl from './AppSegmentedControl'
 
 /** 时间范围：近 7 天 / 近 30 天 / 自定义 */
 type RangeDays = 7 | 30 | 'custom'
@@ -316,20 +317,14 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
       {tradeFilter === '轉帳' && (
         <div className="ap-fin-transfer-filter">
           <span>轉帳方向</span>
-          <div className="ap-fin-transfer-options" role="tablist" aria-label="轉帳方向">
-            {TRANSFER_OPTIONS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                role="tab"
-                aria-selected={transferDirection === option.value}
-                className={transferDirection === option.value ? 'is-active' : ''}
-                onClick={() => setTransferDirection(option.value)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <AppSegmentedControl
+            ariaLabel="轉帳方向"
+            className="ap-fin-transfer-options"
+            size="small"
+            value={transferDirection}
+            onChange={setTransferDirection}
+            items={TRANSFER_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+          />
         </div>
       )}
 
@@ -444,39 +439,26 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
               {draftTradeFilter === '轉帳' && (
                 <div className="ap-fin-transfer-filter is-panel">
                   <span>轉帳方向</span>
-                  <div className="ap-fin-transfer-options" role="tablist" aria-label="轉帳方向">
-                    {TRANSFER_OPTIONS.map((option) => (
-                      <button
-                        key={option.value}
-                        type="button"
-                        role="tab"
-                        aria-selected={draftTransferDirection === option.value}
-                        className={draftTransferDirection === option.value ? 'is-active' : ''}
-                        onClick={() => setDraftTransferDirection(option.value)}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
+                  <AppSegmentedControl
+                    ariaLabel="轉帳方向"
+                    className="ap-fin-transfer-options"
+                    size="small"
+                    value={draftTransferDirection}
+                    onChange={setDraftTransferDirection}
+                    items={TRANSFER_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+                  />
                 </div>
               )}
             </div>
             <div className="ap-fin-panel-section">
               <div className="ap-fin-panel-label">交易日期</div>
-              <div className="ap-fin-range" role="tablist" aria-label="交易日期">
-                {RANGE_OPTIONS.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    role="tab"
-                    aria-selected={draftRange === option.value}
-                    className={`ap-fin-range-item${draftRange === option.value ? ' is-active' : ''}`}
-                    onClick={() => setDraftRange(option.value)}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
+              <AppSegmentedControl
+                ariaLabel="交易日期"
+                className="ap-fin-range"
+                value={draftRange}
+                onChange={setDraftRange}
+                items={RANGE_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+              />
               {draftRange === 'custom' && (
                 <div className="ap-fin-custom-date">
                   <input type="date" value={draftCustomFrom} onChange={(event) => setDraftCustomFrom(event.target.value)} />

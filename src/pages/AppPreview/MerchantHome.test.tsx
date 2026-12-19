@@ -26,6 +26,7 @@ const api = vi.hoisted(() => ({
   fetchAdTimeSlotPricingList: vi.fn(),
   fetchFinAccountBalance: vi.fn(),
   fetchStores: vi.fn(),
+  fetchOrganicScoreConfig: vi.fn(),
 }))
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({
@@ -35,6 +36,8 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({
 vi.mock('@/api/adPromotion', () => api)
 vi.mock('@/api/finance', () => ({ fetchFinAccountBalance: api.fetchFinAccountBalance }))
 vi.mock('@/api/store', () => ({ fetchStores: api.fetchStores }))
+vi.mock('@/api/organicScore', () => ({ fetchOrganicScoreConfig: api.fetchOrganicScoreConfig }))
+vi.mock('@/api/merchantAuth', () => ({ getSessionType: () => 'merchant-staff' }))
 vi.mock('@/hooks/useCardOrder', () => ({
   useCardOrder: (_storageKey: string, defaultTypes: number[]) => ({
     sortCards: <T,>(items: T[], getType: (item: T) => number) => {
@@ -98,6 +101,7 @@ describe('MerchantHome 广告卡片与购买入口', () => {
     api.fetchAdOrderSummary.mockResolvedValue({ active: 0, history: 0, pending: 0, promoting: 0, completed: 0, refunded: 0 })
     api.fetchFinAccountBalance.mockResolvedValue({ virtualBalance: 1000 })
     api.fetchStores.mockResolvedValue({ records: [], total: 0 })
+    api.fetchOrganicScoreConfig.mockResolvedValue({ dimensions: [], rules: [] })
   })
 
   it('无封面图时展示渐变兜底而不是灰底占位', async () => {
@@ -123,7 +127,7 @@ describe('MerchantHome 广告卡片与购买入口', () => {
     const account = container.querySelector('.ap-promo-account')!
     const weight = within(account as HTMLElement).getByRole('button', { name: /權重分及排名/ })
     expect(weight).toHaveTextContent('--')
-    expect(weight).toHaveTextContent('排名待生成')
+    expect(weight).toHaveTextContent('排名 --')
     expect(weight).not.toHaveTextContent('72.3')
     expect(weight).not.toHaveTextContent('12')
     fireEvent.click(weight)
@@ -138,6 +142,26 @@ describe('MerchantHome 广告卡片与购买入口', () => {
     expect([...account.querySelectorAll('.ap-promo-account-label')].map(node => node.textContent)).toEqual([
       '虛擬推廣金總額(含贈送)', '權重分及排名', '推廣中訂單',
     ])
+  })
+
+  it.each([1, 2])('频道 %s 从真实门店生成虚拟分数和商圈排名，其他账户数据仍真实取数', async channel => {
+    state.channel = channel
+    api.fetchStores.mockResolvedValue({ records: [{ id: 1, groupId: 1, groupCode: 'G1', groupName: '接口集團',
+      storeCode: 'S1', storeName: '接口門店', brand: 'flashBee', region: 1 }], total: 1 })
+    api.fetchAdOrderSummary.mockResolvedValue({ active: 3 })
+    const { container } = render(<MerchantHome nav={nav as never} />)
+    const account = container.querySelector<HTMLElement>('.ap-promo-account')!
+    const weight = within(account).getByRole('button', { name: /權重分及排名/ })
+    await waitFor(() => expect(weight).toHaveTextContent('排名 1'))
+    expect(weight.querySelector('.ap-ws-score-big')?.textContent).toMatch(/^\d+\.\d{2}$/)
+    expect(weight).not.toHaveTextContent('虛擬分數')
+    expect(weight).not.toHaveTextContent('商圈虛擬排名')
+    expect(weight).not.toHaveTextContent('可見門店')
+    expect(api.fetchStores).toHaveBeenCalledWith(expect.objectContaining({ brand: 'flashBee', bizType: channel === 2 ? 'groupBuy' : 'delivery' }))
+    const orders = within(account).getByRole('button', { name: /推廣中訂單/ })
+    await waitFor(() => expect(orders).toHaveTextContent('3'))
+    fireEvent.click(weight)
+    expect(state.push).toHaveBeenCalledWith({ key: 'weightScore' })
   })
 
   it('无活动介绍图时直接进入购买广告页', async () => {

@@ -18,7 +18,7 @@
  *   负责人：产品/前端（本原型发起人）。到期：随 APP 正式立项、原型下线即移除。
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Drawer, Spin, message } from 'antd'
+import { Spin, message } from 'antd'
 import dayjs from 'dayjs'
 import {
   fetchAdAlgorithms,
@@ -26,6 +26,7 @@ import {
   fetchAdPricingList,
   placeAdStarOrder,
   type AdAlgorithm,
+  type AdPricingStar,
   type AdInventoryCell,
 } from '@/api/adPromotion'
 import { fetchStores, type StoreItem } from '@/api/store'
@@ -40,7 +41,9 @@ import {
   type MobileBrand,
 } from './constants'
 import { useMerchant, type ChosenCell } from './merchantContext'
-import AdExampleBanner from './AdExampleBanner'
+import { MerchantAdChoice, MerchantAdPreview } from './AdExampleBanner'
+import MerchantBottomSheet from './MerchantBottomSheet'
+import { adBusinessChannel, adIdSuffix } from './adCatalog'
 import type { MobileNavApi } from './nav'
 import type { MerchantScreen } from './nav'
 
@@ -124,7 +127,7 @@ export function StoreStep({ nav }: { nav: Nav; channel?: number }) {
 
 /* ───────────────────────── 选算法 ───────────────────────── */
 export function AlgoStep({ nav }: { nav: Nav }) {
-  const { brand, store, setAlgo } = useMerchant()
+  const { brand, store, algo, setAlgo, clearCart, setInventory } = useMerchant()
   const [algos, setAlgos] = useState<AdAlgorithm[]>([])
   const [loading, setLoading] = useState(false)
 
@@ -145,46 +148,58 @@ export function AlgoStep({ nav }: { nav: Nav }) {
     return () => { alive = false }
   }, [store, brand])
 
-  const handlePick = (a: AdAlgorithm) => {
-    setAlgo(a)
-    nav.push({ key: 'cells' })
-  }
+  // 与投流广告一致：默认展示当前可售方案，方案列表收进购买页的切换面板。
+  useEffect(() => {
+    if (loading || algos.length === 0) return
+    const next = algos.find(item => item.id === algo?.id) ?? algos[0]
+    if (next.id === algo?.id) return
+    clearCart()
+    setInventory(null)
+    setAlgo(next)
+  }, [algos, algo?.id, loading, clearCart, setInventory, setAlgo])
 
-  return (
-    <div className="ap-body">
-      <div className="ap-card" style={{ marginBottom: 12 }}>
-        <div style={{ fontSize: 12, color: 'var(--text-3)' }}>當前門店</div>
-        <div style={{ fontSize: 15, fontWeight: 600, marginTop: 4 }}>{store?.storeName}（{store?.storeCode}）</div>
-      </div>
-      <div className="ap-section-title">選擇推廣方案（無敵星星算法）</div>
-      {loading ? (
-        <div className="ap-empty-tip"><Spin /></div>
-      ) : algos.length === 0 ? (
-        <div className="ap-empty-tip">該門店可用方案為空（可能已被屏蔽或未配價）</div>
-      ) : (
-        algos.map((a) => (
-          <div key={a.id} className="ap-list-item" onClick={() => handlePick(a)}>
-            <div className="ap-list-item-main">
-              <div className="ap-list-item-title">{a.algoName}</div>
-              <div className="ap-list-item-sub">{a.algoCode} · {a.brand}</div>
-            </div>
-            <span style={{ color: '#d9d9d9', fontSize: 18 }}>›</span>
-          </div>
-        ))
-      )}
-    </div>
-  )
+  if (loading || (algos.length > 0 && !algos.some(item => item.id === algo?.id))) {
+    return <div className="ap-body"><div className="ap-empty-tip"><Spin /></div></div>
+  }
+  if (algos.length === 0) {
+    return <div className="ap-body"><div className="ap-empty-tip">該門店可用方案為空（可能已被屏蔽或未配價）</div></div>
+  }
+  return <CellsStep nav={nav} algorithms={algos} />
 }
 
 /* ───────────────────────── 选格子 ───────────────────────── */
-export function CellsStep({ nav }: { nav: Nav }) {
-  const { algo, store, inventory, setInventory, cart, toggleCell, isInCart, cartTotal, brand, channel } = useMerchant()
+export function CellsStep({ nav, algorithms = [] }: { nav: Nav; algorithms?: AdAlgorithm[] }) {
+  const { algo, setAlgo, store, inventory, setInventory, cart, clearCart, toggleCell, isInCart, cartTotal, brand, channel } = useMerchant()
+  const [selectorOpen, setSelectorOpen] = useState(false)
+  const [pricingKeyword, setPricingKeyword] = useState('')
+  const [pendingAlgorithm, setPendingAlgorithm] = useState<AdAlgorithm | null>(null)
+
+  const applyAlgorithm = (next: AdAlgorithm) => {
+    clearCart()
+    setInventory(null)
+    setPricingExampleImg(undefined)
+    setPricingDisplay(null)
+    setActiveDate('')
+    setAlgo(next)
+    setSelectorOpen(false)
+    setPendingAlgorithm(null)
+  }
+  const handleSelectAlgorithm = (next: AdAlgorithm) => {
+    if (next.id === algo?.id) { setSelectorOpen(false); return }
+    if (cart.length > 0) { setSelectorOpen(false); setPendingAlgorithm(next); return }
+    applyAlgorithm(next)
+  }
   const [loading, setLoading] = useState(false)
   const [activeDate, setActiveDate] = useState<string>('')
   const [pricingExampleImg, setPricingExampleImg] = useState<string | null | undefined>(undefined)
+  const [pricingDisplay, setPricingDisplay] = useState<Pick<AdPricingStar, 'pricingNo' | 'channel' | 'adName'> | null>(null)
+  const visibleAlgorithms = algorithms.filter(item => !pricingKeyword.trim()
+    || (item.id === algo?.id ? pricingDisplay?.adName || item.algoName : item.algoName)
+      .toLowerCase().includes(pricingKeyword.trim().toLowerCase()))
 
   const algoId = algo?.id
   useEffect(() => {
+    setPricingDisplay(null)
     if (!algoId || !brand) {
       setPricingExampleImg(undefined)
       return
@@ -198,8 +213,12 @@ export function CellsStep({ nav }: { nav: Nav }) {
       page: 1,
       size: 1,
     })
-      .then(res => { if (alive) setPricingExampleImg(res.records?.[0]?.exampleImg) })
-      .catch(() => { if (alive) setPricingExampleImg(undefined) })
+      .then(res => {
+        if (!alive) return
+        setPricingExampleImg(res.records?.[0]?.exampleImg)
+        setPricingDisplay(res.records?.[0] ?? null)
+      })
+      .catch(() => { if (alive) { setPricingExampleImg(undefined); setPricingDisplay(null) } })
     return () => { alive = false }
   }, [algoId, brand, channel])
   useEffect(() => {
@@ -253,74 +272,118 @@ export function CellsStep({ nav }: { nav: Nav }) {
     nav.push({ key: 'cart' })
   }
 
-  if (loading) return <div className="ap-body"><div className="ap-empty-tip"><Spin tip="載入庫存…" /></div></div>
-
   return (
     <>
-      <div className="ap-body">
-        <AdExampleBanner channel={channel} algoType={AlgorithmType.INVINCIBLE_STAR} brand={brand ? UI_TO_BACKEND_BRAND[brand] : undefined} exampleImg={pricingExampleImg} />
-        <div className="ap-card" style={{ marginBottom: 12, padding: '10px 14px' }}>
-          <div style={{ fontSize: 13, fontWeight: 600 }}>{algo?.algoName}</div>
-          <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>{store?.storeName} · 预售 {inventory?.presaleDays ?? '-'} 天</div>
-        </div>
-        {dates.length === 0 ? (
-          <div className="ap-empty-tip">暫無可購時段</div>
-        ) : (
-          <>
-            <div className="ap-date-strip">
-              {dates.map((d) => {
-                const dj = dayjs(d)
-                const isToday = dj.isSame(dayjs(), 'day')
-                return (
-                  <button
-                    key={d}
-                    type="button"
-                    className={`ap-date${activeDate === d ? ' is-active' : ''}`}
-                    onClick={() => setActiveDate(d)}
-                  >
-                    <div className="ap-date-week">{isToday ? '今天' : `周${WEEK[dj.day()]}`}</div>
-                    <div className="ap-date-day">{dj.format('D')}</div>
-                  </button>
-                )
-              })}
+      <div className="ap-body ap-ad-purchase">
+        <MerchantAdPreview
+          key={algoId}
+          channel={channel}
+          algoType={AlgorithmType.INVINCIBLE_STAR}
+          brand={brand ? UI_TO_BACKEND_BRAND[brand] : undefined}
+          exampleImg={pricingExampleImg}
+          name={pricingDisplay?.adName || algo?.algoName || '無敵星星'}
+          pricingNo={pricingDisplay?.pricingNo}
+          businessChannel={adBusinessChannel(pricingDisplay ?? algo ?? {})}
+          onOpenPlans={algorithms.length > 1 ? () => setSelectorOpen(true) : undefined}
+        />
+        <section className="ap-traffic-section ap-ad-purchase-section" aria-label="投放安排">
+          <div className="ap-ad-purchase-section-head">
+            <div>
+              <div className="ap-traffic-section-title">投放安排</div>
+              <div className="ap-traffic-section-desc">選擇投放日期、商圈與時段</div>
             </div>
-            {regionBlocks.map((rb) => (
-              <div key={rb.region} className="ap-region-block">
-                <div className="ap-region-title">{regionName(rb.region)}</div>
-                <div className="ap-cell-grid">
-                  {rb.cells.map((cell) => {
-                    const selected = isInCart(cell)
-                    const cls = cell.status === 'available' ? (selected ? 'is-selected' : '')
-                      : cell.status === 'soldOut' ? 'is-sold' : 'is-unavailable'
-                    return (
-                      <div
-                        key={`${cell.region}|${cell.mealSlot}`}
-                        className={`ap-cell ${cls}`}
-                        onClick={() => handleToggle(cell)}
-                      >
-                        <div className="ap-cell-slot">{mealSlotLabel(cell.mealSlot)}</div>
-                        <div className="ap-cell-price">MOP {Math.round(cell.cellPrice)}</div>
-                        <div className="ap-cell-stock">
-                          {cell.status === 'available' ? `剩 ${cell.remaining ?? 1}`
-                            : cell.status === 'soldOut' ? '已售罄'
-                            : cell.status === 'upcoming' ? '待開售' : '不可售'}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
+            <span className="ap-sec-sub">預售 {inventory?.presaleDays ?? '-'} 天</span>
+          </div>
+          {loading ? <div className="ap-empty-tip"><Spin /></div> : dates.length === 0 ? (
+            <div className="ap-empty-tip">暫無可購時段</div>
+          ) : (
+            <>
+              <div className="ap-date-strip ap-traffic-date-strip" role="group" aria-label="選擇投放日期">
+                {dates.map((d) => {
+                  const dj = dayjs(d)
+                  const isToday = dj.isSame(dayjs(), 'day')
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      className={`ap-date ap-traffic-date-chip${activeDate === d ? ' is-active' : ''}`}
+                      aria-pressed={activeDate === d}
+                      onClick={() => setActiveDate(d)}
+                    >
+                      <span className="ap-date-week">{isToday ? '今天' : `周${WEEK[dj.day()]}`}</span>
+                      <span className="ap-date-day">{dj.format('D')}</span>
+                      <span className="ap-traffic-date-month">{dj.format('M月')}</span>
+                    </button>
+                  )
+                })}
               </div>
-            ))}
-          </>
-        )}
-      </div>
-      <div className="ap-stickybar">
-        <div className="ap-stickybar-info">
-          <span className="ap-stickybar-total">MOP {Math.round(cartTotal)}</span>
-          <span className="ap-stickybar-sub">已選 {cart.length} 個時段</span>
+              {regionBlocks.map((rb) => (
+                <div key={rb.region} className="ap-region-block">
+                  <div className="ap-region-title">{regionName(rb.region)}</div>
+                  <div className="ap-cell-grid">
+                    {rb.cells.map((cell) => {
+                      const selected = isInCart(cell)
+                      const cls = cell.status === 'available' ? (selected ? 'is-selected' : '')
+                        : cell.status === 'soldOut' ? 'is-sold' : 'is-unavailable'
+                      return (
+                        <button
+                          key={`${cell.region}|${cell.mealSlot}`}
+                          type="button"
+                          className={`ap-cell ap-ad-purchase-cell ${cls}`}
+                          aria-pressed={selected}
+                          disabled={cell.status !== 'available'}
+                          onClick={() => handleToggle(cell)}
+                        >
+                          <span className="ap-cell-slot">{mealSlotLabel(cell.mealSlot)}</span>
+                          <span className="ap-cell-price">MOP {Math.round(cell.cellPrice)}</span>
+                          <span className="ap-cell-stock">
+                            {cell.status === 'available' ? `剩 ${cell.remaining ?? 1}`
+                              : cell.status === 'soldOut' ? '已售罄'
+                              : cell.status === 'upcoming' ? '待開售' : '不可售'}
+                          </span>
+                          {selected && <strong className="ap-traffic-tier-check" aria-hidden="true">✓</strong>}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+            </>
+          )}
+        </section>
+        <div className="ap-revive-bottom-bar">
+          <div className="ap-revive-bottom-info">
+            <div className="ap-revive-bottom-total">{cart.length > 0 ? `MOP ${Math.round(cartTotal)}` : '--'}</div>
+            <div className="ap-revive-bottom-sub">{cart.length > 0 ? `已選 ${cart.length} 個時段` : '請選擇投放日期與時段'}</div>
+          </div>
+          <button type="button" className="ap-adcard-btn is-primary" onClick={goCart} disabled={loading || cart.length === 0}>立即搶購</button>
         </div>
-        <button type="button" className="ap-btn" onClick={goCart} disabled={cart.length === 0}>去結算</button>
       </div>
+      <MerchantBottomSheet open={selectorOpen} title="選擇推廣" onClose={() => setSelectorOpen(false)}>
+        <input className="ap-revive-search" value={pricingKeyword}
+          onChange={event => setPricingKeyword(event.target.value)} placeholder="搜索推廣" />
+        <div className="ap-revive-options">
+          {visibleAlgorithms.map(item => (
+            <button key={item.id} type="button"
+              className={`ap-revive-option${item.id === algoId ? ' is-active' : ''}`}
+              aria-pressed={item.id === algoId}
+              onClick={() => handleSelectAlgorithm(item)}>
+              <MerchantAdChoice name={item.id === algoId ? pricingDisplay?.adName || item.algoName : item.algoName}
+                              idSuffix={adIdSuffix(item.id === algoId && pricingDisplay ? pricingDisplay : item)}
+                              businessChannel={adBusinessChannel(item.id === algoId && pricingDisplay ? pricingDisplay : item)}
+                              selected={item.id === algoId} />
+            </button>
+          ))}
+          {visibleAlgorithms.length === 0 && <div className="ap-empty-tip">沒有匹配的廣告方案</div>}
+        </div>
+      </MerchantBottomSheet>
+      <MerchantBottomSheet open={pendingAlgorithm != null} title="更換推廣？" onClose={() => setPendingAlgorithm(null)}
+        footer={<div className="ap-sheet-actions">
+          <button type="button" className="ap-adcard-btn" onClick={() => setPendingAlgorithm(null)}>取消</button>
+          <button type="button" className="ap-adcard-btn is-primary" onClick={() => pendingAlgorithm && applyAlgorithm(pendingAlgorithm)}>確認更換</button>
+        </div>}>
+        <div className="ap-revive-confirm-text">更換推廣後，已選時段與結算信息將被清空。</div>
+      </MerchantBottomSheet>
     </>
   )
 }
@@ -370,15 +433,15 @@ export function CartStep({ nav }: { nav: Nav }) {
 
   return (
     <>
-      <div className="ap-body">
-        <div className="ap-card">
+      <div className="ap-body ap-ad-purchase">
+        <div className="ap-traffic-section ap-ad-purchase-section">
           <div className="ap-kv"><span>門店</span><b>{store?.storeName}</b></div>
           <div className="ap-kv"><span>所屬集團</span><b>{store?.groupName}（{store?.groupCode}）</b></div>
           <div className="ap-kv"><span>推廣方案</span><b>{algo?.algoName}</b></div>
           <div className="ap-kv"><span>推廣金餘額</span><b>{balance == null ? '--' : `MOP ${Math.round(balance)}`}</b></div>
         </div>
-        <div className="ap-section-title">已選時段（{cart.length}）</div>
-        <div className="ap-card">
+        <div className="ap-traffic-section ap-ad-purchase-section">
+          <div className="ap-traffic-section-title">已選時段（{cart.length}）</div>
           {cart.map((c) => (
             <div key={`${c.bizDate}|${c.region}|${c.mealSlot}`} className="ap-cart-row">
               <div className="ap-cart-meta">
@@ -391,23 +454,20 @@ export function CartStep({ nav }: { nav: Nav }) {
           ))}
         </div>
       </div>
-      <div className="ap-stickybar">
-        <div className="ap-stickybar-info">
-          <span className="ap-stickybar-total">MOP {Math.round(cartTotal)}</span>
-          <span className="ap-stickybar-sub">成交價以下單返回為準</span>
+      <div className="ap-stickybar ap-revive-bottom-bar ap-ad-checkout-bar">
+        <div className="ap-revive-bottom-info">
+          <div className="ap-revive-bottom-total">MOP {Math.round(cartTotal)}</div>
+          <div className="ap-revive-bottom-sub">成交價以下單返回為準</div>
         </div>
-        <button type="button" className="ap-btn" onClick={handleSubmit} disabled={paying || cart.length === 0}>
+        <button type="button" className="ap-adcard-btn is-primary" onClick={handleSubmit} disabled={paying || cart.length === 0}>
           {paying ? '提交中…' : '提交訂單'}
         </button>
       </div>
       {/* 下单二次确认：真机底部 sheet（例外登记见文件头），提交中禁止遮罩关闭避免重复扣款 */}
-      <Drawer
+      <MerchantBottomSheet
         open={confirmOpen}
-        placement="bottom"
-        height="auto"
-        closable={false}
         title="確認提交訂單？"
-        rootClassName="ap-confirm-sheet"
+        closeDisabled={paying}
         onClose={() => { if (!paying) setConfirmOpen(false) }}
       >
         <div className="confirm-info-card">
@@ -424,7 +484,7 @@ export function CartStep({ nav }: { nav: Nav }) {
             {paying ? '提交中…' : '確認下單'}
           </button>
         </div>
-      </Drawer>
+      </MerchantBottomSheet>
     </>
   )
 }

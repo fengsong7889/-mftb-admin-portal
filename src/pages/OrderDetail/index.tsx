@@ -1,6 +1,6 @@
-import { useEffect, useState, useMemo, useRef } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Tag, Descriptions, Card, Empty, Modal, message, Space, Tabs, Spin, Result } from 'antd'
+import { Alert, Button, Tag, Descriptions, Card, Empty, Modal, message, Space, Tabs, Spin, Result } from 'antd'
 import {
   ClockCircleOutlined,
   ShopOutlined, FileTextOutlined, DollarOutlined,
@@ -19,42 +19,17 @@ import {
   cancelAdOrder,
 } from '@/api/adPromotion'
 import type { AdOrderDetail } from '@/api/adPromotion'
-import { AlgorithmType, REGION_LABEL_KEY } from '@mftb/contracts/recommendConstants'
-import { BIZ_CHANNEL } from '@/constants/bizChannel'
-import { type TrafficChannelPricing } from '../AdSales/types'
+import { REGION_LABEL_KEY } from '@mftb/contracts/recommendConstants'
 import { summarizeStoreGroups } from '../AdSales/productStoreGroups'
-import { loadTrafficChannelPricing } from '../_shared/ad-promotion/trafficPricing'
-import { useCountUp } from '@/hooks/useCountUp'
 import AnimatedNumber from '@/components/AnimatedNumber'
-import { OrderStatus, AppType, RecommendChannel, RecommendType, MEAL_SLOT_LABEL, RECOMMEND_TYPE_ICON, ORDER_CHANNEL_TO_TRAFFIC_BIZ, parseCancelFeeTiers, parseDiscountTiers, parseDayDiscountTiers, groupSlotRowsByRegion, groupPromoRowsByRegion, productInfoOf } from './orderUtils'
+import { OrderStatus, AppType, RecommendChannel, RecommendType, MEAL_SLOT_LABEL, RECOMMEND_TYPE_ICON, parseCancelFeeTiers, parseDiscountTiers, parseDayDiscountTiers, groupSlotRowsByRegion, groupPromoRowsByRegion, productInfoOf } from './orderUtils'
 import type { OrderItem, SlotPriceItem, PromoRecord } from './orderUtils'
 import { toDetailOrder, TERMINAL_STATUSES } from './mockOrderData'
 import { resolveCellStatus } from './promoCellStatus'
 import { slotWindowOf, windowFromTimes, type SlotWindow } from '../_shared/ad-promotion/mealSlotWindows'
 import PromotionPathsDrawer, { type PromotionPathScope } from './PromotionPathsDrawer'
-
-/* ---- 动画百分比组件 ---- */
-function AnimatedPercent({ values, suffix = '%' }: { values: number[]; suffix?: string }) {
-  const avg = values.length > 0 ? values.reduce((s, v) => s + v, 0) / values.length : 0
-  const [display, setDisplay] = useState(0)
-  const rafRef = useRef<number>(0)
-  useEffect(() => {
-    const start = performance.now()
-    const duration = 1200
-    const animate = (now: number) => {
-      const elapsed = now - start
-      const progress = Math.min(elapsed / duration, 1)
-      const eased = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress)
-      setDisplay(+(avg * eased).toFixed(1))
-      if (progress < 1) {
-        rafRef.current = requestAnimationFrame(animate)
-      }
-    }
-    rafRef.current = requestAnimationFrame(animate)
-    return () => cancelAnimationFrame(rafRef.current)
-  }, [avg])
-  return <>{display}{suffix}</>
-}
+import { useAdPromotionReport } from '@/utils/useAdPromotionReport'
+import { aggregatePromotionPaths, promotionMetrics, promotionRecordsForDisplay } from '@/utils/adPromotionReport'
 
 /* ---- 卡片标题组件 ---- */
 function CardTitle({ icon, text }: { icon: React.ReactNode; text: string }) {
@@ -161,7 +136,13 @@ export default function OrderDetail() {
   // 入口 Tab 的頻道范围/Tab 标识也要透传：否则从团购入口进详情再返回列表就丢了分流
   const entryQuery = `${searchParams.get('channels') ? `&channels=${encodeURIComponent(searchParams.get('channels')!)}` : ''}${searchParams.get('tab') ? `&tab=${encodeURIComponent(searchParams.get('tab')!)}` : ''}`
   const backToListPath = `/promotion-order-manage?type=${encodeURIComponent(orderType)}${fromSource ? `&from=${encodeURIComponent(fromSource)}` : ''}${entryQuery}`
-  const [order, setOrder] = useState<OrderItem | null>(null)
+  const [baseOrder, setOrder] = useState<OrderItem | null>(null)
+  const { data: promotionReport, loading: reportLoading, error: reportError, reload: reloadReport } = useAdPromotionReport(orderId)
+  const order = useMemo(() => baseOrder ? {
+    ...baseOrder,
+    promoData: promotionReport?.orderNo === baseOrder.orderNo
+      ? promotionRecordsForDisplay(promotionReport, key => t(key)).map(r => ({ ...r, region: r.region ?? '-' })) : [],
+  } : null, [baseOrder, promotionReport, t])
   const [refundModalVisible, setRefundModalVisible] = useState(false)
   const [slotsCollapsed, setSlotsCollapsed] = useState(false)
   const [promoAnimKey, setPromoAnimKey] = useState(0)
@@ -328,17 +309,6 @@ export default function OrderDetail() {
     return null
   }, [order])
 
-  /** 投流廣告：退款口徑（手續費比例 / 是否允許退款）取自後端頻道定價配置 */
-  const [trafficChannelPricing, setTrafficChannelPricing] = useState<TrafficChannelPricing[]>([])
-  useEffect(() => {
-    if (order?.recommendType !== RecommendType.TRAFFIC_AD) return
-    let cancelled = false
-    loadTrafficChannelPricing()
-      .then(list => { if (!cancelled) setTrafficChannelPricing(list) })
-      .catch(() => { if (!cancelled) setTrafficChannelPricing([]) })
-    return () => { cancelled = true }
-  }, [order])
-
   if (!order) {
     return (
       <div className="content-area" style={{ minHeight: 400, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -384,12 +354,15 @@ export default function OrderDetail() {
     dimensions: { label: string; value: string }[],
     recs: PromoRecord[],
   ) => {
+    const savedPaths = aggregatePromotionPaths(recs)
     setPathScope({
       kind,
       orderNo: order.orderNo,
       dimensions,
-      totalImpressions: recs.reduce((s, r) => s + r.impressions, 0),
-      totalClicks: recs.reduce((s, r) => s + r.clicks, 0),
+      recordKeys: recs.flatMap(r => r.recordKey ? [r.recordKey] : []),
+      totalImpressions: savedPaths.totalImpressions,
+      totalClicks: savedPaths.totalClicks,
+      savedPaths,
     })
   }
 
@@ -484,25 +457,9 @@ export default function OrderDetail() {
   // 已退款：以「實付推廣金額」(actualPaid) 為基準計算退款，保證與費用明細一致，一目了然
   const refundAmountByPaid = Math.round(actualPaid * (1 - (refundInfo?.feePercent ?? 0) / 100))
 
-  // 投流廣告退款：商家購買的是曝光次數，按「投流廣告定價配置」的計算公式退款 ——
-  // 已消耗曝光按訂單實際單價扣除不予退還，剩餘未消耗曝光價值退還商家，手續費比例取自頻道定價配置
-  // 退款金額 = 剩餘未消耗曝光 × 訂單實際單價 − 退款手續費；實際單價 = 實付金額 ÷ 購買次數；手續費 = 可退金額 × 手續費比例
-  const trafficRefund = isTrafficAd ? (() => {
-    const purchased = order.trafficImpressions ?? 0
-    const consumed = (order.promoData ?? []).reduce((s, d) => s + d.impressions, 0)
-    const remaining = Math.max(0, purchased - consumed)
-    const unitPrice = purchased > 0 ? order.actualPrice / purchased : 0
-    const channelPricing = trafficChannelPricing.find(
-      p => p.bizChannel === ORDER_CHANNEL_TO_TRAFFIC_BIZ[order.channel])
-    const feePercent = channelPricing?.refundFeePercent ?? 0
-    const grossRefund = Math.round(remaining * unitPrice * 100) / 100
-    const feeAmount = Math.round(grossRefund * feePercent) / 100
-    const refundAmount = Math.max(0, Math.round((grossRefund - feeAmount) * 100) / 100)
-    return {
-      purchased, consumed, remaining, unitPrice, feePercent, grossRefund, feeAmount, refundAmount,
-      allowRefund: channelPricing?.allowRefund !== false,
-    }
-  })() : null
+  // 退款只采用服务端真实明细预估；展示 Mock 的曝光变化不能影响资金。
+  const trafficRefund = isTrafficAd && rawDetail?.orderNo === order.orderNo
+    ? rawDetail.trafficRefundPreview ?? null : null
 
   const handleRefund = () => {
     setRefundModalVisible(true)
@@ -1486,6 +1443,13 @@ export default function OrderDetail() {
               ),
               children: (
                 <div style={{ padding: '8px 0 0' }}>
+                  {reportLoading && <Spin />}
+                  {reportError && <Alert type="error" showIcon message={t('orderDetail.promoLoadFailed')}
+                    action={<Button onClick={reloadReport}>{t('common.retry')}</Button>} />}
+                  {promotionReport && <Space style={{ marginBottom: 12 }}>
+                    <Tag color={promotionReport.source === 'MOCK' ? 'gold' : 'green'}>{t(promotionReport.source === 'MOCK' ? 'orderDetail.promoSourceMock' : promotionReport.source === 'REAL' ? 'orderDetail.promoSourceReal' : 'orderDetail.noPromoData')}</Tag>
+                    <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('orderDetail.promoSnapshotVersion', { version: promotionReport.dataVersion })}</span>
+                  </Space>}
                   {/* 待推广状态：显示全0 + 提醒 */}
                   {order.status === OrderStatus.PENDING_PROMOTION && (
                     <div style={{
@@ -1499,25 +1463,16 @@ export default function OrderDetail() {
                   {/* 汇总统计 */}
                   <div key={promoAnimKey} style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 20 }}>
                     {(() => {
-                      const isStar = order.recommendType === RecommendType.INVINCIBLE_STAR
-                      const data = order.promoData || []
-                      const uniqueDates = new Set(data.map(d => d.date)).size
-                      const uniqueSlots = new Set(data.filter(d => d.slot).map(d => `${d.date}-${d.slot}`)).size
-                      const totalImpressions = data.reduce((s, d) => s + d.impressions, 0)
-                      const totalClicks = data.reduce((s, d) => s + d.clicks, 0)
-                      // 投流廣告：購買曝光量 / 已消耗曝光量 / 剩余曝光量 / 平均點擊率
-                      const trafficStats = isTrafficAd ? [
-                        { label: '購買曝光量', value: <AnimatedNumber value={order.trafficImpressions ?? 0} />, icon: <EyeOutlined />, color: 'var(--info)', bg: '#E6F7FF' },
-                        { label: '已消耗曝光量', value: <AnimatedNumber value={totalImpressions} />, icon: <FireOutlined />, color: 'var(--brand)', bg: '#FFF7E6' },
-                        { label: '剩余曝光量', value: <AnimatedNumber value={Math.max(0, (order.trafficImpressions ?? 0) - totalImpressions)} />, icon: <HourglassOutlined />, color: 'var(--success)', bg: '#F6FFED' },
-                        { label: t('orderDetail.statAvgCtr'), value: data.length > 0 ? <AnimatedPercent values={data.map(d => d.clickRate)} /> : <span>0%</span>, icon: <BarChartOutlined />, color: 'var(--purple)', bg: '#F9F0FF' },
-                      ] : null
-                      const stats = trafficStats ?? [
-                        { label: t('orderDetail.statTotalImpressions'), value: <AnimatedNumber value={totalImpressions} />, icon: <EyeOutlined />, color: 'var(--info)', bg: '#E6F7FF' },
-                        { label: t('orderDetail.statTotalClicks'), value: <AnimatedNumber value={totalClicks} />, icon: <AimOutlined />, color: 'var(--success)', bg: '#F6FFED' },
-                        { label: isStar ? t('orderDetail.statPromoSlots') : t('orderDetail.statPromoDays'), value: isStar ? <AnimatedNumber value={uniqueSlots} suffix={t('orderDetail.slotsSuffix')} /> : <AnimatedNumber value={uniqueDates} suffix={t('orderDetail.daysSuffix')} />, icon: <ClockCircleOutlined />, color: 'var(--purple)', bg: '#F9F0FF' },
-                        { label: t('orderDetail.statAvgCtr'), value: data.length > 0 ? <AnimatedPercent values={data.map(d => d.clickRate)} /> : <span>0%</span>, icon: <BarChartOutlined />, color: 'var(--brand)', bg: '#FFF7E6' },
-                      ]
+                      const metrics = promotionMetrics(promotionReport, order.recommendType)
+                      const icons = [<EyeOutlined />, isTrafficAd ? <FireOutlined /> : <AimOutlined />,
+                        isTrafficAd ? <HourglassOutlined /> : <ClockCircleOutlined />, <BarChartOutlined />]
+                      const colors = ['var(--info)', 'var(--brand)', 'var(--success)', 'var(--purple)']
+                      const backgrounds = ['var(--info-soft)', 'var(--warning-soft)', 'var(--success-soft)', 'var(--purple-soft)']
+                      const stats = metrics.map((metric, i) => ({
+                        label: t(metric.labelKey),
+                        value: metric.value == null ? <span>--</span> : <AnimatedNumber value={metric.value} suffix={metric.suffix} decimals={metric.suffix === '%' ? 1 : 0} />,
+                        icon: icons[i], color: colors[i], bg: backgrounds[i],
+                      }))
                       return stats.map((stat, i) => (
                         <div key={i} style={{
                           padding: '16px', borderRadius: 12, background: stat.bg,
@@ -1720,7 +1675,7 @@ export default function OrderDetail() {
                                   <td style={{ padding: '8px 16px', textAlign: 'center', fontWeight: 500 }}>{rec.impressions.toLocaleString()}</td>
                                   {isTrafficAd && (
                                     <td style={{ padding: '8px 16px', textAlign: 'center', color: 'var(--brand)', fontWeight: 500 }}>
-                                      MOP {(rec.impressions * (trafficRefund?.unitPrice ?? 0)).toFixed(2)}
+                                      {rec.consumedAmount == null ? '—' : `MOP ${rec.consumedAmount.toFixed(2)}`}
                                     </td>
                                   )}
                                   <td style={{ padding: '8px 16px', textAlign: 'center', color: 'var(--success)', fontWeight: 500 }}>{rec.clicks}</td>

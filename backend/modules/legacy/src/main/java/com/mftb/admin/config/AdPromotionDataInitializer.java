@@ -82,6 +82,10 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
         // 投流订单明细补「起投日」：购买时可预约起投，未到起投日为待推广且退款不收手续费
         runVerified("投流訂單明細起投日補列", "adpromo:traffic-start-date-v1.0",
                 this::ensureTrafficStartDateColumn, this::verifyTrafficStartDateColumn);
+        runVerified("投流订单精确起投时刻补列", "adpromo:traffic-start-at-v1.0",
+                this::ensureTrafficStartAtColumn, this::verifyTrafficStartAtColumn);
+        runVerified("订单推广效果共享快照建表", "adpromo:order-promo-snapshot-v1.0",
+                () -> jdbcTemplate.execute(AdOrderPromoSchema.DDL), () -> AdOrderPromoSchema.verify(jdbcTemplate));
         // 6 张定价表补「广告名称」：同一算法被多次定价时算法名称列无法区分，购买页改按广告名称选方案
         runVerified("定價廣告名稱補列", "adpromo:pricing-ad-name-v1.0",
                 this::ensurePricingAdNameColumns, this::verifyPricingAdNameColumns);
@@ -732,6 +736,19 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
     private void verifyTrafficStartDateColumn() {
         if (!columnExists("biz_ad_order_item_traffic", "start_date")) {
             throw new IllegalStateException("投流订单明细起投日列未就绪: biz_ad_order_item_traffic.start_date");
+        }
+    }
+
+    private void ensureTrafficStartAtColumn() {
+        ContractSpec contract = LegacyCoreContracts.trafficStartAtContract();
+        for (ContractSpec.ColumnSpec column : contract.requiredColumns()) {
+            addColumnIfAbsent(contract.table(), column.column(), column.addColumnDdl());
+        }
+    }
+
+    private void verifyTrafficStartAtColumn() {
+        if (!columnExists("biz_ad_order_item_traffic", "start_at")) {
+            throw new IllegalStateException("投流订单精确起投时刻列未就绪");
         }
     }
 

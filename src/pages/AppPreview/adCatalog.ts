@@ -17,7 +17,8 @@
  * - 图标 = AD_TYPE_ICON；配色 = HERO_CARD_STYLES 渐变（与算法库/广告销售/销售定价同源）
  * - 团购频道的类型白名单 = GROUP_BUY_CARD_TYPES（盘活复苏团购入口 2026-11-18 已下线，不得加回）
  */
-import { AlgorithmType } from '@mftb/contracts/recommendConstants'
+import { AlgorithmType, RecommendChannel } from '@mftb/contracts/recommendConstants'
+import { BIZ_CHANNEL, BIZ_CHANNEL_LABEL_MAP } from '@/constants/bizChannel'
 import { RECOMMEND_TYPE_CONFIGS } from '../_shared/ad-promotion/types'
 import { AD_TYPE_ICON, HERO_CARD_STYLES } from '../_shared/ad-promotion/heroCardStyles'
 import { GROUP_BUY_CARD_TYPES } from '../_shared/ad-promotion/adPromotionConstants'
@@ -59,6 +60,27 @@ export function isTypeInChannel(type: number, channel: MerchantChannel): boolean
 /** 类型展示名：沿用后台 RECOMMEND_TYPE_CONFIGS.name（业务名，路由与订单筛选同源） */
 export function adTypeName(type: number): string {
   return RECOMMEND_TYPE_CONFIGS.find((c) => c.type === type)?.name ?? `類型 ${type}`
+}
+
+/** 广告 ID 指真实定价编号，只展示数字末四位；缺值不以算法 ID 或数组序号代替。 */
+export function adIdSuffix(item: object): string {
+  const pricingNo = 'pricingNo' in item && typeof item.pricingNo === 'string' ? item.pricingNo.trim() : ''
+  return pricingNo.match(/\d{1,4}$/)?.[0] ?? '--'
+}
+
+const RECOMMEND_TO_BUSINESS_CHANNEL: Record<number, string> = {
+  [RecommendChannel.DELIVERY]: BIZ_CHANNEL.FOOD_DELIVERY,
+  [RecommendChannel.SUPERMARKET]: BIZ_CHANNEL.SUPERMARKET,
+  [RecommendChannel.GROUP_BUY]: BIZ_CHANNEL.GROUP_BUY,
+}
+
+/** 投流定价是业务频道码，其他定价是推荐频道码；未知值不猜成美食外卖。 */
+export function adBusinessChannel(item: object, domain: 'business' | 'recommend' = 'recommend'): string {
+  const value = domain === 'business'
+    ? 'bizChannel' in item ? item.bizChannel : undefined
+    : 'channel' in item ? item.channel : undefined
+  const key = domain === 'business' ? String(value ?? '') : RECOMMEND_TO_BUSINESS_CHANNEL[Number(value)]
+  return BIZ_CHANNEL_LABEL_MAP[key] ?? '頻道待同步'
 }
 
 /** 类型图标：全局唯一 emoji 源，禁止在 APP 侧另写一套 */
