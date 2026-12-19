@@ -270,7 +270,8 @@ export default function PromotionSlotConfig() {
       {/* 功能区域 */}
       <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <Button icon={<SlidersOutlined />} onClick={handleOpenRules}>去重與排序規則</Button>
+          {/* 暂时隐藏规则入口，保留跳转逻辑以便恢复。 */}
+          <Button style={{ display: 'none' }} icon={<SlidersOutlined />} onClick={handleOpenRules}>去重與排序規則</Button>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>{t('promotionSlotConfig.addStrategy')}</Button>

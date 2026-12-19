@@ -30,7 +30,14 @@ export default function MerchantMonthCalendar({
   onPresaleClick,
 }: MerchantMonthCalendarProps) {
   const [currentMonth, setCurrentMonth] = useState(() => dayjs().startOf('month'))
-  const months = useMemo(() => buildMonthList(presaleDays), [presaleDays])
+  const months = useMemo(() => {
+    const monthList = buildMonthList(presaleDays)
+    // APP 只保留可售月份和最近一个待开售月，不沿用后台的整页补齐。
+    const nextPresaleIndex = monthList.findIndex(month => isPresaleDate(month.startOf('month'), presaleDays))
+    if (nextPresaleIndex >= 0) return monthList.slice(0, nextPresaleIndex + 1)
+    const lastMonth = monthList[monthList.length - 1]
+    return lastMonth ? [...monthList, lastMonth.add(1, 'month')] : monthList
+  }, [presaleDays])
   const grid = useMemo(() => buildCalendarGrid(currentMonth), [currentMonth])
   const cellMap = useMemo(() => {
     const map = new Map<string, AdReviveInventoryCell>()

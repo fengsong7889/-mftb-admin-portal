@@ -568,6 +568,7 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
       <MerchantBottomSheet
         open={sheetOpen}
         title="確認訂單"
+        className="ap-revive-order-sheet"
         onClose={() => void closeSettlement()}
         closeDisabled={submitting}
         footer={(
@@ -581,6 +582,15 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
           </button>
         )}
       >
+        <div className="ap-revive-lock-tip">
+          <div className="ap-revive-lock-head">
+            <span>廣告已為您鎖定</span>
+            <span className="ap-revive-lock-countdown" role="timer" aria-label="剩餘支付時間">
+              <b>{lockRemaining}</b> 秒
+            </span>
+          </div>
+          <div className="ap-revive-lock-desc">把握推廣機會，逾時未付將開放其他商家購買。</div>
+        </div>
         <div className="ap-buy-sheet-row"><span>廣告名稱</span><b>{selectedPricing ? revivePricingName(selectedPricing) : '-'}</b></div>
         <div className="ap-buy-sheet-row"><span>門店</span><b>{store?.storeName}</b></div>
         <div className="ap-buy-sheet-row"><span>商圈</span><b>{regionLabel || '-'}</b></div>
@@ -601,6 +611,7 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
               <button
                 type="button"
                 className={paymentMode === 'gift' ? 'is-active' : ''}
+                disabled={giftDaysBalance <= 0}
                 onClick={() => setPaymentMode('gift')}
               >贈送天數抵扣</button>
             </div>
@@ -619,6 +630,8 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
                   type="number"
                   min={0}
                   max={quote.maxGiftDays}
+                  aria-label="贈送天數抵扣"
+                  disabled={quote.maxGiftDays <= 0}
                   value={giftDaysUsed}
                   onChange={(event) => setGiftDaysUsed(Math.min(quote.maxGiftDays, Math.max(0, Number(event.target.value) || 0)))}
                 />
@@ -653,7 +666,6 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
             {giftInsufficient ? '贈送天數不足，無法使用贈送抵扣' : '推廣金餘額不足，請先充值'}
           </div>
         )}
-        <div className="ap-revive-lock-tip">格子已鎖定，請在 {lockRemaining} 秒內完成支付</div>
       </MerchantBottomSheet>
     </Fragment>
   )

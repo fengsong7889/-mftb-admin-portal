@@ -903,7 +903,8 @@ function PromotionSlotConfigForm() {
       </div>
 
       {/* 规则引用一行：完整配置在独立页，本页不再内嵌大段说明与试算 */}
-      <div style={cardShellStyle}>
+      {/* 新增界面暂时隐藏本模块，编辑与详情保留原有显示及引用逻辑。 */}
+      <div style={{ ...cardShellStyle, display: isNew ? 'none' : undefined }}>
         {cardTitle(<AppstoreOutlined style={{ fontSize: 14, color: 'var(--info)' }} />, 'var(--info-soft)', '去重與排序規則')}
         <WaterfallRuleReference
           wfKey={draftKey}

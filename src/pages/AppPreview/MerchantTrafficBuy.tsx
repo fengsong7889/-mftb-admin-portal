@@ -796,9 +796,6 @@ export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyP
                 <span>次</span>
               </div>
             )}
-            {giftMode !== 'auto' && maxGiftUsable <= 0 && (
-              <div className="ap-traffic-timing-hint" role="status">暫無可用的贈送曝光次數</div>
-            )}
           </div>
         )}
         <div className="ap-sheet-section">
