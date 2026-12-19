@@ -1,6 +1,7 @@
 package com.mftb.admin.util;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtBuilder;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
@@ -10,7 +11,10 @@ import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Date;
+import java.util.HexFormat;
 
 /**
  * JWT 工具类: 生成 / 解析 / 验证 Token
@@ -187,6 +191,71 @@ public class JwtUtil {
             return CHANNEL_APP.equals(parseToken(token).get(CHANNEL_CLAIM, String.class));
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    /**
+     * 会话续期声明：值为该会话「登录时签发、写进 sys_user.active_token / active_app_token 的那枚令牌」的 SHA-256。
+     * <p>为什么续期不改写 active_token：并发中的请求、其他标签页仍拿着上一枚令牌，一改就会被判成
+     * 「已在其他设备登录」。续期令牌只认会话句柄（登录令牌）——登出 / 新登录 / 强制下线 / 改密一旦动了句柄，
+     * 同一会话续出来的所有令牌立即一起失效，撤销能力不打折扣。
+     */
+    public static final String SESSION_CLAIM = "sid";
+
+    /**
+     * 为同一会话换发一枚新令牌（滑动续期）：主体、userId、通道声明原样继承，签发时间与有效期重算。
+     * <p>链式续期沿用同一个 {@link #SESSION_CLAIM}，始终指向登录令牌，而不是上一枚续期令牌。
+     * <p>只处理平台令牌（网页 / 商家端 APP 通道）；商家账号令牌靠 token_version 失效、没有可绑定的会话句柄，拒绝续期。
+     *
+     * @param token 已通过会话校验的当前令牌
+     * @throws IllegalArgumentException 商家令牌
+     */
+    public String renewToken(String token) {
+        Claims claims = parseToken(token);
+        if (DOMAIN_MERCHANT.equals(claims.get(DOMAIN_CLAIM, String.class))) {
+            throw new IllegalArgumentException("商家令牌不支持续期");
+        }
+        String sessionId = claims.get(SESSION_CLAIM, String.class);
+        Date now = new Date();
+        JwtBuilder builder = Jwts.builder()
+                .subject(claims.getSubject())
+                .claim("userId", claims.get("userId", Long.class))
+                .claim(SESSION_CLAIM, sessionId != null ? sessionId : sessionIdOf(token))
+                .issuedAt(now)
+                .expiration(new Date(now.getTime() + expiration));
+        String channel = claims.get(CHANNEL_CLAIM, String.class);
+        if (channel != null) {
+            builder.claim(CHANNEL_CLAIM, channel);
+        }
+        return builder.signWith(secretKey).compact();
+    }
+
+    /**
+     * token 是否由会话句柄 sessionToken（登录时写入 active_token / active_app_token 的那枚）续期而来。
+     * <p>只看 {@link #SESSION_CLAIM}；解析失败、无该声明一律按「不是」处理。登录令牌本身不带该声明，
+     * 调用方仍须先做原文相等比对。
+     */
+    public boolean isRenewedFrom(String token, String sessionToken) {
+        if (token == null || sessionToken == null) {
+            return false;
+        }
+        try {
+            String sessionId = parseToken(token).get(SESSION_CLAIM, String.class);
+            return sessionId != null && MessageDigest.isEqual(
+                    sessionId.getBytes(StandardCharsets.UTF_8),
+                    sessionIdOf(sessionToken).getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 会话句柄摘要（SHA-256 十六进制）：续期令牌里只放摘要，不可反推登录令牌原文 */
+    static String sessionIdOf(String sessionToken) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(sessionToken.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("JVM 缺少 SHA-256 实现", e);
         }
     }
 }

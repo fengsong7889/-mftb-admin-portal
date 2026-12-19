@@ -40,16 +40,16 @@ public interface AuthService {
 
     /**
      * 服务端撤销会话（Round 5 · 统一登出）。
-     * <p>仅当 {@code sys_user.active_token} 与传入的 presentingToken 完全一致时才写 NULL，
+     * <p>仅当 {@code sys_user.active_token} 仍是 presentingToken 所属会话（就是它，或它由该会话滑动续期而来）时才写 NULL，
      * 避免旧标签页里的延迟 logout 误伤新登录刚拿到的新会话（新会话会先写 active_token）。
      * <p>撤销后旧 token 下次请求会命中 {@link #checkSession} 中新增的"active_token 为空 → 会话已失效" 分支，
-     * 不再像旧实现那样允许已登出的 JWT 继续存活到自然过期。
+     * 不再像旧实现那样允许已登出的 JWT 继续存活到自然过期；同一会话续期出来的令牌一并失效。
      */
     void revokeActiveToken(String username, String presentingToken);
 
     /**
      * 服务端撤销商家端 APP 会话。
-     * <p>仅当 {@code sys_user.active_app_token} 与传入的 presentingToken 完全一致时才写 NULL，
+     * <p>仅当 {@code sys_user.active_app_token} 仍是 presentingToken 所属会话时才写 NULL，
      * 与 {@link #revokeActiveToken} 同一口径：旧标签页延迟 logout 不会误伤新会话，后台会话也不受影响。
      */
     void revokeAppToken(String username, String presentingToken);

@@ -61,6 +61,9 @@ public class LegacyCoreContracts implements SchemaContractProvider {
         // 数据授权读写打成 500。两者原本只走 applyOnce，一旦版本记账与 DDL 落地脱节就没人兜底，
         // 必须进契约层（每次启动自愈，不受 applyOnce 门控）。2026-12-16 生产已实错。
         combined.addAll(merchantPermDataAuthContracts());
+        // 员工登录日志按通道分列：SysLoginLog 实体已带 login_channel 字段，缺列会把登录日志列表、超时巡检定时任务
+        // 与登出记账一起打成 Unknown column；与 active_app_token 同一教训，不能只靠 applyOnce 记账。
+        combined.add(loginLogChannelContract());
         combined.addAll(com.mftb.admin.config.DocNativeSchema.contracts());
         // 文檔中心 P0 知識庫地基：分類/標籤/資產/主體 ACL/密級/統一檢索
         combined.addAll(com.mftb.admin.config.DocKnowledgeSchema.contracts());
@@ -996,6 +999,18 @@ public class LegacyCoreContracts implements SchemaContractProvider {
                                 + "UPDATE CURRENT_TIMESTAMP, UNIQUE KEY uk_target_store (target_type, target_id, store_code)) "
                                 + "COMMENT='数据授权表：角色/部门 → 可见门店范围'",
                         List.of()));
+    }
+
+    /**
+     * 员工登录日志通道列（web=后台网页 / app=商家端 APP）。
+     * <p>建表与补列 DDL 直接引用 {@code LoginLogSchemaInitializer} 的常量，迁移与契约只有一份真值，
+     * 谁先执行都不会同列两形。检查约束不在契约自愈范围内，由 core:login-log-channel-v1.0 的后置校验守住。
+     */
+    public static ContractSpec loginLogChannelContract() {
+        return new ContractSpec("sys-login-log-channel", com.mftb.admin.config.LoginLogSchemaInitializer.TABLE,
+                com.mftb.admin.config.LoginLogSchemaInitializer.CREATE_TABLE_DDL,
+                List.of(new ContractSpec.ColumnSpec("login_channel",
+                        com.mftb.admin.config.LoginLogSchemaInitializer.ADD_CHANNEL_COLUMN_DDL)));
     }
 
     /**

@@ -16,6 +16,13 @@ import type { AdAlgorithm } from '@/api/adPromotion'
 
 export type MerchantOrderSection = 'order' | 'promotion'
 export type MerchantPromotionView = 'chart' | 'list'
+export type MerchantPromotionRange = 7 | 30 | 'all' | 'custom'
+
+export interface MerchantPromotionPeriod {
+  range: MerchantPromotionRange
+  from?: string
+  to?: string
+}
 
 /** 商家端屏幕（buy 系列为购买闭环的连续步骤） */
 export type MerchantScreen =
@@ -27,8 +34,8 @@ export type MerchantScreen =
   | { key: 'cart' }
   | { key: 'success'; orderNo: string; amount: number }
   | { key: 'orders'; algoType?: number }
-  | { key: 'orderDetail'; orderNo: string; section?: MerchantOrderSection; promotionView?: MerchantPromotionView; promotionDate?: string }
-  | { key: 'promotionPaths'; orderNo: string; recordKeys?: string[]; date?: string }
+  | { key: 'orderDetail'; orderNo: string; section?: MerchantOrderSection; promotionView?: MerchantPromotionView; promotionDate?: string; promotionPeriod?: MerchantPromotionPeriod }
+  | { key: 'promotionPaths'; orderNo: string; recordKeys?: string[]; date?: string; dateFrom?: string; dateTo?: string }
   /** 推广金明细：集团由首页解析后传入，避免详情页重复取数 */
   | { key: 'balanceDetail'; groupCode: string | null }
   /** 活动介绍页（图2 纯图）：卡片「購買廣告」进入，再点「購買廣告」进购买动线 */
@@ -101,6 +108,14 @@ interface NavHistoryState {
  *
  * 为什么用 ref 而不是在 setState 更新函数里直接 pushState：main.tsx 开了 StrictMode，
  * 更新函数在开发环境会被重复调用，副作用会压出双份 history 条目（表现为要按两次返回）。
+ *
+ * 为什么 back 以 React 栈为真值、而不是交给 history→popstate 回环（2026-12-19 修复）：
+ * 旧实现只调 history.back()，靠 popstate 命中「navDepth 比当前栈浅」的条目才退栈。
+ * 一旦栈与历史脱钩（典型：切门店时 MerchantShell 重挂载，新 hook 栈回到 1 层，
+ * 但浏览器还留着上一实例压入的 navDepth=3 脏条目），点返回会落到更深的脏条目，
+ * `current.length > target` 不成立 → 这一点击被吞掉，用户感知为「返回按钮要点好几次」。
+ * 现在 back 就地退一层（点一次必退一层，与 history 是否同步无关），
+ * 再用 suppressPop 计数吞掉随之而来的那条 popstate，避免二次退栈。
  */
 export function useMobileNav<S>(root: S): MobileNavApi<S> {
   const [stack, setStack] = useState<S[]>([root])
@@ -108,6 +123,8 @@ export function useMobileNav<S>(root: S): MobileNavApi<S> {
   const stackRef = useRef<S[]>([root])
   /** 本 hook 已压入的 history 条数，reset/replace 据此回退等量条目 */
   const pushedRef = useRef(0)
+  /** 本 hook 主动改 history 待消化的 popstate 数：命中即吞掉，不再据此退栈（栈已就地更新） */
+  const suppressPopRef = useRef(0)
 
   const apply = useCallback((next: S[]) => {
     stackRef.current = next
@@ -117,23 +134,35 @@ export function useMobileNav<S>(root: S): MobileNavApi<S> {
   useEffect(() => {
     const handlePopState = (event: PopStateEvent) => {
       const depth = (event.state as NavHistoryState | null)?.navDepth
-      // 落在本 hook 的条目上按栈深退屏；落回宿主条目（无 navDepth）退到根屏；
-      // 再往前的后退交还浏览器（离开 APP 页），与「返回企業門戶」的预期一致
-      const target = typeof depth === 'number' ? depth : 1
-      pushedRef.current = Math.max(0, Math.min(target - 1, pushedRef.current))
+      // app 主动 back/reset/replace 引发的 popstate：栈已就地更新，只校正 pushed 记账，绝不再退一层
+      if (suppressPopRef.current > 0) {
+        suppressPopRef.current -= 1
+        pushedRef.current = typeof depth === 'number' ? Math.max(0, depth - 1) : 0
+        return
+      }
       const current = stackRef.current
-      if (current.length > target) apply(current.slice(0, Math.max(1, target)))
+      if (typeof depth === 'number') {
+        // 系统/浏览器返回键：以栈为真值退一层（不依赖脏历史条目的绝对深度，重挂载遗留也不会吞点击）
+        pushedRef.current = Math.max(0, Math.min(depth - 1, pushedRef.current))
+        if (current.length > 1) apply(current.slice(0, -1))
+      } else {
+        // 落回宿主条目（无 navDepth）退到根屏；再往前的后退交还浏览器（离开 APP 页），与「返回企業門戶」预期一致
+        pushedRef.current = 0
+        if (current.length > 1) apply(current.slice(0, 1))
+      }
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
   }, [apply])
 
-  /** 回退本 hook 压入的全部条目，让「栈深 1」始终对应「宿主条目」 */
+  /** 回退本 hook 压入的全部条目，让「栈深 1」始终对应「宿主条目」；一次 go(-extra) 只触发一条 popstate */
   const trimToRoot = useCallback(() => {
     const extra = pushedRef.current
     pushedRef.current = 0
-    // go() 触发的 popstate 会命中宿主条目（target=1），此时栈已是 1 层，不会二次退屏
-    if (extra > 0) history.go(-extra)
+    if (extra > 0) {
+      suppressPopRef.current += 1
+      history.go(-extra)
+    }
   }, [])
 
   const push = useCallback((screen: S) => {
@@ -144,10 +173,14 @@ export function useMobileNav<S>(root: S): MobileNavApi<S> {
     pushedRef.current = next.length - 1
   }, [apply])
 
-  /** 退栈交给 history 触发 popstate 来完成，避免 React 与浏览器各退一步造成双重退栈 */
+  /** 退栈：先就地退一层保证「点一次必退一层」，再丢弃对应历史条目（其 popstate 由 suppressPop 吞掉） */
   const back = useCallback(() => {
-    if (stackRef.current.length > 1) history.back()
-  }, [])
+    const current = stackRef.current
+    if (current.length <= 1) return
+    apply(current.slice(0, -1))
+    suppressPopRef.current += 1
+    history.back()
+  }, [apply])
 
   const reset = useCallback((screen: S) => {
     apply([screen])

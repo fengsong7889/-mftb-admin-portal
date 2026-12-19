@@ -44,9 +44,11 @@ public class LoginLogServiceImpl implements LoginLogService {
     @Override
     @Transactional
     public void recordLogin(Long userId, String username, String empId, String employeeName,
-                            Long departmentId, String departmentName, HttpServletRequest request) {
-        // 先将该用户之前的「在线」记录标记为超时退出
-        markTimeout(userId);
+                            Long departmentId, String departmentName, String channel, HttpServletRequest request) {
+        String loginChannel = normalizeChannel(channel);
+        // 先将该用户同通道之前的「在线」记录标记为超时退出。
+        // 只关同通道：后台与商家端 APP 可同时在线，按用户一刀切会把另一端正在用的会话误标成「离线-超时退出」
+        markTimeout(userId, loginChannel);
 
         // 写入新的登录记录
         SysLoginLog logEntry = new SysLoginLog();
@@ -57,19 +59,22 @@ public class LoginLogServiceImpl implements LoginLogService {
         logEntry.setDepartmentId(departmentId);
         logEntry.setDepartmentName(departmentName);
         logEntry.setLoginTime(LocalDateTime.now());
+        logEntry.setLoginChannel(loginChannel);
         logEntry.setIpAddress(NetworkUtils.getClientIp(request));
         logEntry.setUserAgent(truncate(request != null ? request.getHeader("User-Agent") : null, 500));
         loginLogMapper.insert(logEntry);
-        log.info("记录登录日志: userId={}, username={}", userId, username);
+        log.info("记录登录日志: userId={}, username={}, channel={}", userId, username, loginChannel);
     }
 
     @Override
     @Transactional
-    public void recordLogout(String username) {
-        // 找到该用户最近一条在线记录（logout_time 为 NULL）
+    public void recordLogout(String username, String channel) {
+        String loginChannel = normalizeChannel(channel);
+        // 找到该用户在该通道最近一条在线记录（logout_time 为 NULL）
         SysLoginLog latestOnline = loginLogMapper.selectOne(
                 new LambdaQueryWrapper<SysLoginLog>()
                         .eq(SysLoginLog::getUsername, username)
+                        .eq(SysLoginLog::getLoginChannel, loginChannel)
                         .isNull(SysLoginLog::getLogoutTime)
                         .orderByDesc(SysLoginLog::getLoginTime)
                         .last("LIMIT 1"));
@@ -77,7 +82,7 @@ public class LoginLogServiceImpl implements LoginLogService {
             latestOnline.setLogoutTime(LocalDateTime.now());
             latestOnline.setLogoutReason("manual");
             loginLogMapper.updateById(latestOnline);
-            log.info("记录主动退出: username={}", username);
+            log.info("记录主动退出: username={}, channel={}", username, loginChannel);
         }
     }
 
@@ -220,10 +225,14 @@ public class LoginLogServiceImpl implements LoginLogService {
             throw new BusinessException("該用戶已不在線");
         }
 
-        // 3. 更新登录日志: 标记为强制下线
-        logEntry.setLogoutTime(LocalDateTime.now());
-        logEntry.setLogoutReason("forced");
-        loginLogMapper.updateById(logEntry);
+        // 3. 更新登录日志: 该用户两条通道的在线记录一并标记为强制下线
+        //    （下面会同时清空 active_token 与 active_app_token，只关被点的那条会留下一条「在线」的假记录）
+        loginLogMapper.update(null,
+                new LambdaUpdateWrapper<SysLoginLog>()
+                        .eq(SysLoginLog::getUserId, logEntry.getUserId())
+                        .isNull(SysLoginLog::getLogoutTime)
+                        .set(SysLoginLog::getLogoutTime, LocalDateTime.now())
+                        .set(SysLoginLog::getLogoutReason, "forced"));
 
         // 4. 更新 sys_user: 清除 activeToken, 设置强制下线标记
         sysUserMapper.update(null,
@@ -255,15 +264,21 @@ public class LoginLogServiceImpl implements LoginLogService {
         log.info("删除登录日志: id={}, empId={}", id, logEntry.getEmpId());
     }
 
-    /** 将用户之前的在线记录标记为超时退出 */
-    private void markTimeout(Long userId) {
+    /** 将用户在同一通道上之前的在线记录标记为超时退出 */
+    private void markTimeout(Long userId, String loginChannel) {
         LocalDateTime now = LocalDateTime.now();
         loginLogMapper.update(null,
                 new LambdaUpdateWrapper<SysLoginLog>()
                         .eq(SysLoginLog::getUserId, userId)
+                        .eq(SysLoginLog::getLoginChannel, loginChannel)
                         .isNull(SysLoginLog::getLogoutTime)
                         .set(SysLoginLog::getLogoutTime, now)
                         .set(SysLoginLog::getLogoutReason, "timeout"));
+    }
+
+    /** 通道只认两个合法值（库里有检查约束兜底），缺省与未知值归后台网页 */
+    static String normalizeChannel(String channel) {
+        return CHANNEL_APP.equals(channel) ? CHANNEL_APP : CHANNEL_WEB;
     }
 
     /** 截断字符串 */

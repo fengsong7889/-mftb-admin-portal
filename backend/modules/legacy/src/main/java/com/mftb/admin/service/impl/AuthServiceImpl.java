@@ -88,7 +88,7 @@ public class AuthServiceImpl implements AuthService {
                         .set(SysUser::getForceLogoutOperator, null)
                         .set(SysUser::getForceLogoutEmpId, null)
                         .set(SysUser::getForceLogoutReason, null));
-        recordLoginLog(user, httpRequest);
+        recordLoginLog(user, httpRequest, LoginLogService.CHANNEL_WEB);
         return new LoginResponse(token, buildUserInfo(user));
     }
 
@@ -106,7 +106,8 @@ public class AuthServiceImpl implements AuthService {
                         .set(SysUser::getForceLogoutOperator, null)
                         .set(SysUser::getForceLogoutEmpId, null)
                         .set(SysUser::getForceLogoutReason, null));
-        recordLoginLog(user, httpRequest);
+        // 登录日志同样按通道记：APP 登录只顶掉 APP 的旧记录，不再把后台正在用的会话标成超时退出
+        recordLoginLog(user, httpRequest, LoginLogService.CHANNEL_APP);
         return new LoginResponse(token, buildUserInfo(user));
     }
 
@@ -143,10 +144,10 @@ public class AuthServiceImpl implements AuthService {
     }
 
     /** 记录登录日志：日志失败不影响登录流程 */
-    private void recordLoginLog(SysUser user, jakarta.servlet.http.HttpServletRequest httpRequest) {
+    private void recordLoginLog(SysUser user, jakarta.servlet.http.HttpServletRequest httpRequest, String channel) {
         try {
             loginLogService.recordLogin(user.getId(), user.getUsername(), user.getEmpId(),
-                    user.getName(), user.getDepartmentId(), user.getDepartment(), httpRequest);
+                    user.getName(), user.getDepartmentId(), user.getDepartment(), channel, httpRequest);
         } catch (Exception e) {
             // 日志记录失败不影响登录流程
             log.warn("记录登录日志失败: {}", e.getMessage());
@@ -189,7 +190,9 @@ public class AuthServiceImpl implements AuthService {
         // 单设备登录冲突（按令牌通道分别比对：后台 active_token / 商家端 APP active_app_token，
         // 两条通道互不影响，2026-12-15 用户定版后台与 APP 可同时在线）：
         //  - 通道令牌为空 → 服务端已撤销会话（logout / admin 强制下线后续），旧 JWT 不再允许存活
-        //  - 通道令牌非空但与本次携带 token 不一致 → 同通道其他设备顶下线
+        //  - 通道令牌非空但与本次携带 token 不是同一会话 → 同通道其他设备顶下线
+        //    「同一会话」= 就是登录那枚令牌，或由它滑动续期而来（见 JwtUtil#renewToken）；
+        //    续期不改写通道令牌，所以并发中的旧请求、其他标签页不会被误判成顶下线
         boolean appChannel = jwtUtil.isAppToken(token);
         String channelToken = appChannel ? user.getActiveAppToken() : user.getActiveToken();
         if (channelToken == null) {
@@ -197,7 +200,7 @@ public class AuthServiceImpl implements AuthService {
             data.put("reason", "SESSION_REVOKED");
             return SessionCheckResult.fail(401, "登出已生效，请重新登录", data);
         }
-        if (!token.equals(channelToken)) {
+        if (!token.equals(channelToken) && !jwtUtil.isRenewedFrom(token, channelToken)) {
             if ("account_disabled".equals(user.getForceLogoutReason())) {
                 return SessionCheckResult.fail(ResultCode.ACCOUNT_DISABLED.getCode(), "账号已被停用", null);
             }
@@ -319,11 +322,12 @@ public class AuthServiceImpl implements AuthService {
         if (username == null || username.isBlank() || presentingToken == null || presentingToken.isBlank()) {
             return;
         }
-        // 原子写：仅当当前 active_token 与传入的完全一致时清空，避免旧标签页延迟 logout 误新会话
+        // 原子写：仅当当前 active_token 仍是本次会话时清空，避免旧标签页延迟 logout 误新会话
+        String sessionToken = resolveSessionToken(username, presentingToken, false);
         int affected = sysUserMapper.update(null,
                 new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysUser>()
                         .eq(SysUser::getUsername, username)
-                        .eq(SysUser::getActiveToken, presentingToken)
+                        .eq(SysUser::getActiveToken, sessionToken)
                         .set(SysUser::getActiveToken, null)
                         .set(SysUser::getActiveLoginIp, null));
         if (affected == 0) {
@@ -339,17 +343,32 @@ public class AuthServiceImpl implements AuthService {
         if (username == null || username.isBlank() || presentingToken == null || presentingToken.isBlank()) {
             return;
         }
-        // 原子写：仅当当前 active_app_token 与传入的完全一致时清空，后台会话（active_token）不受影响
+        // 原子写：仅当当前 active_app_token 仍是本次会话时清空，后台会话（active_token）不受影响
+        String sessionToken = resolveSessionToken(username, presentingToken, true);
         int affected = sysUserMapper.update(null,
                 new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysUser>()
                         .eq(SysUser::getUsername, username)
-                        .eq(SysUser::getActiveAppToken, presentingToken)
+                        .eq(SysUser::getActiveAppToken, sessionToken)
                         .set(SysUser::getActiveAppToken, null));
         if (affected == 0) {
             log.info("撤销商家端 APP 会话未命中（可能已被新登录顶替）：username={}", username);
         } else {
             log.info("商家端 APP 会话已在服务端撤销：username={}", username);
         }
+    }
+
+    /**
+     * 把登出 / 改密时携带的令牌换算成会话句柄（写在 active_token / active_app_token 里的登录令牌）。
+     * <p>续期后客户端拿的已不是登录那一枚，直接拿它去做原子比对永远不命中，登出会静默失效。
+     * 不属于当前会话的令牌原样返回：后续比对不命中，保持「只撤销自己那次会话」的幂等语义。
+     */
+    private String resolveSessionToken(String username, String presentingToken, boolean appChannel) {
+        SysUser user = sysUserMapper.selectOne(
+                new LambdaQueryWrapper<SysUser>()
+                        .eq(SysUser::getUsername, username)
+                        .select(SysUser::getId, SysUser::getActiveToken, SysUser::getActiveAppToken));
+        String stored = user == null ? null : (appChannel ? user.getActiveAppToken() : user.getActiveToken());
+        return stored != null && jwtUtil.isRenewedFrom(presentingToken, stored) ? stored : presentingToken;
     }
 
     @Override

@@ -4,12 +4,18 @@ import com.mftb.admin.controller.AuthController;
 import com.mftb.admin.dto.LoginResponse;
 import com.mftb.admin.dto.SessionCheckResult;
 import com.mftb.admin.entity.SysUser;
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
@@ -157,6 +163,72 @@ class AuthenticationTest extends SecurityTestBase {
             mockMvc.perform(authGet("/api/auth/check", disabledUser))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(1002));
+        }
+    }
+
+    @Nested
+    @DisplayName("会话续期 /api/auth/renew（持续操作不再被 24h 固定有效期踢下线）")
+    class RenewTests {
+
+        @Test
+        @DisplayName("无 Token → HTTP 401，不签发任何令牌")
+        void renewWithoutToken() throws Exception {
+            mockMvc.perform(post("/api/auth/renew"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.data.token").doesNotExist());
+        }
+
+        @Test
+        @DisplayName("有效会话 → 换发同一会话的新令牌：主体不变，绑定原登录令牌")
+        void renewIssuesTokenBoundToSession() throws Exception {
+            String login = tokenFor(adminUser);
+            String body = mockMvc.perform(post("/api/auth/renew").header("Authorization", "Bearer " + login))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn().getResponse().getContentAsString();
+            String renewed = JsonPath.read(body, "$.data.token");
+
+            assertTrue(jwtUtil.validateToken(renewed));
+            assertEquals(adminUser.getUsername(), jwtUtil.getUsername(renewed));
+            assertTrue(jwtUtil.isRenewedFrom(renewed, login));
+        }
+
+        @Test
+        @DisplayName("商家端 APP 通道令牌续期后仍走 APP 通道（不会串到后台会话）")
+        void renewKeepsAppChannel() throws Exception {
+            String appLogin = jwtUtil.generateAppToken(adminUser.getId(), adminUser.getUsername());
+            String body = mockMvc.perform(post("/api/auth/renew").header("Authorization", "Bearer " + appLogin))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andReturn().getResponse().getContentAsString();
+            String renewed = JsonPath.read(body, "$.data.token");
+
+            assertTrue(jwtUtil.isAppToken(renewed));
+            assertTrue(jwtUtil.isRenewedFrom(renewed, appLogin));
+        }
+
+        @Test
+        @DisplayName("会话校验未通过（如已被顶下线）→ 过滤器直接拒绝，续期接口不签发")
+        void renewRejectedWhenSessionInvalid() throws Exception {
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("reason", "SESSION_CONFLICT");
+            when(authService.checkSession(any(), any(), any()))
+                    .thenReturn(SessionCheckResult.fail(401, "您的账号已在其他设备登录", data));
+
+            mockMvc.perform(authPost("/api/auth/renew", adminUser))
+                    .andExpect(jsonPath("$.code").value(401))
+                    .andExpect(jsonPath("$.data.reason").value("SESSION_CONFLICT"))
+                    .andExpect(jsonPath("$.data.token").doesNotExist());
+        }
+
+        @Test
+        @DisplayName("商家账号令牌 → 拒绝（商家令牌没有平台会话可续）")
+        void merchantTokenRejected() throws Exception {
+            String merchant = jwtUtil.generateMerchantToken(7L, "mg_user", 9L, 3L, 0);
+
+            mockMvc.perform(post("/api/auth/renew").header("Authorization", "Bearer " + merchant))
+                    .andExpect(status().is4xxClientError())
+                    .andExpect(jsonPath("$.data.token").doesNotExist());
         }
     }
 }

@@ -82,6 +82,95 @@ export interface ForceLogoutDetail {
 let unauthorizedHandled = false
 
 /**
+ * 会话续期（滑动过期）。
+ *
+ * <p>后端令牌有固定有效期（jwt.expiration，默认 24h），以前到点就失效——持续在用的员工也会被踢回登录页
+ * （2026-12-19 实测：前一天 16:56 登录，次日 16:56 起每个请求都是 JWT expired）。现在令牌过了一半寿命、
+ * 且用户近期有真实操作时，向 /auth/renew 换发同一会话的新令牌：
+ * <ul>
+ *   <li>只认真实操作（点击 / 按键 / 滚轮 / 触摸），后台轮询不算：开着页面没人用的标签页不续期，照常到期退出；</li>
+ *   <li>新令牌只替换「仍是这枚旧令牌」的槽（门户槽 / APP 内平台员工槽，继承门户会话时两槽同值），
+ *       期间重新登录换了令牌的槽不会被覆盖；商家账号令牌没有服务端会话可续，不参与；</li>
+ *   <li>走裸 fetch 而不是 axios：续期失败只能静默放弃，不能借响应拦截器的 401 分支把人登出。</li>
+ * </ul>
+ * 是否续期只是体验优化，安全边界仍在后端：会话校验全部通过才换发，登出 / 新登录 / 强制下线立即连续期令牌一起失效，
+ * 空闲超时照旧由服务端裁决。
+ */
+const RENEWABLE_TOKEN_KEYS = [TOKEN_KEY, MERCHANT_STAFF_TOKEN_KEY]
+/** 最近一次真实操作距今多久以内才续期 */
+const RENEW_ACTIVITY_WINDOW_MS = 30 * 60 * 1000
+/** 续期请求失败后的冷却，避免之后每个请求都重试一遍 */
+const RENEW_RETRY_COOLDOWN_MS = 60 * 1000
+
+let lastUserActivityAt = Date.now()
+let renewingToken: string | null = null
+let renewRetryAt = 0
+
+if (typeof window !== 'undefined') {
+  const markUserActivity = () => { lastUserActivityAt = Date.now() }
+  for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
+    window.addEventListener(type, markUserActivity, { capture: true, passive: true })
+  }
+}
+
+/** 读令牌的签发 / 到期时间（秒）：只用来判断该不该续期，不做任何信任判断（签名由后端校验） */
+function readTokenLifetime(token: string): { iat: number; exp: number } | null {
+  const payload = token.split('.')[1]
+  if (!payload) return null
+  try {
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
+    const claims = JSON.parse(atob(base64 + '='.repeat((4 - (base64.length % 4)) % 4))) as { iat?: unknown; exp?: unknown }
+    return typeof claims.iat === 'number' && typeof claims.exp === 'number' && claims.exp > claims.iat
+      ? { iat: claims.iat, exp: claims.exp }
+      : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 令牌已过半寿命、且近期有真实操作时，为同一会话换发新令牌（同一枚令牌同时只续一次）。
+ * axios 成功响应与门户会话轮询（AuthContext）都会调它，不该续期时是纯本地判断，没有请求开销。
+ */
+export function renewSessionTokenIfDue(token: string | null | undefined): void {
+  if (!token || renewingToken === token || Date.now() < renewRetryAt) return
+  if (!RENEWABLE_TOKEN_KEYS.some(key => localStorage.getItem(key) === token)) return
+  const lifetime = readTokenLifetime(token)
+  if (!lifetime) return
+  const nowSec = Date.now() / 1000
+  if (nowSec >= lifetime.exp || lifetime.exp - nowSec > (lifetime.exp - lifetime.iat) / 2) return
+  if (Date.now() - lastUserActivityAt > RENEW_ACTIVITY_WINDOW_MS) return
+  renewingToken = token
+  void requestTokenRenewal(token).finally(() => { renewingToken = null })
+}
+
+async function requestTokenRenewal(token: string): Promise<void> {
+  try {
+    const res = await fetch(`${resolveApiBaseUrl()}/auth/renew`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    const body = res.ok ? await res.json() as ApiResult<{ token?: unknown } | null> : null
+    const renewed = body?.code === SUCCESS_CODE ? body.data?.token : undefined
+    if (typeof renewed !== 'string' || renewed.split('.').length !== 3) {
+      renewRetryAt = Date.now() + RENEW_RETRY_COOLDOWN_MS
+      return
+    }
+    for (const key of RENEWABLE_TOKEN_KEYS) {
+      if (localStorage.getItem(key) === token) localStorage.setItem(key, renewed)
+    }
+  } catch {
+    renewRetryAt = Date.now() + RENEW_RETRY_COOLDOWN_MS
+  }
+}
+
+/** 这次请求实际携带的令牌（请求拦截器按会话类型选槽写入） */
+function sentToken(config: InternalAxiosRequestConfig | undefined): string | null {
+  const header = config?.headers?.Authorization
+  return typeof header === 'string' && header.startsWith('Bearer ') ? header.slice('Bearer '.length) : null
+}
+
+/**
  * 计算 API 基础地址: 统一保证以 /api 结尾
  * 开发环境通过 Vite proxy 代理到后端 (见 vite.config.ts)
  * 生产环境通过 VITE_API_BASE_URL 环境变量指定后端地址（可不带 /api 前缀, 此处自动补全）
@@ -144,8 +233,9 @@ request.interceptors.response.use(
     if (response.config.responseType === 'blob') {
       return res as never
     }
-    // 业务成功: 直接返回 data
+    // 业务成功: 直接返回 data（顺带判断本次携带的令牌是否该续期；登录类端点携带的是登录前的旧令牌，跳过）
     if (res.code === SUCCESS_CODE) {
+      if (!isLoginRequest(response.config?.url)) renewSessionTokenIfDue(sentToken(response.config))
       return res.data as never
     }
     const silent = response.config?.headers?.[SILENT_HEADER] === '1'

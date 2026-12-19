@@ -79,6 +79,7 @@
 - 密码使用 BCrypt 存储；内置管理员账号首登强制改密（`must_change_password`）
 - 登录连续失败达阈值后强制一次性滑块验证 Token（`/api/auth/captcha`，5 分钟有效、一次性消费）
 - 单设备登录限制与会话空闲超时（`sys_user.active_login_ip`、`session.idle-timeout`，默认 60 分钟）
+- 令牌滑动续期（`POST /api/auth/renew`）：仅在会话校验全部通过后换发，续期令牌以 `sid`（登录令牌摘要）绑定原会话；登出 / 新登录 / 强制下线 / 改密动了会话句柄即连同续期令牌一起失效；商家账号令牌不参与续期
 - JWT 采用 HMAC 对称签名（密钥长度决定算法，不接受 `none`），密钥仅由环境变量 `JWT_SECRET` 注入，无默认值
 - 服务端 `SessionCreationPolicy.STATELESS`；因此禁用了 CSRF filter（令牌经 `Authorization` 头传递，非 Cookie）
 

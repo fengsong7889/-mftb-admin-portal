@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import { message } from 'antd'
 import { invalidateSystemNavigation, loadSystemNavigation } from '@/hooks/useSystemNavigation'
@@ -156,6 +156,163 @@ describe('API request 模块', () => {
       stubHttpStatus(503, { code: 503 })
       await expect(request.get('/mcp/tools')).rejects.toBeTruthy()
       expect(message.error).toHaveBeenCalledWith('服務器異常，請稍後重試')
+    })
+  })
+
+  /*
+   * 会话续期（2026-12-19）：令牌固定 24h 到期会把正在操作的人踢下线。
+   * 每个用例重新加载模块：续期的单飞标记 / 失败冷却 / 最近操作时间都是模块级状态，不能串用例。
+   */
+  describe('会话续期（滑动过期）', () => {
+    const HOUR = 3600
+    const NOW = new Date('2026-12-19T09:00:00Z').getTime()
+    const nowSec = NOW / 1000
+    const b64url = (value: object) => btoa(JSON.stringify(value)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
+    /** 只用来读 iat/exp 的假令牌：前端从不校验签名，签名段随意 */
+    const fakeJwt = (iat: number, exp: number, tag = 'sig') => `${b64url({ alg: 'HS256' })}.${b64url({ sub: 'admin', iat, exp })}.${tag}`
+    /** 已过半寿命（24h 令牌还剩 11h） */
+    const dueToken = fakeJwt(nowSec - 13 * HOUR, nowSec + 11 * HOUR, 'due')
+    const renewedToken = fakeJwt(nowSec, nowSec + 24 * HOUR, 'renewed')
+
+    function stubRenewFetch(token: unknown = renewedToken) {
+      const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({
+        ok: true,
+        json: async () => ({ code: 200, message: '操作成功', data: { token } }),
+      }))
+      vi.stubGlobal('fetch', fetchMock)
+      return fetchMock
+    }
+
+    async function loadFresh() {
+      vi.resetModules()
+      return import('./request')
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(NOW)
+      localStorage.clear()
+      sessionStorage.clear()
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+      localStorage.clear()
+      sessionStorage.clear()
+    })
+
+    it('过半寿命 + 近期有操作 → 换发新令牌；只替换仍持有旧令牌的槽，商家账号槽不动', async () => {
+      const mod = await loadFresh()
+      localStorage.setItem(mod.TOKEN_KEY, dueToken)
+      // APP 继承门户会话时两槽同值，必须一起换；否则门户槽到点过期，回到后台就被踢
+      localStorage.setItem(mod.MERCHANT_STAFF_TOKEN_KEY, dueToken)
+      localStorage.setItem(mod.MERCHANT_TOKEN_KEY, 'merchant-account-token')
+      const fetchMock = stubRenewFetch()
+
+      mod.renewSessionTokenIfDue(dueToken)
+
+      await vi.waitFor(() => expect(localStorage.getItem(mod.TOKEN_KEY)).toBe(renewedToken))
+      expect(localStorage.getItem(mod.MERCHANT_STAFF_TOKEN_KEY)).toBe(renewedToken)
+      expect(localStorage.getItem(mod.MERCHANT_TOKEN_KEY)).toBe('merchant-account-token')
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      const [url, init] = fetchMock.mock.calls[0]
+      expect(url).toMatch(/\/auth\/renew$/)
+      expect(init).toMatchObject({ method: 'POST', headers: { Authorization: `Bearer ${dueToken}` } })
+    })
+
+    it('令牌还很新（未过半寿命）→ 不发续期请求', async () => {
+      const mod = await loadFresh()
+      const fresh = fakeJwt(nowSec - HOUR, nowSec + 23 * HOUR)
+      localStorage.setItem(mod.TOKEN_KEY, fresh)
+      const fetchMock = stubRenewFetch()
+
+      mod.renewSessionTokenIfDue(fresh)
+
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('超过 30 分钟没有真实操作不续期（轮询不算操作）；用户一动就恢复续期', async () => {
+      const mod = await loadFresh()
+      localStorage.setItem(mod.TOKEN_KEY, dueToken)
+      const fetchMock = stubRenewFetch()
+
+      vi.setSystemTime(NOW + 31 * 60 * 1000)
+      mod.renewSessionTokenIfDue(dueToken)
+      expect(fetchMock).not.toHaveBeenCalled()
+
+      window.dispatchEvent(new Event('pointerdown'))
+      mod.renewSessionTokenIfDue(dueToken)
+      await vi.waitFor(() => expect(localStorage.getItem(mod.TOKEN_KEY)).toBe(renewedToken))
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('续期期间槽已被新登录换掉 → 不覆盖新令牌', async () => {
+      const mod = await loadFresh()
+      localStorage.setItem(mod.TOKEN_KEY, dueToken)
+      let release: () => void = () => {}
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      const fetchMock = vi.fn(async () => {
+        await gate
+        return { ok: true, json: async () => ({ code: 200, message: '', data: { token: renewedToken } }) }
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      mod.renewSessionTokenIfDue(dueToken)
+      localStorage.setItem(mod.TOKEN_KEY, 'token-from-a-new-login')
+      release()
+
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(localStorage.getItem(mod.TOKEN_KEY)).toBe('token-from-a-new-login')
+    })
+
+    it('不在可续期槽里的令牌（商家账号令牌）不续期；同一枚令牌并发只续一次', async () => {
+      const mod = await loadFresh()
+      localStorage.setItem(mod.MERCHANT_TOKEN_KEY, dueToken)
+      const fetchMock = stubRenewFetch()
+
+      mod.renewSessionTokenIfDue(dueToken)
+      expect(fetchMock).not.toHaveBeenCalled()
+
+      localStorage.setItem(mod.TOKEN_KEY, dueToken)
+      mod.renewSessionTokenIfDue(dueToken)
+      mod.renewSessionTokenIfDue(dueToken)
+      await vi.waitFor(() => expect(localStorage.getItem(mod.TOKEN_KEY)).toBe(renewedToken))
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('后端不给新令牌（会话已失效）→ 保留原令牌并冷却，不会每个请求都重试', async () => {
+      const mod = await loadFresh()
+      localStorage.setItem(mod.TOKEN_KEY, dueToken)
+      const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ code: 401, message: '未認證', data: null }) }))
+      vi.stubGlobal('fetch', fetchMock)
+
+      mod.renewSessionTokenIfDue(dueToken)
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      mod.renewSessionTokenIfDue(dueToken)
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(localStorage.getItem(mod.TOKEN_KEY)).toBe(dueToken)
+    })
+
+    it('axios 业务请求成功后自动判断续期：用的是这次请求实际携带的令牌', async () => {
+      const mod = await loadFresh()
+      localStorage.setItem(mod.TOKEN_KEY, dueToken)
+      const fetchMock = stubRenewFetch()
+      mod.default.defaults.adapter = async (config: InternalAxiosRequestConfig) => ({
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+        data: { code: 200, message: '操作成功', data: [] },
+      })
+
+      await expect(mod.default.get('/portal/systems')).resolves.toEqual([])
+
+      await vi.waitFor(() => expect(localStorage.getItem(mod.TOKEN_KEY)).toBe(renewedToken))
+      expect(fetchMock.mock.calls[0][1]).toMatchObject({ headers: { Authorization: `Bearer ${dueToken}` } })
     })
   })
 })

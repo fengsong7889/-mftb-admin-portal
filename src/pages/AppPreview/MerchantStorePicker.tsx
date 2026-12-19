@@ -2,9 +2,11 @@
  * Copyright (c) 2026 fengsong7889. All Rights Reserved.
  * 本文件属「MFTB 企业一体化管理平台软件」专有代码，完整许可见根目录 LICENSE。
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Spin, message } from 'antd'
-import { LeftOutlined, CheckCircleFilled, SearchOutlined } from '@ant-design/icons'
+import { LeftOutlined, CheckOutlined, SearchOutlined, ShopFilled, ApartmentOutlined, InboxOutlined } from '@ant-design/icons'
+import BrandTag from '@/components/BrandTag'
 import { fetchStores, type StoreItem } from '@/api/store'
 import { getSessionType, readMerchantProfile } from '@/api/merchantAuth'
 
@@ -25,10 +27,24 @@ export function clearCurrentStore(): void {
   sessionStorage.removeItem(CURRENT_STORE_KEY)
 }
 
-/** 门店开通业务：store.bizChannel 存的是频道码值（逗号多值）：1=美食外賣 2=超市百貨 3=團購到店 */
-const BIZ_LABELS: Record<string, string> = { '1': '外賣', '2': '超市', '3': '團購' }
-/** 门店所属品牌：store.brand 存的是品牌码值，同样逗号多值（闪蜂 / mFood / 两者都有） */
-const BRAND_LABELS: Record<string, string> = { flashBee: '閃蜂', mFood: 'MFOOD' }
+/** 门店开通业务：store.bizChannel 存的是频道码值（逗号多值）：1=美食外賣 2=超市百貨 3=團購到店；tone 决定标签圆点配色 */
+const BIZ_CHANNELS: Record<string, { labelKey: string; tone: 'delivery' | 'market' | 'groupbuy' }> = {
+  '1': { labelKey: 'merchantApp.storePickerBizDelivery', tone: 'delivery' },
+  '2': { labelKey: 'merchantApp.storePickerBizMarket', tone: 'market' },
+  '3': { labelKey: 'merchantApp.storePickerBizGroupbuy', tone: 'groupbuy' },
+}
+
+/**
+ * 所属品牌直接复用后台的 BrandTag（閃蜂金黄渐变 / mFood 橙色渐变 + 深字），两端同一套品牌标识；
+ * 这里只把尺寸收到手机端比例（后台 13px 字 / 24px 高 / 64px 最小宽 → 11px / 18px / 52px），不覆盖任何颜色。
+ */
+const APP_BRAND_TAG_STYLE: CSSProperties = {
+  padding: '0 8px',
+  minWidth: 52,
+  fontSize: 11,
+  lineHeight: '18px',
+  borderRadius: 5,
+}
 
 /**
  * 登录后的门店选择屏。
@@ -53,6 +69,7 @@ export default function MerchantStorePicker({ onConfirm, onBack, groupId, groupN
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [keyword, setKeyword] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
+  const { t } = useTranslation()
 
   useEffect(() => {
     let cancelled = false
@@ -68,17 +85,16 @@ export default function MerchantStorePicker({ onConfirm, onBack, groupId, groupN
           : list
         setStores(scoped)
       })
-      .catch(() => { if (!cancelled) message.error('門店資料載入失敗，請稍後重試') })
+      .catch(() => { if (!cancelled) message.error(t('merchantApp.storePickerLoadFailed')) })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [groupId])
+  }, [groupId, t])
 
-  /** 搜索：门店名或门店编号都可命中（员工常只记得编号） */
+  /** 商家端按门店名称搜索，不展示或提供内部编号搜索入口。 */
   const visible = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
     if (!kw) return stores
-    return stores.filter(s =>
-      (s.storeName ?? '').toLowerCase().includes(kw) || (s.storeCode ?? '').toLowerCase().includes(kw))
+    return stores.filter(s => (s.storeName ?? '').toLowerCase().includes(kw))
   }, [stores, keyword])
 
   const resolvedGroupName = useMemo(() => groupName || stores[0]?.groupName || '', [groupName, stores])
@@ -94,10 +110,10 @@ export default function MerchantStorePicker({ onConfirm, onBack, groupId, groupN
   return (
     <div className="ap-screen ap-store-picker">
       <div className="ap-store-picker-head">
-        <button type="button" className="ap-store-picker-back" onClick={onBack} aria-label="返回">
+        <button type="button" className="ap-store-picker-back" onClick={onBack} aria-label={t('common.back')}>
           <LeftOutlined />
         </button>
-        <div className="ap-store-picker-title">請選擇需要管理的門店</div>
+        <div className="ap-store-picker-title">{t('merchantApp.storePickerTitle')}</div>
         <span className="ap-store-picker-spacer" />
       </div>
 
@@ -107,47 +123,64 @@ export default function MerchantStorePicker({ onConfirm, onBack, groupId, groupN
           <input
             ref={inputRef}
             className="ap-picker-search-input"
-            placeholder="搜索門店名稱"
+            placeholder={t('merchantApp.storePickerSearchPlaceholder')}
             value={keyword}
             onChange={e => setKeyword(e.target.value)}
           />
           {/* 列表随输入即时过滤；按钮只负责收起软键盘，避免键盘挡住下面的门店列表 */}
-          <button type="button" className="ap-picker-search-btn" onClick={() => inputRef.current?.blur()}>搜索</button>
+          <button type="button" className="ap-picker-search-btn" onClick={() => inputRef.current?.blur()}>{t('merchantApp.storePickerSearch')}</button>
         </div>
 
         <Spin spinning={loading}>
-          {resolvedGroupName && <div className="ap-store-picker-group">集團名稱：{resolvedGroupName}</div>}
-          {visible.map(store => {
-            const biz = (store.bizChannel ?? '').split(',').map(v => BIZ_LABELS[v.trim()]).filter(Boolean)
-            // 品牌可多值：拆开后逐个出标签，不能拿整串去查表（否则 "flashBee,mFood" 查不到会把码值原样吐到界面上）
-            const brands = (store.brand ?? '').split(',').map(v => v.trim()).filter(Boolean)
-            const active = selectedId === store.id
-            return (
-              <button
-                key={store.id}
-                type="button"
-                className={`ap-store-card${active ? ' is-active' : ''}`}
-                onClick={() => setSelectedId(store.id)}
-              >
-                <span className="ap-store-card-radio">{active && <CheckCircleFilled />}</span>
-                <span className="ap-store-card-main">
-                  <span className="ap-store-card-row">
-                    <span className="ap-store-card-name">{store.storeName}</span>
-                    {brands.map(b => (
-                      <span key={b} className="ap-store-tag ap-store-tag--brand">{BRAND_LABELS[b] ?? b}</span>
-                    ))}
+          {resolvedGroupName && (
+            <div className="ap-store-picker-group">
+              <span className="ap-store-picker-group-icon" aria-hidden="true"><ApartmentOutlined /></span>
+              <span className="ap-store-picker-group-name">{resolvedGroupName}</span>
+              {!loading && <span className="ap-store-picker-group-count">{t('merchantApp.storePickerCount', { count: visible.length })}</span>}
+            </div>
+          )}
+          <div className="ap-store-list" role="radiogroup" aria-label={t('merchantApp.storePickerListAria')}>
+            {visible.map(store => {
+              const biz = (store.bizChannel ?? '').split(',').map(v => BIZ_CHANNELS[v.trim()]).filter(Boolean)
+              // 品牌可多值：拆开后逐个出标签，不能拿整串去查表（否则 "flashBee,mFood" 会被当成一个品牌）
+              const brands = (store.brand ?? '').split(',').map(v => v.trim()).filter(Boolean)
+              const active = selectedId === store.id
+              return (
+                <button
+                  key={store.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`ap-store-card${active ? ' is-active' : ''}`}
+                  onClick={() => setSelectedId(store.id)}
+                >
+                  {/* 上层：门店身份（名称 + 品牌）；下层：经营信息，内嵌浅底条拉开层次 */}
+                  <span className="ap-store-card-top">
+                    <span className="ap-store-card-avatar" aria-hidden="true"><ShopFilled /></span>
+                    <span className="ap-store-card-head">
+                      <span className="ap-store-card-title">
+                        <span className="ap-store-card-name">{store.storeName}</span>
+                        {brands.map(b => <BrandTag key={b} value={b} style={APP_BRAND_TAG_STYLE} />)}
+                      </span>
+                    </span>
+                    <span className="ap-store-card-radio" aria-hidden="true">{active && <CheckOutlined />}</span>
                   </span>
-                  <span className="ap-store-card-row ap-store-card-row--sub">
-                    <span className="ap-store-card-label">開通業務：</span>
-                    <span className="ap-store-card-biz">{biz.length ? biz.join(' ') : '—'}</span>
+                  <span className="ap-store-card-biz">
+                    <span className="ap-store-card-label">{t('merchantApp.storePickerBizLabel')}</span>
+                    <span className="ap-store-card-chips">
+                      {biz.length ? biz.map(item => (
+                        <span key={item.tone} className={`ap-store-biz-chip ap-store-biz-chip--${item.tone}`}>{t(item.labelKey)}</span>
+                      )) : <span className="ap-store-card-none">{t('merchantApp.storePickerBizNone')}</span>}
+                    </span>
                   </span>
-                </span>
-              </button>
-            )
-          })}
+                </button>
+              )
+            })}
+          </div>
           {!loading && visible.length === 0 && (
             <div className="ap-store-picker-empty">
-              {keyword.trim() ? '沒有符合條件的門店' : '暫無可管理的門店，請聯繫集團管理員授權'}
+              <InboxOutlined className="ap-store-picker-empty-icon" />
+              <span>{keyword.trim() ? t('merchantApp.storePickerEmptyFiltered') : t('merchantApp.storePickerEmptyNone')}</span>
             </div>
           )}
         </Spin>
@@ -155,7 +188,7 @@ export default function MerchantStorePicker({ onConfirm, onBack, groupId, groupN
 
       <div className="ap-store-picker-foot">
         <button type="button" className="ap-store-picker-confirm" disabled={selectedId == null} onClick={confirm}>
-          確定
+          {t('common.confirm')}
         </button>
       </div>
     </div>

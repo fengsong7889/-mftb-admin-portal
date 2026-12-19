@@ -139,7 +139,7 @@ spring.datasource.hikari.pool-name: mftb-pool
 
 # JWT 密钥（无默认值，必须外部注入；HS256 要求至少 32 字节）
 jwt.secret: ${JWT_SECRET}
-jwt.expiration: 86400000  # 24 小时
+jwt.expiration: 86400000  # 24 小时：单枚令牌寿命，不是会话寿命——有真实操作的会话在后半段寿命里经 POST /api/auth/renew 滑动续期（同一会话句柄，不改 active_token）；空闲退出仍按 sys_config.session_idle_timeout_ms
 
 # AI 供应商 API Key 的静态加密密钥（无默认值；未注入时 ProviderKeyCipher 回退复用 ${jwt.secret}）
 # 属性本身不在 application.yml 里声明，靠 Spring relaxed binding 读环境变量 AI_PROVIDER_CRYPTO_KEY

@@ -42,8 +42,14 @@ public class SysLoginLog {
     /** 退出时间 (NULL=在线中) */
     private LocalDateTime logoutTime;
 
-    /** 退出原因: manual=主动退出, timeout=系统超时退出 */
+    /** 退出原因: manual=主动退出, timeout=系统超时退出, forced=管理员强制下线 */
     private String logoutReason;
+
+    /**
+     * 登录通道: web=后台网页, app=商家端 APP（平台员工走 /auth/app-login）。
+     * <p>两条通道可同时在线，新登录只关闭同通道的旧记录；存量记录加列时统一回填 web。
+     */
+    private String loginChannel;
 
     /** 登录IP地址 */
     private String ipAddress;

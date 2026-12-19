@@ -9,6 +9,7 @@ import com.mftb.admin.dto.LoginRequest;
 import com.mftb.admin.dto.LoginResponse;
 import com.mftb.admin.dto.SessionCheckResult;
 import com.mftb.admin.dto.UserInfoVO;
+import com.mftb.admin.entity.SysUser;
 import com.mftb.admin.service.AuthService;
 import com.mftb.admin.service.CaptchaService;
 import com.mftb.admin.service.LoginLogService;
@@ -99,10 +100,11 @@ public class AuthController {
             username = jwtUtil.getUsername(presentingToken);
         }
         // 1. 服务端撤销：失败不阻断日志写入，也不影响前端本地登出
+        boolean appToken = presentingToken != null && jwtUtil.isAppToken(presentingToken);
         if (username != null && presentingToken != null) {
             try {
                 // 按令牌通道撤销：商家端 APP 令牌只清 active_app_token，后台已登录的会话不受影响
-                if (jwtUtil.isAppToken(presentingToken)) {
+                if (appToken) {
                     authService.revokeAppToken(username, presentingToken);
                 } else {
                     authService.revokeActiveToken(username, presentingToken);
@@ -111,10 +113,11 @@ public class AuthController {
                 log.warn("服务端撤销会话失败: {}", e.getMessage());
             }
         }
-        // 2. 登出日志
+        // 2. 登出日志（同样按通道关闭记录：退出 APP 不能把后台那条在线记录标成主动退出）
         if (username != null) {
             try {
-                loginLogService.recordLogout(username);
+                loginLogService.recordLogout(username,
+                        appToken ? LoginLogService.CHANNEL_APP : LoginLogService.CHANNEL_WEB);
             } catch (Exception e) {
                 log.warn("记录登出日志失败: {}", e.getMessage());
             }
@@ -156,6 +159,27 @@ public class AuthController {
         // 会话正常 → 节流更新 last_active_at（前端轮询也代表用户在线）
         throttleUpdateLastActive(username);
         return Result.success();
+    }
+
+    /**
+     * 会话续期（滑动过期）：令牌固定有效期到点不再一刀切踢人，持续操作的用户由前端在后半段寿命里换发新令牌。
+     * <p>能走到这里说明 {@code JwtAuthenticationFilter} 已完成全部会话校验（停用 / 强制下线 / 单设备 / 空闲超时 /
+     * 强制改密），这里只为同一会话换发令牌、不改写 active_token：空闲超时仍由 last_active_at 裁决，
+     * 续期救不回一个已经空闲超时的会话。
+     * <p>只服务平台令牌：认证主体必须是平台过滤器写入的 {@link SysUser}（商家令牌、集成凭据一律拒绝，fail-closed）。
+     */
+    @PostMapping("/renew")
+    public Result<Map<String, String>> renew(HttpServletRequest request) {
+        String token = resolveToken(request);
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (token == null || authentication == null || !(authentication.getDetails() instanceof SysUser user)
+                || jwtUtil.isMerchantToken(token) || !user.getUsername().equals(jwtUtil.getUsername(token))) {
+            return Result.error(ResultCode.UNAUTHORIZED);
+        }
+        String renewed = jwtUtil.renewToken(token);
+        log.info("会话令牌已续期: username={}, channel={}", user.getUsername(),
+                jwtUtil.isAppToken(token) ? LoginLogService.CHANNEL_APP : LoginLogService.CHANNEL_WEB);
+        return Result.success(Map.of("token", renewed));
     }
 
     /**

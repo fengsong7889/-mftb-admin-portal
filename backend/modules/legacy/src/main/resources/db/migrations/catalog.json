@@ -5595,6 +5595,19 @@
       "comment": "与 ai_settings 同一模式：SysUser 实体已带该字段，MyBatis-Plus 显式列清单会 SELECT 它，缺列让全部用户查询报错，故必须位于任何 sys_user 查询之前。addColumnIfAbsent 幂等 + 后置校验 columnExists，缺列不记版本下次重试。391 脚本仅作参照文档。回滚=回退代码，列留着无害（不被读写不影响存量查询）。"
     },
     {
+      "versionKey": "core:login-log-channel-v1.0",
+      "module": "core",
+      "phase": "BASE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "loginLogSchemaInitializer",
+      "status": "ACTIVE",
+      "selfHealContract": "sys-login-log-channel",
+      "scriptFiles": ["403_sys_login_log_channel.sql"],
+      "intent": "员工登录日志按登录通道分列（web=后台网页 / app=商家端 APP）：后台与 APP 可同时在线后，任一端登录都把该用户其他在线记录标成「离线-超时退出」，分列后新登录只关闭同通道的旧记录",
+      "author": "fengsong7889",
+      "comment": "SysLoginLog 实体已带 loginChannel 字段，MyBatis-Plus 显式列清单会 SELECT 它，缺列让登录日志列表、超时巡检定时任务与登出记账一起报 Unknown column，故同时登记结构契约 sys-login-log-channel 每次启动自愈。先幂等建表（全新环境此前只靠 10_login_log.sql 建表，空库上校验失败会阻断启动），再分两条 ALTER 补列（NOT NULL DEFAULT 'web'，存量行直接落 web）与检查约束 chk_sys_login_log_channel；后置校验列与 ENFORCED 的 CHECK 都存在才记版本。回滚=回退代码，列与约束留着无害（旧代码不写该列，默认值 web 满足约束）。参考 SQL: sql/403_sys_login_log_channel.sql"
+    },
+    {
       "versionKey": "iam:data-auth-store-v1",
       "module": "iam",
       "phase": "BASE_STRUCTURE",

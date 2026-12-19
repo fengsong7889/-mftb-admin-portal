@@ -7,7 +7,7 @@ import type { Role, MenuPermission } from '@mftb/contracts/menuPermission'
 import { STORAGE_KEYS, CONTROLLED_MENU_KEYS, resolveFirstAccessiblePath } from '@mftb/contracts/menuPermission'
 import { login as loginApi, logout as logoutApi, getUserInfo, TOKEN_KEY, AUTH_UNAUTHORIZED_EVENT, SESSION_CONFLICT_EVENT, FORCE_LOGOUT_EVENT, ACCOUNT_DISABLED_EVENT, resetUnauthorizedGuard } from '@/api'
 import { updateAvatarApi } from '@/api/auth'
-import { isBackendUnavailable } from '@/api/request'
+import { isBackendUnavailable, renewSessionTokenIfDue } from '@/api/request'
 import { clearSessionCaches } from '@/utils/sessionCaches'
 import { writeCurrentSystemCode } from '@/utils/currentSystemStorage'
 import type { SessionConflictDetail, ForceLogoutDetail } from '@/api'
@@ -383,7 +383,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const result = await res.json() as { code: number; message: string; data?: { loginIp?: string; operatorName?: string; operatorEmpId?: string } }
         if (stopped) return
 
-        if (result.code === 200) return // 会话正常
+        if (result.code === 200) {
+          // 会话正常：顺带判断是否该续期（只在近期有真实操作时才换发，轮询本身不算操作，见 request.ts）
+          renewSessionTokenIfDue(token)
+          return
+        }
 
         // 账号被停用
         if (result.code === 1002) {
