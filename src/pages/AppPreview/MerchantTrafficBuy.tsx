@@ -4,8 +4,8 @@
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { message } from 'antd'
 import dayjs from 'dayjs'
+import { useTranslation } from 'react-i18next'
 import {
   fetchAdTrafficPricingDetail,
   fetchAdTrafficPricingList,
@@ -29,10 +29,13 @@ import {
 import { MerchantAdChoice, MerchantAdPreview } from './AdExampleBanner'
 import AppSegmentedControl from './AppSegmentedControl'
 import MerchantBottomSheet from './MerchantBottomSheet'
-import { adBusinessChannel, adIdSuffix } from './adCatalog'
+import MerchantDiscountBadge, { MerchantDiscountDate } from './MerchantDiscount'
+import { adBusinessChannel, adBusinessChannelCode, adIdSuffix, adTypeName } from './adCatalog'
+import { channelClosedMessage, closedStoreChannelLabel, readableRequestError } from './merchantPurchaseGuards'
 import { useMerchant } from './merchantContext'
 import { readCurrentStore } from './MerchantStorePicker'
 import type { MobileNavApi, MerchantScreen } from './nav'
+import { useAppToast } from './useAppToast'
 
 interface MerchantTrafficBuyProps {
   nav: MobileNavApi<MerchantScreen>
@@ -59,6 +62,9 @@ interface TrafficTier {
   price: number
   discountEnabled: boolean
   discount?: number
+  discountTimeMode?: string
+  discountStartDate?: string
+  discountEndDate?: string
 }
 
 function formatMop(value: number): string {
@@ -78,6 +84,9 @@ function normalizeTier(tier: AdTrafficTier, index: number): TrafficTier | null {
     price: Number(tier.price ?? 0),
     discountEnabled: tier.discountEnabled === 1,
     discount: tier.discount == null ? undefined : Number(tier.discount),
+    discountTimeMode: tier.discountTimeMode,
+    discountStartDate: tier.discountStartDate,
+    discountEndDate: tier.discountEndDate,
   }
 }
 
@@ -107,11 +116,14 @@ function isTrafficBookingDateAvailable(date: string, now: number, allDay: boolea
 }
 
 /** 自定义投流时间只在手机壳内选择；全天选择日期与时刻，主营时段仅选择日期。 */
-function TrafficSchedulePicker({ dates, initialDate, initialTime, deliverySlot, mainStartMinutes, mainPeriodLabel, onClose, onConfirm }: {
+function TrafficSchedulePicker({ dates, initialDate, initialTime, deliverySlot, mainStartMinutes, mainPeriodLabel, onClose, onConfirm, onWarn }: {
   dates: string[]; initialDate: string; initialTime: string; deliverySlot: TrafficDeliverySlot
   mainStartMinutes?: number; mainPeriodLabel: string
   onClose: () => void; onConfirm: (date: string, time: string) => void
+  /** 壳内轻提示：校验未通过时提示在手机屏内，不用 antd message（会弹到壳外） */
+  onWarn: (text: string) => void
 }) {
+  const { t } = useTranslation('merchantApp')
   const allDay = deliverySlot === 'allday'
   const timesRef = useRef<HTMLDivElement>(null)
   const [now, setNow] = useState(Date.now())
@@ -145,12 +157,12 @@ function TrafficSchedulePicker({ dates, initialDate, initialTime, deliverySlot, 
     const cutoff = Date.now()
     if (!dates.includes(draft.date) || !isTrafficBookingDateAvailable(draft.date, cutoff, allDay, mainStartMinutes)) {
       setNow(cutoff)
-      message.warning(allDay ? '所選日期已不可用，請選擇其他日期' : '該日期的主營起投時間已過，請選擇其他日期')
+      onWarn(allDay ? '所選日期已不可用，請選擇其他日期' : '該日期的主營起投時間已過，請選擇其他日期')
       return
     }
     if (allDay && !availableTrafficTimes(draft.date, cutoff).includes(draft.time)) {
       setNow(cutoff)
-      message.warning('請選擇晚於當前時間 1 小時的投流時間')
+      onWarn('請選擇晚於當前時間 1 小時的投流時間')
       return
     }
     onConfirm(draft.date, allDay ? draft.time : '')
@@ -170,11 +182,11 @@ function TrafficSchedulePicker({ dates, initialDate, initialTime, deliverySlot, 
           className={`ap-traffic-picker-date${draft.date === value ? ' is-active' : ''}`}
           onClick={() => handleDateChange(value)}>
           <span>{label}</span><b>{day.format('M/D')}</b>
-          <small>{available ? draft.date === value ? '已選' : '\u00a0' : allDay ? '已截止' : mainStartMinutes == null ? '未配置' : '不可預約'}</small>
+          <small>{available ? draft.date === value ? t('purchaseSelected') : '\u00a0' : t(!allDay && mainStartMinutes == null ? 'purchaseUnconfigured' : 'purchaseUnselectable')}</small>
         </button>
       })}
     </div>
-    {!allDay && <div className="ap-traffic-time-picker-hint">已過主營起投時間的日期不可預約，請選擇其他日期。</div>}
+    {!allDay && <div className="ap-traffic-time-picker-hint">{t('trafficDateUnavailableNote')}</div>}
     {allDay && <>
       <div className="ap-traffic-picker-label"><b>選擇時刻</b><span>每 30 分鐘一檔</span></div>
       <div ref={timesRef} className="ap-traffic-picker-times" role="group" aria-label="投流時刻">
@@ -201,6 +213,7 @@ export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyP
   const salesChannel = channel === 4 ? 2 : 1
   const allowedBizChannels = useMemo(() => channel === 4 ? [3] : [1, 2], [channel])
   const { mode, switchable, mixedPayment } = usePaymentRule(GIFT_AD_TYPE_TRAFFIC)
+  const { showToast, toastNode } = useAppToast()
 
   const [step, setStep] = useState<'range' | 'success'>('range')
   const [purchaseMode, setPurchaseMode] = useState<'package' | 'custom'>('package')
@@ -450,17 +463,29 @@ export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyP
     return pricings.filter((item) => (item.adName || item.algoName || '-').toLowerCase().includes(keyword))
   }, [pricingKeyword, pricings])
 
+  /** 打开结算前先做门店频道前置拦截：未开通该频道时直接壳内提示，不让商家走到「確認並購買」才被服务端拒绝 */
+  const handleOpenSettlement = () => {
+    if (!selectedPricing || !canPurchase) return
+    const closedChannel = closedStoreChannelLabel(store, adBusinessChannelCode(selectedPricing, 'business'))
+    if (closedChannel) {
+      showToast(channelClosedMessage(closedChannel, adTypeName(AlgorithmType.TRAFFIC_AD)), 'fail')
+      return
+    }
+    setSheetOpen(true)
+  }
+
   const submitOrder = async () => {
     if (!selectedPricing?.id || !store || !canPurchase || submitting) return
     const cutoff = Date.now()
     if (timingMode === 'custom' && (!isTrafficBookingDateAvailable(customStartDate, cutoff, deliverySlot === 'allday', mainPeriodWindow?.startMin)
       || deliverySlot === 'allday' && !availableTrafficTimes(customStartDate, cutoff).includes(customStartTime))) {
       setClockNow(cutoff)
-      message.warning('所選起投時間已不可用，請重新選擇')
+      showToast('所選起投時間已不可用，請重新選擇')
       return
     }
     setSubmitting(true)
     try {
+      // 静默下单：失败提示由壳内 Toast 承担，否则全局拦截器会把同一条错误再弹到手机壳外
       const order = await placeAdTrafficOrder({
         pricingId: selectedPricing.id,
         mode: isCustom ? 'custom' : 'tier',
@@ -474,14 +499,14 @@ export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyP
         storeCode: store.storeCode,
         bdEmpId: store.bdList?.[0]?.bdEmpId,
         giftImpressions: effectiveGift > 0 ? effectiveGift : undefined,
-      })
+      }, { silent: true })
       setOrderNo(order.orderNo)
       setPaidAmount(payableAmount)
       setSheetOpen(false)
       setStep('success')
       void loadAccount()
     } catch (error) {
-      message.error(error instanceof Error ? error.message : '下單失敗，請稍後重試')
+      showToast(readableRequestError(error, '下單失敗，請稍後重試'), 'fail')
     } finally {
       setSubmitting(false)
     }
@@ -585,6 +610,8 @@ export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyP
                         const amount = tier.discountEnabled && tier.discount != null
                           ? round2(tier.price * tier.discount / 10)
                           : tier.price
+                        const discounted = tier.discountEnabled && tier.discount != null && tier.discount > 0 && tier.discount < 10
+                        const limited = discounted && tier.discountTimeMode === 'limited'
                         return (
                           <button
                             key={tier.id}
@@ -593,10 +620,14 @@ export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyP
                             aria-pressed={selectedTierId === tier.id}
                             onClick={() => setSelectedTierId(tier.id)}
                           >
-                            <b>{tier.name}</b>
+                            <span className="ap-traffic-tier-heading">
+                              <b>{tier.name}</b>
+                              {discounted && <MerchantDiscountBadge discount={Number(tier.discount)} limited={limited} />}
+                            </span>
                             <span>{tier.impressions.toLocaleString()} 次曝光</span>
                             <em>MOP {formatMop(amount)}</em>
-                            {tier.discountEnabled && tier.discount != null && <small>{tier.discount}折</small>}
+                            {discounted && <del className="ap-purchase-original-price">MOP {formatMop(tier.price)}</del>}
+                            {limited && <MerchantDiscountDate startDate={tier.discountStartDate} endDate={tier.discountEndDate} />}
                             {selectedTierId === tier.id && <strong className="ap-traffic-tier-check" aria-hidden="true">✓</strong>}
                           </button>
                         )
@@ -703,7 +734,7 @@ export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyP
                       </div>
                     )}
                   </div>
-                  <button type="button" className="ap-adcard-btn is-primary" disabled={!canPurchase} onClick={() => setSheetOpen(true)}>
+                  <button type="button" className="ap-adcard-btn is-primary" disabled={!canPurchase} onClick={handleOpenSettlement}>
                     立即搶購
                   </button>
                 </div>
@@ -716,7 +747,7 @@ export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyP
       {timePickerOpen && <TrafficSchedulePicker dates={promoStartDates}
         initialDate={customStartDate || today} initialTime={customStartTime}
         deliverySlot={deliverySlot} mainStartMinutes={mainPeriodWindow?.startMin} mainPeriodLabel={deliverySlotLabel}
-        onClose={handleCloseTimePicker} onConfirm={handleConfirmTime} />}
+        onClose={handleCloseTimePicker} onConfirm={handleConfirmTime} onWarn={showToast} />}
 
       <MerchantBottomSheet
         open={selectorOpen}
@@ -815,6 +846,7 @@ export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyP
           </div>
         )}
       </MerchantBottomSheet>
+      {toastNode}
     </Fragment>
   )
 }

@@ -6,6 +6,7 @@
  */
 import { useState } from 'react'
 import { Modal, Button, Space } from 'antd'
+import { CalendarOutlined, ClockCircleOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
@@ -44,6 +45,55 @@ export function getPresaleOpenTime(date: Dayjs, sellableDays: number): Dayjs {
 }
 
 // ===== 共享組件 =====
+
+/** 两个后台入口共用购买卡折扣徽标，与 APP 保持时钟、限时标签及折数的展示语义一致。 */
+export function AdPurchaseDiscountBadge({ discount, limited = false, discountUnit }: {
+  discount: number
+  limited?: boolean
+  discountUnit?: string
+}) {
+  const { t } = useTranslation('merchantApp')
+  if (!Number.isFinite(discount) || discount <= 0 || discount >= 10) return null
+  return (
+    <span className="ad-purchase-discount-badge" style={{
+      display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+      gap: 4, padding: '3px 8px', borderRadius: 999, fontSize: 12, fontWeight: 700,
+      lineHeight: 1.2, whiteSpace: 'nowrap', color: 'var(--on-brand)',
+      background: limited ? 'linear-gradient(135deg, var(--brand), var(--brand-hover))' : 'var(--brand)',
+      boxShadow: limited ? 'var(--shadow-brand)' : 'var(--shadow-1)',
+    }}>
+      {limited && <ClockCircleOutlined aria-hidden="true" style={{ fontSize: 12 }} />}
+      {limited && <span>{t('purchaseLimited')}</span>}
+      <b style={{ color: 'inherit', fontSize: 'inherit', fontWeight: 'inherit' }}>{discountUnit == null ? t('purchaseDiscountValue', { discount }) : `${discount}${discountUnit}`}</b>
+    </span>
+  )
+}
+
+/** 优惠期独立成行；缺失、无效或倒置的日期不展示，避免把购买日期误当作优惠有效期。 */
+export function AdPurchaseDiscountDate({ startDate, endDate }: {
+  startDate?: string | null
+  endDate?: string | null
+}) {
+  const { t } = useTranslation('merchantApp')
+  if (!startDate || !endDate) return null
+  const start = dayjs(startDate)
+  const end = dayjs(endDate)
+  if (!start.isValid() || !end.isValid() || start.isAfter(end, 'day')) return null
+  const pattern = start.year() === end.year() ? 'M/D' : 'YYYY/M/D'
+  return (
+    <span className="ad-purchase-discount-date" style={{
+      display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '2px 4px',
+      maxWidth: '100%', padding: '4px 7px', borderRadius: 6, background: 'var(--surface-3)',
+      color: 'var(--text-3)', fontSize: 12, lineHeight: 1.4, fontVariantNumeric: 'tabular-nums',
+    }}>
+      <CalendarOutlined aria-hidden="true" style={{ fontSize: 12 }} />
+      <span>{t('purchaseOfferPeriod')}</span>
+      <span style={{ minWidth: 0, color: 'var(--text-2)', fontWeight: 500, overflowWrap: 'anywhere' }}>
+        {start.format(pattern)}–{end.format(pattern)}
+      </span>
+    </span>
+  )
+}
 
 /**
  * 月份選擇 Tab 條（廣告銷售各選購頁共用）

@@ -250,7 +250,7 @@ export default function AdSales() {
       {/* Step 2: 选择时段并购买 - 時段推薦 */}
       {currentStep === 1 && selectedAlgorithmType === AlgorithmType.TIME_SLOT_AD && (
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 24px' }}>
-          <TimeSlotAdPicker viewOrdersUrl={viewOrdersUrl} />
+          <TimeSlotAdPicker viewOrdersUrl={viewOrdersUrl} allowedChannels={DELIVERY_STAR_CHANNELS} />
         </Card>
       )}
 

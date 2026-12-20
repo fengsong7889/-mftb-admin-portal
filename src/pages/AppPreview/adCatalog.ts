@@ -17,6 +17,7 @@
  * - 图标 = AD_TYPE_ICON；配色 = HERO_CARD_STYLES 渐变（与算法库/广告销售/销售定价同源）
  * - 团购频道的类型白名单 = GROUP_BUY_CARD_TYPES（盘活复苏团购入口 2026-11-18 已下线，不得加回）
  */
+import dayjs from 'dayjs'
 import { AlgorithmType, RecommendChannel } from '@mftb/contracts/recommendConstants'
 import { BIZ_CHANNEL, BIZ_CHANNEL_LABEL_MAP } from '@/constants/bizChannel'
 import { RECOMMEND_TYPE_CONFIGS } from '../_shared/ad-promotion/types'
@@ -68,19 +69,35 @@ export function adIdSuffix(item: object): string {
   return pricingNo.match(/\d{1,4}$/)?.[0] ?? '--'
 }
 
+/** 限时折扣日期只在卡片展示一次：同年用 M/D，跨年补年份，避免歧义。 */
+export function formatDiscountDateRange(startDate?: string, endDate?: string): string | null {
+  if (!startDate || !endDate) return null
+  const start = dayjs(startDate)
+  const end = dayjs(endDate)
+  if (!start.isValid() || !end.isValid() || start.isAfter(end, 'day')) return null
+  const pattern = start.year() === end.year() ? 'M/D' : 'YYYY/M/D'
+  return `${start.format(pattern)}–${end.format(pattern)}`
+}
+
 const RECOMMEND_TO_BUSINESS_CHANNEL: Record<number, string> = {
   [RecommendChannel.DELIVERY]: BIZ_CHANNEL.FOOD_DELIVERY,
   [RecommendChannel.SUPERMARKET]: BIZ_CHANNEL.SUPERMARKET,
   [RecommendChannel.GROUP_BUY]: BIZ_CHANNEL.GROUP_BUY,
 }
 
-/** 投流定价是业务频道码，其他定价是推荐频道码；未知值不猜成美食外卖。 */
-export function adBusinessChannel(item: object, domain: 'business' | 'recommend' = 'recommend'): string {
+/** 投流定价是业务频道码，其他定价是推荐频道码；统一换算成业务频道码（1=美食外賣 2=超市百貨 3=團購到店），未知值返回 null。 */
+export function adBusinessChannelCode(item: object, domain: 'business' | 'recommend' = 'recommend'): string | null {
   const value = domain === 'business'
     ? 'bizChannel' in item ? item.bizChannel : undefined
     : 'channel' in item ? item.channel : undefined
   const key = domain === 'business' ? String(value ?? '') : RECOMMEND_TO_BUSINESS_CHANNEL[Number(value)]
-  return BIZ_CHANNEL_LABEL_MAP[key] ?? '頻道待同步'
+  return key && BIZ_CHANNEL_LABEL_MAP[key] ? key : null
+}
+
+/** 投流定价是业务频道码，其他定价是推荐频道码；未知值不猜成美食外卖。 */
+export function adBusinessChannel(item: object, domain: 'business' | 'recommend' = 'recommend'): string {
+  const key = adBusinessChannelCode(item, domain)
+  return key ? BIZ_CHANNEL_LABEL_MAP[key] : '頻道待同步'
 }
 
 /** 类型图标：全局唯一 emoji 源，禁止在 APP 侧另写一套 */

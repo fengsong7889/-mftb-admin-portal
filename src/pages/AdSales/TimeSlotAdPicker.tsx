@@ -36,9 +36,9 @@ import { fetchFinAccountBalance } from '@/api/finance'
 import {
   buildMonthList, buildCalendarGrid, isPresaleDate, MONTHS_PER_PAGE,
 } from '../_shared/ad-promotion/dayPickerConstants'
-import { PURCHASE_CHANNELS_WITH_GROUP_BUY } from '../_shared/ad-promotion/gridConstants'
+import { DELIVERY_STAR_CHANNELS, PURCHASE_CHANNELS_WITH_GROUP_BUY } from '../_shared/ad-promotion/gridConstants'
 import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
-import { MonthTabBar } from './components/pickerShared'
+import { AdPurchaseDiscountBadge, AdPurchaseDiscountDate, MonthTabBar } from './components/pickerShared'
 
 const DATE_FMT = 'YYYY-MM-DD'
 const WEEKDAY_LABELS = ['週日', '週一', '週二', '週三', '週四', '週五', '週六']
@@ -74,7 +74,11 @@ interface CartEntry {
   discount: number | null
 }
 
-export default function TimeSlotAdPicker({ viewOrdersUrl }: { viewOrdersUrl?: string }) {
+export default function TimeSlotAdPicker({ viewOrdersUrl, allowedChannels = DELIVERY_STAR_CHANNELS }: {
+  viewOrdersUrl?: string
+  /** 入口 Tab 可售频道（推荐频道码 2/3/4）；默认外卖到家，不给团购到店 */
+  allowedChannels?: number[]
+}) {
   const navigate = useNavigate()
 
   /* ── 頂部搜索 ── */
@@ -139,15 +143,18 @@ export default function TimeSlotAdPicker({ viewOrdersUrl }: { viewOrdersUrl?: st
    */
   const channelOptions = useMemo(() => {
     const labelMap: Record<number, string> = { 2: '美食外賣', 3: '超市百貨', 4: '團購到店' }
-    return PURCHASE_CHANNELS_WITH_GROUP_BUY.map(c => ({ label: labelMap[c] ?? String(c), value: c }))
-  }, [])
+    // 品牌未配定价仍保留候选，但必须与入口 Tab 取交集，外卖到家不得选团购到店。
+    return PURCHASE_CHANNELS_WITH_GROUP_BUY.filter(c => allowedChannels.includes(c))
+      .map(c => ({ label: labelMap[c] ?? String(c), value: c }))
+  }, [allowedChannels])
 
   const nameOptions = useMemo(() => (
     pricingList
+      .filter(p => p.channel != null && allowedChannels.includes(p.channel))
       .filter(p => (!searchBrand || p.brand === searchBrand) && (searchChannel == null || p.channel === searchChannel))
       // 存量行無廣告名稱時回落算法名稱
       .map(p => ({ label: p.adName || p.algoName || '未命名', value: p.id as number }))
-  ), [pricingList, searchBrand, searchChannel])
+  ), [pricingList, searchBrand, searchChannel, allowedChannels])
 
   const config = useMemo(() => pricingList.find(p => p.id === searchName) ?? null, [pricingList, searchName])
   const configSlots = config?.slots ?? []
@@ -414,24 +421,31 @@ export default function TimeSlotAdPicker({ viewOrdersUrl }: { viewOrdersUrl?: st
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                     {configSlots.map(s => {
                       const active = selectedSlotKeys.includes(s.slotKey!)
+                      const hasDiscount = !!s.discountEnabled && Number(s.discount) > 0 && Number(s.discount) < 10
+                      const limited = hasDiscount && s.discountTimeMode === 'limited'
                       return (
                         <div key={s.slotKey} onClick={() => toggleSlot(s.slotKey!)}
                           style={{
-                            padding: '6px 14px', borderRadius: 6, cursor: 'pointer', border: '1px solid',
+                            minWidth: 240, padding: '10px 14px', borderRadius: 8, cursor: 'pointer', border: '1px solid',
                             borderColor: active ? 'var(--brand)' : 'var(--border-2)',
                             background: active ? 'var(--warning-soft)' : 'var(--surface-2)',
                             transition: 'all 0.2s',
                           }}>
-                          <span style={{ fontSize: 13, fontWeight: active ? 600 : 400, color: active ? 'var(--brand)' : 'var(--text-2)' }}>{s.slotName}</span>
-                          {s.discountEnabled && s.discount ? (
-                            <span style={{ fontSize: 12, marginLeft: 6, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                              <span style={{ color: 'var(--text-4)', textDecoration: 'line-through' }}>MOP {(s.price ?? 0).toFixed(2)}</span>
-                              <Tag color="red" style={{ margin: 0 }}>{s.discount}折</Tag>
+                          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 6 }}>
+                            <span style={{ minWidth: 0, fontSize: 13, fontWeight: active ? 600 : 400, color: active ? 'var(--brand)' : 'var(--text-2)', overflowWrap: 'anywhere' }}>{s.slotName}</span>
+                            {hasDiscount && <AdPurchaseDiscountBadge discount={Number(s.discount)} limited={limited} />}
+                          </div>
+                          {hasDiscount ? (
+                            <span style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                              <span style={{ color: 'var(--text-3)', textDecoration: 'line-through' }}>MOP {(s.price ?? 0).toFixed(2)}</span>
                               <span style={{ color: 'var(--brand)', fontWeight: 600 }}>MOP {slotDailyPrice(s).toFixed(2)}/天</span>
                             </span>
                           ) : (
-                            <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 6 }}>MOP {slotDailyPrice(s).toFixed(2)}/天</span>
+                            <span style={{ fontSize: 12, color: 'var(--text-3)' }}>MOP {slotDailyPrice(s).toFixed(2)}/天</span>
                           )}
+                          {limited && <div style={{ marginTop: 8 }}>
+                            <AdPurchaseDiscountDate startDate={s.discountStartDate} endDate={s.discountEndDate} />
+                          </div>}
                         </div>
                       )
                     })}

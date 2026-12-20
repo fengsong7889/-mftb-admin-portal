@@ -3,6 +3,7 @@
  * 本文件属「MFTB 企业一体化管理平台软件」专有代码，完整许可见根目录 LICENSE。
  */
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface MerchantBottomSheetProps {
   open: boolean
@@ -26,6 +27,7 @@ export default function MerchantBottomSheet({
   closeDisabled = false,
   className = '',
 }: MerchantBottomSheetProps) {
+  const { t } = useTranslation('common')
   if (!open) return null
   return (
     <div
@@ -47,7 +49,7 @@ export default function MerchantBottomSheet({
           <button
             type="button"
             className="ap-sheet-close"
-            aria-label="關閉"
+            aria-label={t('close')}
             disabled={closeDisabled}
             onClick={onClose}
           >

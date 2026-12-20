@@ -26,7 +26,7 @@ vi.mock('react-i18next', async () => {
   const instance = createInstance()
   await instance.init({ lng: 'zh-TW', initAsync: false, resources: { 'zh-TW': { translation: zh } } })
   const t = instance.getFixedT('zh-TW')
-  return { useTranslation: () => ({ t }) }
+  return { useTranslation: () => ({ t }), initReactI18next: { type: '3rdParty', init: () => {} } }
 })
 
 const detail: AdOrderDetail = {
@@ -76,6 +76,8 @@ describe('后台与 APP 共用推广快照', () => {
     expect(backendCards[1]).toContain('400')
     expect(backendCards[2]).toContain('600')
     expect(backendCards[3]).toContain('8.0%')
+    expect(within(backend.container).getByRole('button', { name: '全部曝光路徑' })).toBeInTheDocument()
+    expect(within(backend.container).getByRole('button', { name: '曝光路徑明細' })).toBeInTheDocument()
     backend.unmount()
     render(<MerchantPromoData orderNo="DDMOCK1" algoType={15} />)
     await screen.findByText('冬季推廣')
@@ -83,6 +85,9 @@ describe('后台与 APP 共用推广快照', () => {
       const card = screen.getByRole('group', { name: label })
       expect(backendCards[index]).toContain(within(card).getByText(/^(1,000|400|600|8\.0%)$/).textContent)
     }
+    expect(screen.getByRole('button', { name: '全部曝光路徑' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: '明細列表' }))
+    expect(screen.getByRole('button', { name: '曝光路徑明細' })).toBeInTheDocument()
     expect(screen.queryByText('成交單數')).not.toBeInTheDocument()
     expect(screen.queryByText('數據版本 4')).not.toBeInTheDocument()
     expect(screen.queryByText('模擬數據')).not.toBeInTheDocument()

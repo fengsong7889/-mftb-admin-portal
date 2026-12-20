@@ -19,8 +19,8 @@
  *   因此必须先用算法ID查出启用中的定价，再拿定价ID查库存与下单；
  * - 金字招牌：按「標籤 × 日期」售卖，标签带资格校验（qualified），未达资格的标签不可选。
  *
- * 不做的事（避免伪造）：時段推薦需要先读定价配置才能拿到可售時段與单价，
- * 本批未接入，进入时给出明确说明而不是展示假价格。
+ * 时段推荐使用 MerchantTimeSlotBuy 独立界面，读取真实定价及已购时段；
+ * 界面确认前只展示选购草稿，不执行扣款。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Spin, message } from 'antd'
@@ -54,6 +54,8 @@ import { MerchantAdChoice, MerchantAdPreview } from './AdExampleBanner'
 import MerchantBottomSheet from './MerchantBottomSheet'
 import MerchantReviveBuy from './MerchantReviveBuy'
 import MerchantTrafficBuy from './MerchantTrafficBuy'
+import MerchantTimeSlotBuy from './MerchantTimeSlotBuy'
+import MerchantNewStoreBuy from './MerchantNewStoreBuy'
 import { readCurrentStore } from './MerchantStorePicker'
 import type { MobileNavApi, MerchantScreen } from './nav'
 
@@ -106,6 +108,8 @@ interface MerchantBuyProps {
 export default function MerchantBuy(props: MerchantBuyProps) {
   if (props.algoType === AlgorithmType.HOT_REVIVE_AD) return <MerchantReviveBuy {...props} />
   if (props.algoType === AlgorithmType.TRAFFIC_AD) return <MerchantTrafficBuy {...props} />
+  if (props.algoType === AlgorithmType.TIME_SLOT_AD) return <MerchantTimeSlotBuy {...props} />
+  if (props.algoType === AlgorithmType.NEW_STORE_AD) return <MerchantNewStoreBuy key={`${props.channel}:${props.algoId}`} {...props} />
   return <MerchantGenericBuy key={`${props.algoType}:${props.channel}:${props.algoId}`} {...props} />
 }
 
@@ -395,41 +399,6 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
             <div className="ap-empty-sub">後端已支持下單，APP 選購界面完成後即可購買</div>
           </div>
         </div>
-      )
-    }
-    if (algoType === AlgorithmType.TIME_SLOT_AD) {
-      return (
-        <>
-          <div className="ap-body ap-ad-purchase">
-            {adPreview}
-            <section className="ap-traffic-section ap-ad-purchase-section" aria-label="投放安排">
-              <div className="ap-traffic-section-title">投放安排</div>
-              <div className="ap-traffic-section-desc ap-ad-purchase-section-desc">選擇投放日期與推薦時段</div>
-              <div className="ap-buy-grid">
-                {dates.map(date => {
-                  const { week, day } = dateLabel(date)
-                  return <button key={date} type="button" className="ap-buy-date is-disabled" disabled>
-                    <span className="ap-buy-date-week">{week}</span>
-                    <span className="ap-buy-date-day">{day}</span>
-                    <span className="ap-buy-date-price">待讀取可售日期</span>
-                  </button>
-                })}
-              </div>
-            </section>
-            <section className="ap-traffic-section ap-ad-purchase-section" aria-label="推薦時段">
-              <div className="ap-traffic-section-title">推薦時段</div>
-              <div className="ap-empty-tip">可售時段與單價尚未接入，暫不可下單</div>
-            </section>
-            <div className="ap-revive-bottom-bar">
-              <div className="ap-revive-bottom-info">
-                <div className="ap-revive-bottom-total">--</div>
-                <div className="ap-revive-bottom-sub">以可售定價與庫存為準</div>
-              </div>
-              <button type="button" className="ap-adcard-btn is-primary" disabled>立即搶購</button>
-            </div>
-          </div>
-          {planSelector}
-        </>
       )
     }
     return (

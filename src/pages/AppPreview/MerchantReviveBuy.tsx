@@ -435,14 +435,13 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
               <>
                 {dayTiers.length > 0 && (
                   <div className="ap-revive-discount">
-                    <div className="ap-revive-discount-title">多天優惠</div>
                     <div className="ap-revive-discount-list">
                       {dayTiers.map((tier) => (
                         <span
                           key={tier.minDays}
                           className={quote.tier?.minDays === tier.minDays ? 'is-active' : ''}
                         >
-                          選{tier.minDays}天 {tier.discount > 10 ? tier.discount / 10 : tier.discount}折
+                          {tier.minDays}天{tier.discount > 10 ? tier.discount / 10 : tier.discount}折
                         </span>
                       ))}
                     </div>

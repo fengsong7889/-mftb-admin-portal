@@ -36,7 +36,7 @@ vi.mock('antd', async importOriginal => ({
 }))
 const i18n = createInstance()
 void i18n.init({ lng: 'zh-TW', fallbackLng: 'en', initAsync: false,
-  resources: { 'zh-TW': { adSales: zhTW.adSales, common: zhTW.common }, en: { adSales: en.adSales, common: en.common } },
+  resources: { 'zh-TW': { adSales: zhTW.adSales, common: zhTW.common, merchantApp: zhTW.merchantApp }, en: { adSales: en.adSales, common: en.common, merchantApp: en.merchantApp } },
   interpolation: { escapeValue: false } })
 const store = { id: 1, storeCode: 'S1', storeName: '測試門店', brand: 'flashBee', groupCode: 'G1', mainPeriod: 1, bdList: [] }
 const copy = zhTW.adSales.trafficTiming
@@ -152,5 +152,47 @@ describe('后台投流购买·投放时机', () => {
     fireEvent.click(schedule().getByRole('radio', { name: copy.allDay }))
     fireEvent.click(schedule().getByRole('radio', { name: copy.immediate }))
     expect(screen.getByRole('button', { name: new RegExp(`${zhTW.adSales.payButton}$`) })).toBeEnabled()
+  })
+})
+
+describe('后台投流购买·折扣与优惠期', () => {
+  it.each(['unlimited', 'limited'] as const)('折扣模式 %s：徽标与优惠期正常显示，优惠期置于折合单价之后', async discountTimeMode => {
+    api.loadTrafficChannelPricing.mockResolvedValue([{
+      pricingId: 101, pricingNo: 'DJTL0001', adName: '測試投流', algoId: 11, brand: 'flashBee', bizChannel: '1',
+      tiers: [{ id: '5', name: '體驗包', impressions: 1000, price: 200, onSale: true, sort: 1,
+        discountEnabled: true, discount: 8, discountTimeMode, discountStartDate: '2026-12-18', discountEndDate: '2026-12-31' }],
+      ladder: [], customMinQty: 100, customStep: 100,
+    }])
+    await mount()
+    const packageSection = screen.getByText(zhTW.adSales.trafficPackageSelectTitle).closest<HTMLElement>('.ant-card')
+    if (!packageSection) throw new Error('找不到选择流量包区域')
+    const card = within(packageSection).getByText('體驗包').parentElement?.parentElement
+    if (!card) throw new Error('找不到流量包卡片')
+    const tier = within(card)
+    expect(tier.getByText('8折')).toBeInTheDocument()
+    if (discountTimeMode === 'limited') {
+      expect(tier.getByText('限時')).toBeInTheDocument()
+      expect(tier.getByText('優惠期')).toBeInTheDocument()
+      expect(tier.getByText('12/18–12/31')).toBeInTheDocument()
+      const unit = tier.getByText(/折合單價/)
+      const date = card.querySelector('.ad-purchase-discount-date')
+      if (!date) throw new Error('找不到优惠期')
+      expect(unit.compareDocumentPosition(date) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    } else {
+      expect(tier.queryByText('限時')).not.toBeInTheDocument()
+      expect(tier.queryByText('優惠期')).not.toBeInTheDocument()
+    }
+  })
+
+  it('限时折扣日期为空时不渲染无意义的优惠期', async () => {
+    api.loadTrafficChannelPricing.mockResolvedValue([{
+      pricingId: 101, pricingNo: 'DJTL0001', adName: '測試投流', algoId: 11, brand: 'flashBee', bizChannel: '1',
+      tiers: [{ id: '5', name: '體驗包', impressions: 1000, price: 200, onSale: true, sort: 1,
+        discountEnabled: true, discount: 8, discountTimeMode: 'limited' }],
+      ladder: [], customMinQty: 100, customStep: 100,
+    }])
+    await mount()
+    expect(screen.getByText('限時')).toBeInTheDocument()
+    expect(screen.queryByText('優惠期')).not.toBeInTheDocument()
   })
 })

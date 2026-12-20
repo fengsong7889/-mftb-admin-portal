@@ -38,9 +38,10 @@ import { ORDER_STATUS_COLOR, regionName, mealSlotLabel } from './constants'
 import { adTypeName, adTypeOrder, PURCHASABLE_TYPES } from './adCatalog'
 import { useMerchant } from './merchantContext'
 import { readCurrentStore } from './MerchantStorePicker'
+import MerchantDateRangeSheet from './MerchantDateRangeSheet'
 import AppSegmentedControl from './AppSegmentedControl'
 import MerchantPromoData from './MerchantPromoData'
-import { type MerchantScreen, type MobileNavApi, type MerchantOrderSection, type MerchantPromotionView } from './nav'
+import { type MerchantScreen, type MobileNavApi, type MerchantOrderSection, type MerchantPromotionView, type MerchantPromotionPeriod } from './nav'
 
 /** 购买数量文案：按类型取对应字段，避免把「天數」写成「時段」 */
 export function purchaseSummary(o: AdOrder, t: TFunction = i18n.t): string {
@@ -166,6 +167,7 @@ export function OrdersScreen({ nav, initialAlgoType }: {
   const [draftRange, setDraftRange] = useState<RangeDays>(30)
   const [draftCustomFrom, setDraftCustomFrom] = useState('')
   const [draftCustomTo, setDraftCustomTo] = useState('')
+  const [dateRangeOpen, setDateRangeOpen] = useState(false)
 
   const load = useCallback((nextPage: number, append: boolean) => {
     if (append) setLoadingMore(true); else setLoading(true)
@@ -296,10 +298,10 @@ export function OrdersScreen({ nav, initialAlgoType }: {
         visible.map((o) => {
           const color = ORDER_STATUS_COLOR[o.status] || ORDER_STATUS_COLOR[5]
           const adName = o.adName?.trim() || t('orderDetail.adNameNotRecorded')
-          const adId = o.pricingNo?.trim()
+          const adId = o.pricingNo?.trim().slice(-4)
           const brandName = brandLabel(o.brand, t)
           const channelName = o.channel == null ? t('appAdOrders.channelUnrecorded') : t(ORDER_CHANNEL_NAME[o.channel] || 'appAdOrders.channelUnknown')
-          const storeName = o.storeName || o.storeCode || t('appAdOrders.storeUnrecorded')
+          const storeName = o.storeName || t('appAdOrders.storeUnrecorded')
           const rangeText = purchaseRange(o)
           return (
             <div
@@ -324,7 +326,7 @@ export function OrdersScreen({ nav, initialAlgoType }: {
                 <span className="ap-ord-summary">{rangeText !== '-' && `${rangeText} · `}{purchaseSummary(o, t)}</span>
               </div>
               <div className="ap-ord-meta ap-ord-tags" aria-label={t('appAdOrders.adInfo')}>
-                <span className="ap-ord-tag" title={adId ? t('appAdOrders.adIdAria', { id: adId }) : undefined} aria-label={t('appAdOrders.adIdAria', { id: adId || t('appAdOrders.unrecorded') })}>{t('appAdOrders.adId')} {adId ? adId.slice(-4) : t('appAdOrders.unrecorded')}</span>
+                <span className="ap-ord-tag" title={adId ? t('appAdOrders.adIdAria', { id: adId }) : undefined} aria-label={t('appAdOrders.adIdAria', { id: adId || t('appAdOrders.unrecorded') })}>{t('appAdOrders.adId')} {adId || t('appAdOrders.unrecorded')}</span>
                 <span className="ap-ord-tag">{adTypeName(o.algoType)}</span>
                 <span className="ap-ord-tag" aria-label={t('appAdOrders.brandAria', { name: brandName })}>{brandName}</span>
                 <span className="ap-ord-tag" aria-label={t('appAdOrders.channelAria', { name: channelName })}>{channelName}</span>
@@ -406,11 +408,11 @@ export function OrdersScreen({ nav, initialAlgoType }: {
                 items={RANGE_OPTIONS.map((option) => ({ value: option.value, label: t(option.label) }))}
               />
               {draftRange === 'custom' && (
-                <div className="ap-fin-custom-date">
-                  <input type="date" value={draftCustomFrom} onChange={(event) => setDraftCustomFrom(event.target.value)} />
-                  <span>{t('appAdOrders.until')}</span>
-                  <input type="date" value={draftCustomTo} onChange={(event) => setDraftCustomTo(event.target.value)} />
-                </div>
+                <button type="button" className="ap-fin-custom-date-trigger" onClick={() => setDateRangeOpen(true)}>
+                  <span>{draftCustomFrom ? dayjs(draftCustomFrom).format(t('appAdReport.monthDayFormat')) : t('appAdReport.rangeUnselected')}</span>
+                  <i>{t('appAdOrders.until')}</i>
+                  <span>{draftCustomTo ? dayjs(draftCustomTo).format(t('appAdReport.monthDayFormat')) : t('appAdReport.rangeUnselected')}</span>
+                </button>
               )}
             </div>
           </div>
@@ -421,31 +423,53 @@ export function OrdersScreen({ nav, initialAlgoType }: {
         </div>
       </div>
     )}
+    {dateRangeOpen && (
+      <MerchantDateRangeSheet
+        mode="paged"
+        maxDate={dayjs().format('YYYY-MM-DD')}
+        initialFrom={draftCustomFrom || undefined}
+        initialTo={draftCustomTo || undefined}
+        title={t('appAdOrders.customRange')}
+        confirmText={t('common.confirm')}
+        onClose={() => setDateRangeOpen(false)}
+        onConfirm={(from, to) => {
+          setDraftCustomFrom(from)
+          setDraftCustomTo(to)
+          setDateRangeOpen(false)
+        }}
+      />
+    )}
     </>
   )
 }
 
 /* ───────────────── 订单详情 ───────────────── */
 
-export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', initialPromotionView = 'chart', initialPromotionDate }: {
+export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', initialPromotionView = 'chart', initialPromotionDate, initialPromotionPeriod = { range: 'all' } }: {
   orderNo: string
   nav: MobileNavApi<MerchantScreen>
   initialSection?: MerchantOrderSection
   initialPromotionView?: MerchantPromotionView
   initialPromotionDate?: string
+  initialPromotionPeriod?: MerchantPromotionPeriod
 }) {
   const { t } = useTranslation()
   const [section, setSection] = useState<MerchantOrderSection>(initialSection)
   const [promotionView, setPromotionView] = useState<MerchantPromotionView>(initialPromotionView)
   const [promotionDate, setPromotionDate] = useState<string | undefined>(initialPromotionDate)
+  const [promotionPeriod, setPromotionPeriod] = useState<MerchantPromotionPeriod>(initialPromotionPeriod)
   const changeSection = (next: MerchantOrderSection) => {
     if (refundInFlight.current) return
     setSection(next)
-    nav.updateCurrent?.({ key: 'orderDetail', orderNo, section: next, promotionView, promotionDate })
+    nav.updateCurrent?.({ key: 'orderDetail', orderNo, section: next, promotionView, promotionDate, promotionPeriod })
   }
   const changePromotionView = (view: MerchantPromotionView, date?: string) => {
     setPromotionView(view); setPromotionDate(date)
-    nav.updateCurrent?.({ key: 'orderDetail', orderNo, section: 'promotion', promotionView: view, promotionDate: date })
+    nav.updateCurrent?.({ key: 'orderDetail', orderNo, section: 'promotion', promotionView: view, promotionDate: date, promotionPeriod })
+  }
+  const changePromotionPeriod = (period: MerchantPromotionPeriod) => {
+    setPromotionPeriod(period); setPromotionDate(undefined)
+    nav.updateCurrent?.({ key: 'orderDetail', orderNo, section: 'promotion', promotionView, promotionPeriod: period })
   }
   const [detail, setDetail] = useState<AdOrderDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -563,7 +587,7 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
   const color = ORDER_STATUS_COLOR[detail.status] || ORDER_STATUS_COLOR[5]
   const multiProduct = (detail.products?.length ?? 0) > 1
   const adName = detail.adName?.trim() || t('orderDetail.adNameNotRecorded')
-  const adId = detail.pricingNo?.trim()
+  const adId = detail.pricingNo?.trim().slice(-4)
   const brandName = brandLabel(detail.brand, t)
   const channelName = detail.channel == null ? t('appAdOrders.channelUnrecorded') : t(ORDER_CHANNEL_NAME[detail.channel] || 'appAdOrders.channelUnknown')
   const refundProduct = refundTarget?.productId ? detail.products?.find(p => p.productId === refundTarget.productId) : undefined
@@ -582,7 +606,7 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
         </div>
         <div className="ap-od-order-no">{t('appAdOrders.orderNo')} {detail.orderNo}</div>
         <div className="ap-ord-meta ap-ord-tags" aria-label={t('appAdOrders.adInfo')}>
-          <span className="ap-ord-tag" title={adId ? t('appAdOrders.adIdAria', { id: adId }) : undefined} aria-label={t('appAdOrders.adIdAria', { id: adId || t('appAdOrders.unrecorded') })}>{t('appAdOrders.adId')} {adId ? adId.slice(-4) : t('appAdOrders.unrecorded')}</span>
+          <span className="ap-ord-tag" title={adId ? t('appAdOrders.adIdAria', { id: adId }) : undefined} aria-label={t('appAdOrders.adIdAria', { id: adId || t('appAdOrders.unrecorded') })}>{t('appAdOrders.adId')} {adId || t('appAdOrders.unrecorded')}</span>
           <span className="ap-ord-tag">{adTypeName(detail.algoType)}</span>
           <span className="ap-ord-tag" aria-label={t('appAdOrders.brandAria', { name: brandName })}>{brandName}</span>
           <span className="ap-ord-tag" aria-label={t('appAdOrders.channelAria', { name: channelName })}>{channelName}</span>
@@ -674,7 +698,7 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
           return (
             <div key={p.productId} className="ap-od-row">
               <div className="ap-od-row-main">
-                <div className="ap-od-row-title">{p.productName || p.productId}</div>
+                <div className="ap-od-row-title">{p.productName || t('appAdOrders.productNameUnrecorded')}</div>
                 <div className="ap-od-row-sub">
                   {t('appAdOrders.productActive', { active, count: p.cellCount, stores: p.stores?.length ?? 0 })}
                 </div>
@@ -701,11 +725,11 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
           </button>
         </div>
       )}
-      {!refundable && detail.status !== 4 && detail.status !== 5 && (
-        <div className="ap-od-hint">{t('appAdOrders.refundUnavailable')}</div>
+      {!refundable && (detail.status === 1 || detail.status === 2) && (
+        <div className="ap-od-hint">{t('orderDetail.refundNotAllowedTip')}</div>
       )}
       </> : <MerchantPromoData embedded nav={nav} orderNo={detail.orderNo} algoType={detail.algoType}
-        view={promotionView} selectedDate={promotionDate} onViewChange={changePromotionView} />}
+        view={promotionView} selectedDate={promotionDate} period={promotionPeriod} onViewChange={changePromotionView} onPeriodChange={changePromotionPeriod} />}
     </div>
     {/* 遮罩与滚动区同级，直接挂在手机屏容器内，不使用后台 body 传送门。 */}
     {refundTarget && <div className="ap-dialog-mask ap-refund-mask" onClick={event => {
@@ -717,7 +741,7 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
         <div className="ap-dialog-text">{t('appAdOrders.refundDestination')}</div>
         <div className="ap-refund-summary">
           <div className="ap-refund-ad-name">{adName}</div>
-          {refundProduct && <div className="ap-refund-order-no">{refundProduct.productName || refundProduct.productId}</div>}
+          {refundProduct && <div className="ap-refund-order-no">{refundProduct.productName || t('appAdOrders.productNameUnrecorded')}</div>}
           <div className="ap-refund-order-no">{t('appAdOrders.orderNo')} {detail.orderNo}</div>
           <div className="ap-refund-money"><span>{t(refundTarget.productId ? 'appAdOrders.refundProductPaid' : 'appAdOrders.refundPaid')}</span>
             <b>{refundPaid == null ? '--' : `MOP ${formatMop(refundPaid)}`}</b></div>

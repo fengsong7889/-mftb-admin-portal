@@ -5,18 +5,26 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MerchantTrafficBuy from './MerchantTrafficBuy'
+import MerchantTimeSlotBuy from './MerchantTimeSlotBuy'
+import { RecommendChannel, ServiceStatus } from '@mftb/contracts/recommendConstants'
+import type { AdPricingTimeSlot } from '@/api/adPromotion'
+import i18n from '@/i18n'
 import type { MobileNavApi, MerchantScreen } from './nav'
 
 const state = vi.hoisted(() => ({
   mainPeriod: 1 as number | undefined,
   paymentRule: { mode: 'promo_only', switchable: false, mixedPayment: false },
   fetchAdTrafficPricingList: vi.fn(), fetchAdTrafficPricingDetail: vi.fn(), placeAdTrafficOrder: vi.fn(),
+  fetchAdTimeSlotPricingList: vi.fn(), fetchAdTimeSlotPurchasedCells: vi.fn(), placeAdTimeSlotOrder: vi.fn(),
   fetchFinAccountBalance: vi.fn(), fetchGiftAvailableDays: vi.fn(), setAdSalesListContext: vi.fn(),
 }))
 vi.mock('@/api/adPromotion', () => ({
   fetchAdTrafficPricingList: state.fetchAdTrafficPricingList,
   fetchAdTrafficPricingDetail: state.fetchAdTrafficPricingDetail,
   placeAdTrafficOrder: state.placeAdTrafficOrder,
+  fetchAdTimeSlotPricingList: state.fetchAdTimeSlotPricingList,
+  fetchAdTimeSlotPurchasedCells: state.fetchAdTimeSlotPurchasedCells,
+  placeAdTimeSlotOrder: state.placeAdTimeSlotOrder,
   setAdSalesListContext: state.setAdSalesListContext,
 }))
 vi.mock('@/api/finance', () => ({ fetchFinAccountBalance: state.fetchFinAccountBalance }))
@@ -27,7 +35,8 @@ vi.mock('./MerchantStorePicker', () => ({ readCurrentStore: () => ({
   bdList: [{ bdEmpId: 'BD1', bdName: '業務員' }],
 }) }))
 vi.mock('./merchantContext', () => ({ useMerchant: () => ({ brand: 'shanfeng', store: null }) }))
-vi.mock('./AdExampleBanner', () => ({
+vi.mock('./AdExampleBanner', async importOriginal => ({
+  ...await importOriginal<typeof import('./AdExampleBanner')>(),
   MerchantAdPreview: ({ name }: { name: string }) => <div>{name}</div>, MerchantAdChoice: () => null,
 }))
 
@@ -48,13 +57,17 @@ const openDate = () => {
   return within(screen.getByRole('dialog', { name: '選擇投流日期' }))
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await i18n.changeLanguage('zh-TW')
   vi.clearAllMocks()
   state.mainPeriod = 1
   state.paymentRule = { mode: 'promo_only', switchable: false, mixedPayment: false }
   vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 11, 18, 12, 10).getTime())
   state.fetchAdTrafficPricingList.mockResolvedValue({ records: [pricing], total: 1 })
   state.fetchAdTrafficPricingDetail.mockResolvedValue(pricing)
+  state.fetchAdTimeSlotPricingList.mockResolvedValue({ records: [], total: 0 })
+  state.fetchAdTimeSlotPurchasedCells.mockResolvedValue([])
+  state.placeAdTimeSlotOrder.mockResolvedValue({ orderNo: 'TIMESLOT-TEST', actualAmount: 160 })
   state.fetchFinAccountBalance.mockResolvedValue({ virtualBalance: 1000 })
   state.fetchGiftAvailableDays.mockResolvedValue(0)
   state.placeAdTrafficOrder.mockResolvedValue({ orderNo: 'ORDER-TEST' })
@@ -82,16 +95,16 @@ describe('商家端投流·投放时机', () => {
     await waitFor(() => expect(state.placeAdTrafficOrder).toHaveBeenCalledWith(expect.objectContaining({
       pricingId: 21, mode: 'tier', tierId: 31, entryLine: 'delivery',
       groupCode: 'G1', storeCode: 'S1', bdEmpId: 'BD1',
-    })))
+    }), { silent: true }))
     expect(await screen.findByText('訂單號 TRAFFIC1')).toBeInTheDocument()
   })
 
-  it('切换模式不弹窗，主营今天过起投时刻显示不可预约而非已开始', async () => {
+  it('切换模式不弹窗，主营今天过起投时刻统一显示不可选而非已开始', async () => {
     await mount()
     customMode()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     const dialog = openDate()
-    expect(dialog.getByRole('button', { name: /今天.*12\/18.*不可預約/ })).toBeDisabled()
+    expect(dialog.getByRole('button', { name: /今天.*12\/18.*不可選/ })).toBeDisabled()
     expect(dialog.queryByText('已開始')).not.toBeInTheDocument()
     fireEvent.click(dialog.getByRole('button', { name: '關閉' }))
     expect(screen.getByRole('tab', { name: /自定義日期/ })).toHaveAttribute('aria-selected', 'true')
@@ -135,7 +148,7 @@ describe('商家端投流·投放时机', () => {
     await waitFor(() => expect(state.placeAdTrafficOrder).toHaveBeenCalledWith(expect.objectContaining({
       deliverySlot: 'allday', promoStartDate: '2026-12-18', promoStartAt: '2026-12-18T13:30:00',
       pricingId: 101, storeCode: 'S1', groupCode: 'G1',
-    })))
+    }), { silent: true }))
   })
 
   it('主营预约通过确认面板按所选日期下单，保留定价门店与入口业务线', async () => {
@@ -153,7 +166,7 @@ describe('商家端投流·投放时机', () => {
     expect(state.placeAdTrafficOrder).toHaveBeenCalledWith(expect.objectContaining({
       pricingId: 101, tierId: 5, deliverySlot: 'business', promoStartDate: '2026-12-20',
       entryLine: 'delivery', storeCode: 'S1', groupCode: 'G1',
-    }))
+    }), { silent: true })
   })
 
   it.each([1, 2])('退款开关 %s：仅不支持退款时显示退款手续费栏，不展示费率', async refundEnabled => {
@@ -214,5 +227,72 @@ describe('商家端投流·投放时机', () => {
     customMode()
     expect(screen.getByRole('button', { name: '選擇投流日期' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '立即搶購' })).toBeDisabled()
+  })
+})
+
+describe('商家端购买·折扣渲染回归', () => {
+  it.each(['unlimited', 'limited'] as const)('投流套餐折扣 %s：进入购买页可渲染并选择套餐', async discountTimeMode => {
+    state.fetchAdTrafficPricingDetail.mockResolvedValue({ ...pricing,
+      tiers: [{ ...pricing.tiers[0], discountEnabled: 1, discount: 8, discountTimeMode,
+        discountStartDate: '2026-12-18', discountEndDate: '2026-12-31' }],
+    })
+    await mount()
+    const button = screen.getByRole('button', { name: /體驗包/ })
+    const tier = within(button)
+    expect(tier.getByText('8折')).toBeInTheDocument()
+    expect(button).toHaveTextContent('MOP 160.00')
+    if (discountTimeMode === 'limited') {
+      expect(tier.getByText('限時')).toBeInTheDocument()
+      expect(tier.getByText('優惠期')).toBeInTheDocument()
+      expect(tier.getByText('12/18–12/31')).toBeInTheDocument()
+    } else {
+      expect(tier.queryByText('限時')).not.toBeInTheDocument()
+      expect(tier.queryByText('優惠期')).not.toBeInTheDocument()
+    }
+    fireEvent.click(button)
+    expect(button).toHaveAttribute('aria-pressed', 'true')
+    expect(state.placeAdTrafficOrder).not.toHaveBeenCalled()
+  })
+
+  it.each(['unlimited', 'limited'] as const)('推荐时段折扣 %s：进入购买页可渲染并选择时段', async discountTimeMode => {
+    const timeSlotPricing: AdPricingTimeSlot = {
+      id: 201, adName: '測試時段推薦', brand: 'flashBee',
+      status: ServiceStatus.ENABLED, channel: RecommendChannel.DELIVERY,
+      slots: [{ slotKey: 'lunch', slotName: '午餐', price: 200, discountEnabled: true, discount: 8,
+        discountTimeMode, discountStartDate: '2026-12-18', discountEndDate: '2026-12-31' }],
+    }
+    state.fetchAdTimeSlotPricingList.mockResolvedValue({ records: [timeSlotPricing], total: 1 })
+    render(<MerchantTimeSlotBuy channel={RecommendChannel.DELIVERY} nav={nav} />)
+    const button = await screen.findByRole('button', { name: /午餐/ })
+    const slot = within(button)
+    expect(slot.getByText('8折')).toBeInTheDocument()
+    expect(button).toHaveTextContent('MOP 160.00')
+    if (discountTimeMode === 'limited') {
+      expect(slot.getByText('限時')).toBeInTheDocument()
+      expect(slot.getByText('優惠期')).toBeInTheDocument()
+      expect(slot.getByText('12/18–12/31')).toBeInTheDocument()
+    } else {
+      expect(slot.queryByText('限時')).not.toBeInTheDocument()
+      expect(slot.queryByText('優惠期')).not.toBeInTheDocument()
+    }
+    fireEvent.click(button)
+    expect(button).toHaveAttribute('aria-pressed', 'true')
+    expect(state.placeAdTrafficOrder).not.toHaveBeenCalled()
+  })
+
+  it('时段限时折扣的优惠日期为空时仍可渲染，不展示空日期', async () => {
+    const timeSlotPricing: AdPricingTimeSlot = {
+      id: 201, adName: '測試時段推薦', brand: 'flashBee',
+      status: ServiceStatus.ENABLED, channel: RecommendChannel.DELIVERY,
+      slots: [{ slotKey: 'lunch', slotName: '午餐', price: 200, discountEnabled: true, discount: 8,
+        discountTimeMode: 'limited', discountStartDate: null, discountEndDate: null }],
+    }
+    state.fetchAdTimeSlotPricingList.mockResolvedValue({ records: [timeSlotPricing], total: 1 })
+    render(<MerchantTimeSlotBuy channel={RecommendChannel.DELIVERY} nav={nav} />)
+    const slot = within(await screen.findByRole('button', { name: /午餐/ }))
+    expect(slot.getByText('8折')).toBeInTheDocument()
+    expect(slot.getByText('限時')).toBeInTheDocument()
+    expect(slot.queryByText('優惠期')).not.toBeInTheDocument()
+    expect(state.placeAdTrafficOrder).not.toHaveBeenCalled()
   })
 })

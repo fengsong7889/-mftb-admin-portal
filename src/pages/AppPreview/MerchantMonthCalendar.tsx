@@ -4,6 +4,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import dayjs from 'dayjs'
+import { useTranslation } from 'react-i18next'
 import type { AdReviveInventoryCell } from '@/api/adPromotion'
 import {
   buildCalendarGrid,
@@ -29,6 +30,7 @@ export default function MerchantMonthCalendar({
   onToggleDate,
   onPresaleClick,
 }: MerchantMonthCalendarProps) {
+  const { t } = useTranslation('merchantApp')
   const [currentMonth, setCurrentMonth] = useState(() => dayjs().startOf('month'))
   const months = useMemo(() => {
     const monthList = buildMonthList(presaleDays)
@@ -109,7 +111,7 @@ export default function MerchantMonthCalendar({
                 <span className="ap-cal-stock">售罄</span>
               ) : unavailable ? (
                 <>
-                  <span className="ap-cal-stock">不可售</span>
+                  <span className="ap-cal-stock">{past ? t('purchaseUnselectable') : '不可售'}</span>
                   <span className="ap-cal-price">—</span>
                 </>
               ) : (

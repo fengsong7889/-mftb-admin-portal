@@ -35,12 +35,11 @@ export default function MerchantGroupPicker({ onBack, onSelect }: {
     return () => { cancelled = true }
   }, [])
 
-  /** 按集团ID或名称过滤：员工可能只记得集团名，也可能只记得集团编号 */
+  /** 对外界面只按集团名称搜索，内部编号仅用于数据关联。 */
   const visible = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
     if (!kw) return groups
-    return groups.filter(g =>
-      (g.groupName ?? '').toLowerCase().includes(kw) || (g.groupCode ?? '').toLowerCase().includes(kw))
+    return groups.filter(g => (g.groupName ?? '').toLowerCase().includes(kw))
   }, [groups, keyword])
 
   return (

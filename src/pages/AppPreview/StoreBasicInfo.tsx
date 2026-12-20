@@ -67,11 +67,10 @@ export default function StoreBasicInfo() {
   const channelText = channels.map(c => CHANNEL_NAME[c]).filter(Boolean).join('、') || '美食外賣'
   const tags = platformTags(store?.brand)
 
-  /** 两个页签共用的第一组：头像 / 集团 / 门店ID / 业务频道 / 开通平台 */
+  /** 两个页签共用的第一组：头像 / 集团 / 业务频道 / 开通平台；对外界面不展示内部编号。 */
   const baseRows: InfoRow[] = [
     { label: '門店頭像', extra: <PictureOutlined className="ap-sinfo-avatar" /> },
     { label: '所屬集團', value: store?.groupName || '麥當勞' },
-    { label: '門店ID', value: store?.storeCode || '15555555555' },
     { label: '業務頻道', value: channelText },
     {
       label: '開通平台',

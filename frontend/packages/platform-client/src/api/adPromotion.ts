@@ -1676,9 +1676,14 @@ export interface AdTrafficOrderRequest {
   remark?: string
 }
 
-/** 投流廣告下單（從推廣金賬戶扣款，支援贈送曝光次數抵扣） */
-export function placeAdTrafficOrder(data: AdTrafficOrderRequest) {
-  return request.post<unknown, AdOrder>('/ad/sales/traffic/order', data)
+/**
+ * 投流廣告下單（從推廣金賬戶扣款，支援贈送曝光次數抵扣）
+ *
+ * @param options.silent 静默标记：商家端 APP 在手机壳内自绘提示，避免全局拦截器再弹一次到壳外；
+ *                       后台购买页不传，保持既有行为。
+ */
+export function placeAdTrafficOrder(data: AdTrafficOrderRequest, options?: { silent?: boolean }) {
+  return request.post<unknown, AdOrder>('/ad/sales/traffic/order', data, options?.silent ? SILENT : undefined)
 }
 
 export function fetchAdTrafficPricingList(params: AdPricingTrafficQuery) {
@@ -2013,7 +2018,11 @@ export interface AdTimeSlotOrderRequest {
   items: AdTimeSlotOrderItem[]
 }
 
-/** 時段推薦下單（從推廣金賬戶扣款） */
-export function placeAdTimeSlotOrder(data: AdTimeSlotOrderRequest) {
-  return request.post<unknown, AdOrder>('/ad/sales/timeslot/order', data)
+/**
+ * 時段推薦下單（從推廣金賬戶扣款）
+ *
+ * @param options.silent 静默标记：商家端 APP 在手机壳内自绘提示；后台购买页不传，保持既有行为。
+ */
+export function placeAdTimeSlotOrder(data: AdTimeSlotOrderRequest, options?: { silent?: boolean }) {
+  return request.post<unknown, AdOrder>('/ad/sales/timeslot/order', data, options?.silent ? SILENT : undefined)
 }

@@ -74,7 +74,7 @@ export function StoreStep({ nav }: { nav: Nav; channel?: number }) {
     return () => { alive = false }
   }, [activeBrand])
 
-  const shown = keyword ? stores.filter((s) => `${s.storeName}${s.storeCode}${s.groupName}`.includes(keyword)) : stores
+  const shown = keyword ? stores.filter((s) => `${s.storeName}${s.groupName}`.includes(keyword)) : stores
 
   const handlePick = (store: StoreItem) => {
     setBrand(activeBrand)
@@ -101,7 +101,7 @@ export function StoreStep({ nav }: { nav: Nav; channel?: number }) {
       <input
         className="ap-card"
         style={{ width: '100%', boxSizing: 'border-box', marginBottom: 12, fontSize: 14 }}
-        placeholder="搜索門店 / 門店ID / 集團"
+        placeholder="搜索門店名稱 / 集團名稱"
         value={keyword}
         onChange={(e) => setKeyword(e.target.value)}
       />
@@ -114,7 +114,7 @@ export function StoreStep({ nav }: { nav: Nav; channel?: number }) {
           <div key={s.storeCode} className="ap-list-item" onClick={() => handlePick(s)}>
             <div className="ap-list-item-main">
               <div className="ap-list-item-title">{s.storeName}</div>
-              <div className="ap-list-item-sub">ID：{s.storeCode} · {s.groupName}</div>
+              <div className="ap-list-item-sub">{s.groupName}</div>
               {s.address ? <div className="ap-list-item-sub">{s.address}</div> : null}
             </div>
             <span style={{ color: '#d9d9d9', fontSize: 18 }}>›</span>
@@ -436,7 +436,7 @@ export function CartStep({ nav }: { nav: Nav }) {
       <div className="ap-body ap-ad-purchase">
         <div className="ap-traffic-section ap-ad-purchase-section">
           <div className="ap-kv"><span>門店</span><b>{store?.storeName}</b></div>
-          <div className="ap-kv"><span>所屬集團</span><b>{store?.groupName}（{store?.groupCode}）</b></div>
+          <div className="ap-kv"><span>所屬集團</span><b>{store?.groupName}</b></div>
           <div className="ap-kv"><span>推廣方案</span><b>{algo?.algoName}</b></div>
           <div className="ap-kv"><span>推廣金餘額</span><b>{balance == null ? '--' : `MOP ${Math.round(balance)}`}</b></div>
         </div>

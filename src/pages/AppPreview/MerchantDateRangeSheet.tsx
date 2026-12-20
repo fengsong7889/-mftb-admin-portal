@@ -1,0 +1,119 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import dayjs from 'dayjs'
+import { useTranslation } from 'react-i18next'
+import { readTextArray } from '@/i18n'
+import MerchantBottomSheet from './MerchantBottomSheet'
+
+interface MerchantDateRangeSheetProps {
+  /** 滚动模式必传；分页模式不传时可一直向前翻月。 */
+  minDate?: string
+  maxDate: string
+  initialFrom?: string
+  initialTo?: string
+  title: string
+  onClose: () => void
+  onConfirm: (from: string, to: string) => void
+  /** 自定义确认文案；不传时沿用推广记录的「确定（共 N 天）」。 */
+  confirmText?: string
+  /** scroll=连续滚动月历（短窗口）；paged=单月切换（订单历史等长窗口）。 */
+  mode?: 'scroll' | 'paged'
+  /** 日历上方的补充操作区，如批量选日期的每周休息日。 */
+  extra?: ReactNode
+}
+
+/**
+ * 手机壳内日期区间选择：点选开始/结束，反向选择自动交换。
+ * 只负责交互与 ISO 日期回传，不改变调用方原有查询或加购逻辑。
+ */
+export default function MerchantDateRangeSheet({
+  minDate, maxDate, initialFrom, initialTo, title, onClose, onConfirm, confirmText, mode = 'scroll', extra,
+}: MerchantDateRangeSheetProps) {
+  const { t } = useTranslation()
+  const [from, setFrom] = useState(initialFrom)
+  const [to, setTo] = useState(initialTo)
+  const [visibleMonth, setVisibleMonth] = useState(() => dayjs(initialFrom ?? initialTo ?? maxDate).startOf('month'))
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const months = useMemo(() => {
+    if (mode === 'paged') return [visibleMonth.format('YYYY-MM')]
+    const start = dayjs(minDate ?? visibleMonth).startOf('month')
+    const last = dayjs(maxDate).startOf('month')
+    const result: string[] = []
+    let cursor = start
+    while (cursor.isBefore(last) || cursor.isSame(last, 'month')) {
+      result.push(cursor.format('YYYY-MM'))
+      cursor = cursor.add(1, 'month')
+    }
+    return result
+  }, [maxDate, minDate, mode, visibleMonth])
+  const activeMonth = mode === 'paged'
+    ? visibleMonth.format('YYYY-MM')
+    : dayjs(from ?? initialFrom ?? maxDate).format('YYYY-MM')
+  const canConfirm = !!from && !!to && from <= to && (!minDate || from >= minDate) && to <= maxDate
+  const dayCount = canConfirm ? dayjs(to).diff(dayjs(from), 'day') + 1 : 0
+  const monthDay = (value: string) => dayjs(value).format(t('appAdReport.monthDayFormat'))
+  const monthTitle = (value: string) => dayjs(value).format(t('appAdReport.monthYearFormat'))
+  const weekLabels = useMemo(() => readTextArray(t, 'adSales.weekdayShort', 'adSales.weekdayShort'), [t])
+  const selectDate = (value: string) => {
+    if (!from || to) { setFrom(value); setTo(undefined); return }
+    if (value < from) { setFrom(value); setTo(from) } else setTo(value)
+  }
+  useEffect(() => {
+    if (mode !== 'scroll') return
+    const target = scrollRef.current?.querySelector(`[data-month="${activeMonth}"]`)
+    if (typeof target?.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' })
+  }, [activeMonth, mode])
+  const previousDisabled = mode === 'paged' && !!minDate && !visibleMonth.isAfter(dayjs(minDate), 'month')
+  const nextDisabled = mode === 'paged' && !visibleMonth.isBefore(dayjs(maxDate), 'month')
+
+  return <MerchantBottomSheet open title={title} onClose={onClose} className={`ap-promo-range-sheet${mode === 'paged' ? ' ap-range-sheet--paged' : ''}`}
+    footer={<div className="ap-range-footer">
+      <div className="ap-range-footer-dates">
+        <span>{t('appAdReport.rangeStartValue', { date: from ? monthDay(from) : t('appAdReport.rangeUnselected') })}</span>
+        <span>{t('appAdReport.rangeEndValue', { date: to ? monthDay(to) : t('appAdReport.rangeUnselected') })}</span>
+      </div>
+      <button type="button" className="ap-range-confirm" disabled={!canConfirm} onClick={() => canConfirm && onConfirm(from!, to!)}>
+        {confirmText ?? (canConfirm ? t('appAdReport.rangeConfirmCount', { count: dayCount }) : t('appAdReport.rangeConfirm'))}
+      </button>
+    </div>}>
+    {extra && <div className="ap-range-extra">{extra}</div>}
+    {mode === 'paged' && <div className="ap-range-month-nav">
+      <button type="button" aria-label={t('meeting.previousMonth')} disabled={previousDisabled} onClick={() => setVisibleMonth(month => month.subtract(1, 'month'))}>‹</button>
+      <b>{monthTitle(visibleMonth.format('YYYY-MM'))}</b>
+      <button type="button" aria-label={t('meeting.nextMonth')} disabled={nextDisabled} onClick={() => setVisibleMonth(month => month.add(1, 'month'))}>›</button>
+    </div>}
+    <div className="ap-range-week">{weekLabels.map(label => <span key={label}>{label}</span>)}</div>
+    <div className="ap-range-scroll" ref={scrollRef}>
+      {months.map(month => {
+        const first = dayjs(`${month}-01`)
+        const total = first.daysInMonth()
+        const offset = first.day()
+        const cells = Array.from({ length: Math.ceil((offset + total) / 7) * 7 }, (_, index) => index < offset ? null : first.add(index - offset, 'day'))
+        return <section key={month} className="ap-range-month" data-month={month} data-active-month={month === activeMonth}>
+          {mode === 'scroll' && <div className="ap-range-month-title">{monthTitle(month)}</div>}
+          <div className="ap-range-days">{cells.map((day, index) => {
+            if (!day) return <span key={`blank-${month}-${index}`} className="ap-range-blank" />
+            const value = day.format('YYYY-MM-DD')
+            const disabled = !!minDate && value < minDate || value > maxDate
+            const isFrom = value === from
+            const isTo = value === to
+            const inRange = !!from && !!to && value > from && value < to
+            return <button key={value} type="button" disabled={disabled} aria-label={value} aria-pressed={isFrom || isTo}
+              className={`ap-range-day${isFrom ? ' is-start' : ''}${isTo ? ' is-end' : ''}${inRange ? ' is-in-range' : ''}${value === dayjs().format('YYYY-MM-DD') ? ' is-today' : ''}`}
+              onClick={() => selectDate(value)}>
+              <b>{day.date()}</b>
+              {isFrom && <small>{t('appAdReport.rangeStart')}</small>}
+              {isTo && <small>{t('appAdReport.rangeEnd')}</small>}
+            </button>
+          })}</div>
+        </section>
+      })}
+    </div>
+  </MerchantBottomSheet>
+}

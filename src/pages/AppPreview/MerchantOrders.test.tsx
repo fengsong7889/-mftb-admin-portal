@@ -28,7 +28,7 @@ vi.mock('react-i18next', async () => {
   const instance = createInstance()
   await instance.init({ lng: 'zh-TW', initAsync: false, resources: { 'zh-TW': { translation: zh }, en: { translation: en } } })
   const fixed = { zh: instance.getFixedT('zh-TW'), en: instance.getFixedT('en') }
-  return { useTranslation: () => ({ t: api.language === 'en' ? fixed.en : fixed.zh }) }
+  return { useTranslation: () => ({ t: api.language === 'en' ? fixed.en : fixed.zh }), initReactI18next: { type: '3rdParty', init: () => {} } }
 })
 vi.mock('./merchantContext', () => ({
   useMerchant: () => ({ brand: 'shanfeng', channel: 1 }),
@@ -85,6 +85,19 @@ describe('OrdersScreen 初始筛选', () => {
     expect(screen.queryByText('星星門店')).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '全部' })).toHaveAttribute('aria-selected', 'true')
   })
+
+  it('门店名称缺失不回显门店编码，广告ID保留末四位且接口归属不变', async () => {
+    api.fetchAdOrders.mockResolvedValue({ records: [{ ...reviveOrder, storeName: '',
+      storeCode: 'PRIVATE_STORE_902', pricingNo: 'PRIVATE_PRICING_0902' }], total: 1 })
+    const { container } = render(<OrdersScreen nav={nav as never} initialAlgoType={AlgorithmType.HOT_REVIVE_AD} />)
+    await waitFor(() => expect(container.querySelectorAll('.ap-ord-card')).toHaveLength(1))
+    expect(screen.getByText('REVIVE1')).toBeInTheDocument()
+    expect(container).not.toHaveTextContent('PRIVATE_STORE_902')
+    expect(container).not.toHaveTextContent('PRIVATE_PRICING_0902')
+    expect(container).toHaveTextContent('廣告ID 0902')
+    expect(container.querySelector('[title*="PRIVATE"], [aria-label*="PRIVATE"]')).toBeNull()
+    expect(api.fetchAdOrders).toHaveBeenCalledWith(expect.objectContaining({ storeCode: 'S1', groupCode: 'G1' }))
+  })
 })
 
 const detail: AdOrderDetail = {
@@ -127,6 +140,8 @@ describe('订单详情合并页签与手机退款确认', () => {
     const header = view.container.querySelector('.ap-od-head')
     expect(header).toHaveTextContent('ORDER1')
     expect(header).toHaveTextContent('廣告ID 0001')
+    expect(header).not.toHaveTextContent('DJ0001')
+    expect(header?.querySelector('[title*="DJ0001"], [aria-label*="DJ0001"]')).toBeNull()
     expect(screen.queryByRole('button', { name: '查看推廣數據' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: '推廣數據' }))
     await screen.findByText('每日推廣表現')
@@ -140,38 +155,44 @@ describe('订单详情合并页签与手机退款确认', () => {
     expect(screen.getByRole('button', { name: '申請退款' })).toBeInTheDocument()
   })
 
-  it('图表与列表共用日期和日汇总，打点切换与路径页参数一致', async () => {
+  it('图表展示完整周期趋势，切换日期仍保留双层图与当日汇总', async () => {
     const view = mountDetail()
     await screen.findByText('冬季推廣')
     fireEvent.click(screen.getByRole('tab', { name: '推廣數據' }))
     await screen.findByText('每日推廣表現')
     expect(view.container.querySelectorAll('.ap-pd-chart-line')).toHaveLength(3)
     expect(view.container.querySelector('.ap-pd-chart-line')?.getAttribute('d')).toContain('L')
+    expect(view.container.querySelectorAll('.ap-pd-chart-value')).toHaveLength(6)
     fireEvent.click(screen.getByRole('button', { name: '查看 2026-12-18 推廣數據' }))
-    expect(screen.getByRole('button', { name: '2026-12-18' })).toHaveAttribute('aria-pressed', 'true')
     const readout = view.container.querySelector('.ap-pd-chart-readout')
     expect(readout).toHaveTextContent('曝光 30')
     expect(readout).toHaveTextContent('點擊 3')
     expect(readout).toHaveTextContent('MOP 6.00')
+    fireEvent.click(screen.getByRole('switch', { name: '顯示圖表數值' }))
+    expect(view.container.querySelectorAll('.ap-pd-chart-value')).toHaveLength(0)
     fireEvent.click(screen.getByRole('tab', { name: '明細列表' }))
-    expect(view.container.querySelectorAll('.ap-pd-day-record')).toHaveLength(1)
-    expect(view.container.querySelector('.ap-pd-chart-readout')).toHaveTextContent('MOP 6.00')
-    fireEvent.click(screen.getByRole('button', { name: '路徑詳情' }))
-    expect(nav.push).toHaveBeenCalledWith({ key: 'promotionPaths', orderNo: 'ORDER1', recordKeys: ['R3'], date: '2026-12-18' })
-    expect(nav.updateCurrent).toHaveBeenLastCalledWith({ key: 'orderDetail', orderNo: 'ORDER1', section: 'promotion', promotionView: 'list', promotionDate: '2026-12-18' })
+    expect(view.container.querySelectorAll('.ap-pd-day-record')).toHaveLength(2)
+    fireEvent.click(within(view.container.querySelector('.ap-pd-day-record')!).getByRole('button', { name: '曝光路徑明細' }))
+    expect(nav.push).toHaveBeenCalledWith({ key: 'promotionPaths', orderNo: 'ORDER1', recordKeys: ['R1', 'R2'], date: '2026-12-17', dateFrom: undefined, dateTo: undefined })
+    expect(nav.updateCurrent).toHaveBeenLastCalledWith({ key: 'orderDetail', orderNo: 'ORDER1', section: 'promotion', promotionView: 'list', promotionDate: '2026-12-18', promotionPeriod: { range: 'all' } })
     expect(nav.replace).not.toHaveBeenCalled()
   })
 
-  it('同日多条记录的列表与图表合计一致，支持查看当天全部曝光路径', async () => {
+  it('全部曝光路径跨查询周期汇总，自定义弹层确认后只保留所选区间', async () => {
     const view = mountDetail()
     await screen.findByText('冬季推廣')
     fireEvent.click(screen.getByRole('tab', { name: '推廣數據' }))
     await screen.findByText('每日推廣表現')
+    fireEvent.click(screen.getByRole('button', { name: '全部曝光路徑' }))
+    expect(nav.push).toHaveBeenCalledWith({ key: 'promotionPaths', orderNo: 'ORDER1', recordKeys: ['R1', 'R2', 'R3'], date: undefined, dateFrom: undefined, dateTo: undefined })
+    fireEvent.click(screen.getByRole('button', { name: '自定義' }))
+    const sheet = await screen.findByRole('dialog', { name: '選擇推廣日期' })
+    fireEvent.click(within(sheet).getByRole('button', { name: '2026-12-18' }))
+    fireEvent.click(within(sheet).getByRole('button', { name: '2026-12-17' }))
+    fireEvent.click(within(sheet).getByRole('button', { name: '確定（共 2 天）' }))
+    expect(nav.updateCurrent).toHaveBeenLastCalledWith(expect.objectContaining({ promotionPeriod: { range: 'custom', from: '2026-12-17', to: '2026-12-18' } }))
     fireEvent.click(screen.getByRole('tab', { name: '明細列表' }))
     expect(view.container.querySelectorAll('.ap-pd-day-record')).toHaveLength(2)
-    expect(view.container.querySelector('.ap-pd-chart-readout')).toHaveTextContent('曝光 30')
-    fireEvent.click(screen.getByRole('button', { name: '曝光路徑' }))
-    expect(nav.push).toHaveBeenCalledWith({ key: 'promotionPaths', orderNo: 'ORDER1', recordKeys: ['R1', 'R2'], date: '2026-12-17' })
   })
 
   it('退款确认直接在手机容器内，金额采用真实后端预估而非模拟消耗', async () => {
@@ -252,11 +273,32 @@ describe('订单详情合并页签与手机退款确认', () => {
     expect(api.refundAdOrder).not.toHaveBeenCalled()
   })
 
-  it('退款未开放时没有按钮或空操作区', async () => {
+  it('商品名称缺失时不回显商品ID，退款仍携带内部商品归属', async () => {
+    const value = { ...detail, products: [
+      { productId: 'PRIVATE_PRODUCT_902', productName: '', cellCount: 1, activeCount: 1, amount: 12.34 },
+      { productId: 'P2', productName: '商品乙', cellCount: 1, activeCount: 1, amount: 56.78 },
+    ] }
+    api.refundAdOrderProduct.mockResolvedValue(value)
+    const view = mountDetail(value)
+    await screen.findByText('商品名稱未記錄')
+    expect(view.container).not.toHaveTextContent('PRIVATE_PRODUCT_902')
+    fireEvent.click(screen.getAllByRole('button', { name: '退款' })[0])
+    const dialog = screen.getByRole('dialog', { name: '確認退款該商品？' })
+    expect(dialog).toHaveTextContent('商品名稱未記錄')
+    expect(dialog).not.toHaveTextContent('PRIVATE_PRODUCT_902')
+    fireEvent.click(within(dialog).getByRole('button', { name: '確認退款' }))
+    await waitFor(() => expect(api.refundAdOrderProduct).toHaveBeenCalledWith('ORDER1', 'PRIVATE_PRODUCT_902'))
+  })
+
+  it('退款未开放时提示后台口径，已完成终态不再提示', async () => {
     const view = mountDetail({ ...detail, refundEnabled: 2 })
     await screen.findByText('冬季推廣')
     expect(screen.queryByRole('button', { name: '申請退款' })).not.toBeInTheDocument()
     expect(view.container.querySelector('.ap-od-actions')).not.toBeInTheDocument()
+    expect(view.container.querySelector('.ap-od-hint')).toHaveTextContent('該訂單不允許退款。如有疑問請聯繫客服。')
+    const completed = mountDetail({ ...detail, refundEnabled: 2, status: 3 })
+    await screen.findByText('冬季推廣')
+    expect(completed.container.querySelector('.ap-od-hint')).not.toBeInTheDocument()
   })
 
   it('英文切换展示新页签、退款确认与图表视图文案', async () => {

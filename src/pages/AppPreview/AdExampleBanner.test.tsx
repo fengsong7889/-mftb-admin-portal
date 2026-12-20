@@ -4,7 +4,7 @@
  */
 import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import AdExampleBanner from './AdExampleBanner'
+import AdExampleBanner, { MerchantAdChoice, MerchantAdPreview } from './AdExampleBanner'
 
 const state = vi.hoisted(() => ({
   display: { exampleImg: 'ad-default.png' as string | null | undefined },
@@ -37,5 +37,24 @@ describe('AdExampleBanner', () => {
     state.display = { exampleImg: null }
     const { container } = render(<AdExampleBanner channel={1} algoType={3} />)
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('商家端广告预览保留定价编号末四位，不回显完整编号', () => {
+    const { container } = render(<MerchantAdPreview channel={1} algoType={3} name="冬季推廣"
+      pricingNo="PRIVATE_PRICING_4321" businessChannel="美食外賣" />)
+    expect(screen.getByText('冬季推廣')).toBeInTheDocument()
+    expect(screen.getByText('美食外賣')).toBeInTheDocument()
+    expect(container).not.toHaveTextContent('PRIVATE_PRICING_4321')
+    expect(container).toHaveTextContent('（4321）')
+    expect(container.querySelector('[title*="PRIVATE"], [aria-label*="PRIVATE"]')).toBeNull()
+  })
+
+  it('商家端推广选择保留编号末四位，即使传入完整编号也只展示末四位', () => {
+    const { container } = render(<MerchantAdChoice name="冬季推廣" idSuffix="PRIVATE_PRICING_4321" businessChannel="美食外賣" selected />)
+    expect(screen.getByText('冬季推廣')).toBeInTheDocument()
+    expect(screen.getByText('已選')).toBeInTheDocument()
+    expect(container).toHaveTextContent('（4321）')
+    expect(container).not.toHaveTextContent('PRIVATE_PRICING_4321')
+    expect(container.querySelector('[title*="PRIVATE"], [aria-label*="PRIVATE"]')).toBeNull()
   })
 })

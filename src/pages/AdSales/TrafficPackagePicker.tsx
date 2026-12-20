@@ -21,6 +21,7 @@ import { fetchFinAccountBalance } from '@/api/finance'
 import { UI_TO_BACKEND_BRAND, ALL_TRAFFIC_BIZ_CHANNELS } from '../_shared/ad-promotion/gridConstants'
 import { MEAL_SLOT_KEYS, MEAL_SLOT_LABELS, getMealSlotWindow } from '../_shared/ad-promotion/mealSlotWindows'
 import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
+import { AdPurchaseDiscountBadge, AdPurchaseDiscountDate } from './components/pickerShared'
 
 /** 投流廣告廣告類型標識（規則配置/贈送管理一致） */
 const GIFT_AD_TYPE_TRAFFIC = 'traffic_ad'
@@ -516,7 +517,8 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
   const renderTierCard = (tier: TrafficPackageTier) => {
     const selected = selectedTierId === tier.id
     const discounted = tierDiscounted(tier)
-    const hasDiscount = tierHasDiscount(tier)
+    const hasDiscount = tierHasDiscount(tier) && Number(tier.discount) > 0
+    const limited = hasDiscount && tier.discountTimeMode === 'limited'
     const unit = discounted / tier.impressions
     return (
       <div
@@ -524,36 +526,37 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
         onClick={() => { setSelectedTierId(tier.id); setCustomQtyDraft(null); setCustomQty(null) }}
         style={{
           padding: '16px', borderRadius: 10, cursor: 'pointer', textAlign: 'center',
-          border: selected ? '1.5px solid #E8720C' : '1px solid #E8E8E8',
-          background: selected ? '#FFF7E6' : '#fff',
-          boxShadow: selected ? '0 2px 6px rgba(232,114,12,0.25)' : '0 2px 8px rgba(0,0,0,0.04)',
+          border: selected ? '1.5px solid var(--brand)' : '1px solid var(--border-3)',
+          background: selected ? 'var(--warning-soft)' : 'var(--surface-2)',
+          boxShadow: selected ? 'var(--shadow-brand)' : 'var(--shadow-card-soft)',
           transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
           position: 'relative',
         }}
       >
-        {hasDiscount && (
-          <Tag color="orange" style={{ position: 'absolute', top: -10, right: 8 }}>
-            {tier.discount}{t('trafficDiscountBadge')}
-          </Tag>
-        )}
-        <div style={{ fontSize: 15, fontWeight: 600, color: '#262626', marginBottom: 6 }}>{tier.name}</div>
-        <div style={{ fontSize: 22, fontWeight: 700, color: '#E8720C' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+          <span style={{ minWidth: 0, fontSize: 15, fontWeight: 600, color: 'var(--text-1)', textAlign: 'left', overflowWrap: 'anywhere' }}>{tier.name}</span>
+          {hasDiscount && <AdPurchaseDiscountBadge discount={Number(tier.discount)} limited={limited} discountUnit={t('trafficDiscountBadge')} />}
+        </div>
+        <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--brand)' }}>
           {tier.impressions.toLocaleString()}
-          <span style={{ fontSize: 12, fontWeight: 400, color: '#8c8c8c', marginLeft: 4 }}>{t('trafficImpressionsUnit')}</span>
+          <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-3)', marginLeft: 4 }}>{t('trafficImpressionsUnit')}</span>
         </div>
         <div style={{ marginTop: 6, display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 6 }}>
-          <span style={{ fontSize: 14, fontWeight: 600, color: '#262626' }}>
+          <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>
             {discounted.toLocaleString()} {t('trafficMopUnit')}
           </span>
           {hasDiscount && (
-            <span style={{ fontSize: 12, color: '#8c8c8c', textDecoration: 'line-through' }}>
+            <span style={{ fontSize: 12, color: 'var(--text-3)', textDecoration: 'line-through' }}>
               {tier.price.toLocaleString()}
             </span>
           )}
         </div>
-        <div style={{ fontSize: 11, color: '#8c8c8c', marginTop: 4 }}>
+        <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 4 }}>
           {t('trafficUnitPriceConverted')} {unit.toFixed(3)} {t('trafficMopUnit')}/{t('trafficImpressionsUnit')}
         </div>
+        {limited && <div style={{ display: 'flex', justifyContent: 'center', marginTop: 8 }}>
+          <AdPurchaseDiscountDate startDate={tier.discountStartDate} endDate={tier.discountEndDate} />
+        </div>}
       </div>
     )
   }

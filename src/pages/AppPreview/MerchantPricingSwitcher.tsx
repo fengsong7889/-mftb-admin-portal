@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 import { MerchantAdPreview, type MerchantAdPreviewProps } from './AdExampleBanner'
+import { adIdSuffix } from './adCatalog'
 
 export interface MerchantPricingOption {
   id: number
@@ -120,7 +121,7 @@ export default function MerchantPricingSwitcher({
         <div className="ap-pricing-switcher-single">{options[0]?.name}</div>
       )}
 
-      <div className="ap-pricing-switcher-id">定價ID：{selectedOption?.pricingNo || '--'}</div>
+      <div className="ap-pricing-switcher-id">定價ID：{adIdSuffix({ pricingNo: selectedOption?.pricingNo })}</div>
     </section>
   )
 }

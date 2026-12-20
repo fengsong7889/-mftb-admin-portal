@@ -201,7 +201,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
       case 'success': return <SuccessStep nav={nav} orderNo={current.orderNo} amount={current.amount} />
       case 'orders': return <OrdersScreen key={`orders-${current.algoType ?? 'all'}`} nav={nav} initialAlgoType={current.algoType} />
       case 'orderDetail': return <OrderDetailScreen key={`order-${current.orderNo}`} nav={nav} orderNo={current.orderNo}
-        initialSection={current.section} initialPromotionView={current.promotionView} initialPromotionDate={current.promotionDate} />
+        initialSection={current.section} initialPromotionView={current.promotionView} initialPromotionDate={current.promotionDate} initialPromotionPeriod={current.promotionPeriod} />
       case 'balanceDetail': return <MerchantBalanceDetail groupCode={current.groupCode} />
       case 'intro': return (
         <MerchantIntro
@@ -224,7 +224,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
         />
       )
       case 'promoData': return <OrderDetailScreen key={`order-${current.orderNo}`} nav={nav} orderNo={current.orderNo} initialSection="promotion" />
-      case 'promotionPaths': return <MerchantPromotionPaths orderNo={current.orderNo} recordKeys={current.recordKeys} date={current.date} />
+      case 'promotionPaths': return <MerchantPromotionPaths orderNo={current.orderNo} recordKeys={current.recordKeys} date={current.date} dateFrom={current.dateFrom} dateTo={current.dateTo} />
       case 'weightScore': return <MerchantWeightScore />
       default: return <DeliveryOrders />
     }
@@ -249,7 +249,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
               : current.key === 'weightScore' ? t('merchantApp.weightDetails')
               : current.key === 'orders' ? t('merchantApp.promotionRecords')
               : current.key === 'orderDetail' || current.key === 'promoData' ? t('orderDetail.detailTitle')
-              : current.key === 'promotionPaths' ? t('appAdReport.path')
+              : current.key === 'promotionPaths' ? t('appAdReport.pathDetail')
               : current.key === 'accountInfo' ? t('merchantApp.accountInfo')
               : current.key === 'changePassword' ? t('header.changePassword')
               : current.key === 'marketingTools' ? t('merchantApp.marketingTools')
@@ -258,13 +258,13 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
           </span>
           {current.key === 'platformActivities' || current.key === 'platformActivityDetail' ? (
             <button type="button" className="ap-navbar-action" onClick={() => setActivityConsultOpen(true)}>{t('merchantApp.consult')}</button>
-          ) : current.key === 'buy' && (current.algoType === AlgorithmType.HOT_REVIVE_AD || current.algoType === AlgorithmType.TRAFFIC_AD) ? (
+          ) : current.key === 'buy' && (current.algoType === AlgorithmType.HOT_REVIVE_AD || current.algoType === AlgorithmType.TRAFFIC_AD || current.algoType === AlgorithmType.TIME_SLOT_AD || current.algoType === AlgorithmType.NEW_STORE_AD) ? (
             <button
               type="button"
               className="ap-navbar-action"
               onClick={() => nav.push({ key: 'orders', algoType: current.algoType })}
             >
-              查看訂單
+              {t('adSales.viewOrders')}
             </button>
           ) : <span style={{ width: 8 }} />}
         </div>

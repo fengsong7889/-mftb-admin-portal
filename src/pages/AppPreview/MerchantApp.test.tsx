@@ -126,7 +126,7 @@ describe('商户通入口与导航标题', () => {
     fireEvent.click(screen.getByRole('button', { name: /團購核銷$/ }))
     fireEvent.click(screen.getByRole('button', { name: /到店商戶通$/ }))
     fireEvent.click(screen.getByRole('button', { name: '路徑入口' }))
-    expect(container.querySelector('.ap-navbar-title')).toHaveTextContent(zhTW.appAdReport.path)
+    expect(container.querySelector('.ap-navbar-title')).toHaveTextContent(zhTW.appAdReport.pathDetail)
     expect(screen.getByText('路徑正文 ORDER1 2026-12-19')).toBeInTheDocument()
   })
 
