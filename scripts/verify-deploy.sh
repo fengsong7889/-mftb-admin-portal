@@ -31,17 +31,21 @@ READY_CODE=$(curl -s "${CURL_TIMEOUT[@]}" -o /dev/null -w "%{http_code}" "$BASE_
 pass "就绪探针通过 (ready=200)"
 
 # ── 1. 登录换取 Token（不回显 token）──
-LOGIN_JSON=$(curl -s "${CURL_TIMEOUT[@]}" -X POST "$BASE_URL/api/auth/login" \
-  -H 'Content-Type: application/json' \
-  -d "{\"employeeCode\":\"${VERIFY_USER}\",\"password\":\"${VERIFY_PASS}\"}") \
+# 当前 LoginRequest 使用 username；通过标准输入传递合法 JSON，避免口令进入命令参数或被特殊字符破坏。
+LOGIN_JSON=$(python3 -c 'import json,os
+print(json.dumps({"username":os.environ["VERIFY_USER"],"password":os.environ["VERIFY_PASS"]}))' \
+  | curl -s "${CURL_TIMEOUT[@]}" -X POST "$BASE_URL/api/auth/login" \
+    -H 'Content-Type: application/json' --data-binary @-) \
   || fail "登录请求失败"
 
 TOKEN=$(printf '%s' "$LOGIN_JSON" | python3 -c "import json,sys
 try:
     d=json.load(sys.stdin)
-except Exception:
-    sys.exit(0)
-print(d.get('data',{}).get('token') or d.get('token') or '')")
+    data=d.get('data')
+    token=data.get('token') if d.get('code')==200 and isinstance(data,dict) else None
+    print(token if isinstance(token,str) else '')
+except (ValueError,AttributeError):
+    sys.exit(0)")
 
 [ -n "$TOKEN" ] || fail "登录未返回 token（可能账号密码错误或业务码非成功）"
 pass "登录成功（token 已获取，不回显）"
