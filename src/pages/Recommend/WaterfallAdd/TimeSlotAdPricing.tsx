@@ -9,9 +9,9 @@
 /**
  * 時段推薦 - 定價配置（新增 / 詳情 / 編輯）
  *
- * 業務背景：外賣到家新增廣告類型「時段推薦」。商家按時段（早餐 / 午餐 / 下午茶 /
- * 晚餐 / 宵夜，以及運營自定義時段）分別購買推薦位；每個時段可獨立配置售卖時間段、
- * 售卖價格與折扣，另支持「按購買天數」的全天折扣（每天都有買、不限時段）。
+ * 时段推荐按早餐 / 午餐 / 下午茶 / 晚餐 / 宵夜售卖推荐位。
+ * 时段起止时间统一读取规则中心，此页只选择时段并配置价格、折扣；
+ * 存量自定义时段保留原配置，不再开放新增或修改自定义时间。
  *
  * ⚠️ 第一階段（高效開發模式）：僅前端靜態界面 + 本地 state，文案暫時硬編碼繁中，
  *    submit 不落庫；第二階段確認 UI 後再接 i18n、後端 CRUD 與數據庫。
@@ -20,7 +20,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Button, DatePicker, Form, Input, InputNumber, Select, Space, Switch, Table, Tag,
-  TimePicker, Radio, Modal, message, Dropdown,
+  Radio, Modal, message, Dropdown,
 } from 'antd'
 import type { Dayjs } from 'dayjs'
 import dayjs from 'dayjs'
@@ -43,7 +43,7 @@ import {
 } from '@/api/adPromotion'
 import { cardShellStyle, cardTitle, type CancelFeeRule } from './components/shared'
 import PricingExampleImageUpload from '../../_shared/ad-promotion/PricingExampleImageUpload'
-import { MEAL_SLOT_KEYS, MEAL_SLOT_LABELS, getMealSlotWindow, normalizeHmForPicker } from '../../_shared/ad-promotion/mealSlotWindows'
+import { MEAL_SLOT_KEYS, MEAL_SLOT_LABELS, getMealSlotWindow } from '../../_shared/ad-promotion/mealSlotWindows'
 
 /* ──────────────── 類型 ──────────────── */
 
@@ -63,8 +63,9 @@ interface Merchant {
 /** 單個時段配置 */
 interface SlotConfig {
   key: string
-  preset: boolean          // 是否預設時段（預設名稱不可改，自定義可改）
+  preset: boolean          // 是否规则中心统一时段，历史自定义时段仅兼容保存
   name: string             // 時段名稱
+  /** 兼容现有保存契约：统一时段自动填充，历史自定义沿用原值，不提供时间编辑控件。 */
   timeRange?: [Dayjs, Dayjs]
   price?: number           // 售卖價格（MOP）
   discountEnabled: boolean // 是否配置該時段折扣
@@ -91,12 +92,21 @@ const DATE_FMT = 'YYYY-MM-DD'
 const toPeriodValue = (start?: string, end?: string) =>
   (start && end ? [dayjs(start, DATE_FMT), dayjs(end, DATE_FMT)] : null) as [Dayjs, Dayjs] | null
 
-/** 預設時段（名稱 + 默認售卖時間段）：時間窗取規則中心統一口徑；key 保持與後端映射一致（宵夜前端用 night） */
-const PRESET_SLOTS: { key: string; name: string; range: [string, string] }[] = MEAL_SLOT_KEYS.map(key => {
-  const w = getMealSlotWindow(key)
-  // 24:00 不是合法時刻，餵給 TimePicker 前轉 00:00（跨零點語義不變）
-  return { key: key === 'supper' ? 'night' : key, name: MEAL_SLOT_LABELS[key], range: [normalizeHmForPicker(w.startLabel), normalizeHmForPicker(w.endLabel)] as [string, string] }
-})
+/** 可选时段只来自规则中心的统一餐段；宵夜保留后端既有 night 标识。 */
+const PRESET_SLOTS = MEAL_SLOT_KEYS.map(mealSlotKey => ({
+  key: mealSlotKey === 'supper' ? 'night' : mealSlotKey,
+  name: MEAL_SLOT_LABELS[mealSlotKey],
+  mealSlotKey,
+}))
+
+/** 在选择或回填时读取规则，避免模块加载时快照遮蔽已更新的规则；时间字段仅兼容旧保存契约。 */
+function ruleSlotRange(slotKey: string): [Dayjs, Dayjs] | undefined {
+  const preset = PRESET_SLOTS.find(slot => slot.key === slotKey)
+  if (!preset) return undefined
+  const window = getMealSlotWindow(preset.mealSlotKey)
+  const startOfDay = dayjs().startOf('day')
+  return [startOfDay.add(window.startMin, 'minute'), startOfDay.add(window.endMin, 'minute')]
+}
 
 /** 商家範圍模式選項 */
 const SCOPE_OPTIONS: { label: string; value: MerchantScope }[] = [
@@ -180,7 +190,6 @@ export default function TimeSlotAdPricing() {
 
   /* ── 時段價格配置（默認為空，需手動添加） ── */
   const [slots, setSlots] = useState<SlotConfig[]>([])
-  const [customSeq, setCustomSeq] = useState(0)
 
   /* ── 按購買天數折扣 ── */
   const [daysDiscountEnabled, setDaysDiscountEnabled] = useState(false)
@@ -238,9 +247,10 @@ export default function TimeSlotAdPricing() {
         setStatus((vo.status ?? ServiceStatus.ENABLED) as ServiceStatus)
         const loadedSlots: SlotConfig[] = (vo.slots ?? []).map(s => ({
           key: s.slotKey,
-          preset: !s.slotKey.startsWith('custom'),
+          preset: PRESET_SLOTS.some(preset => preset.key === s.slotKey),
           name: s.slotName,
-          timeRange: s.startTime && s.endTime ? [dayjs(s.startTime, HM), dayjs(s.endTime, HM)] as [Dayjs, Dayjs] : undefined,
+          timeRange: ruleSlotRange(s.slotKey)
+            ?? (s.startTime && s.endTime ? [dayjs(s.startTime, HM), dayjs(s.endTime, HM)] as [Dayjs, Dayjs] : undefined),
           price: s.price,
           discountEnabled: !!s.discountEnabled,
           discount: s.discount ?? undefined,
@@ -249,12 +259,6 @@ export default function TimeSlotAdPricing() {
           discountEndDate: s.discountEndDate ?? undefined,
         }))
         setSlots(loadedSlots)
-        // 自定義時段序號續到已載入最大值，避免新增自定義時 key 撞車
-        const maxCustom = loadedSlots.reduce((mx, s) => {
-          const m = /^custom-(\d+)$/.exec(s.key)
-          return m ? Math.max(mx, Number(m[1])) : mx
-        }, 0)
-        setCustomSeq(maxCustom)
       })
       .catch(() => { /* 請求失敗保持空表單 */ })
       .finally(() => setLoading(false))
@@ -325,21 +329,6 @@ export default function TimeSlotAdPricing() {
     setSlots(prev => prev.map(s => (s.key === key ? { ...s, ...patch } : s)))
   }
   const addSlot = (typeKey: string) => {
-    if (typeKey === 'custom') {
-      const seq = customSeq + 1
-      setCustomSeq(seq)
-      setSlots(prev => [...prev, {
-        key: `custom-${seq}`,
-        preset: false,
-        name: `自定義時段 ${seq}`,
-        timeRange: undefined,
-        price: undefined,
-        discountEnabled: false,
-        discount: undefined,
-        discountTimeMode: 'unlimited',
-      }])
-      return
-    }
     const preset = PRESET_SLOTS.find(s => s.key === typeKey)
     if (!preset) return
     if (slots.some(s => s.key === typeKey)) {
@@ -350,7 +339,7 @@ export default function TimeSlotAdPricing() {
       key: preset.key,
       preset: true,
       name: preset.name,
-      timeRange: [dayjs(preset.range[0], HM), dayjs(preset.range[1], HM)] as [Dayjs, Dayjs],
+      timeRange: ruleSlotRange(preset.key),
       price: undefined,
       discountEnabled: false,
       discount: undefined,
@@ -384,7 +373,7 @@ export default function TimeSlotAdPricing() {
       const values = await form.validateFields()
       if (slots.length === 0) { message.error('請至少添加一個售卖時段'); return }
       for (const s of slots) {
-        if (!s.timeRange) { message.error(`「${s.name}」請配置售卖時間段`); return }
+        if (!s.timeRange) { message.error(t('recommend.timeSlotTimeUnavailable', { name: s.name })); return }
         if (s.price == null || s.price <= 0) { message.error(`「${s.name}」請配置售卖價格`); return }
         if (s.discountEnabled && (s.discount == null || s.discount <= 0)) { message.error(`「${s.name}」請配置折扣`); return }
         if (isSlotLimited(s) && (!s.discountStartDate || !s.discountEndDate)) { message.error(`「${s.name}」已開啟限時折扣，請選擇折扣周期`); return }
@@ -472,36 +461,15 @@ export default function TimeSlotAdPricing() {
       border: '1px solid var(--warning-border-soft)',
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-        {slot.preset ? (
-          <Tag color="orange" style={{ fontSize: 13, padding: '2px 10px', margin: 0 }}>{slot.name}</Tag>
-        ) : (
-          <Input
-            value={slot.name}
-            disabled={isDetailMode}
-            onChange={e => updateSlot(slot.key, { name: e.target.value })}
-            style={{ width: 160 }}
-            placeholder="時段名稱"
-          />
-        )}
+        <Tag color="orange" style={{ fontSize: 13, padding: '2px 10px', margin: 0 }}>{slot.name}</Tag>
+        {!slot.preset && <Tag style={{ margin: 0 }}>{t('recommend.timeSlotLegacyTag')}</Tag>}
         {!isDetailMode && (
           <Button type="text" danger size="small" icon={<DeleteOutlined />}
             style={{ marginLeft: 'auto' }} onClick={() => removeSlot(slot.key)}>刪除</Button>
         )}
       </div>
-      {/* 四列并排：折扣周期与售卖时间段/价格/折扣同级，避免单独掉到第二排留大片空白；
-          列宽不等分，日期区间最宽、折扣列次之（标签行带两个开关），未开限时时置灰而不隐藏以保证开关时布局不跳动 */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1.45fr)', gap: 16 }}>
-        <div>
-          <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 4 }}>售卖時間段</div>
-          <TimePicker.RangePicker
-            format={HM}
-            disabled={isDetailMode}
-            value={slot.timeRange}
-            onChange={(v) => updateSlot(slot.key, { timeRange: (v && v[0] && v[1]) ? [v[0], v[1]] : undefined })}
-            style={{ width: '100%' }}
-            placeholder={['開始時間', '結束時間']}
-          />
-        </div>
+      {/* 仅配置价格、折扣和折扣周期；时段起止时间统一由规则中心管理。 */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1.45fr)', gap: 16 }}>
         <div>
           <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 4 }}>售卖價格</div>
           <InputNumber
@@ -704,10 +672,7 @@ export default function TimeSlotAdPricing() {
             !isDetailMode && (
               <Dropdown
                 menu={{
-                  items: [
-                    ...PRESET_SLOTS.map(s => ({ key: s.key, label: s.name })),
-                    { key: 'custom', label: '自定義' },
-                  ],
+                  items: PRESET_SLOTS.map(s => ({ key: s.key, label: s.name, disabled: slots.some(slot => slot.key === s.key) })),
                   onClick: ({ key }) => addSlot(key),
                 }}
                 trigger={['click']}
@@ -718,7 +683,7 @@ export default function TimeSlotAdPricing() {
               </Dropdown>
             ))}
           <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 12 }}>
-            時段默認為空，需手動添加；可選 早餐/午餐/下午茶/晚餐/宵夜/自定義，自定義可自由命名；每個時段配置售卖時間段（如 06:30-10:30）、售卖價格與時段折扣，均支持刪除。時段折扣可選限時：開啟限時後需選折扣周期（日期區間），區間外按原價售賣；不開限時則折扣長期有效。
+            {t('recommend.timeSlotRuleTimeNote')}
           </div>
           {slots.length === 0 ? (
             <div style={{ padding: 24, textAlign: 'center', background: 'var(--surface-3)', borderRadius: 8, border: '1px dashed var(--border-1)' }}>

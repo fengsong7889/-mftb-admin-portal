@@ -1666,31 +1666,35 @@ function WaterfallAddGeneral() {
                   {/* 时段折扣开关 - 仅無敵星星显示 */}
                   {!isReviveAlgorithm && (
                     <>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: config.discountEnabled ? 12 : 0 }}>
-                    <span style={{ fontSize: 13, color: 'var(--text-2)' }}>{t('recommend.slotDiscountConfig')}</span>
-                    <Switch 
-                      checked={config.discountEnabled} 
-                      onChange={(checked) => handleToggleRegionDiscount(config.region, checked)}
-                      size="small"
-                    />
-                    <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('recommend.slotDiscountHint')}</span>
-                  </div>
-
-                  {/* 时段折扣配置 */}
-                  {config.discountEnabled && (
-                    <>
-                      {/* 限时折扣开关 */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: config.limitedTimeDiscount ? 12 : 16 }}>
-                        <span style={{ fontSize: 13, color: 'var(--text-2)' }}>{t('recommend.longTermDiscount')}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 24, rowGap: 12, marginBottom: config.discountEnabled ? 12 : 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 13, color: 'var(--text-2)' }}>{t('recommend.slotDiscountConfig')}</span>
+                      <Switch
+                        checked={config.discountEnabled}
+                        onChange={(checked) => handleToggleRegionDiscount(config.region, checked)}
+                        size="small"
+                      />
+                      <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('recommend.slotDiscountHint')}</span>
+                    </div>
+                    {/* 限时折扣开关 */}
+                    {config.discountEnabled && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ fontSize: 13, color: 'var(--text-2)' }}>{t('recommend.limitedTimeDiscountLabel')}</span>
                         <Switch 
                           checked={config.limitedTimeDiscount} 
                           onChange={(checked) => handleToggleLimitedTimeDiscount(config.region, checked)}
                           size="small"
                         />
                         <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
-                          {config.limitedTimeDiscount ? t('recommend.executeInPeriod') : t('recommend.limitedTimeDiscountLabel')}
+                          {config.limitedTimeDiscount ? t('recommend.executeInPeriod') : t('adSales.trafficDiscountUnlimited')}
                         </span>
                       </div>
+                    )}
+                  </div>
+
+                  {/* 时段折扣配置 */}
+                  {config.discountEnabled && (
+                    <>
 
                       {/* 限时折扣日期周期 */}
                       {config.limitedTimeDiscount && (
