@@ -52,6 +52,8 @@ function verify(overrides = {}) {
       BASE_URL: 'https://deployment.invalid',
       VERIFY_USER: 'verify-fixture',
       VERIFY_PASS: 'fixture-only-password',
+      READY_WAIT_MAX: '2',
+      READY_INTERVAL: '0',
       ...overrides,
     },
     encoding: 'utf8',
@@ -78,10 +80,10 @@ describe('生产部署验收脚本', () => {
     expect(result.output).not.toContain('mock-session')
   })
 
-  it('就绪探针非 200 时拒绝继续登录与业务验收', () => {
+  it('就绪探针重试上限内仍未通过时拒绝继续登录与业务验收', () => {
     const result = verify({ MOCK_READY: '503' })
     expect(result.status).not.toBe(0)
-    expect(result.output).toContain('就绪探针未通过 (HTTP 503)')
+    expect(result.output).toContain('未通过 (最后 HTTP 503)')
     expect(result.output).not.toContain('登录成功')
   })
 

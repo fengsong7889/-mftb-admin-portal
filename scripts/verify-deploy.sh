@@ -26,9 +26,19 @@ fail() { echo "❌ $*" >&2; exit 1; }
 pass() { echo "✅ $*"; }
 
 # ── 0. 就绪探针（迁移/结构契约校验必须通过）──
-READY_CODE=$(curl -s "${CURL_TIMEOUT[@]}" -o /dev/null -w "%{http_code}" "$BASE_URL/api/health/ready" || echo "000")
-[ "$READY_CODE" = "200" ] || fail "就绪探针未通过 (HTTP $READY_CODE)：数据库迁移/结构校验未就绪，禁止视为发布成功"
-pass "就绪探针通过 (ready=200)"
+# kubectl rollout status 只等 Pod 进入 Running，Spring Boot 启动期数据库迁移
+# 可额外耗时 1~3 分钟；此处有限重试，每次间隔 15s，最长等 3 分钟，不改判据。
+READY_WAIT_MAX=${READY_WAIT_MAX:-12}   # 默认 12 次，配合 READY_INTERVAL 决定总等待
+READY_INTERVAL=${READY_INTERVAL:-15}
+READY_CODE="000"
+for _attempt in $(seq 1 "$READY_WAIT_MAX"); do
+  READY_CODE=$(curl -s "${CURL_TIMEOUT[@]}" -o /dev/null -w "%{http_code}" "$BASE_URL/api/health/ready" || echo "000")
+  [ "$READY_CODE" = "200" ] && break
+  echo "→ 就绪探针第 ${_attempt}/${READY_WAIT_MAX} 次：HTTP ${READY_CODE} ，${READY_INTERVAL}s 后重试…"
+  sleep "$READY_INTERVAL"
+done
+[ "$READY_CODE" = "200" ] || fail "就绪探针在 ${READY_WAIT_MAX}×${READY_INTERVAL}s 内未通过 (最后 HTTP ${READY_CODE}) ：数据库迁移/结构校验未就绪，禁止视为发布成功"
+pass "就绪探针通过 (ready=200，第 ${_attempt} 次)"
 
 # ── 1. 登录换取 Token（不回显 token）──
 # 当前 LoginRequest 使用 username；通过标准输入传递合法 JSON，避免口令进入命令参数或被特殊字符破坏。
