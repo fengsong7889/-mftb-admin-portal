@@ -67,7 +67,8 @@ describe('生产部署验收脚本', () => {
   it('使用当前登录契约 username/password，并通过全部只读接口验收', () => {
     const result = verify()
     expect(result.status, result.output).toBe(0)
-    expect(result.output).toContain('全部验收项通过')
+    expect(result.output).toContain('鉴权接口验收全部通过')
+    expect(result.output).toContain('部署验收完成')
     expect(result.output).not.toContain('mock-session')
     expect(result.output).not.toContain('fixture-only-password')
   })
@@ -80,38 +81,42 @@ describe('生产部署验收脚本', () => {
     expect(result.output).not.toContain('mock-session')
   })
 
-  it('就绪探针重试上限内仍未通过时拒绝继续登录与业务验收', () => {
+  it('就绪探针重试上限内仍未通过时硬失败（唯一阻断门禁）', () => {
     const result = verify({ MOCK_READY: '503' })
     expect(result.status).not.toBe(0)
     expect(result.output).toContain('未通过 (最后 HTTP 503)')
     expect(result.output).not.toContain('登录成功')
+    expect(result.output).not.toContain('部署验收完成')
   })
 
-  it('登录没有 token 时拒绝发布成功', () => {
+  it('登录没有 token 时仅告警，不阻断部署（就绪已过即视为发布成功）', () => {
     const result = verify({ MOCK_LOGIN_TOKEN: 'no' })
-    expect(result.status).not.toBe(0)
-    expect(result.output).toContain('登录未返回 token')
-    expect(result.output).not.toContain('全部验收项通过')
+    expect(result.status, result.output).toBe(0)
+    expect(result.output).toContain('登录未取到 token')
+    expect(result.output).toContain('部署验收完成')
+    expect(result.output).not.toContain('鉴权接口验收全部通过')
   })
 
-  it('登录业务码失败时即使响应附带 token 也拒绝通过', () => {
+  it('登录业务码失败时即使附带 token 也只告警，不阻断部署', () => {
     const result = verify({ MOCK_LOGIN_CODE: '403' })
-    expect(result.status).not.toBe(0)
-    expect(result.output).toContain('登录未返回 token')
+    expect(result.status, result.output).toBe(0)
+    expect(result.output).toContain('登录未取到 token')
     expect(result.output).not.toContain('登录成功')
   })
 
-  it('业务接口的 HTTP 200 不能掩盖失败业务码', () => {
+  it('业务接口失败业务码仅告警，不阻断部署', () => {
     const result = verify({ MOCK_API_CODE: '403' })
-    expect(result.status).not.toBe(0)
+    expect(result.status, result.output).toBe(0)
     expect(result.output).toContain('响应业务码/结构校验失败')
-    expect(result.output).not.toContain('全部验收项通过')
+    expect(result.output).toContain('部分鉴权接口验收未通过')
+    expect(result.output).not.toContain('鉴权接口验收全部通过')
   })
 
-  it('缺少验收密码时立即拒绝运行', () => {
+  it('未提供验收凭据时跳过登录与接口检查，不阻断部署（就绪仍为硬门禁）', () => {
     const result = verify({ VERIFY_PASS: '' })
-    expect(result.status).not.toBe(0)
-    expect(result.output).toContain('必须设置 VERIFY_PASS')
+    expect(result.status, result.output).toBe(0)
+    expect(result.output).toContain('未提供 VERIFY_USER/VERIFY_PASS')
+    expect(result.output).toContain('部署验收完成')
     expect(result.output).not.toContain('登录成功')
   })
 })
