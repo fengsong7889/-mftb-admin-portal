@@ -1381,6 +1381,7 @@
     "purchasePreparing": "Preparing…",
     "purchaseSuccessDesc": "Order created. You can view the order details.",
     "purchaseOtherPromotions": "Merchants who bought this ad also bought",
+    "brandNotEnabledTip": "This brand is not activated yet. Please contact your business assistant if you have questions.",
     "purchasePlan": "Promotion plan",
     "purchaseEstimatedAmount": "Estimated amount",
     "purchaseDate": "Purchase date",

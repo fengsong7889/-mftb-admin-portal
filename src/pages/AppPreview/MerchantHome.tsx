@@ -308,7 +308,7 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
         onChange={(value) => {
           if (value !== 'other' && allowedBrands.some((option) => option.value === value)) setBrand(value)
         }}
-        onDisabledClick={() => showToast('尚未開通此品牌，如有疑問請聯繫業務助理', 'fail')}
+        onDisabledClick={() => showToast(t('merchantApp.brandNotEnabledTip', { defaultValue: '尚未開通此品牌，如有疑問請聯繫業務助理' }), 'fail')}
         items={BRAND_TABS.map((tab) => ({
           value: tab.value,
           label: tab.label,

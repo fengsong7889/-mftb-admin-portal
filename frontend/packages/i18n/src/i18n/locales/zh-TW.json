@@ -1381,6 +1381,7 @@
     "purchasePreparing": "準備中…",
     "purchaseSuccessDesc": "訂單已生成，可查看訂單詳情。",
     "purchaseOtherPromotions": "購買此廣告的商家還買了",
+    "brandNotEnabledTip": "尚未開通此品牌，如有疑問請聯繫業務助理",
     "purchasePlan": "推廣方案",
     "purchaseEstimatedAmount": "預估金額",
     "purchaseDate": "購買日期",
