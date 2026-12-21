@@ -52,6 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -159,7 +160,7 @@ class AdOrderPricingIdSemanticsTest {
         when(signMapper.selectList(any())).thenReturn(List.of());
         AdPricingSignboardService signService = new AdPricingSignboardServiceImpl(
                 signMapper, mock(OperatorResolver.class), mock(AdPricingSignboardLabelMapper.class), mock(BizSeqService.class),
-                new AdSalesLifecycleGuard(mock(AdAlgorithmMapper.class)));
+                new AdSalesLifecycleGuard(mock(AdAlgorithmMapper.class)), mock(AdAlgorithmMapper.class));
 
         AdPricingSignboardVO signFound = signService.detailOrNull(PRICING_ID);
         assertNotNull(signFound);
@@ -176,7 +177,7 @@ class AdOrderPricingIdSemanticsTest {
     /** 捕获真正写进财务链的退款金额 */
     private BigDecimal capturedRefundTotal() {
         ArgumentCaptor<BigDecimal> amount = ArgumentCaptor.forClass(BigDecimal.class);
-        verify(finWriteChainService).writeAdRefund(any(), any(), any(), any(), any(), any(),
+        verify(finWriteChainService).writeAdRefund(any(), any(), any(), eq("MOP"), eq("MO"), any(), any(), any(),
                 amount.capture(), any(), any(), any(), any(), any());
         return amount.getValue();
     }
@@ -192,6 +193,8 @@ class AdOrderPricingIdSemanticsTest {
         // 订单已有 algo_code 快照 → 详情展示不会再回查定价表补编号，本例可断言“零回查”
         order.setAlgoCode(algoType == 5 ? "DJRQ20260813000" : "DJZP20260909000");
         order.setBrand("flashBee");
+        order.setCurrencyCode("MOP");
+        order.setBillingTerritoryCode("MO");
         order.setChannel(2);
         order.setGroupCode("GRP0001");
         order.setGroupName("閃蜂餐飲集團");

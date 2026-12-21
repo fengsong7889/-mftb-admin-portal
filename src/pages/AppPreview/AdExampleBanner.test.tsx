@@ -5,6 +5,7 @@
 import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AdExampleBanner, { MerchantAdChoice, MerchantAdPreview } from './AdExampleBanner'
+import i18n from '@/i18n'
 
 const state = vi.hoisted(() => ({
   display: { exampleImg: 'ad-default.png' as string | null | undefined },
@@ -19,7 +20,8 @@ vi.mock('../_shared/ad-promotion/adDisplayAssets', () => ({
 }))
 
 describe('AdExampleBanner', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('zh-TW')
     state.display = { exampleImg: 'ad-default.png' }
   })
 
@@ -45,7 +47,7 @@ describe('AdExampleBanner', () => {
     expect(screen.getByText('冬季推廣')).toBeInTheDocument()
     expect(screen.getByText('美食外賣')).toBeInTheDocument()
     expect(container).not.toHaveTextContent('PRIVATE_PRICING_4321')
-    expect(container).toHaveTextContent('（4321）')
+    expect(container).toHaveTextContent('（PR4321）')
     expect(container.querySelector('[title*="PRIVATE"], [aria-label*="PRIVATE"]')).toBeNull()
   })
 
@@ -53,7 +55,7 @@ describe('AdExampleBanner', () => {
     const { container } = render(<MerchantAdChoice name="冬季推廣" idSuffix="PRIVATE_PRICING_4321" businessChannel="美食外賣" selected />)
     expect(screen.getByText('冬季推廣')).toBeInTheDocument()
     expect(screen.getByText('已選')).toBeInTheDocument()
-    expect(container).toHaveTextContent('（4321）')
+    expect(container).toHaveTextContent('（PR4321）')
     expect(container).not.toHaveTextContent('PRIVATE_PRICING_4321')
     expect(container.querySelector('[title*="PRIVATE"], [aria-label*="PRIVATE"]')).toBeNull()
   })

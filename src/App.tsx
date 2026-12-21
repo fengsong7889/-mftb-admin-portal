@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef, Suspense, lazy } from 'react'
-import { Layout, Spin, Modal } from 'antd'
+import { Alert, Layout, Spin, Modal } from 'antd'
 import { createHashRouter, RouterProvider, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { ensureLanguageBundle, getSavedLanguage } from '@/i18n'
 import { AuthProvider, useAuth } from '@/contexts/AuthContext'
-import { isMerchantSession } from '@/api/merchantAuth'
+import { isMerchantSession, isAppSession, getSessionType, readMerchantProfile, readStaffProfile, APP_SESSION_CHANGED_EVENT } from '@/api/merchantAuth'
+import { BillingCurrencyProvider } from '@/contexts/BillingCurrencyProvider'
+import { useBillingCurrency } from '@/contexts/useBillingCurrency'
 import { MenuProvider } from '@/contexts/MenuContext'
 import { CompanyBrandProvider } from '@/contexts/CompanyBrandContext'
 import { UnsavedChangesProvider, UnsavedNavigationGuard } from '@/contexts/UnsavedChangesContext'
@@ -210,6 +212,7 @@ const I18nDashboard = lazy(() => import('@/pages/I18nCenter/Dashboard'))
 const RuleConfig = lazy(() => import('@/pages/RuleConfig'))
 const RuleGroupPage = lazy(() => import('@/pages/RuleConfig/RuleGroupPage'))
 const NotificationConfig = lazy(() => import('@/pages/NotificationConfig'))
+const TerritoryCurrencyConfig = lazy(() => import('@/pages/TerritoryCurrencyConfig'))
 const NotificationChannelForm = lazy(() => import('@/pages/NotificationChannelForm'))
 const NotificationAppForm = lazy(() => import('@/pages/NotificationConfig/EnterpriseAppConfig'))
 const NotificationScenarioForm = lazy(() => import('@/pages/NotificationConfig/NotificationScenarioForm'))
@@ -486,10 +489,10 @@ function AuthenticatedLayout() {
               {/* 財務管理 */}
               <Route path="/account-balance" element={<AccountBalance />} />
               <Route path="/consume-risk" element={<ConsumeRisk />} />
-              <Route path="/recharge-add" element={<RechargeAdd />} />
-              <Route path="/transfer-add" element={<TransferAdd />} />
-              <Route path="/deduct-add" element={<DeductAdd />} />
-              <Route path="/merge-add" element={<MergeAdd />} />
+              <Route path="/recharge-add" element={<BillingNewTradeBoundary><RechargeAdd /></BillingNewTradeBoundary>} />
+              <Route path="/transfer-add" element={<BillingNewTradeBoundary><TransferAdd /></BillingNewTradeBoundary>} />
+              <Route path="/deduct-add" element={<BillingNewTradeBoundary><DeductAdd /></BillingNewTradeBoundary>} />
+              <Route path="/merge-add" element={<BillingNewTradeBoundary><MergeAdd /></BillingNewTradeBoundary>} />
               <Route path="/batch-query" element={<BatchQuery />} />
               <Route path="/batch-detail" element={<BatchDetail />} />
               <Route path="/detail-query" element={<DetailQuery />} />
@@ -661,8 +664,8 @@ function AuthenticatedLayout() {
               <Route path="/promotion-waterfall" element={<PromotionWaterfall />} />
               <Route path="/promotion-waterfall1" element={<PromotionWaterfall />} />
               <Route path="/promotion-waterfall-add" element={<PromotionWaterfallAdd />} />
-              <Route path="/promotion-sales-config" element={<PromotionSalesConfig />} />
-              <Route path="/ad-sales" element={<AdSales />} />
+              <Route path="/promotion-sales-config" element={<BillingNewTradeBoundary><PromotionSalesConfig /></BillingNewTradeBoundary>} />
+              <Route path="/ad-sales" element={<BillingNewTradeBoundary><AdSales /></BillingNewTradeBoundary>} />
               <Route path="/promotion-word-library" element={<PromotionWordLibrary />} />
               {/* 流量沙盤 */}
               <Route path="/waterfall-simulation" element={<WaterfallSimulation />} />
@@ -709,6 +712,7 @@ function AuthenticatedLayout() {
               <Route path="/rule-center/seq" element={<RuleGroupPage menuKey="rule-seq" />} />
               <Route path="/rule-center/meal-slot" element={<RuleGroupPage menuKey="rule-meal-slot" />} />
               <Route path="/notification-config" element={<NotificationConfig />} />
+              <Route path="/territory-currency-config" element={<TerritoryCurrencyConfig />} />
               <Route path="/notification-channel-form" element={<NotificationChannelForm />} />
               <Route path="/notification-app-form" element={<NotificationAppForm />} />
               <Route path="/notification-scenario-form" element={<NotificationScenarioForm />} />
@@ -945,6 +949,22 @@ function PrdRoute() {
   return <RdmPrdForm key={`${params.get('reqId')}:${params.get('id')}:${params.get('draftId')}`} />
 }
 
+/** 兼容购买表单尚未切换到 v2 前，不得把 MOP 定价或旧表单解释为其它币种。 */
+function BillingNewTradeBoundary({ children }: { children: React.ReactNode }) {
+  const billing = useBillingCurrency()
+  const { t } = useTranslation()
+  const registerGuard = billing.registerGuard
+  useEffect(() => {
+    if (billing.status !== 'legacy' && (billing.status !== 'ready' || billing.currencyCode !== 'MOP')) return
+    return registerGuard({ isBusy: () => true, isDirty: () => false, cleanup: async () => {}, discard: () => {} })
+  }, [registerGuard, billing.status, billing.principalId, billing.currencyCode])
+  if (billing.status === 'legacy') return <>{children}</>
+  if (billing.status === 'loading' || billing.status === 'idle') return <Spin />
+  if (billing.status !== 'ready') return <Alert type="error" showIcon message={t('billing.loadFailed')} />
+  if (billing.currencyCode !== 'MOP') return <Alert type="warning" showIcon message={t('billing.safetyHint')} />
+  return <>{children}</>
+}
+
 /** 路由守衛 */
 function AppRoutes() {
   const { isAuthenticated } = useAuth()
@@ -1032,6 +1052,25 @@ function EditorNavigationGuard() {
   return <UnsavedNavigationGuard enabled={isAuthenticated && !user?.mustChangePassword} />
 }
 
+/** 依据实际请求会话隔离交易主体；APP 的商家/员工会话不依赖门户员工登录态。 */
+function AuthenticatedBillingProvider({ children }: { children: React.ReactNode }) {
+  const { user, isAuthenticated } = useAuth()
+  const location = useLocation()
+  const [, setSessionEpoch] = useState(0)
+  useEffect(() => {
+    const update = () => setSessionEpoch(value => value + 1)
+    window.addEventListener(APP_SESSION_CHANGED_EVENT, update)
+    return () => window.removeEventListener(APP_SESSION_CHANGED_EVENT, update)
+  }, [])
+  let principal: string | null = null
+  if (isAppSession() && location.pathname === '/app-preview') {
+    const type = getSessionType()
+    const id = type === 'merchant' ? readMerchantProfile()?.accountId : readStaffProfile()?.userId
+    if (id) principal = `${type}:${id}`
+  } else if (isAuthenticated && user && !user.mustChangePassword) principal = `platform:${user.id ?? user.username}`
+  return <BillingCurrencyProvider principalId={principal}>{children}</BillingCurrencyProvider>
+}
+
 function AppProviders() {
   return (
       <AuthProvider>
@@ -1039,10 +1078,12 @@ function AppProviders() {
           <CompanyBrandProvider>
             {/* 未保存内容保护：页签关闭/切换等导航入口统一询问；必须包住页签栏与页面 */}
             <UnsavedChangesProvider>
-              <EditorNavigationGuard />
-              <AppRoutes />
-              {/* 首次登录/密码被重置：未完成改密前拦住整个后台（含企业门户） */}
-              <ForcePasswordChangeGate />
+              <AuthenticatedBillingProvider>
+                <EditorNavigationGuard />
+                <AppRoutes />
+                {/* 首次登录/密码被重置：未完成改密前拦住整个后台（含企业门户） */}
+                <ForcePasswordChangeGate />
+              </AuthenticatedBillingProvider>
             </UnsavedChangesProvider>
           </CompanyBrandProvider>
         </MenuProvider>

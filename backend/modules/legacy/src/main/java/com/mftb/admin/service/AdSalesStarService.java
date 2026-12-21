@@ -20,6 +20,7 @@ public interface AdSalesStarService {
 
     /** 提交订单并从推广金账户扣款 */
     AdOrderVO placeOrder(AdStarOrderRequest request);
+    com.mftb.admin.dto.AdBillingQuoteVO quote(AdStarOrderRequest request);
 
     /** 加购锁定格子 60 秒（其它商家看到已售罄，到期自动释放） */
     void lockCells(AdStarOrderRequest request);

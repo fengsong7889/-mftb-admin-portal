@@ -6876,6 +6876,10 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-sheet-section-title { margin-bottom: 8px; font-size: 13px; font-weight: 700; color: #262626; }
 .ap-sheet-date-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0 2px; }
 .ap-sheet-date-chips span { padding: 4px 8px; border-radius: 10px; background: #FFF7E6; color: #E8720C; font-size: 11px; }
+.ap-purchase-dates { min-width: 0; }
+.ap-purchase-dates-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 36px; margin-top: 6px; }
+.ap-purchase-dates-scroll { max-height: 220px; overflow-y: auto; overscroll-behavior: contain; padding: 8px 0; }
+.ap-purchase-dates-scroll:focus-visible { outline: 2px solid #E8720C; outline-offset: 2px; }
 .ap-sheet-rule-line { padding: 4px 0; font-size: 12px; color: #595959; }
 .ap-sheet-total { color: #E8720C !important; font-size: 16px; }
 
@@ -6927,16 +6931,33 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-newstore-selection-note { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #FFF7F0; color: #595959; font-size: 11px; line-height: 1.6; }
 .ap-newstore-buy .ap-ts-text-button:disabled { color: #BFBFBF; cursor: not-allowed; }
 .ap-newstore-buy .ap-revive-selected { margin-top: 12px; margin-bottom: 0; padding: 0; background: transparent; box-shadow: none; }
-.ap-newstore-result { padding: 28px 4px 16px; text-align: center; }
-.ap-newstore-result-icon { color: #52C41A; font-size: 66px; line-height: 1; }
-.ap-newstore-result-title { margin-top: 18px; color: #262626; font-size: 22px; font-weight: 700; }
-.ap-newstore-result-sub { margin-top: 9px; color: #8C8C8C; font-size: 12px; line-height: 1.7; }
-.ap-newstore-result-details { margin: 22px 0; padding: 8px 14px 14px; border: 1px solid #F0F0F0; border-radius: 16px; background: #FFFFFF; text-align: left; }
-.ap-newstore-result-details .ap-buy-sheet-row { align-items: flex-start; gap: 12px; }
-.ap-newstore-result-details .ap-buy-sheet-row > b { max-width: 68%; text-align: right; overflow-wrap: anywhere; }
-.ap-newstore-result-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.ap-newstore-result-actions > .ap-adcard-btn { width: 100%; min-width: 0; min-height: 42px; }
-.ap-newstore-result-actions > .ap-adcard-btn:first-child { grid-column: 1 / -1; }
+.ap-newstore-settlement-balance { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; padding: 14px 16px; border-radius: 10px; background: linear-gradient(135deg, #E8720C, #F59432); color: #FFFFFF; font-size: 13px; }
+.ap-newstore-settlement-balance b { font-size: 22px; font-weight: 700; }
+.ap-newstore-settlement-summary { padding: 4px 12px; border-radius: 10px; background: #FAFAFA; }
+.ap-newstore-settlement-summary .ap-buy-sheet-row:last-child { border-bottom: none; }
+.ap-purchase-result { padding: 16px; border: 1px solid #F0F0F0; border-radius: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+.ap-purchase-result-header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.ap-purchase-result-icon { flex: none; color: #52C41A; font-size: 32px; line-height: 1; }
+.ap-purchase-result-header h2 { margin: 0; font-size: 18px; font-weight: 700; }
+.ap-purchase-result-header p { margin: 4px 0 0; font-size: 12px; line-height: 1.5; }
+.ap-purchase-result-details .ap-buy-sheet-row { align-items: flex-start; gap: 12px; }
+.ap-purchase-result-details .ap-buy-sheet-row > span { flex: none; }
+.ap-purchase-result-details .ap-buy-sheet-row > b { max-width: 68%; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.ap-purchase-result-details .ap-buy-sheet-row:last-child { border-bottom: none; }
+.ap-purchase-result-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.ap-purchase-result-actions > .ap-adcard-btn { width: 100%; min-width: 0; min-height: 44px; padding: 0 8px; font-size: 13px; }
+.ap-ad-recommendations { margin-top: 16px; }
+.ap-ad-recommendations h3 { margin: 0 0 10px; font-size: 15px; font-weight: 700; }
+.ap-ad-recommendations-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ap-adcard.ap-adcard--compact { min-width: 0; margin-bottom: 0; }
+.ap-adcard--compact .ap-adcard-cover-wrap { height: 80px; aspect-ratio: auto; }
+.ap-adcard--compact .ap-adcard-cover-slogan { padding: 20px 9px 8px; font-size: 10px; }
+.ap-adcard--compact .ap-adcard-cover-slogan .algo-card-desc { font-size: 10px; }
+.ap-adcard--compact .ap-adcard-body { padding: 9px; }
+.ap-adcard--compact .ap-adcard-head { flex-wrap: wrap; gap: 8px; }
+.ap-adcard--compact .ap-adcard-title-row { flex-basis: 100%; min-width: 0; }
+.ap-adcard--compact .ap-adcard-title { font-size: 13px; }
+.ap-adcard--compact .ap-adcard-buy { width: 100%; min-height: 32px; margin-left: 0; }
 
 /* ── 盘活复苏购买页 ─────────────────────────────────────────── */
 .ap-revive-store { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; padding: 11px 13px; border-radius: 14px; background: #FFFFFF; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05); }
@@ -7013,6 +7034,7 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-revive-option-main b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #262626; font-size: 14px; }
 .ap-revive-option-main span { flex: none; padding: 2px 7px; border-radius: 9px; background: #E8720C; color: #FFFFFF; font-size: 10px; }
 .ap-revive-option-main.ap-ad-choice-name { justify-content: flex-start; gap: 4px; }
+.ap-ad-choice-name--algorithm { flex-wrap: wrap; row-gap: 4px; }
 .ap-ad-choice-id { flex: none; color: #8C8C8C; font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ap-ad-choice-content { display: flex; flex-direction: column; gap: 8px; }
 .ap-ad-choice-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -7089,6 +7111,7 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-ad-preview .ap-traffic-hero-name.is-readonly { cursor: default; }
 .ap-ad-preview-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
 .ap-ad-preview-title { display: flex; align-items: center; flex: 1; min-width: 0; gap: 4px; }
+.ap-ad-preview-title--algorithm { flex-wrap: wrap; gap: 4px 8px; }
 .ap-ad-preview-title b { flex: 0 1 auto; }
 .ap-ad-preview-channel { flex: none; padding: 3px 7px; border: 1px solid #F0F0F0; border-radius: 5px; background: #FAFAFA; color: #595959; font-size: 10px; font-weight: 500; letter-spacing: 0; line-height: 16px; white-space: nowrap; }
 .ap-ad-preview-heading > .ap-ad-preview-channel { margin-left: auto; }
@@ -7102,6 +7125,9 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-ad-purchase-section-head > div { flex: 1; min-width: 0; }
 .ap-ad-purchase-section-head .ap-traffic-section-title { margin-bottom: 3px; }
 .ap-ad-purchase-section-head .ap-sec-sub { flex: 0 1 auto; max-width: 42%; min-width: 0; margin-left: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.ap-ad-purchase-section-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ap-ad-purchase-section-actions .ap-sec-sub { max-width: none; }
+.ap-ad-purchase-section-actions .ap-ts-text-button:disabled { opacity: 0.5; cursor: not-allowed; }
 .ap-ad-purchase-section-desc { margin-top: -5px; margin-bottom: 14px; }
 .ap-ad-purchase-section .ap-buy-variants { gap: 8px; margin-bottom: 14px; }
 .ap-ad-purchase-section .ap-buy-variant { min-height: 38px; height: auto; padding: 8px 12px; border-radius: 12px; }

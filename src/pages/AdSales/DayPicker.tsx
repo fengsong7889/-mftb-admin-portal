@@ -221,7 +221,7 @@ export default function DayPicker({ inventoryItem, storeMode }: DayPickerProps) 
                         {!presale && !inCart && common.isDateSoldOut(date) && (
                           <>
                             <span style={{ fontSize: 9, marginTop: 1 }}>{t('soldOutTag')}</span>
-                            <span style={{ fontSize: 9, color: '#bfbfbf', textDecoration: 'line-through' }}>${realCell?.dailyPrice ?? ''}</span>
+                            <span style={{ fontSize: 9, color: '#bfbfbf', textDecoration: 'line-through' }}>MOP {realCell?.dailyPrice ?? ''}</span>
                             <span style={{ fontSize: 9, color: '#bfbfbf' }}>{t('inventoryLabel')}：0</span>
                           </>
                         )}
@@ -237,7 +237,7 @@ export default function DayPicker({ inventoryItem, storeMode }: DayPickerProps) 
                               ? <span style={{ fontSize: 9, color: '#E8720C', marginTop: 1, fontWeight: 600 }}>{t('selectedTag')}</span>
                               : <span style={{ fontSize: 9, color: '#52c41a', marginTop: 1 }}>{t('availableTag')}</span>
                             }
-                            <span style={{ fontSize: 9, color: '#ff4d4f', fontWeight: 500 }}>${realCell?.dailyPrice ?? ''}</span>
+                            <span style={{ fontSize: 9, color: '#ff4d4f', fontWeight: 500 }}>MOP {realCell?.dailyPrice ?? ''}</span>
                             {realCell && (
                               <span style={{ fontSize: 9, color: realCell.remaining <= 1 ? '#ff4d4f' : '#8c8c8c', fontWeight: realCell.remaining <= 1 ? 600 : 400 }}>{t('inventoryLabel')}：{realCell.remaining}</span>
                             )}
@@ -333,7 +333,7 @@ export default function DayPicker({ inventoryItem, storeMode }: DayPickerProps) 
                     )
                   }
                 },
-                { title: t('salePriceCol'), dataIndex: 'salePrice', key: 'salePrice', width: 80, align: 'right' as const, render: (price: number) => <span style={{ fontSize: 12, color: '#ff4d4f', fontWeight: 600 }}>${price}</span> },
+                { title: t('salePriceCol'), dataIndex: 'salePrice', key: 'salePrice', width: 80, align: 'right' as const, render: (price: number) => <span style={{ fontSize: 12, color: '#ff4d4f', fontWeight: 600 }}>MOP {price}</span> },
                 { title: t('common:action'), key: 'action', width: 60, align: 'center' as const,
                   render: (_, record) => (
                     <Button type="link" size="small" danger style={{ padding: 0, fontSize: 12 }}
@@ -361,7 +361,7 @@ export default function DayPicker({ inventoryItem, storeMode }: DayPickerProps) 
           {(common.mixedPayment || common.activeMode === 'promo') && (
             <div style={{ padding: '12px 16px', marginBottom: 12, background: 'linear-gradient(135deg, #E8720C 0%, #F39C12 100%)', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: 13, color: '#fff', opacity: 0.9 }}>{t('promoBalance')}</span>
-              <span style={{ fontSize: 22, fontWeight: 700, color: '#fff' }}>{common.merchantBalance == null ? '--' : `$${common.merchantBalance.toLocaleString()}`}</span>
+              <span style={{ fontSize: 22, fontWeight: 700, color: '#fff' }}>{common.merchantBalance == null ? '--' : `MOP ${common.merchantBalance.toLocaleString()}`}</span>
             </div>
           )}
           {(common.mixedPayment || common.activeMode === 'gift') && (
@@ -375,7 +375,7 @@ export default function DayPicker({ inventoryItem, storeMode }: DayPickerProps) 
           <div style={{ background: '#fafafa', padding: 16, borderRadius: 8, marginBottom: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
               <span style={{ color: '#595959' }}>{t('orderOriginal')}：</span>
-              <span style={{ fontWeight: 600 }}>${common.cartSummary.totalOriginal}</span>
+              <span style={{ fontWeight: 600 }}>MOP {common.cartSummary.totalOriginal}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
               <span style={{ color: '#595959' }}>享受折扣：</span>
@@ -425,7 +425,7 @@ export default function DayPicker({ inventoryItem, storeMode }: DayPickerProps) 
             {(common.mixedPayment || common.activeMode === 'promo') && (
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
                 <span style={{ fontWeight: 600 }}>{t('totalPayable')}：</span>
-                <span style={{ fontWeight: 700 }}>${common.payableAmount}</span>
+                <span style={{ fontWeight: 700 }}>MOP {common.payableAmount}</span>
               </div>
             )}
           </div>

@@ -34,11 +34,11 @@ import {
 } from '@/api/adPromotion'
 import { AlgorithmType, RecommendChannel } from '@mftb/contracts/recommendConstants'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
-import { ORDER_STATUS_COLOR, regionName, mealSlotLabel } from './constants'
-import { adTypeName, adTypeOrder, PURCHASABLE_TYPES } from './adCatalog'
+import { ORDER_STATUS_COLOR, ORDER_STATUS_LABEL_KEY, regionName, mealSlotLabel } from './constants'
+import { adTypeName, adTypeOrder, adIdSuffix, formatMerchantBusinessId, PURCHASABLE_TYPES } from './adCatalog'
 import { useMerchant } from './merchantContext'
 import { readCurrentStore } from './MerchantStorePicker'
-import MerchantDateRangeSheet from './MerchantDateRangeSheet'
+import MerchantDateRangeSheet, { MerchantPurchaseDates } from './MerchantDateRangeSheet'
 import AppSegmentedControl from './AppSegmentedControl'
 import MerchantPromoData from './MerchantPromoData'
 import { type MerchantScreen, type MobileNavApi, type MerchantOrderSection, type MerchantPromotionView, type MerchantPromotionPeriod } from './nav'
@@ -108,7 +108,6 @@ const RECORD_TABS: { value: RecordTab; label: string }[] = [
   { value: 'completed', label: 'appAdOrders.completed' },
   { value: 'refunded', label: 'appAdOrders.refunded' },
 ]
-const STATUS_KEYS: Record<number, string> = { 1: 'appAdOrders.pending', 2: 'appAdOrders.active', 3: 'appAdOrders.completed', 4: 'appAdOrders.refunded', 5: 'appAdOrders.refunded' }
 const EMPTY_KEYS: Record<RecordTab, string> = { all: 'appAdOrders.emptyAll', pending: 'appAdOrders.emptyPending', active: 'appAdOrders.emptyActive', completed: 'appAdOrders.emptyCompleted', refunded: 'appAdOrders.emptyRefunded' }
 
 type RangeDays = 7 | 30 | 'custom'
@@ -297,8 +296,9 @@ export function OrdersScreen({ nav, initialAlgoType }: {
       ) : (
         visible.map((o) => {
           const color = ORDER_STATUS_COLOR[o.status] || ORDER_STATUS_COLOR[5]
-          const adName = o.adName?.trim() || t('orderDetail.adNameNotRecorded')
-          const adId = o.pricingNo?.trim().slice(-4)
+          const adName = (o.algoType === AlgorithmType.NEW_STORE_AD ? o.algoName : o.adName)?.trim() || t('orderDetail.adNameNotRecorded')
+          const adId = o.algoType === AlgorithmType.NEW_STORE_AD ? formatMerchantBusinessId(o.algoCode) : adIdSuffix(o)
+          const idLabel = t(o.algoType === AlgorithmType.NEW_STORE_AD ? 'orderDetail.colAlgorithmId' : 'appAdOrders.adId')
           const brandName = brandLabel(o.brand, t)
           const channelName = o.channel == null ? t('appAdOrders.channelUnrecorded') : t(ORDER_CHANNEL_NAME[o.channel] || 'appAdOrders.channelUnknown')
           const storeName = o.storeName || t('appAdOrders.storeUnrecorded')
@@ -312,7 +312,7 @@ export function OrdersScreen({ nav, initialAlgoType }: {
               <div className="ap-ord-head">
                 <span className="ap-ord-name" aria-label={t('appAdOrders.adNameAria', { name: adName })}>{adName}</span>
                 <span className="ap-adcard-owned" style={{ color: color.fg, background: color.bg }}>
-                  {t(STATUS_KEYS[o.status] || 'appAdOrders.unknown')}
+                  {t(ORDER_STATUS_LABEL_KEY[o.status] || 'appAdOrders.unknown')}
                 </span>
               </div>
               <div className="ap-ord-store">
@@ -326,14 +326,16 @@ export function OrdersScreen({ nav, initialAlgoType }: {
                 <span className="ap-ord-summary">{rangeText !== '-' && `${rangeText} · `}{purchaseSummary(o, t)}</span>
               </div>
               <div className="ap-ord-meta ap-ord-tags" aria-label={t('appAdOrders.adInfo')}>
-                <span className="ap-ord-tag" title={adId ? t('appAdOrders.adIdAria', { id: adId }) : undefined} aria-label={t('appAdOrders.adIdAria', { id: adId || t('appAdOrders.unrecorded') })}>{t('appAdOrders.adId')} {adId || t('appAdOrders.unrecorded')}</span>
+                <span className="ap-ord-tag" title={`${idLabel} ${adId}`} aria-label={`${idLabel} ${adId}`}>{idLabel} {adId}</span>
                 <span className="ap-ord-tag">{adTypeName(o.algoType)}</span>
                 <span className="ap-ord-tag" aria-label={t('appAdOrders.brandAria', { name: brandName })}>{brandName}</span>
                 <span className="ap-ord-tag" aria-label={t('appAdOrders.channelAria', { name: channelName })}>{channelName}</span>
               </div>
               <div className="ap-ord-foot">
                 <span className="ap-ord-time">{t('appAdOrders.orderTimeShort')} {formatTime(o.orderTime ?? o.createdAt)}</span>
-                <span className="ap-ord-amount" aria-label={t('appAdOrders.amountAria', { amount: formatMop(o.actualAmount) })}>MOP {formatMop(o.actualAmount)}</span>
+                {o.algoType === AlgorithmType.NEW_STORE_AD
+                  ? <span className="ap-ord-amount">{t('orderDetail.deductDays')} {o.giftDays == null ? '--' : t('orderDetail.daysUnit', { count: o.giftDays })}</span>
+                  : <span className="ap-ord-amount" aria-label={t('appAdOrders.amountAria', { amount: formatMop(o.actualAmount) })}>MOP {formatMop(o.actualAmount)}</span>}
               </div>
             </div>
           )
@@ -586,8 +588,9 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
 
   const color = ORDER_STATUS_COLOR[detail.status] || ORDER_STATUS_COLOR[5]
   const multiProduct = (detail.products?.length ?? 0) > 1
-  const adName = detail.adName?.trim() || t('orderDetail.adNameNotRecorded')
-  const adId = detail.pricingNo?.trim().slice(-4)
+  const adName = (detail.algoType === AlgorithmType.NEW_STORE_AD ? detail.algoName : detail.adName)?.trim() || t('orderDetail.adNameNotRecorded')
+  const adId = detail.algoType === AlgorithmType.NEW_STORE_AD ? formatMerchantBusinessId(detail.algoCode) : adIdSuffix(detail)
+  const idLabel = t(detail.algoType === AlgorithmType.NEW_STORE_AD ? 'orderDetail.colAlgorithmId' : 'appAdOrders.adId')
   const brandName = brandLabel(detail.brand, t)
   const channelName = detail.channel == null ? t('appAdOrders.channelUnrecorded') : t(ORDER_CHANNEL_NAME[detail.channel] || 'appAdOrders.channelUnknown')
   const refundProduct = refundTarget?.productId ? detail.products?.find(p => p.productId === refundTarget.productId) : undefined
@@ -601,12 +604,12 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
         <div className="ap-od-head-top">
           <span className="ap-od-name" aria-label={t('appAdOrders.adNameAria', { name: adName })}>{adName}</span>
           <span className="ap-adcard-owned" style={{ color: color.fg, background: color.bg }}>
-            {t(STATUS_KEYS[detail.status] || 'appAdOrders.unknown')}
+            {t(ORDER_STATUS_LABEL_KEY[detail.status] || 'appAdOrders.unknown')}
           </span>
         </div>
         <div className="ap-od-order-no">{t('appAdOrders.orderNo')} {detail.orderNo}</div>
         <div className="ap-ord-meta ap-ord-tags" aria-label={t('appAdOrders.adInfo')}>
-          <span className="ap-ord-tag" title={adId ? t('appAdOrders.adIdAria', { id: adId }) : undefined} aria-label={t('appAdOrders.adIdAria', { id: adId || t('appAdOrders.unrecorded') })}>{t('appAdOrders.adId')} {adId || t('appAdOrders.unrecorded')}</span>
+          <span className="ap-ord-tag" title={`${idLabel} ${adId}`} aria-label={`${idLabel} ${adId}`}>{idLabel} {adId}</span>
           <span className="ap-ord-tag">{adTypeName(detail.algoType)}</span>
           <span className="ap-ord-tag" aria-label={t('appAdOrders.brandAria', { name: brandName })}>{brandName}</span>
           <span className="ap-ord-tag" aria-label={t('appAdOrders.channelAria', { name: channelName })}>{channelName}</span>
@@ -620,23 +623,29 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
       {/* 订单信息 */}
       <div className="ap-card ap-od-kv">
         <div className="ap-kv"><span>{t('appAdOrders.orderTime')}</span><b>{formatTime(detail.orderTime ?? detail.createdAt)}</b></div>
-        <div className="ap-kv"><span>{t('appAdOrders.payTime')}</span><b>{formatTime(detail.payTime)}</b></div>
+        {detail.algoType !== AlgorithmType.NEW_STORE_AD && <div className="ap-kv"><span>{t('appAdOrders.payTime')}</span><b>{formatTime(detail.payTime)}</b></div>}
         <div className="ap-kv"><span>{t('appAdOrders.store')}</span><b>{detail.storeName || '-'}</b></div>
         {detail.algoType === AlgorithmType.TRAFFIC_AD && detail.items.some(item => item.trafficStartAt) && (
           <div className="ap-kv"><span>{t('appAdOrders.startTime')}</span><b>{formatTime(detail.items.find(item => item.trafficStartAt)?.trafficStartAt ?? undefined)}</b></div>
         )}
-        <div className="ap-kv"><span>{t('appAdOrders.originalPrice')}</span><b>MOP {formatMop(detail.originalAmount)}</b></div>
-        <div className="ap-kv"><span>{t('appAdOrders.discount')}</span><b>- MOP {formatMop(detail.discountAmount)}</b></div>
-        {detail.giftAmount ? (
-          <div className="ap-kv"><span>{t('appAdOrders.giftDiscount')}</span><b>- MOP {formatMop(detail.giftAmount)}</b></div>
-        ) : null}
-        <div className="ap-kv">
-          <span>{t('appAdOrders.actualPaid')}</span>
-          <b style={{ color: 'var(--brand)' }}>MOP {formatMop(detail.actualAmount)}</b>
-        </div>
-        {detail.refundAmount ? (
-          <div className="ap-kv"><span>{t('appAdOrders.refunded')}</span><b>MOP {formatMop(detail.refundAmount)}</b></div>
-        ) : null}
+        {detail.algoType === AlgorithmType.NEW_STORE_AD ? <>
+          <div className="ap-kv"><span>{t('merchantApp.purchaseDate')}</span><b>{formatTime(detail.orderTime ?? detail.createdAt).slice(0, 10)}</b></div>
+          <div className="ap-kv"><span>{t('orderDetail.deductDays')}</span><b>{detail.giftDays == null ? '--' : t('orderDetail.daysUnit', { count: detail.giftDays })}</b></div>
+          <div className="ap-kv"><span>{t('promotionOrderManage.colOrderStatus')}</span><b>{t(ORDER_STATUS_LABEL_KEY[detail.status] || 'appAdOrders.unknown')}</b></div>
+        </> : <>
+          <div className="ap-kv"><span>{t('appAdOrders.originalPrice')}</span><b>MOP {formatMop(detail.originalAmount)}</b></div>
+          <div className="ap-kv"><span>{t('appAdOrders.discount')}</span><b>- MOP {formatMop(detail.discountAmount)}</b></div>
+          {detail.giftAmount ? (
+            <div className="ap-kv"><span>{t('appAdOrders.giftDiscount')}</span><b>- MOP {formatMop(detail.giftAmount)}</b></div>
+          ) : null}
+          <div className="ap-kv">
+            <span>{t('appAdOrders.actualPaid')}</span>
+            <b style={{ color: 'var(--brand)' }}>MOP {formatMop(detail.actualAmount)}</b>
+          </div>
+          {detail.refundAmount ? (
+            <div className="ap-kv"><span>{t('appAdOrders.refunded')}</span><b>MOP {formatMop(detail.refundAmount)}</b></div>
+          ) : null}
+        </>}
       </div>
 
       {/* 购买明细：按类型分派 */}
@@ -655,7 +664,8 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
           ))
         )}
 
-        {(detail.algoType === AlgorithmType.HOT_REVIVE_AD || detail.algoType === AlgorithmType.NEW_STORE_AD)
+        {detail.algoType === AlgorithmType.NEW_STORE_AD && <MerchantPurchaseDates dates={detail.purchaseDays ?? []} formatDate={date => date} />}
+        {detail.algoType === AlgorithmType.HOT_REVIVE_AD
           && (detail.purchaseDays?.length ?? 0) > 0 && (
           detail.purchaseDays!.map((day) => (
             <div key={day} className="ap-od-row">
@@ -743,8 +753,10 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
           <div className="ap-refund-ad-name">{adName}</div>
           {refundProduct && <div className="ap-refund-order-no">{refundProduct.productName || t('appAdOrders.productNameUnrecorded')}</div>}
           <div className="ap-refund-order-no">{t('appAdOrders.orderNo')} {detail.orderNo}</div>
-          <div className="ap-refund-money"><span>{t(refundTarget.productId ? 'appAdOrders.refundProductPaid' : 'appAdOrders.refundPaid')}</span>
-            <b>{refundPaid == null ? '--' : `MOP ${formatMop(refundPaid)}`}</b></div>
+          {detail.algoType === AlgorithmType.NEW_STORE_AD
+            ? <div className="ap-refund-money"><span>{t('orderDetail.deductDays')}</span><b>{detail.giftDays == null ? '--' : t('orderDetail.daysUnit', { count: detail.giftDays })}</b></div>
+            : <div className="ap-refund-money"><span>{t(refundTarget.productId ? 'appAdOrders.refundProductPaid' : 'appAdOrders.refundPaid')}</span>
+              <b>{refundPaid == null ? '--' : `MOP ${formatMop(refundPaid)}`}</b></div>}
           {!refundTarget.productId && detail.trafficRefundPreview?.allowRefund && <div className="ap-refund-money">
             <span>{t('appAdOrders.refundEstimate')}</span><b>MOP {formatMop(detail.trafficRefundPreview.refundAmount)}</b>
           </div>}

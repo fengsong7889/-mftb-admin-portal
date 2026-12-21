@@ -31,6 +31,9 @@ public class FinRiskConfig {
     /** 所属品牌: flashBee / mFood */
     private String brand;
 
+    /** 风控按钱包币种独立配置。 */
+    private String currencyCode;
+
     /** 状态: enabled=启用 disabled=停用（停用后不限制消费） */
     private String status;
 

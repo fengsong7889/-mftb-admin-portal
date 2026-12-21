@@ -21,6 +21,10 @@ public class FinAccountBalanceVO {
     /** 資產品牌 */
     private String brand;
 
+    /** 已解析的钱包币种。 */
+    private String currencyCode;
+    private String territoryCode;
+
     /**
      * 是否存在賬戶記錄。
      * <p>false 表示該集團+品牌尚未產生充值/轉入記錄，與下單校驗口徑一致地按餘額 0 呈現
@@ -34,10 +38,20 @@ public class FinAccountBalanceVO {
     /** 賬戶狀態 normal/frozen/mergeFrozen/cancelled；無賬戶記錄時為 null */
     private String status;
 
+    public BillingTypes.MoneyView getMoney() {
+        return com.mftb.admin.service.support.BillingMoney.view(currencyCode,
+                java.util.Collections.singletonMap("virtualBalance", virtualBalance));
+    }
+
     public static FinAccountBalanceVO of(String groupId, String brand, FinAccount account) {
+        return of(groupId, brand, com.mftb.admin.service.support.BillingMoney.LEGACY_MOP, account);
+    }
+
+    public static FinAccountBalanceVO of(String groupId, String brand, String currencyCode, FinAccount account) {
         FinAccountBalanceVO vo = new FinAccountBalanceVO();
         vo.setGroupId(groupId);
         vo.setBrand(brand);
+        vo.setCurrencyCode(currencyCode);
         vo.setExists(account != null);
         vo.setVirtualBalance(account == null || account.getVirtualBalance() == null
                 ? BigDecimal.ZERO : account.getVirtualBalance());

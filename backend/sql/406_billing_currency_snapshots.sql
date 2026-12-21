@@ -1,0 +1,9 @@
+-- Copyright (c) 2026 fengsong7889. All Rights Reserved.
+-- 本文件属专有软件组成部分，完整许可见仓库根目录 LICENSE。
+-- 406: 广告、资金和赠送交易快照 expand/backfill；只扩展与回填币种，不兑换金额。
+-- DDL 真源：modules/legacy/src/main/resources/406_billing_currency_snapshots.sql。
+-- 实际入口：AdPromotionDataInitializer 末尾 → BillingCurrencySnapshots.ensureAfterAds。
+-- 版本：billing:currency-snapshots-v1；MigrationLock + applyOnce(task,verify)，每次启动复核。
+-- 财务品牌缺失仅允许权威门店关联唯一证明，否则失败；原还款/赠送流水须能关联父单据。
+-- 迁移前后逐行校验全部原 DECIMAL 金额和权益数量；不触碰物理库存锁维度。
+-- 本阶段保留旧写 MOP/MO 默认与旧唯一键；最终 enforce 和非 MOP 交易开启不在此处自动执行。

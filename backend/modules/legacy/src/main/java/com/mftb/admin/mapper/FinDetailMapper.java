@@ -14,8 +14,13 @@ public interface FinDetailMapper extends BaseMapper<FinDetail> {
 
     /** 某批次上已发生的扣减合计（绝对值） */
     @Select("SELECT IFNULL(SUM(ABS(virtual_change)), 0) FROM biz_fin_detail "
-            + "WHERE batch_no = #{batchNo} AND virtual_change < 0 AND deleted = 0")
+            + "WHERE batch_no = #{batchNo} AND currency_code='MOP' AND virtual_change < 0 AND deleted = 0")
     BigDecimal sumDeductedByBatchNo(@Param("batchNo") String batchNo);
+
+    @Select("SELECT IFNULL(SUM(ABS(virtual_change)),0) FROM biz_fin_detail WHERE batch_no=#{batchNo} "
+            + "AND group_code=#{groupCode} AND brand=#{brand} AND currency_code=#{currencyCode} AND virtual_change<0 AND deleted=0")
+    BigDecimal sumDeductedByBatchScope(@Param("batchNo") String batchNo, @Param("groupCode") String groupCode,
+            @Param("brand") String brand, @Param("currencyCode") String currencyCode);
 
     /**
      * 集团×品牌累计净消费（消费风控限额计算）：
@@ -24,7 +29,11 @@ public interface FinDetailMapper extends BaseMapper<FinDetail> {
      * 转账转出/账户扣款/批次扣款/欠款偿还不计入。
      */
     @Select("SELECT GREATEST(IFNULL(-SUM(virtual_change), 0), 0) FROM biz_fin_detail "
-            + "WHERE group_code = #{groupCode} AND brand = #{brand} AND deleted = 0 "
+            + "WHERE group_code = #{groupCode} AND brand = #{brand} AND currency_code='MOP' AND deleted = 0 "
             + "AND (trade_type = '消費' OR change_type = '消費扣款')")
     BigDecimal sumNetConsume(@Param("groupCode") String groupCode, @Param("brand") String brand);
+
+    @Select("SELECT GREATEST(IFNULL(-SUM(virtual_change),0),0) FROM biz_fin_detail WHERE group_code=#{groupCode} "
+            + "AND brand=#{brand} AND currency_code=#{currencyCode} AND deleted=0 AND (trade_type='消費' OR change_type='消費扣款')")
+    BigDecimal sumNetConsumeByCurrency(@Param("groupCode") String groupCode, @Param("brand") String brand, @Param("currencyCode") String currencyCode);
 }

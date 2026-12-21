@@ -885,6 +885,10 @@
     "backendModule": "backend/modules/platform"
    },
    "frontendDirs": {
+    "TerritoryCurrencyConfig": {
+     "evidence": "naming",
+     "reason": "国家/地区与币种配置，独立平台权限"
+    },
     "NotificationChannelForm": {
      "evidence": "naming",
      "reason": "通知渠道配置表单"
@@ -940,7 +944,8 @@
     "Api": 2,
     "Avatar": 2,
     "Batch": 2,
-    "Date": 1
+    "Date": 1,
+    "Billing": 7
    },
    "testCounts": {
     "frontend": 1,

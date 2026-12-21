@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 import java.math.BigDecimal;
 
@@ -13,7 +14,8 @@ import java.math.BigDecimal;
  * 推广金扣款申请（字段与前端 DeductAdd 提交的 extra 一致）
  */
 @Data
-public class DeductApplyDTO {
+@EqualsAndHashCode(callSuper=true)
+public class DeductApplyDTO extends BillingTradeRequest {
 
     /** 集团ID */
     @NotBlank(message = "集團ID不能為空")

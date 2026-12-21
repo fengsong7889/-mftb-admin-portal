@@ -1,6 +1,7 @@
 package com.mftb.admin.dto;
 
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -9,7 +10,8 @@ import java.util.List;
  * 商户合并申请（字段与前端 MergeAdd 提交的 extra 一致）
  */
 @Data
-public class MergeApplyDTO {
+@EqualsAndHashCode(callSuper=true)
+public class MergeApplyDTO extends BillingTradeRequest {
 
     /** 注销方集团ID */
     private String sourceGroupId;

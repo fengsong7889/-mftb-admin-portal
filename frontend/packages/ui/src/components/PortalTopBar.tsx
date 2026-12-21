@@ -18,7 +18,7 @@ import UserMenu from './UserMenu'
 import { changeAppLanguage, ensureLanguageBundle } from '@/i18n'
 import { getBrandTitle } from '@/constants/portalSystems'
 import { fetchLanguages, LANGUAGES_CHANGED_EVENT, type LanguageVO } from '@/api/translation'
-import { COUNTRY_INFO, countrySysName, getCountryOfLanguage, LANG_INFO } from '@/utils/translationConfig'
+import BillingTerritorySelect from './BillingTerritorySelect'
 import ThemeControls from './ThemeControls'
 import './PortalTopBar.css'
 
@@ -32,15 +32,6 @@ export function PortalLocaleControls() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const requestId = useRef(0)
-  const [country, setCountry] = useState(() => {
-    const saved = localStorage.getItem('selected_country')
-    if (saved && COUNTRY_INFO[saved]) return saved
-    return saved && LANG_INFO[saved] ? getCountryOfLanguage(saved) : 'usa'
-  })
-  const countryOptions = Object.entries(COUNTRY_INFO).map(([code, info]) => ({
-    value: code,
-    label: `${info.flag} ${countrySysName(code, i18n.language)}`,
-  }))
   const languageOptions = languages.map(lang => ({ value: lang.code, label: lang.name || lang.code }))
 
   const handleLanguageChange = useCallback(async (lang: string) => {
@@ -83,27 +74,11 @@ export function PortalLocaleControls() {
     }
   }, [fetchConfiguredLanguages])
 
-  const handleCountryChange = (value: string) => {
-    setCountry(value)
-    localStorage.setItem('selected_country', value)
-    window.dispatchEvent(new CustomEvent('countryChange', { detail: value }))
-  }
-
   return (
     <div className="portal-locale-controls">
       <div className="portal-locale-field">
-        <label htmlFor={`${controlId}-country`}><GlobalOutlined aria-hidden="true" />{t('portal.country')}</label>
-        <Select
-          id={`${controlId}-country`}
-          aria-label={t('portal.country')}
-          value={country}
-          onChange={handleCountryChange}
-          options={countryOptions}
-          showSearch
-          optionFilterProp="label"
-          popupMatchSelectWidth={false}
-          className="portal-country-select"
-        />
+        <label htmlFor={`${controlId}-country`}><GlobalOutlined aria-hidden="true" />{t('billing.territory')}</label>
+        <BillingTerritorySelect id={`${controlId}-country`} className="portal-country-select" />
       </div>
       <div className="portal-locale-field">
         <label htmlFor={`${controlId}-language`}><TranslationOutlined aria-hidden="true" />{t('portal.language')}</label>

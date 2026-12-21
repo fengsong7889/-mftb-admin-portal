@@ -238,7 +238,7 @@ export default function PromotionOrderManage() {
       key: 'originalPrice',
       width: 120,
       align: 'right' as const,
-      render: (price: number) => `$${price}`,
+      render: (price: number) => `MOP ${price}`,
     },
     {
       title: t('promotionOrderManage.colDiscount'),
@@ -247,7 +247,7 @@ export default function PromotionOrderManage() {
       align: 'right' as const,
       render: (_, record) => {
         const disc = record.discountAmount ?? (record.originalPrice - record.actualPrice)
-        return disc > 0 ? <span style={{ color: '#fa8c16' }}>-${disc}</span> : <span style={{ color: '#bfbfbf' }}>-</span>
+        return disc > 0 ? <span style={{ color: '#fa8c16' }}>-MOP {disc}</span> : <span style={{ color: '#bfbfbf' }}>-</span>
       },
     },
     {
@@ -281,7 +281,7 @@ export default function PromotionOrderManage() {
       width: 120,
       align: 'right' as const,
       render: (price: number) => (
-        <span style={{ color: '#ff4d4f', fontWeight: 600 }}>${price}</span>
+        <span style={{ color: '#ff4d4f', fontWeight: 600 }}>MOP {price}</span>
       ),
     },
     {

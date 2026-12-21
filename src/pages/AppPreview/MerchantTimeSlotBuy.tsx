@@ -9,7 +9,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
 import { readTextArray } from '@/i18n'
-import type { MobileNavApi, MerchantScreen } from './nav'
+import { showMerchantPurchaseSuccess, type MobileNavApi, type MerchantScreen } from './nav'
 import { AlgorithmType, RecommendChannel, ServiceStatus } from '@mftb/contracts/recommendConstants'
 import {
   fetchAdTimeSlotPricingList, fetchAdTimeSlotPurchasedCells, placeAdTimeSlotOrder, setAdSalesListContext,
@@ -19,13 +19,14 @@ import { fetchFinAccountBalance } from '@/api/finance'
 import { fetchGiftAvailableDays } from '@/api/gift'
 import { DELIVERY_STAR_CHANNELS, UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import { getPresaleOpenTime, parseDayTiers } from '../_shared/ad-promotion/dayPickerConstants'
-import { MerchantAdChoice, MerchantAdResult } from './AdExampleBanner'
+import { MerchantAdChoice } from './AdExampleBanner'
 import MerchantBottomSheet from './MerchantBottomSheet'
 import MerchantPricingSwitcher from './MerchantPricingSwitcher'
 import MerchantTimeSlotCalendar from './MerchantTimeSlotCalendar'
 import MerchantDateRangeSheet from './MerchantDateRangeSheet'
 import MerchantDiscountBadge, { MerchantDiscountDate } from './MerchantDiscount'
 import { adBusinessChannel, adBusinessChannelCode, adIdSuffix } from './adCatalog'
+import { useMerchantPurchaseText } from './useMerchantPurchaseText'
 import { channelClosedMessage, closedStoreChannelLabel, readableRequestError } from './merchantPurchaseGuards'
 import { readCurrentStore } from './MerchantStorePicker'
 import { useMerchant } from './merchantContext'
@@ -41,12 +42,13 @@ const slotPrice = (slot: AdTimeSlotItem) => round2(Number(slot.price ?? 0)
   * (slot.discountEnabled && Number(slot.discount) > 0 ? Number(slot.discount) / 10 : 1))
 
 /** 第一阶段只展示真实只读定价及选购草稿，不执行扣款；商家范围校验和下单在界面确认后统一联调。 */
-export default function MerchantTimeSlotBuy({ channel, nav }: { channel: number; nav: MobileNavApi<MerchantScreen> }) {
+export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName }: { channel: number; nav: MobileNavApi<MerchantScreen>; algoId?: number; algoName?: string }) {
   const { t } = useTranslation('merchantApp')
+  const purchaseText = useMerchantPurchaseText()
   const weekdays = readTextArray(t, 'purchaseWeekdays', 'merchantApp.purchaseWeekdays')
   const dateText = (date: string) => dayjs(date).format(t('purchaseMonthDayFormat'))
   const pricingName = (pricing: AdPricingTimeSlot) => pricing.adName || pricing.algoName || t('timeSlotUnnamedPlan')
-  const { brand, store: contextStore } = useMerchant()
+  const { brand, store: contextStore, adCatalog } = useMerchant()
   const [store] = useState(() => readCurrentStore() ?? contextStore)
   const backendBrand = UI_TO_BACKEND_BRAND[brand ?? 'mfood']
   const { showToast, toastNode } = useAppToast()
@@ -74,8 +76,6 @@ export default function MerchantTimeSlotBuy({ channel, nav }: { channel: number;
   const pricingRequest = useRef(0)
   const submittingRef = useRef(false)
   const [submitting, setSubmitting] = useState(false)
-  const [submitted, setSubmitted] = useState<{ orderNo: string; amount: number | null; count: number } | null>(null)
-  const [accountRefresh, setAccountRefresh] = useState(0)
 
   useEffect(() => {
     setAdSalesListContext({ salesChannel: 1 })
@@ -137,7 +137,7 @@ export default function MerchantTimeSlotBuy({ channel, nav }: { channel: number;
       setGiftBalance(gift.status === 'fulfilled' ? Math.max(0, Math.trunc(gift.value)) : null)
     })
     return () => { alive = false }
-  }, [backendBrand, store?.groupCode, store?.id, accountRefresh])
+  }, [backendBrand, store?.groupCode, store?.id])
 
   // APP 选择即形成订单草稿，无需加购；条目仍保持后端的「时段 + 日期集合」结构。
   const selectedItems = useMemo<SelectedItem[]>(() => selectedSlots.map(slotKey => ({
@@ -205,9 +205,10 @@ export default function MerchantTimeSlotBuy({ channel, nav }: { channel: number;
         bdEmpId: store.bdList?.[0]?.bdEmpId, channel: selected.channel,
         giftDays: effectiveGift, items: selectedItems,
       }, { silent: true })
-      const actualAmount = order.actualAmount == null ? null : Number(order.actualAmount)
-      setSubmitted({ orderNo: order.orderNo, amount: actualAmount != null && Number.isFinite(actualAmount) ? actualAmount : null, count: cellCount })
       setSheetOpen(false)
+      showMerchantPurchaseSuccess(nav, { order,
+        returnTo: { key: 'buy', algoType: AlgorithmType.TIME_SLOT_AD, algoId, algoName: algoName || t('timeSlotName'), channel },
+        storeName: store.storeName, planName: pricingName(selected), identifier: adIdSuffix(selected), catalogScope: adCatalog?.scope })
     } catch (error) {
       showToast(readableRequestError(error, t('purchaseOrderFailed')), 'fail')
     } finally {
@@ -236,19 +237,6 @@ export default function MerchantTimeSlotBuy({ channel, nav }: { channel: number;
   }))
   const pricingOptions = pricings.flatMap(p => p.id == null ? [] : [{ id: p.id, name: pricingName(p), pricingNo: p.pricingNo }])
   const visiblePricings = pricings.filter(p => pricingName(p).toLowerCase().includes(keyword.trim().toLowerCase()))
-
-  if (submitted) return <Fragment>
-    <div className="ap-body"><MerchantAdResult description={t('timeSlotSuccessUsage', { count: submitted.count })}
-      onView={() => nav.push({ key: 'orderDetail', orderNo: submitted.orderNo })}
-      onContinue={() => { setSubmitted(null); setSelectedSlots([]); setSelectedDates([]); setGiftUsed(0); setPurchasedRetry(value => value + 1); setAccountRefresh(value => value + 1) }}
-      onDone={() => nav.reset({ key: 'home' })}>
-      <div className="ap-buy-sheet-row"><span>{t('purchaseAdName')}</span><b>{selected ? pricingName(selected) : '--'}</b></div>
-      <div className="ap-buy-sheet-row"><span>{t('purchaseStore')}</span><b>{store?.storeName}</b></div>
-      <div className="ap-buy-sheet-row"><span>{t('purchaseOrderNumber')}</span><b>{submitted.orderNo}</b></div>
-      <div className="ap-buy-sheet-row"><span>{t('purchasePaidAmount')}</span><b className="ap-sheet-total">{submitted.amount == null ? '--' : `MOP ${money(submitted.amount)}`}</b></div>
-    </MerchantAdResult></div>
-    {toastNode}
-  </Fragment>
 
   return <Fragment>
     <div className="ap-body ap-ts-buy">
@@ -320,7 +308,7 @@ export default function MerchantTimeSlotBuy({ channel, nav }: { channel: number;
               : !selectedSlots.length ? t('timeSlotChooseSlots') : !purchaseDays ? t('purchaseReselectDates')
                 : invalidDates ? t('timeSlotReselect') : t('timeSlotSelectionAmount', { count: purchaseDays, slots: selectedSlots.length })}</div></div>
           <button type="button" className="ap-adcard-btn is-primary" disabled={!selectionReady || insufficient || submitting}
-            onClick={handlePreviewOrder}>{t('timeSlotPreviewOrder')}</button>
+            onClick={handlePreviewOrder}>{purchaseText.confirmOrder}</button>
         </div>
       </>}
     </div>
@@ -356,9 +344,9 @@ export default function MerchantTimeSlotBuy({ channel, nav }: { channel: number;
         <div className="ap-traffic-section-desc ap-ts-calendar-note">{t('timeSlotRestNote')}</div>
       </div>}
     />}
-    <MerchantBottomSheet open={sheetOpen} title={t('purchaseConfirmOrder')} className="ap-ts-order-sheet" closeDisabled={submitting} onClose={() => setSheetOpen(false)}
+    <MerchantBottomSheet open={sheetOpen} title={purchaseText.confirmOrder} className="ap-ts-order-sheet" closeDisabled={submitting} onClose={() => setSheetOpen(false)}
       footer={<button type="button" className="ap-buy-submit" disabled={submitting || !selectionReady || insufficient}
-        onClick={() => void handleSubmitOrder()}>{t(submitting ? 'purchaseSubmitting' : 'purchaseConfirmBuy')}</button>}>
+        onClick={() => void handleSubmitOrder()}>{submitting ? purchaseText.submitting : purchaseText.confirmPurchase}</button>}>
       <div className="ap-buy-sheet-row"><span>{t('purchaseAdName')}</span><b>{selected ? pricingName(selected) : '--'}</b></div>
       <div className="ap-buy-sheet-row"><span>{t('purchaseBizChannel')}</span><b>{adBusinessChannel(selected ?? {})}</b></div>
       <div className="ap-buy-sheet-row"><span>{t('purchaseStore')}</span><b>{store?.storeName}</b></div>

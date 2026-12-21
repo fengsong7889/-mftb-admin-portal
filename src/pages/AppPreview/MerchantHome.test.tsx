@@ -116,7 +116,7 @@ describe('MerchantHome 广告卡片与购买入口', () => {
     expect(container.querySelector('.ap-adcard-head .ap-adcard-buy')).not.toBeNull()
     expect(container.querySelector('.ap-adcard-actions')).toBeNull()
     expect(container.querySelector('.ap-promo-account-label')?.textContent?.replace(/\s/g, '')).toBe('虛擬推廣金總額(含贈送)')
-    expect(container.querySelector('.ap-promo-account-gift')?.textContent).toBe('(含贈送)')
+    expect(container.querySelector('.ap-promo-account-gift')).toBeNull()
     expect(container.querySelector('.ap-promo-account-amount')?.textContent).not.toContain('MOP')
   })
 

@@ -10,4 +10,5 @@ public interface AdSalesTrafficService {
 
     /** 提交投流广告订单并从推广金账户扣款（支持赠送天数抵扣） */
     AdOrderVO placeOrder(AdTrafficOrderRequest request);
+    com.mftb.admin.dto.AdBillingQuoteVO quote(AdTrafficOrderRequest request);
 }

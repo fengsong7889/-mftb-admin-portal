@@ -99,7 +99,7 @@ public class GiftServiceImpl implements GiftService {
     private List<GiftRecordVO> groupByStoreAdType(List<BizGiftRecord> records) {
         Map<String, List<BizGiftRecord>> groups = new LinkedHashMap<>();
         for (BizGiftRecord record : records) {
-            groups.computeIfAbsent(record.getStoreId() + "|" + record.getAdType(), k -> new ArrayList<>())
+            groups.computeIfAbsent(record.getStoreId() + "|" + record.getAdType() + "|" + record.getBrand() + "|" + record.getCurrencyCode(), k -> new ArrayList<>())
                     .add(record);
         }
         return groups.values().stream().map(list -> {
@@ -268,7 +268,12 @@ public class GiftServiceImpl implements GiftService {
 
     @Override
     public int availableDays(Long storeId, String adType) {
-        return usableRecords(storeId, adType).stream()
+        return availableDays(storeId, adType, com.mftb.admin.service.support.BillingMoney.LEGACY_MOP, null);
+    }
+
+    @Override
+    public int availableDays(Long storeId, String adType, String currencyCode, String brand) {
+        return usableRecords(storeId, adType, currencyCode, brand, false).stream()
                 .mapToInt(r -> r.getRemainingDays() == null ? 0 : r.getRemainingDays())
                 .sum();
     }
@@ -277,10 +282,17 @@ public class GiftServiceImpl implements GiftService {
     @Transactional(rollbackFor = Exception.class)
     public void deductForOrder(Long storeId, String adType, int days, String orderNo,
                                String algorithmId, String algorithmName) {
+        deductForOrder(storeId, adType, days, orderNo, algorithmId, algorithmName, com.mftb.admin.service.support.BillingMoney.LEGACY_MOP, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor=Exception.class)
+    public void deductForOrder(Long storeId, String adType, int days, String orderNo,
+                               String algorithmId, String algorithmName, String currencyCode, String brand) {
         if (storeId == null || !StringUtils.hasText(adType) || days <= 0) {
             return;
         }
-        List<BizGiftRecord> records = usableRecords(storeId, adType);
+        List<BizGiftRecord> records = usableRecords(storeId, adType, currencyCode, brand, true);
         int total = records.stream().mapToInt(r -> r.getRemainingDays() == null ? 0 : r.getRemainingDays()).sum();
         if (total < days) {
             throw new BusinessException("贈送天數餘額不足，當前可用 " + total + " 天");
@@ -312,6 +324,8 @@ public class GiftServiceImpl implements GiftService {
             consume.setStoreId(record.getStoreId());
             consume.setStoreName(record.getStoreName());
             consume.setBrand(record.getBrand());
+            consume.setCurrencyCode(record.getCurrencyCode());
+            consume.setBillingTerritoryCode(record.getBillingTerritoryCode());
             consume.setAdType(record.getAdType());
             consume.setTradeType("ad_purchase");
             consume.setBalanceChange(-deduct);
@@ -328,15 +342,19 @@ public class GiftServiceImpl implements GiftService {
 
     /** 门店在指定广告类型下可用赠送记录（可用、未过期、有余额），按到期时间升序（FIFO） */
     private List<BizGiftRecord> usableRecords(Long storeId, String adType) {
-        return giftRecordMapper.selectList(
-                new LambdaQueryWrapper<BizGiftRecord>()
-                        .eq(BizGiftRecord::getStoreId, storeId)
-                        .eq(BizGiftRecord::getAdType, adType)
-                        .eq(BizGiftRecord::getStatus, 1)
-                        .gt(BizGiftRecord::getRemainingDays, 0)
-                        .ge(BizGiftRecord::getExpireDate, LocalDate.now())
-                        .orderByAsc(BizGiftRecord::getExpireDate)
-                        .orderByAsc(BizGiftRecord::getId));
+        return usableRecords(storeId, adType, com.mftb.admin.service.support.BillingMoney.LEGACY_MOP, null, false);
+    }
+
+    private List<BizGiftRecord> usableRecords(Long storeId, String adType, String currencyCode, String brand, boolean lock) {
+        com.mftb.admin.service.BillingMetadataService.validateCurrencyCode(currencyCode);
+        var query = new LambdaQueryWrapper<BizGiftRecord>().eq(BizGiftRecord::getStoreId, storeId)
+                .eq(BizGiftRecord::getAdType, adType).eq(BizGiftRecord::getCurrencyCode, currencyCode)
+                .eq(BizGiftRecord::getStatus, 1).gt(BizGiftRecord::getRemainingDays, 0)
+                .ge(BizGiftRecord::getExpireDate, LocalDate.now()).orderByAsc(BizGiftRecord::getExpireDate)
+                .orderByAsc(BizGiftRecord::getId);
+        if (StringUtils.hasText(brand)) query.eq(BizGiftRecord::getBrand, brand);
+        if (lock) query.last("FOR UPDATE");
+        return giftRecordMapper.selectList(query);
     }
 
     /** 列表补充真实集团/门店数据: 业务编号 + 最新名称 (已删除的保留快照名称) */

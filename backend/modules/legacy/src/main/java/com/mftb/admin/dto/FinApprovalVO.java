@@ -21,6 +21,8 @@ public class FinApprovalVO {
 
     private String groupName;
     private String brand;
+    private String currencyCode;
+    private String territoryCode;
     private String flowNo;
 
     /** 审批类型: recharge / transfer / deduct / merge */
@@ -55,12 +57,25 @@ public class FinApprovalVO {
     /** 动态审批节点实例列表 */
     private List<ApprovalNodeInstance> approvalNodes;
 
+    public long getApprovalVersion() {
+        if (!"pending".equals(flowStatus)) return 3;
+        if ("pending".equals(bizApproveStatus)) return 0;
+        if ("pending".equals(opsApproveStatus)) return 1;
+        if ("pending".equals(finApproveStatus)) return 2;
+        return 3;
+    }
+    public String getExpectedNodeKey() {
+        return switch((int)getApprovalVersion()) { case 0->"biz"; case 1->"ops"; case 2->"fin"; default->null; };
+    }
+
     public static FinApprovalVO from(FinApproval approval) {
         FinApprovalVO vo = new FinApprovalVO();
         vo.setId(approval.getId());
         vo.setGroupId(approval.getGroupCode());
         vo.setGroupName(approval.getGroupName());
         vo.setBrand(approval.getBrand());
+        vo.setCurrencyCode(approval.getCurrencyCode());
+        vo.setTerritoryCode(approval.getBillingTerritoryCode());
         vo.setFlowNo(approval.getFlowNo());
         vo.setApprovalType(approval.getApprovalType());
         vo.setApplicant(approval.getApplicant());

@@ -86,9 +86,16 @@ export function getSessionType(): SessionType {
   return raw === 'merchant' || raw === 'merchant-staff' ? raw : 'platform'
 }
 
+/** 同标签页身份变化通知；不携带令牌，交易 Context 据此失效旧主体请求。 */
+export const APP_SESSION_CHANGED_EVENT = 'merchant:session-changed'
 /** 切换当前标签页的会话类型（不删任何令牌，只决定后续请求带哪个） */
 export function setSessionType(type: SessionType): void {
   sessionStorage.setItem(SESSION_TYPE_KEY, type)
+  window.dispatchEvent(new Event(APP_SESSION_CHANGED_EVENT))
+}
+function clearSessionType(): void {
+  sessionStorage.removeItem(SESSION_TYPE_KEY)
+  window.dispatchEvent(new Event(APP_SESSION_CHANGED_EVENT))
 }
 
 /** 本标签页是否处于「已登录的商家会话」（网页端店鋪經營与路由分支按这个判定） */
@@ -287,7 +294,7 @@ export function clearAppSessionAfterPasswordChange(): void {
     localStorage.removeItem(MERCHANT_TOKEN_KEY)
     sessionStorage.removeItem(MERCHANT_PROFILE_KEY)
   }
-  sessionStorage.removeItem(SESSION_TYPE_KEY)
+  clearSessionType()
   markAppLoggedOut()
 }
 
@@ -295,7 +302,7 @@ export function clearAppSessionAfterPasswordChange(): void {
 export function merchantLogout(): void {
   localStorage.removeItem(MERCHANT_TOKEN_KEY)
   sessionStorage.removeItem(MERCHANT_PROFILE_KEY)
-  sessionStorage.removeItem(SESSION_TYPE_KEY)
+  clearSessionType()
 }
 
 /**
@@ -314,5 +321,5 @@ export async function merchantStaffLogout(): Promise<void> {
   }
   localStorage.removeItem(MERCHANT_STAFF_TOKEN_KEY)
   sessionStorage.removeItem(MERCHANT_STAFF_PROFILE_KEY)
-  sessionStorage.removeItem(SESSION_TYPE_KEY)
+  clearSessionType()
 }

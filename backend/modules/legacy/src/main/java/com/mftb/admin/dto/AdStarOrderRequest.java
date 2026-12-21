@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -14,7 +15,8 @@ import java.util.List;
  * 无敌星星下单请求（从推广金账户扣款）
  */
 @Data
-public class AdStarOrderRequest {
+@EqualsAndHashCode(callSuper=true)
+public class AdStarOrderRequest extends BillingTradeRequest {
 
     /** 算法ID */
     @NotNull(message = "算法不能為空")

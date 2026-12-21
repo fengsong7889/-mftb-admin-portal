@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type Key } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Alert, Button, Empty, InputNumber, message, Popover, Result, Select, Table, Tag, TreeSelect } from 'antd'
+import { Alert, Button, Empty, InputNumber, message, Popover, Result, Select, Table, Tabs, Tag, TreeSelect } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { ReloadOutlined, ExportOutlined, SearchOutlined, ColumnHeightOutlined } from '@ant-design/icons'
 import { AlgorithmType, REGION_LABEL_KEY, REGION_TREE_DATA, ServiceStatus, type Region } from '@mftb/contracts/recommendConstants'
@@ -13,6 +13,7 @@ import { exportToCSV } from '@/utils/exportCSV'
 import { brandToAppType, fetchAdAlgorithms, fetchWaterfallList, type AdAlgorithm, type WaterfallStrategy } from '@/api/adPromotion'
 import { brandLabel, expandRegions, scoreText, useMerchantScoreData, merchantScoreChannel } from './organic/display'
 import StoreScoreDetail from './organic/StoreScoreDetail'
+import GroupBuyScoreInsight from './organic/GroupBuyScoreInsight'
 import type { Dimension, MerchantScoreStore } from './organic/types'
 import './organic/organic.css'
 
@@ -98,7 +99,7 @@ const waterfallLabel = (strategy: WaterfallStrategy) => `${strategy.strategyName
  * 占比（權重）配置模塊已停用並將刪除，頁面不再計算占比、歸一或加權貢獻，
  * 綜合得分＝商業＋店鋪＋平台三個維度得分直接相加。
  */
-export default function MerchantScoreInsight() {
+function DeliveryMerchantScoreInsight({ active }: { active: boolean }) {
   const { t } = useTranslation()
   const { hasMenuPermission, hasPermission } = useAuth()
   const canView = hasMenuPermission('merchant-score-insight')
@@ -112,6 +113,7 @@ export default function MerchantScoreInsight() {
   const [selectedKeys, setSelectedKeys] = useState<Key[]>([])
   const scopeKey = [filters.algo, filters.wf, filters.merchant, filters.store, filters.rankMin, filters.rankMax, filters.regions.join(',')].join('|')
   useEffect(() => { setSelectedKeys([]) }, [scopeKey])
+  useEffect(() => { if (!active) setSelectedKeys([]) }, [active])
   // 列显隐/排序配置（列表页标配，存 localStorage）：排名锁头、操作锁尾
   const { configComponent, applyConfig } = useColumnConfig('merchant-score-insight', COLUMN_META, [
     { key: 'rank', visible: true, locked: 'head' as const },
@@ -192,6 +194,9 @@ export default function MerchantScoreInsight() {
   const apply = (next: Partial<Filters> & { page?: number; size?: number; view?: string; storeId?: string }) => {
     const merged = { ...filters, ...next }
     const query = new URLSearchParams()
+    // 页签参数仅控制界面；保留它们，避免隐藏页的旧链接带出动作覆盖当前业务线。
+    if (params.get('business') === 'groupBuy') query.set('business', 'groupBuy')
+    if (params.get('target') === 'product') query.set('target', 'product')
     if (merged.rankMin != null) query.set('rankMin', String(merged.rankMin))
     if (merged.rankMax != null) query.set('rankMax', String(merged.rankMax))
     if (merged.merchant.trim()) query.set('merchant', merged.merchant.trim())
@@ -366,6 +371,24 @@ export default function MerchantScoreInsight() {
     </div>
     <Table<RankedRow> rowKey={r => r.store.storeId} columns={applyConfig(columns)} dataSource={pageRows} loading={scoreLoading} size="small" rowSelection={{ selectedRowKeys: selectedKeys, onChange: keys => setSelectedKeys(keys), columnWidth: 44 }} scroll={{ x: 2034 }} pagination={{ current: page, pageSize: size, total: rows.length, showSizeChanger: true, showQuickJumper: true, pageSizeOptions: PAGE_SIZES, showTotal: count => `共 ${count} 家參排名門店`, onChange: (next, nextSize) => apply({ page: nextSize !== size ? 1 : next, size: nextSize }) }} locale={{ emptyText: <Empty description={emptyHint(filters, algorithms.length, selectedAlgo, wfHasNoAlgo)} /> }} />
   </div>
+}
+
+/** 第一阶段只新增业务线界面壳；外卖接口、计分、筛选和详情链路保持原样。 */
+export default function MerchantScoreInsight() {
+  const { hasMenuPermission } = useAuth()
+  const [params, setParams] = useSearchParams()
+  const business = params.get('business') === 'groupBuy' ? 'groupBuy' : 'delivery'
+  const handleBusinessChange = (next: string) => {
+    const query = new URLSearchParams(params)
+    if (next === 'groupBuy') query.set('business', 'groupBuy')
+    else query.delete('business')
+    setParams(query)
+  }
+  if (!hasMenuPermission('merchant-score-insight')) return <Result status="403" title="沒有查看權限" subTitle="請聯絡管理員授予商家權重分查看權限。" />
+  return <div className="organic organic__business-tabs"><Tabs activeKey={business} onChange={handleBusinessChange} items={[
+    { key: 'delivery', label: '外賣到家', children: <DeliveryMerchantScoreInsight active={business === 'delivery'} /> },
+    { key: 'groupBuy', label: '團購到店', children: <GroupBuyScoreInsight active={business === 'groupBuy'} /> },
+  ]} /></div>
 }
 
 /** 空態分檔：未選算法（含瀑布流未綁算法的子檔） / 算法庫不可用 / 算法不存在或未啟用 / 條件過窄 */

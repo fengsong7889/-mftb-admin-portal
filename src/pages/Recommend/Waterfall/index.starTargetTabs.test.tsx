@@ -116,6 +116,23 @@ beforeEach(() => {
 
 const GROUP_BUY_STAR_ENTRY = '/promotion-waterfall?module=groupBuy&type=1&target=store'
 
+describe('金字招牌算法信息', () => {
+  it('算法列表为空时仍显示定价接口返回的业务编号和名称', async () => {
+    api.signboardList.mockResolvedValue({ records: [{ id: 20, pricingNo: 'DJZP20', algoId: 676,
+      algoCode: 'SFJZ20261220000', algoName: '珠海金字招牌', brand: 'flashBee', channel: 2, status: 1 }], total: 1 })
+    renderList('/promotion-waterfall?module=delivery&type=13')
+    await waitFor(() => expect(screen.getByText('SFJZ20261220000')).toBeInTheDocument())
+    expect(screen.getByText('珠海金字招牌')).toBeInTheDocument()
+  })
+  it('旧接口无编号时保留 SFJZ 算法候选作为兼容回落', async () => {
+    api.signboardList.mockResolvedValue({ records: [{ id: 20, algoId: 676,
+      algoName: '珠海金字招牌', brand: 'flashBee', channel: 2, status: 1 }], total: 1 })
+    api.algoList.mockResolvedValue({ records: [{ id: 676, algoCode: 'SFJZ20261220000', algoName: '珠海金字招牌', algoType: 13 }], total: 1 })
+    renderList('/promotion-waterfall?module=delivery&type=13')
+    await waitFor(() => expect(screen.getByText('SFJZ20261220000')).toBeInTheDocument())
+  })
+})
+
 describe('团购到店·无敌星星定价分栏', () => {
   it('门店页签只出门店与存量记录，并按频道+对象向服务端取数', async () => {
     renderList(GROUP_BUY_STAR_ENTRY)

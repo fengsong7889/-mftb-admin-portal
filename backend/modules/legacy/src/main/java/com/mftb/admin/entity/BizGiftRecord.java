@@ -38,6 +38,10 @@ public class BizGiftRecord {
     /** 品牌 */
     private String brand;
 
+    /** 权益发放币种与交易地区快照；数量仍为天数或曝光等权益单位。 */
+    private String currencyCode;
+    private String billingTerritoryCode;
+
     /** 广告类型 */
     private String adType;
 

@@ -38,6 +38,7 @@ public class FinBatchServiceImpl implements FinBatchService {
         Set<String> groups = FinReadAccess.require("batch-query", operatorResolver, permissionService, dataScopeService);
         if (groups != null && groups.isEmpty()) return new PageResult<>(List.of(), 0L);
         LambdaQueryWrapper<FinBatch> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(FinBatch::getCurrencyCode, query.billingCurrency());
         FinReadAccess.constrain(wrapper, groups, FinBatch::getGroupCode, FinBatch::getBatchType);
         if (StringUtils.hasText(query.getGroupId())) {
             wrapper.like(FinBatch::getGroupCode, query.getGroupId());

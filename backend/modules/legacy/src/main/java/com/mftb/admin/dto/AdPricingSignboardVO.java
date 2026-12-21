@@ -18,6 +18,8 @@ public class AdPricingSignboardVO {
     /** 定价编号 */
     private String pricingNo;
     private Long algoId;
+    /** 关联算法的业务编号；不使用定价编号或数据库主键冒充。 */
+    private String algoCode;
     private String algoName;
     /** 广告名称（运营自拟，供购买页选择；纯展示，不参与金额与唯一性判定） */
     private String adName;

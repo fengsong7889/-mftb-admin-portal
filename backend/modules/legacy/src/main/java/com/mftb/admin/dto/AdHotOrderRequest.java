@@ -1,11 +1,9 @@
 package com.mftb.admin.dto;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.Digits;
+import lombok.EqualsAndHashCode;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
-import java.math.BigDecimal;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
@@ -17,7 +15,8 @@ import java.util.List;
  * 人气商家下单请求（从推广金账户扣款）
  */
 @Data
-public class AdHotOrderRequest {
+@EqualsAndHashCode(callSuper=true)
+public class AdHotOrderRequest extends BillingTradeRequest {
 
     /** 算法ID */
     @NotNull(message = "算法不能為空")
@@ -40,10 +39,8 @@ public class AdHotOrderRequest {
     @Min(value = 0, message = "贈送天數不能為負數")
     private Integer giftDays;
 
-    /** 客户端已确认的试算金额，仅用于过期校验，不作为计价依据。 */
-    @DecimalMin(value = "0", message = "確認金額不能為負數")
-    @Digits(integer = 16, fraction = 2, message = "確認金額最多兩位小數")
-    private BigDecimal expectedAmount;
+    /** 人气商家的 algoId 是定价主键；v2 显式 pricingId 必须与其一致。 */
+    private Long pricingId;
 
     /** 选购的格子列表（皮肤 x 日期） */
     @NotEmpty(message = "請至少選擇一個格子")

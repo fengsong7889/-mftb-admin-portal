@@ -21,7 +21,7 @@ import { fetchAdSignboardPricingList, fetchAdSignboardInventory, placeAdSignboar
 import { fetchStores, type StoreItem } from '@/api/store'
 import { fetchFinAccountBalance } from '@/api/finance'
 import { ServiceStatus, REGION_LABEL_KEY, RecommendChannel } from '@mftb/contracts/recommendConstants'
-import { PURCHASE_CHANNELS_WITH_GROUP_BUY } from '../_shared/ad-promotion/gridConstants'
+import { DELIVERY_STAR_CHANNELS, PURCHASE_CHANNELS_WITH_GROUP_BUY } from '../_shared/ad-promotion/gridConstants'
 import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
 import { signboardTagText } from '../Recommend/signboardLabels'
 import { MAX_BUY_DAYS, PRESALE_OPEN_HOUR, MONTHS_PER_PAGE, parseDayTiers, getPresaleOpenTime, MonthTabBar, PickerPresaleInfoModal, PickerPaymentSuccessModal } from './components/pickerShared'
@@ -117,7 +117,9 @@ interface LabelPricingInfo {
   actualCount?: number | null
 }
 
-export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }: { storeMode?: boolean; viewOrdersUrl?: string }) {
+export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, allowedChannels = DELIVERY_STAR_CHANNELS }: {
+  storeMode?: boolean; viewOrdersUrl?: string; allowedChannels?: number[]
+}) {
   const { t } = useTranslation('adSales')
   const { t: tr } = useTranslation()
   const WEEKDAY_LABELS = readWeekdayShort(t)
@@ -240,7 +242,10 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
    * 品牌沒有配置定價時頻道也必須可選，否則「業務頻道 + 廣告名稱」同時灰掉會被誤判成系統故障；
    * 「該頻道沒有定價」改由廣告名稱下拉的空態文案承擔。
    */
-  const allowedChannelCodes = PURCHASE_CHANNELS_WITH_GROUP_BUY
+  const allowedChannelCodes = useMemo(
+    () => PURCHASE_CHANNELS_WITH_GROUP_BUY.filter(code => allowedChannels.includes(code)),
+    [allowedChannels],
+  )
 
   /* 頻道不再可用（品牌切換）時重置；只剩唯一候選時自動帶出，不打扰用户 */
   useEffect(() => {
@@ -282,6 +287,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
       fetchAdSignboardPricingList({ page: 1, size: 200, status: 1, brand: backendBrand })
         .then(res => {
           const opts = (res.records ?? [])
+            .filter(p => p.channel != null && allowedChannelCodes.includes(p.channel))
             // 廣告名稱後追加定價編號；存量行無廣告名稱時回落算法名稱
             .map(p => {
               const name = p.adName || p.algoName || `招牌#${p.id}`
@@ -352,6 +358,8 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
       setLabelPricings([])
       setSellableDays(MAX_BUY_DAYS)
       setRefundEnabled(false)
+      setHasSearched(false)
+      return
     }
 
     setHasSearched(true)
@@ -363,6 +371,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
     const balanceBrand = searchBrand === 'shanfeng' ? 'flashBee' : searchBrand === 'mfood' ? 'mFood' : searchBrand
     fetchFinAccountBalance(groupCode, balanceBrand)
       .then(bal => setMerchantBalance(bal ? Number(bal.virtualBalance) : null))
+      .catch(() => setMerchantBalance(null))
 
     // 贈送天數餘額
     const storeIdNum = store?.id ?? 0
@@ -826,7 +835,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
                                 ? <CheckCircleFilled style={{ fontSize: 12, color: '#E8720C', flexShrink: 0 }} />
                                 : <span style={{ width: 12, height: 12, borderRadius: '50%', border: '1.5px solid #BFBFBF', flexShrink: 0 }} />}
                               <span style={{ fontSize: 11, color: isSelected ? '#E8720C' : qualified ? '#595959' : '#BFBFBF', fontWeight: isSelected ? 600 : 400 }}>{sd.icon}{sd.label}</span>
-                              <span style={{ fontSize: 12, fontWeight: 600, color: qualified ? '#FF4D4F' : '#BFBFBF' }}>${price}/天</span>
+                              <span style={{ fontSize: 12, fontWeight: 600, color: qualified ? '#FF4D4F' : '#BFBFBF' }}>MOP {price}/天</span>
                               {!qualified && <span style={{ fontSize: 9, color: '#FF4D4F' }}>ⓘ</span>}
                             </div>
                           ))}
@@ -924,7 +933,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
                             : <span style={{ width: 13, height: 13, borderRadius: '50%', border: '1.5px solid #BFBFBF', flexShrink: 0 }} />}
                           <span style={{ fontSize: 13 }}>{l.icon}</span>
                           <span style={{ fontSize: 13, fontWeight: isSelected ? 600 : 400, color: isSelected ? '#E8720C' : qualified ? '#262626' : '#BFBFBF' }}>{l.label}</span>
-                          <span style={{ fontSize: 13, fontWeight: 600, color: qualified ? '#FF4D4F' : '#BFBFBF' }}>${price}</span>
+                          <span style={{ fontSize: 13, fontWeight: 600, color: qualified ? '#FF4D4F' : '#BFBFBF' }}>MOP {price}</span>
                           <span style={{ fontSize: 10, color: qualified ? '#8C8C8C' : '#BFBFBF' }}>/天</span>
                           {!qualified && <span style={{ fontSize: 10, color: '#FF4D4F', marginLeft: 2 }}>ⓘ</span>}
                         </div>
@@ -1099,7 +1108,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
                         <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
                           <span style={{ fontSize: 12, fontWeight: 700, color: '#FA8C16' }}>⭐ 4.6</span>
                           <span style={{ fontSize: 10, color: '#8C8C8C' }}>月售 1196</span>
-                          <span style={{ fontSize: 10, color: '#8C8C8C' }}>起送$40・減配$0~3・32分鐘・1.9km</span>
+                          <span style={{ fontSize: 10, color: '#8C8C8C' }}>起送MOP 40・減配MOP 0~3・32分鐘・1.9km</span>
                         </div>
                       </div>
                     </div>
@@ -1286,7 +1295,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
               {(mixedPayment || activeMode === 'promo') && (
                 <div style={{ padding: '12px 16px', marginBottom: 12, background: 'linear-gradient(135deg, #E8720C 0%, #F39C12 100%)', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: 13, color: '#fff', opacity: 0.9 }}>推廣金餘額</span>
-                  <span style={{ fontSize: 22, fontWeight: 700, color: '#fff' }}>{merchantBalance == null ? '--' : `$${merchantBalance.toLocaleString()}`}</span>
+                  <span style={{ fontSize: 22, fontWeight: 700, color: '#fff' }}>{merchantBalance == null ? '--' : `MOP ${merchantBalance.toLocaleString()}`}</span>
                 </div>
               )}
               {/* 贈送天數餘額 */}
@@ -1300,17 +1309,17 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
               <div style={{ background: '#fafafa', padding: 16, borderRadius: 8, marginBottom: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                   <span style={{ color: '#595959' }}>訂單金額（原價）：</span>
-                  <span style={{ fontWeight: 600 }}>${totalOriginal}</span>
+                  <span style={{ fontWeight: 600 }}>MOP {totalOriginal}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                   <span>訂單優惠：</span>
-                  <span style={{ fontWeight: 600 }}>-${totalOriginal - totalDiscounted}</span>
+                  <span style={{ fontWeight: 600 }}>-MOP {totalOriginal - totalDiscounted}</span>
                 </div>
                 {/* 赠送天数抵扣金额 */}
                 {giftDeductAmount > 0 && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                     <span>赠送天數抵扣：</span>
-                    <span style={{ fontWeight: 600 }}>-${giftDeductAmount}</span>
+                    <span style={{ fontWeight: 600 }}>-MOP {giftDeductAmount}</span>
                   </div>
                 )}
                 {/* 混合支付：抵扣天數 + 手動輸入 */}
@@ -1346,7 +1355,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
                 {(mixedPayment || activeMode === 'promo') && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
                     <span style={{ fontWeight: 600 }}>實付總額：</span>
-                    <span style={{ fontWeight: 700 }}>${payableAmount}</span>
+                    <span style={{ fontWeight: 700 }}>MOP {payableAmount}</span>
                   </div>
                 )}
               </div>
@@ -1413,7 +1422,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
                     <tr key={date}>
                       <td style={{ padding: '8px', border: '1px solid #e8e8e8' }}>{date}</td>
                       <td style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'right', color: '#ff4d4f', fontWeight: 600 }}>
-                        ${pricePerDay}
+                        MOP {pricePerDay}
                       </td>
                     </tr>
                   ))}</tbody>
@@ -1427,17 +1436,17 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
           <div style={{ background: '#fafafa', padding: 16, borderRadius: 8, marginTop: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
               <span style={{ color: '#595959' }}>訂單金額（原價）：</span>
-              <span style={{ fontWeight: 600 }}>${totalOriginal}</span>
+              <span style={{ fontWeight: 600 }}>MOP {totalOriginal}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
               <span>訂單優惠：</span>
-              <span style={{ fontWeight: 600 }}>- ${totalOriginal - totalDiscounted}</span>
+              <span style={{ fontWeight: 600 }}>- MOP {totalOriginal - totalDiscounted}</span>
             </div>
             {/* 贈送天數抵扣金額（在前） */}
             {giftDeductAmount > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                 <span>赠送天數抵扣：</span>
-                <span style={{ fontWeight: 600 }}>-${giftDeductAmount}</span>
+                <span style={{ fontWeight: 600 }}>-MOP {giftDeductAmount}</span>
               </div>
             )}
             {effectiveGiftDays > 0 && (
@@ -1448,7 +1457,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl }:
             )}
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
               <span style={{ fontWeight: 600 }}>實付總額：</span>
-              <span style={{ fontWeight: 700 }}>${payableAmount}</span>
+              <span style={{ fontWeight: 700 }}>MOP {payableAmount}</span>
             </div>
           </div>
           {refundEnabled && (

@@ -21,6 +21,8 @@ public class FinBatchVO {
 
     private String groupName;
     private String brand;
+    private String currencyCode;
+    private String territoryCode;
 
     /** 批次类型: recharge / transfer / merge */
     private String batchType;
@@ -46,12 +48,22 @@ public class FinBatchVO {
     /** 批次明细页展示数据 */
     private Map<String, Object> extra;
 
+    public BillingTypes.MoneyView getMoney() {
+        Map<String,BigDecimal> amounts = new java.util.LinkedHashMap<>();
+        amounts.put("virtualAmount",virtualAmount);
+        amounts.put("actualAmount",actualAmount);
+        amounts.put("discountAmount",discountAmount);
+        return com.mftb.admin.service.support.BillingMoney.view(currencyCode,amounts);
+    }
+
     public static FinBatchVO from(FinBatch batch) {
         FinBatchVO vo = new FinBatchVO();
         vo.setId(batch.getId());
         vo.setGroupId(batch.getGroupCode());
         vo.setGroupName(batch.getGroupName());
         vo.setBrand(batch.getBrand());
+        vo.setCurrencyCode(batch.getCurrencyCode());
+        vo.setTerritoryCode(batch.getBillingTerritoryCode());
         vo.setBatchType(batch.getBatchType());
         vo.setBatchNo(batch.getBatchNo());
         vo.setFlowNo(batch.getFlowNo());

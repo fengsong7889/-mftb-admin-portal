@@ -19,6 +19,7 @@ public class FinReconcileRowVO {
 
     private String groupName;
     private String brand;
+    private String currencyCode;
 
     /** 期初虚拟/实收账户余额 */
     private BigDecimal initVirtual = BigDecimal.ZERO;
@@ -54,4 +55,26 @@ public class FinReconcileRowVO {
     /** 期末虚拟/实收账户余额 */
     private BigDecimal endVirtual = BigDecimal.ZERO;
     private BigDecimal endActual = BigDecimal.ZERO;
+
+    public BillingTypes.MoneyView getMoney() {
+        java.util.Map<String,BigDecimal> amounts = new java.util.LinkedHashMap<>();
+        amounts.put("initVirtual",initVirtual);
+        amounts.put("initActual",initActual);
+        amounts.put("virtualRecharge",virtualRecharge);
+        amounts.put("actualRecharge",actualRecharge);
+        amounts.put("bankReceipt",bankReceipt);
+        amounts.put("revenuePayment",revenuePayment);
+        amounts.put("consumeTotal",consumeTotal);
+        amounts.put("deductVirtual",deductVirtual);
+        amounts.put("deductActual",deductActual);
+        amounts.put("virtualTransferIn",virtualTransferIn);
+        amounts.put("actualTransferIn",actualTransferIn);
+        amounts.put("virtualTransferOut",virtualTransferOut);
+        amounts.put("actualTransferOut",actualTransferOut);
+        amounts.put("virtualNet",virtualNet);
+        amounts.put("actualNet",actualNet);
+        amounts.put("endVirtual",endVirtual);
+        amounts.put("endActual",endActual);
+        return com.mftb.admin.service.support.BillingMoney.view(currencyCode,amounts);
+    }
 }

@@ -66,7 +66,8 @@ describe('后台与 APP 共用推广快照', () => {
   it('共同指标逐项相同，且使用快照消耗而非真实退款明细消耗', async () => {
     const backend = mountBackend()
     fireEvent.click(await screen.findByRole('tab', { name: /推廣數據$/ }))
-    await screen.findByText('模擬數據')
+    // 後台與 APP 端一致隱藏來源/版本標籤（OrderDetail 已移除該 Space 塊）；改用加載完成後的曝光路徑按鈕作為同步點
+    await screen.findByRole('button', { name: '全部曝光路徑' })
     const backendCards = metricLabels.map(label => {
       const node = within(backend.container).getByText(label).parentElement
       expect(node).not.toBeNull()
@@ -112,7 +113,7 @@ describe('后台与 APP 共用推广快照', () => {
     await screen.findByText('推廣數據載入失敗，請重試')
     expect(screen.getByText('冬季推廣')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /重\s*試/ }))
-    await screen.findByText('數據版本 4')
+    await screen.findByRole('button', { name: '全部曝光路徑' })
     expect(state.fetchAdOrderPromotionData).toHaveBeenCalledTimes(2)
   })
 

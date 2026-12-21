@@ -71,7 +71,8 @@ EXTRA_FRONTEND_DIRS = {
     'cpm': [('Cpm', '持续绩效系统页面（记录/汇报/团队反馈/模板/规则）')],
     'search': [('HintCreate', '搜索提示新建'), ('HintPreview', '搜索提示预览'),
                ('HotSearchPreview', '热词预览'), ('SearchVerifyDetail', '效果校验详情')],
-    'platform': [('NotificationChannelForm', '通知渠道配置表单'),
+    'platform': [('TerritoryCurrencyConfig', '国家/地区与币种配置，独立平台权限'),
+                     ('NotificationChannelForm', '通知渠道配置表单'),
                  ('PageDescriptionEditor', '页面说明/帮助文案编辑器')],
     'rdm': [('RdmDailyReportView', '日报免登看板'), ('PagePRDView', 'PRD 免登查看')],
     'i18n': [('TranslationManage', '翻译管理')],
@@ -132,7 +133,7 @@ BACKEND_PREFIXES = {
     'supermarket': ['Supermarket'],
     'iam': ['Role', 'Permission', 'Authorization', 'Data', 'Menu'],
     'platform': ['Sys', 'System', 'Notification', 'Translation', 'Version', 'Schema',
-                 'Migration', 'Word', 'Ding', 'Api', 'Avatar', 'Batch', 'Date'],
+                 'Migration', 'Word', 'Ding', 'Api', 'Avatar', 'Batch', 'Date', 'Billing'],
     'search': ['Search', 'Hint', 'HotSearch', 'StopWord', 'Synonym'],
     # 多语言系统（前端目录见 line 75 的 'i18n'）：`I18n*` 类（如 I18nLocaleMirror 语言包镜像视图）
     # 归本系统；`Translation*` 仍在 platform 下，那是平台侧的翻译服务与管理接口，不搬。

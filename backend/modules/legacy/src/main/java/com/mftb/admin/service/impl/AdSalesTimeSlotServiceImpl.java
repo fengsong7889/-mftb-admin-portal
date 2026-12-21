@@ -67,100 +67,31 @@ public class AdSalesTimeSlotServiceImpl implements AdSalesTimeSlotService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AdOrderVO placeOrder(AdTimeSlotOrderRequest request) {
-        AdPricingTimeSlotVO pricing = requireActivePricing(request.getPricingId());
-        // 卡片级销售总开关：停售时服务端直接拒绝下单（前端禁用只是体验层）
-        AdDisplayConfigHolder.assertSalesEnabled(16, pricing.getChannel(), null, pricing.getBrand());
-        List<AdPricingTimeSlotVO.SlotItem> slots = pricing.getSlots();
-        if (slots == null || slots.isEmpty()) {
-            throw new BusinessException("該定價未配置售卖時段");
-        }
-        String brand = pricing.getBrand();
-        Integer channel = request.getChannel() != null ? request.getChannel() : pricing.getChannel();
-
-        // 1. 購物車多條目展開：slotKey -> 日期集合（同 slotKey 多條合併；僅定價已配置的時段可購買）
-        if (request.getItems() == null || request.getItems().isEmpty()) {
-            throw new BusinessException("請至少選擇一個時段");
-        }
-        Map<String, AdPricingTimeSlotVO.SlotItem> slotMap = new java.util.LinkedHashMap<>();
-        for (AdPricingTimeSlotVO.SlotItem s : slots) {
-            slotMap.put(s.getSlotKey(), s);
-        }
-        Map<String, java.util.TreeSet<LocalDate>> slotDates = new java.util.LinkedHashMap<>();
-        for (AdTimeSlotOrderRequest.OrderItem item : request.getItems()) {
-            if (item == null || !StringUtils.hasText(item.getSlotKey()) || item.getDates() == null || item.getDates().isEmpty()) {
-                throw new BusinessException("購物車條目不完整（時段與日期均必填）");
-            }
-            AdPricingTimeSlotVO.SlotItem slot = slotMap.get(item.getSlotKey());
-            if (slot == null) {
-                throw new BusinessException("所選時段不在該定價配置範圍內");
-            }
-            java.util.TreeSet<LocalDate> dates = slotDates.computeIfAbsent(item.getSlotKey(), k -> new java.util.TreeSet<>());
-            for (LocalDate d : item.getDates()) {
-                if (d == null) {
-                    throw new BusinessException("購買日期不能為空");
-                }
-                if (!dates.add(d)) {
-                    throw new BusinessException("時段 " + slot.getSlotName() + " 在 " + d + " 重複下單");
-                }
-            }
-        }
-
-        // 2. 日期窗口校驗（預售窗口內）+ 去重天數合計（跨時段同一日期只算一天）
-        LocalDate today = LocalDate.now();
-        LocalDate windowEnd = today.plusDays((pricing.getPresaleDays() == null ? 7 : pricing.getPresaleDays()) - 1L);
-        java.util.TreeSet<LocalDate> distinctDates = new java.util.TreeSet<>();
-        for (java.util.TreeSet<LocalDate> dates : slotDates.values()) {
-            for (LocalDate d : dates) {
-                if (d.isBefore(today) || d.isAfter(windowEnd)) {
-                    throw new BusinessException("購買日期 " + d + " 超出預售窗口(" + today + " ~ " + windowEnd + ")");
-                }
-                distinctDates.add(d);
-            }
-        }
-        LocalDate start = distinctDates.first();
-        LocalDate end = distinctDates.last();
-        int totalDays = distinctDates.size();
-        int cellCount = slotDates.values().stream().mapToInt(java.util.TreeSet::size).sum();
-
-        // 3. 重複購買校驗（同一集團同一時段同一日期，活躍訂單未退）
-        Set<String> purchased = purchasedSlots(pricing.getId(), request.getGroupCode(), start, end);
-        for (Map.Entry<String, java.util.TreeSet<LocalDate>> en : slotDates.entrySet()) {
-            for (LocalDate d : en.getValue()) {
-                if (purchased.contains(cellKey(d, en.getKey()))) {
-                    throw new BusinessException("時段 " + slotMap.get(en.getKey()).getSlotName()
-                            + " 在 " + d + " 已購買，不能重複購買");
-                }
-            }
-        }
-
-        // 4. 計價：每格先套時段折扣，整單再套按購買天數折扣檔位（檔位按去重天數合計匹配）
-        BigDecimal originalTotal = BigDecimal.ZERO;
-        BigDecimal subtotalAfterSlot = BigDecimal.ZERO;
-        for (Map.Entry<String, java.util.TreeSet<LocalDate>> en : slotDates.entrySet()) {
-            AdPricingTimeSlotVO.SlotItem s = slotMap.get(en.getKey());
-            BigDecimal daily = s.getPrice() == null ? BigDecimal.ZERO : s.getPrice();
-            BigDecimal dailyDiscounted = AdCalcRound.round2(daily.multiply(slotFactor(s)));
-            int days = en.getValue().size();
-            originalTotal = originalTotal.add(AdCalcRound.round2(daily.multiply(BigDecimal.valueOf(days))));
-            subtotalAfterSlot = subtotalAfterSlot.add(AdCalcRound.round2(dailyDiscounted.multiply(BigDecimal.valueOf(days))));
-        }
-        BigDecimal daysFactor = daysDiscountFactor(pricing, totalDays);
-        BigDecimal discountedTotal = AdCalcRound.round2(subtotalAfterSlot.multiply(daysFactor));
-
-        // 5. 贈送天數抵扣
-        BizStore store = orderSupport.findStore(request.getStoreCode());
-        int giftDays = request.getGiftDays() == null ? 0 : request.getGiftDays();
-        BigDecimal giftDeduction = orderSupport.calcGiftDeduction(GIFT_AD_TYPE, store, giftDays, cellCount, discountedTotal);
-        BigDecimal actualTotal = discountedTotal.subtract(giftDeduction);
+        PreparedOrder prepared = prepareOrder(request);
+        AdPricingTimeSlotVO pricing = prepared.pricing();
+        String brand = prepared.brand();
+        Integer channel = prepared.channel();
+        Map<String, AdPricingTimeSlotVO.SlotItem> slotMap = prepared.slotMap();
+        Map<String, java.util.TreeSet<LocalDate>> slotDates = prepared.slotDates();
+        int cellCount = prepared.cellCount();
+        BigDecimal daysFactor = prepared.daysFactor();
+        BigDecimal originalTotal = prepared.original();
+        BigDecimal discountedTotal = prepared.discounted();
+        BizStore store = prepared.store();
+        int giftDays = prepared.giftDays();
+        BigDecimal giftDeduction = prepared.gift();
+        BigDecimal actualTotal = prepared.actual();
         BigDecimal discountAmount = originalTotal.subtract(actualTotal);
 
         // 6. 推廣金餘額校驗
-        orderSupport.requireSufficientBalance(request.getGroupCode(), brand, actualTotal);
+        if (request.getResolvedContext()==null) orderSupport.requireSufficientBalance(request.getGroupCode(),brand,actualTotal);
+        else orderSupport.requireBillingBalance(request,request.getGroupCode(),brand,actualTotal);
 
         // 7. 寫訂單主表
         LocalDateTime now = LocalDateTime.now();
         String orderNo = bizSeqService.next(BizSeqService.RULE_AD_ORDER_TIMESLOT);
         AdOrder order = new AdOrder();
+        orderSupport.applyBillingSnapshot(order,request,brand);
         order.setOrderNo(orderNo);
         order.setAlgoType(ALGO_TYPE);
         order.setAlgoId(pricing.getId()); // 存定價配置ID
@@ -226,13 +157,75 @@ public class AdSalesTimeSlotServiceImpl implements AdSalesTimeSlotService {
         }
 
         // 9. 扣減贈送天數
-        orderSupport.deductGiftDays(GIFT_AD_TYPE, store, giftDays, orderNo, pricing.getPricingNo(), pricing.getAlgoName());
+        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName());
+        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName(),brand);
 
         // 10. 扣款 + 寫消費明細
         String finChannel = channel != null && channel == 4 ? "團購" : "外賣";
         orderSupport.writeAdConsume(order, request.getGroupCode(), brand, finChannel,
                 actualTotal, "時段推薦", request.getBdEmpId(), now);
         return AdOrderVO.from(order);
+    }
+
+    @Override
+    @Transactional(readOnly=true)
+    public com.mftb.admin.dto.AdBillingQuoteVO quote(AdTimeSlotOrderRequest request) {
+        PreparedOrder p=prepareOrder(request);
+        return com.mftb.admin.service.support.AdBillingQuoteSupport.build(p.pricing().getId(),p.pricing(),request,p.original(),p.discounted(),p.gift(),p.actual());
+    }
+
+    private record PreparedOrder(AdPricingTimeSlotVO pricing,String brand,Integer channel,
+        Map<String,AdPricingTimeSlotVO.SlotItem> slotMap,Map<String,java.util.TreeSet<LocalDate>> slotDates,
+        int cellCount,BigDecimal daysFactor,BigDecimal original,BigDecimal discounted,BizStore store,int giftDays,BigDecimal gift,BigDecimal actual) {}
+
+    /** 报价和下单共用的只读校验及计价，不开户、不扣权益、不占库存或建单。 */
+    private PreparedOrder prepareOrder(AdTimeSlotOrderRequest request) {
+        AdPricingTimeSlotVO pricing=requireActivePricing(request.getPricingId());
+        AdDisplayConfigHolder.assertSalesEnabled(16,pricing.getChannel(),null,pricing.getBrand());
+        List<AdPricingTimeSlotVO.SlotItem> slots=pricing.getSlots();
+        if (slots==null || slots.isEmpty()) throw new BusinessException("該定價未配置售卖時段");
+        String brand=request.getResolvedContext()==null?pricing.getBrand():request.getResolvedContext().brand();
+        Integer channel=request.getChannel()!=null?request.getChannel():pricing.getChannel();
+        if (request.getItems()==null || request.getItems().isEmpty()) throw new BusinessException("請至少選擇一個時段");
+        Map<String,AdPricingTimeSlotVO.SlotItem> slotMap=new java.util.LinkedHashMap<>();
+        slots.forEach(s->slotMap.put(s.getSlotKey(),s));
+        Map<String,java.util.TreeSet<LocalDate>> slotDates=new java.util.LinkedHashMap<>();
+        for (AdTimeSlotOrderRequest.OrderItem item:request.getItems()) {
+            if (item==null || !StringUtils.hasText(item.getSlotKey()) || item.getDates()==null || item.getDates().isEmpty()) throw new BusinessException("購物車條目不完整（時段與日期均必填）");
+            var slot=slotMap.get(item.getSlotKey());
+            if (slot==null) throw new BusinessException("所選時段不在該定價配置範圍內");
+            var dates=slotDates.computeIfAbsent(item.getSlotKey(),k->new java.util.TreeSet<>());
+            for (LocalDate date:item.getDates()) {
+                if (date==null) throw new BusinessException("購買日期不能為空");
+                if (!dates.add(date)) throw new BusinessException("時段 " + slot.getSlotName() + " 在 " + date + " 重複下單");
+            }
+        }
+        LocalDate today=LocalDate.now();
+        LocalDate end=today.plusDays((pricing.getPresaleDays()==null?7:pricing.getPresaleDays())-1L);
+        var distinctDates=new java.util.TreeSet<LocalDate>();
+        for (var dates:slotDates.values()) for (LocalDate date:dates) {
+            if (date.isBefore(today) || date.isAfter(end)) throw new BusinessException("購買日期 " + date + " 超出預售窗口(" + today + " ~ " + end + ")");
+            distinctDates.add(date);
+        }
+        int cellCount=slotDates.values().stream().mapToInt(java.util.TreeSet::size).sum();
+        var purchased=purchasedSlots(pricing.getId(),request.getGroupCode(),distinctDates.first(),distinctDates.last());
+        for (var entry:slotDates.entrySet()) for (LocalDate date:entry.getValue())
+            if (purchased.contains(cellKey(date,entry.getKey()))) throw new BusinessException("時段 " + slotMap.get(entry.getKey()).getSlotName() + " 在 " + date + " 已購買，不能重複購買");
+        BigDecimal original=BigDecimal.ZERO,subtotal=BigDecimal.ZERO;
+        for (var entry:slotDates.entrySet()) {
+            var slot=slotMap.get(entry.getKey());
+            BigDecimal daily=slot.getPrice()==null?BigDecimal.ZERO:slot.getPrice();
+            int count=entry.getValue().size();
+            original=original.add(AdCalcRound.round2(daily.multiply(BigDecimal.valueOf(count))));
+            subtotal=subtotal.add(AdCalcRound.round2(AdCalcRound.round2(daily.multiply(slotFactor(slot))).multiply(BigDecimal.valueOf(count))));
+        }
+        BigDecimal factor=daysDiscountFactor(pricing,distinctDates.size());
+        BigDecimal discounted=AdCalcRound.round2(subtotal.multiply(factor));
+        BizStore store=orderSupport.findStore(request.getStoreCode());
+        int days=request.getGiftDays()==null?0:request.getGiftDays();
+        BigDecimal gift=request.getResolvedContext()==null?orderSupport.calcGiftDeduction(GIFT_AD_TYPE,store,days,cellCount,discounted)
+            :orderSupport.calcBillingGift(request,GIFT_AD_TYPE,store,days,cellCount,discounted,brand);
+        return new PreparedOrder(pricing,brand,channel,slotMap,slotDates,cellCount,factor,original,discounted,store,days,gift,discounted.subtract(gift));
     }
 
     @Override

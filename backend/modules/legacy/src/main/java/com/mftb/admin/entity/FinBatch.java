@@ -38,6 +38,10 @@ public class FinBatch {
     /** 所属品牌 */
     private String brand;
 
+    /** 批次币种与交易市场快照，不能根据界面当前地区重标。 */
+    private String currencyCode;
+    private String billingTerritoryCode;
+
     /** 交易时间（审批通过时间） */
     private LocalDateTime tradeTime;
 

@@ -2,6 +2,9 @@ package com.mftb.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.dto.BillingTradeRequest;
+import com.mftb.admin.service.support.BillingException;
+import com.mftb.admin.service.support.AdBillingQuoteSupport;
 import com.mftb.admin.entity.AdOrder;
 import com.mftb.admin.entity.BizMerchantGroup;
 import com.mftb.admin.entity.BizStore;
@@ -36,6 +39,41 @@ public class AdOrderSupport {
     private final FinWriteChainService finWriteChainService;
     private final OperatorResolver operatorResolver;
     private final AdOrderMapper orderMapper;
+
+    public void applyBillingSnapshot(AdOrder order, BillingTradeRequest request, String brand) {
+        if (request.getResolvedContext()!=null && !request.getResolvedContext().brand().equals(brand))
+            throw new BillingException(422,"BRAND_MISMATCH","交易品牌與服務端解析結果不一致");
+        order.setCurrencyCode(request.billingCurrency());
+        order.setBillingTerritoryCode(request.billingTerritory());
+        order.setCurrencySnapshotSource(1);
+    }
+
+    public BigDecimal calcBillingGift(BillingTradeRequest request, String adType, BizStore store, int giftDays,
+                                      int cellCount, BigDecimal discountedTotal, String brand) {
+        if (request.getResolvedContext()==null) return calcGiftDeduction(adType,store,giftDays,cellCount,discountedTotal);
+        if (giftDays<0 || giftDays>cellCount) throw new BillingException(422,"GIFT_QUANTITY_INVALID","贈送抵扣數量無效");
+        if (giftDays==0) return BigDecimal.ZERO;
+        if (store==null) throw new BillingException(422,"STORE_REQUIRED","使用贈送權益必須指定門店");
+        int available=giftService.availableDays(store.getId(),adType,request.billingCurrency(),brand);
+        if (available<giftDays) throw new BillingException(422,"GIFT_BALANCE_INSUFFICIENT","本幣贈送權益餘額不足");
+        return AdCalcUtils.round2(discountedTotal.multiply(BigDecimal.valueOf(giftDays))
+                .divide(BigDecimal.valueOf(cellCount),2,RoundingMode.HALF_UP)).min(discountedTotal);
+    }
+
+    public void requireBillingBalance(BillingTradeRequest request, String groupCode, String brand, BigDecimal actual) {
+        AdBillingQuoteSupport.assertAmount(request,actual);
+        if (request.getResolvedContext()==null) { requireSufficientBalance(groupCode,brand,actual); return; }
+        if (actual.signum()<=0) return;
+        FinAccount wallet=accountService.requireUsable(groupCode,brand,request.billingCurrency());
+        if ((wallet.getVirtualBalance()==null?BigDecimal.ZERO:wallet.getVirtualBalance()).compareTo(actual)<0)
+            throw new BillingException(422,"WALLET_BALANCE_INSUFFICIENT","本幣推廣金餘額不足");
+    }
+
+    public void deductBillingGift(BillingTradeRequest request, String adType, BizStore store, int days, String orderNo,
+                                  String algorithmId, String algorithmName, String brand) {
+        if (request.getResolvedContext()==null) { deductGiftDays(adType,store,days,orderNo,algorithmId,algorithmName); return; }
+        if (days>0 && store!=null) giftService.deductForOrder(store.getId(),adType,days,orderNo,algorithmId,algorithmName,request.billingCurrency(),brand);
+    }
 
     /** 分组名称解析: 集团存在取其名称, 否则回退使用集团编码 */
     public String resolveGroupName(String groupCode) {
@@ -128,7 +166,7 @@ public class AdOrderSupport {
             return;
         }
         String firstDetailId = finWriteChainService.writeAdConsume(
-                groupCode, order.getGroupName(), brand,
+                groupCode, order.getGroupName(), brand, order.getCurrencyCode(), order.getBillingTerritoryCode(),
                 order.getStoreCode(), order.getStoreName(), finChannel,
                 actualTotal, changeType, bdEmpId,
                 changeType + "廣告購買 訂單" + order.getOrderNo(), order.getOrderNo(), tradeTime);

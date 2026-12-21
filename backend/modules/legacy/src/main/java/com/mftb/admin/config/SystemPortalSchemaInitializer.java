@@ -548,7 +548,7 @@ public class SystemPortalSchemaInitializer implements CommandLineRunner {
         updateMenuSystem(SystemCode.IAM.code(),       List.of("authorization-center", "role-management",
                 "function-permission", "data-permission", "system-authorization", "menu-config", "merchant-role-list"));
         updateMenuSystem(SystemCode.PLATFORM.code(),  List.of("rule-config", "rule-center", "version-history",
-                "notification-config"));
+                "notification-config", "billing-territory-config"));
         updateMenuSystem(SystemCode.TRANSLATION.code(), List.of("translation-manage", "i18n-language",
                 "i18n-import-export", "i18n-mt-engine", "i18n-dashboard"));
     }

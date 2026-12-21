@@ -27,6 +27,9 @@ public class AdOrderVO {
     /** 成交定价的广告名称快照（改名不改历史；存量订单为空） */
     private String adName;
     private String brand;
+    private String currencyCode;
+    private String territoryCode;
+    private Integer currencySnapshotSource;
     private Integer channel;
     private String groupCode;
     private String groupName;
@@ -140,6 +143,16 @@ public class AdOrderVO {
         }
     }
 
+    public BillingTypes.MoneyView getMoney() {
+        Map<String,BigDecimal> amounts=new LinkedHashMap<>();
+        amounts.put("originalAmount",originalAmount);
+        amounts.put("discountAmount",discountAmount);
+        amounts.put("actualAmount",actualAmount);
+        amounts.put("refundAmount",refundAmount);
+        amounts.put("giftAmount",giftAmount);
+        return com.mftb.admin.service.support.BillingMoney.view(currencyCode,amounts);
+    }
+
     public static AdOrderVO from(AdOrder entity) {
         AdOrderVO vo = new AdOrderVO();
         vo.setId(entity.getId());
@@ -151,6 +164,9 @@ public class AdOrderVO {
         vo.setPricingNo(entity.getPricingNo());
         vo.setAdName(entity.getAdName());
         vo.setBrand(entity.getBrand());
+        vo.setCurrencyCode(entity.getCurrencyCode());
+        vo.setTerritoryCode(entity.getBillingTerritoryCode());
+        vo.setCurrencySnapshotSource(entity.getCurrencySnapshotSource());
         vo.setChannel(entity.getChannel());
         vo.setGroupCode(entity.getGroupCode());
         vo.setGroupName(entity.getGroupName());

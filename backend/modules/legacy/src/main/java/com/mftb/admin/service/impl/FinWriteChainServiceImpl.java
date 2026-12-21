@@ -15,6 +15,9 @@ import com.mftb.admin.mapper.FinDetailMapper;
 import com.mftb.admin.service.FinAccountService;
 import com.mftb.admin.service.FinRiskService;
 import com.mftb.admin.service.FinWriteChainService;
+import com.mftb.admin.service.BillingMetadataService;
+import com.mftb.admin.service.support.BillingException;
+import com.mftb.admin.service.support.BillingMoney;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.FinExtras;
 import com.mftb.admin.util.JsonUtils;
@@ -72,11 +75,14 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
     private final FinAccountService accountService;
     private final FinRiskService finRiskService;
     private final BizSeqService bizSeqService;
+    private final BillingMetadataService billingMetadata;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void writeApprovedRecords(FinApproval approval, LocalDateTime tradeTime) {
         Map<String, Object> extra = JsonUtils.parseMap(approval.getExtra());
+        requireMoneySnapshot(approval.getCurrencyCode(), approval.getBillingTerritoryCode());
+        lockParticipants(approval, extra);
         switch (String.valueOf(approval.getApprovalType())) {
             case "recharge" -> writeRecharge(approval, extra, tradeTime);
             case "transfer" -> writeTransfer(approval, extra, tradeTime);
@@ -84,6 +90,44 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
             case "merge" -> writeMerge(approval, extra, tradeTime);
             default -> throw new BusinessException("未知的審批類型: " + approval.getApprovalType());
         }
+    }
+
+    private void requireMoneySnapshot(String currencyCode, String territoryCode) {
+        var territory = billingMetadata.territory(territoryCode);
+        if (!territory.currencyCode().equals(currencyCode)) throw new BillingException(422, "CURRENCY_MISMATCH", "單據交易地區與幣種不匹配");
+    }
+
+    private static void requireNonNegativeMoney(BigDecimal amount) {
+        if (amount == null || amount.signum() < 0) throw new BillingException(422, "AMOUNT_INVALID", "交易金額不能為空或負數");
+        try { amount.setScale(2, RoundingMode.UNNECESSARY); }
+        catch (ArithmeticException ex) { throw new BillingException(422, "AMOUNT_SCALE_INVALID", "交易金額精度超過兩位小數"); }
+    }
+
+    private void requireSelectedBatch(FinApproval approval, String batchNo, BigDecimal amount) {
+        var batch = batchMapper.selectOne(new LambdaQueryWrapper<FinBatch>().eq(FinBatch::getBatchNo, batchNo)
+                .eq(FinBatch::getGroupCode, approval.getGroupCode()).eq(FinBatch::getBrand, approval.getBrand())
+                .eq(FinBatch::getCurrencyCode, approval.getCurrencyCode()));
+        if (batch == null) throw new BillingException(422, "BATCH_SCOPE_MISMATCH", "批次不屬於指定集團品牌及幣種");
+        BigDecimal available = FinExtras.nonNull(batch.getVirtualAmount()).subtract(deductedAmount(batchNo, approval.getGroupCode(), approval.getBrand(), approval.getCurrencyCode()));
+        if (available.compareTo(amount) < 0) throw new BusinessException("指定批次可扣餘額不足");
+    }
+
+    /** 转账/合并按钱包主键固定顺序加锁，禁止通过不同请求锁序制造死锁。 */
+    private void lockParticipants(FinApproval approval, Map<String, Object> extra) {
+        String group = approval.getGroupCode();
+        String brand = approval.getBrand();
+        String currency = approval.getCurrencyCode();
+        FinAccount source = "recharge".equals(approval.getApprovalType())
+                ? accountService.getOrCreate(group, approval.getGroupName(), brand, currency)
+                : accountService.find(group, brand, currency);
+        if (source == null) throw new BusinessException("轉出或扣款錢包不存在");
+        List<FinAccount> wallets = new ArrayList<>();
+        wallets.add(source);
+        String target = "transfer".equals(approval.getApprovalType()) ? FinExtras.text(extra, "toGroupId")
+                : "merge".equals(approval.getApprovalType()) ? FinExtras.text(extra, "targetGroupId") : null;
+        if (StringUtils.hasText(target)) wallets.add(accountService.getOrCreate(target, null, brand, currency));
+        wallets.sort(java.util.Comparator.comparing(FinAccount::getId));
+        for (FinAccount wallet : wallets) accountService.lockAccount(wallet.getGroupCode(), brand, currency);
     }
 
     /* ==================== 充值 ==================== */
@@ -100,7 +144,7 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
         String batchNo = bizSeqService.next(BizSeqService.RULE_BATCH_RECHARGE);
 
         // 首次充值自动建户
-        accountService.getOrCreate(approval.getGroupCode(), approval.getGroupName(), approval.getBrand());
+        accountService.getOrCreate(approval.getGroupCode(), approval.getGroupName(), approval.getBrand(), approval.getCurrencyCode());
 
         FinBatch batch = baseBatch(approval, tradeTime, batchNo, "recharge");
         batch.setGroupCode(approval.getGroupCode());
@@ -114,7 +158,7 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
         batch.setExtra(JsonUtils.toJson(extra));
         batchMapper.insert(batch);
 
-        Map<String, BalanceDelta> deltas = new LinkedHashMap<>();
+        Map<Long, BalanceDelta> deltas = new LinkedHashMap<>();
 
         // 充值明细：只记录充值本身，不生成扣款门店明细（门店扣款仅在欠款对账中体现）
         FinDetail rechargeRow = baseDetail(approval, tradeTime, batchNo);
@@ -141,6 +185,8 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
                 bill.setGroupCode(approval.getGroupCode());
                 bill.setGroupName(approval.getGroupName());
                 bill.setBrand(approval.getBrand());
+                bill.setCurrencyCode(approval.getCurrencyCode());
+                bill.setBillingTerritoryCode(approval.getBillingTerritoryCode());
                 bill.setStoreCode(storeCode);
                 bill.setStoreName(storeName);
                 bill.setChannel(channelLabel);
@@ -177,13 +223,13 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
         BigDecimal amount = FinExtras.amount(extra, "transferAmount");
         String remark = FinExtras.textOrDash(extra, "remark");
 
-        FinAccount fromAccount = accountService.find(fromGroup, approval.getBrand());
+        FinAccount fromAccount = accountService.lockAccount(fromGroup, approval.getBrand(), approval.getCurrencyCode());
         if (fromAccount == null || FinExtras.nonNull(fromAccount.getVirtualBalance()).compareTo(amount) < 0) {
             throw new BusinessException("轉出集團推廣金餘額不足，無法完成轉賬");
         }
         // 风控拦截：转账按 FIFO 拆分会触碰含未结清欠款的批次时禁止发起，防止资产转移跑路
-        requireTransferBatchesClean(fromGroup, amount);
-        accountService.getOrCreate(toGroup, toGroupName, approval.getBrand());
+        requireTransferBatchesClean(fromGroup, approval.getBrand(), approval.getCurrencyCode(), amount);
+        accountService.getOrCreate(toGroup, toGroupName, approval.getBrand(), approval.getCurrencyCode());
 
         // 仅为转入方创建 1 条批次
         String batchNo = bizSeqService.next(BizSeqService.RULE_BATCH_TRANSFER);
@@ -195,10 +241,10 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
         inBatch.setExtra(JsonUtils.toJson(withDirection(extra, "in")));
         batchMapper.insert(inBatch);
 
-        Map<String, BalanceDelta> deltas = new LinkedHashMap<>();
+        Map<Long, BalanceDelta> deltas = new LinkedHashMap<>();
 
         // 转出方按 FIFO 从已有批次扣减，每个被扣批次各写 1 条转出明细
-        List<DeductPart> parts = splitByFifo(fromGroup, amount);
+        List<DeductPart> parts = splitByFifo(fromGroup, approval.getBrand(), approval.getCurrencyCode(), amount);
         boolean multi = parts.size() > 1;
         for (int i = 0; i < parts.size(); i++) {
             DeductPart part = parts.get(i);
@@ -208,7 +254,7 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
             outRow.setTradeType(TRADE_OUT);
             outRow.setChangeType(CHANGE_TRANSFER_OUT);
             outRow.setVirtualChange(part.amount().negate());
-            outRow.setActualChange(calcActualChange(part.amount().negate(), batchActualRatio(part.batchNo())));
+            outRow.setActualChange(calcActualChange(part.amount().negate(), batchActualRatio(part.batchNo(), approval.getGroupCode(), approval.getBrand(), approval.getCurrencyCode())));
             outRow.setRemark(remark + splitTag);
             saveDetail(outRow, deltas);
         }
@@ -228,8 +274,8 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
     }
 
     /** 转账欠款批次拦截：按 FIFO 模拟拆分触碰欠款批次时抛出异常并列出批次号 */
-    private void requireTransferBatchesClean(String groupCode, BigDecimal amount) {
-        List<FinRiskService.FinTransferBlock> blocks = finRiskService.checkTransferBatches(groupCode, amount);
+    private void requireTransferBatchesClean(String groupCode, String brand, String currencyCode, BigDecimal amount) {
+        List<FinRiskService.FinTransferBlock> blocks = finRiskService.checkTransferBatches(groupCode, brand, currencyCode, amount);
         if (blocks.isEmpty()) {
             return;
         }
@@ -250,7 +296,7 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
         BigDecimal amount = FinExtras.amount(extra, "deductAmount");
         String remark = FinExtras.textOrDash(extra, "remark");
 
-        FinAccount account = accountService.find(approval.getGroupCode(), approval.getBrand());
+        FinAccount account = accountService.lockAccount(approval.getGroupCode(), approval.getBrand(), approval.getCurrencyCode());
         if (account == null || FinExtras.nonNull(account.getVirtualBalance()).compareTo(amount) < 0) {
             throw new BusinessException("集團推廣金餘額不足，無法完成扣款");
         }
@@ -263,11 +309,12 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
         String channel = consume ? FinExtras.textOrDash(extra, "consumeChannel") : DEFAULT_CHANNEL;
         String bd = consume ? FinExtras.textOrDash(extra, "consumeBd") : FinExtras.DASH;
 
+        if ("batch".equals(method)) requireSelectedBatch(approval, FinExtras.text(extra, "batchNo"), amount);
         List<DeductPart> parts = "batch".equals(method)
                 ? List.of(new DeductPart(FinExtras.textOrDash(extra, "batchNo"), amount))
-                : splitByFifo(approval.getGroupCode(), amount);
+                : splitByFifo(approval.getGroupCode(), approval.getBrand(), approval.getCurrencyCode(), amount);
 
-        Map<String, BalanceDelta> deltas = new LinkedHashMap<>();
+        Map<Long, BalanceDelta> deltas = new LinkedHashMap<>();
         boolean multi = parts.size() > 1;
         for (int i = 0; i < parts.size(); i++) {
             DeductPart part = parts.get(i);
@@ -282,7 +329,7 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
             row.setTradeType(TRADE_DEDUCT);
             row.setChangeType(changeType);
             row.setVirtualChange(part.amount().negate());
-            row.setActualChange(calcActualChange(part.amount().negate(), batchActualRatio(part.batchNo())));
+            row.setActualChange(calcActualChange(part.amount().negate(), batchActualRatio(part.batchNo(), approval.getGroupCode(), approval.getBrand(), approval.getCurrencyCode())));
             row.setBd(bd);
             row.setRemark(remark + splitTag);
             saveDetail(row, deltas);
@@ -295,10 +342,12 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
      * 按批次交易时间升序 FIFO 拆分扣款金额
      * 批次可扣余额 = 批次虚拟充值金额 - 已在该批次上发生的扣减合计
      */
-    private List<DeductPart> splitByFifo(String groupCode, BigDecimal amount) {
+    private List<DeductPart> splitByFifo(String groupCode, String brand, String currencyCode, BigDecimal amount) {
         List<FinBatch> batches = batchMapper.selectList(
                 new LambdaQueryWrapper<FinBatch>()
                         .eq(FinBatch::getGroupCode, groupCode)
+                        .eq(FinBatch::getBrand, brand)
+                        .eq(FinBatch::getCurrencyCode, currencyCode)
                         .gt(FinBatch::getVirtualAmount, BigDecimal.ZERO)
                         .orderByAsc(FinBatch::getTradeTime)
                         .orderByAsc(FinBatch::getId));
@@ -308,7 +357,7 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
             if (remaining.compareTo(BigDecimal.ZERO) <= 0) {
                 break;
             }
-            BigDecimal deductible = FinExtras.nonNull(batch.getVirtualAmount()).subtract(deductedAmount(batch.getBatchNo()));
+            BigDecimal deductible = FinExtras.nonNull(batch.getVirtualAmount()).subtract(deductedAmount(batch.getBatchNo(), groupCode, brand, currencyCode));
             if (deductible.compareTo(BigDecimal.ZERO) <= 0) {
                 continue;
             }
@@ -325,8 +374,8 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
     }
 
     /** 某批次上已发生的扣减合计（绝对值） */
-    private BigDecimal deductedAmount(String batchNo) {
-        return detailMapper.sumDeductedByBatchNo(batchNo);
+    private BigDecimal deductedAmount(String batchNo, String groupCode, String brand, String currencyCode) {
+        return detailMapper.sumDeductedByBatchScope(batchNo, groupCode, brand, currencyCode);
     }
 
     /* ==================== 广告消费 ==================== */
@@ -342,10 +391,23 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
                                  String storeCode, String storeName, String channel,
                                  BigDecimal amount, String changeType, String bd,
                                  String remark, String flowNo, LocalDateTime tradeTime) {
+        return writeAdConsume(groupCode, groupName, brand, BillingMoney.LEGACY_MOP, "MO", storeCode, storeName, channel,
+                amount, changeType, bd, remark, flowNo, tradeTime);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public String writeAdConsume(String groupCode, String groupName, String brand, String currencyCode, String territoryCode,
+                                 String storeCode, String storeName, String channel, BigDecimal amount, String changeType, String bd,
+                                 String remark, String flowNo, LocalDateTime tradeTime) {
+        requireMoneySnapshot(currencyCode, territoryCode);
+        requireNonNegativeMoney(amount);
+        if (amount.signum() == 0) return null;
+        accountService.requireUsable(groupCode, brand, currencyCode);
         // 消费风控：有未结清欠款的集团按风控配置限额，超限直接拦截（白名单/无欠款集团不受限）
-        finRiskService.requireConsumable(groupCode, brand, amount);
-        List<DeductPart> parts = splitByFifo(groupCode, amount);
-        Map<String, BalanceDelta> deltas = new LinkedHashMap<>();
+        finRiskService.requireConsumable(groupCode, brand, currencyCode, amount);
+        List<DeductPart> parts = splitByFifo(groupCode, brand, currencyCode, amount);
+        Map<Long, BalanceDelta> deltas = new LinkedHashMap<>();
         boolean multi = parts.size() > 1;
         String firstDetailId = null;
         for (int i = 0; i < parts.size(); i++) {
@@ -353,10 +415,10 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
             String splitTag = multi ? "（跨批次扣款 " + (i + 1) + "/" + parts.size() + "）" : "";
 
             BigDecimal virtualChange = part.amount().negate();
-            FinDetail row = buildAdDetail(groupCode, groupName, brand, storeCode, storeName, channel,
+            FinDetail row = buildAdDetail(groupCode, groupName, brand, currencyCode, territoryCode, storeCode, storeName, channel,
                     tradeTime, part.batchNo(), StringUtils.hasText(flowNo) ? flowNo : FinExtras.DASH,
                     bd, TRADE_CONSUME, changeType, virtualChange,
-                    calcActualChange(virtualChange, batchActualRatio(part.batchNo())),
+                    calcActualChange(virtualChange, batchActualRatio(part.batchNo(), groupCode, brand, currencyCode)),
                     remark + splitTag);
             if (firstDetailId == null) {
                 firstDetailId = row.getDetailId();
@@ -380,14 +442,30 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
                                 String storeCode, String storeName, String channel,
                                 BigDecimal amount, String changeType, String bd,
                                 String remark, String orderNo, LocalDateTime tradeTime) {
+        return writeAdRefund(groupCode, groupName, brand, BillingMoney.LEGACY_MOP, "MO", storeCode, storeName, channel,
+                amount, changeType, bd, remark, orderNo, tradeTime);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public String writeAdRefund(String groupCode, String groupName, String brand, String currencyCode, String territoryCode,
+                                String storeCode, String storeName, String channel, BigDecimal amount, String changeType, String bd,
+                                String remark, String orderNo, LocalDateTime tradeTime) {
+        requireMoneySnapshot(currencyCode, territoryCode);
+        requireNonNegativeMoney(amount);
+        if (amount.signum() == 0) return null;
+        accountService.lockAccount(groupCode, brand, currencyCode);
         List<FinDetail> consumes = detailMapper.selectList(
                 new LambdaQueryWrapper<FinDetail>()
+                        .eq(FinDetail::getGroupCode, groupCode)
+                        .eq(FinDetail::getBrand, brand)
+                        .eq(FinDetail::getCurrencyCode, currencyCode)
                         .eq(FinDetail::getFlowNo, orderNo)
                         .eq(FinDetail::getTradeType, TRADE_CONSUME)
                         .lt(FinDetail::getVirtualChange, BigDecimal.ZERO)
                         .orderByAsc(FinDetail::getId));
 
-        Map<String, BalanceDelta> deltas = new LinkedHashMap<>();
+        Map<Long, BalanceDelta> deltas = new LinkedHashMap<>();
         String firstDetailId = null;
         if (!consumes.isEmpty()) {
             BigDecimal consumeTotal = BigDecimal.ZERO;
@@ -412,18 +490,18 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
                 if (partAmount.compareTo(BigDecimal.ZERO) <= 0) {
                     continue;
                 }
-                FinDetail row = buildAdDetail(groupCode, groupName, brand, storeCode, storeName, channel,
+                FinDetail row = buildAdDetail(groupCode, groupName, brand, currencyCode, territoryCode, storeCode, storeName, channel,
                         tradeTime, src.getBatchNo(), orderNo, bd, TRADE_CONSUME, changeType,
-                        partAmount, calcActualChange(partAmount, batchActualRatio(src.getBatchNo())), remark);
+                        partAmount, calcActualChange(partAmount, batchActualRatio(src.getBatchNo(), groupCode, brand, currencyCode)), remark);
                 if (firstDetailId == null) {
                     firstDetailId = row.getDetailId();
                 }
                 saveDetail(row, deltas);
             }
         } else {
-            FinDetail row = buildAdDetail(groupCode, groupName, brand, storeCode, storeName, channel,
+            FinDetail row = buildAdDetail(groupCode, groupName, brand, currencyCode, territoryCode, storeCode, storeName, channel,
                     tradeTime, FinExtras.DASH, orderNo, bd, TRADE_CONSUME, changeType,
-                    amount, calcActualChange(amount, groupActualRatio(groupCode)), remark);
+                    amount, calcActualChange(amount, groupActualRatio(groupCode, brand, currencyCode)), remark);
             firstDetailId = row.getDetailId();
             saveDetail(row, deltas);
         }
@@ -432,7 +510,7 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
     }
 
     /** 广告消费/退款明细公共构造 */
-    private FinDetail buildAdDetail(String groupCode, String groupName, String brand,
+    private FinDetail buildAdDetail(String groupCode, String groupName, String brand, String currencyCode, String territoryCode,
                                     String storeCode, String storeName, String channel,
                                     LocalDateTime tradeTime, String batchNo, String flowNo,
                                     String bd, String tradeType, String changeType,
@@ -442,6 +520,8 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
         row.setGroupCode(groupCode);
         row.setGroupName(groupName);
         row.setBrand(brand);
+        row.setCurrencyCode(currencyCode);
+        row.setBillingTerritoryCode(territoryCode);
         row.setStoreCode(StringUtils.hasText(storeCode) ? storeCode : FinExtras.DASH);
         row.setStoreName(StringUtils.hasText(storeName) ? storeName : FinExtras.DASH);
         row.setChannel(StringUtils.hasText(channel) ? channel : DEFAULT_CHANNEL);
@@ -473,7 +553,7 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
         String remark = FinExtras.textOrDash(extra, "remark");
         List<Map<String, Object>> repayStores = FinExtras.rows(extra, "repayStores");
 
-        FinAccount source = accountService.find(sourceGroup, approval.getBrand());
+        FinAccount source = accountService.lockAccount(sourceGroup, approval.getBrand(), approval.getCurrencyCode());
         BigDecimal sourceVirtual = source == null ? BigDecimal.ZERO : FinExtras.nonNull(source.getVirtualBalance());
         BigDecimal sourceActual = source == null ? BigDecimal.ZERO : FinExtras.nonNull(source.getActualBalance());
 
@@ -486,9 +566,9 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
         }
         // 偿还欠款后的剩余余额结转至存续集团
         BigDecimal transferVirtual = sourceVirtual.subtract(repayTotal);
-        BigDecimal ratio = groupActualRatio(sourceGroup);
+        BigDecimal ratio = groupActualRatio(sourceGroup, approval.getBrand(), approval.getCurrencyCode());
 
-        accountService.getOrCreate(targetGroup, targetGroupName, approval.getBrand());
+        accountService.getOrCreate(targetGroup, targetGroupName, approval.getBrand(), approval.getCurrencyCode());
         String batchNo = bizSeqService.next(BizSeqService.RULE_BATCH_MERGE);
 
         FinBatch outBatch = baseBatch(approval, tradeTime, batchNo, "merge");
@@ -507,7 +587,7 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
         inBatch.setExtra(JsonUtils.toJson(withDirection(extra, "in")));
         batchMapper.insert(inBatch);
 
-        Map<String, BalanceDelta> deltas = new LinkedHashMap<>();
+        Map<Long, BalanceDelta> deltas = new LinkedHashMap<>();
         LocalDate loanDate = tradeTime.toLocalDate();
 
         // 1. 注销集团按门店写入欠款偿还明细
@@ -562,6 +642,8 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
             bill.setGroupCode(targetGroup);
             bill.setGroupName(targetGroupName);
             bill.setBrand(approval.getBrand());
+            bill.setCurrencyCode(approval.getCurrencyCode());
+            bill.setBillingTerritoryCode(approval.getBillingTerritoryCode());
             bill.setStoreCode(FinExtras.storeId(store));
             bill.setStoreName(FinExtras.storeName(store));
             bill.setChannel(FinExtras.DASH);
@@ -579,21 +661,23 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
         }
 
         // 4. 注销集团原未结清欠款单转结，追加「转移结算」还款记录
-        transferSourceDebts(sourceGroup, targetGroupName, newBillNos, loanDate, tradeTime);
+        transferSourceDebts(sourceGroup, approval.getBrand(), approval.getCurrencyCode(), targetGroupName, newBillNos, loanDate, tradeTime);
 
         applyDeltas(deltas, approval.getBrand());
 
         // 5. 账户状态：注销方注销、存续方解除合并冻结
-        accountService.updateStatus(sourceGroup, approval.getBrand(), FinAccountServiceImpl.STATUS_CANCELLED);
-        accountService.updateStatus(targetGroup, approval.getBrand(), FinAccountServiceImpl.STATUS_NORMAL);
+        accountService.updateStatus(sourceGroup, approval.getBrand(), approval.getCurrencyCode(), FinAccountServiceImpl.STATUS_CANCELLED);
+        accountService.updateStatus(targetGroup, approval.getBrand(), approval.getCurrencyCode(), FinAccountServiceImpl.STATUS_NORMAL);
     }
 
     /** 注销集团未结清欠款单标记已转结并追加转移结算还款记录 */
-    private void transferSourceDebts(String sourceGroup, String targetGroupName, List<String> newBillNos,
+    private void transferSourceDebts(String sourceGroup, String brand, String currencyCode, String targetGroupName, List<String> newBillNos,
                                      LocalDate repayDate, LocalDateTime operateTime) {
         List<FinDebtBill> bills = debtBillMapper.selectList(
                 new LambdaQueryWrapper<FinDebtBill>()
                         .eq(FinDebtBill::getGroupCode, sourceGroup)
+                        .eq(FinDebtBill::getBrand, brand)
+                        .eq(FinDebtBill::getCurrencyCode, currencyCode)
                         .eq(FinDebtBill::getStatus, "unsettled"));
         if (bills.isEmpty()) {
             return;
@@ -605,6 +689,8 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
             FinDebtRepayment repayment = new FinDebtRepayment();
             repayment.setBillId(bill.getId());
             repayment.setBillNo(bill.getBillNo());
+            repayment.setCurrencyCode(bill.getCurrencyCode());
+            repayment.setBillingTerritoryCode(bill.getBillingTerritoryCode());
             repayment.setRepayDate(repayDate);
             repayment.setChannel("轉移結算");
             repayment.setAmount(remain);
@@ -625,13 +711,16 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
     /* ==================== 等比例扣款 ==================== */
 
     /** 充值批次的实收比例（实收充值 ÷ 虚拟充值），纯赠送批次返回 null */
-    private BigDecimal batchActualRatio(String batchNo) {
+    private BigDecimal batchActualRatio(String batchNo, String groupCode, String brand, String currencyCode) {
         if (batchNo == null || FinExtras.DASH.equals(batchNo)) {
             return null;
         }
         FinBatch batch = batchMapper.selectOne(
                 new LambdaQueryWrapper<FinBatch>()
                         .eq(FinBatch::getBatchNo, batchNo)
+                        .eq(FinBatch::getGroupCode, groupCode)
+                        .eq(FinBatch::getBrand, brand)
+                        .eq(FinBatch::getCurrencyCode, currencyCode)
                         .eq(FinBatch::getBatchType, "recharge")
                         .last("LIMIT 1"));
         if (batch == null || batch.getActualAmount() == null
@@ -643,10 +732,12 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
     }
 
     /** 集团综合实收比例（Σ实收充值 ÷ Σ虚拟充值），用于转账/合并等集团维度交易 */
-    private BigDecimal groupActualRatio(String groupCode) {
+    private BigDecimal groupActualRatio(String groupCode, String brand, String currencyCode) {
         List<FinBatch> batches = batchMapper.selectList(
                 new LambdaQueryWrapper<FinBatch>()
                         .eq(FinBatch::getGroupCode, groupCode)
+                        .eq(FinBatch::getBrand, brand)
+                        .eq(FinBatch::getCurrencyCode, currencyCode)
                         .eq(FinBatch::getBatchType, "recharge")
                         .gt(FinBatch::getVirtualAmount, BigDecimal.ZERO));
         BigDecimal virtualTotal = BigDecimal.ZERO;
@@ -679,6 +770,8 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
         batch.setBatchType(batchType);
         batch.setFlowNo(approval.getFlowNo());
         batch.setBrand(approval.getBrand());
+        batch.setCurrencyCode(approval.getCurrencyCode());
+        batch.setBillingTerritoryCode(approval.getBillingTerritoryCode());
         batch.setTradeTime(tradeTime);
         batch.setIsActual(FinExtras.DASH);
         batch.setApplicant(approval.getApplicant());
@@ -693,6 +786,8 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
         detail.setGroupCode(approval.getGroupCode());
         detail.setGroupName(approval.getGroupName());
         detail.setBrand(approval.getBrand());
+        detail.setCurrencyCode(approval.getCurrencyCode());
+        detail.setBillingTerritoryCode(approval.getBillingTerritoryCode());
         detail.setStoreCode(FinExtras.DASH);
         detail.setStoreName(FinExtras.DASH);
         detail.setChannel(DEFAULT_CHANNEL);
@@ -712,16 +807,18 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
     }
 
     /** 写入明细并累计所属集团的账户余额变动 */
-    private void saveDetail(FinDetail detail, Map<String, BalanceDelta> deltas) {
+    private void saveDetail(FinDetail detail, Map<Long, BalanceDelta> deltas) {
+        FinAccount wallet = accountService.find(detail.getGroupCode(), detail.getBrand(), detail.getCurrencyCode());
+        if (wallet == null || wallet.getId() == null) throw new BusinessException("交易錢包不存在，不能寫入流水");
         detailMapper.insert(detail);
-        deltas.computeIfAbsent(detail.getGroupCode(), key -> new BalanceDelta())
+        deltas.computeIfAbsent(wallet.getId(), key -> new BalanceDelta(detail.getGroupCode(), detail.getBrand(), detail.getCurrencyCode()))
                 .add(detail.getVirtualChange(), detail.getActualChange());
     }
 
     /** 将累计的余额变动写入账户（同一审批单内所有明细归属同一品牌） */
-    private void applyDeltas(Map<String, BalanceDelta> deltas, String brand) {
-        deltas.forEach((groupCode, delta) ->
-                accountService.changeBalance(groupCode, brand, delta.virtual, delta.actual));
+    private void applyDeltas(Map<Long, BalanceDelta> deltas, String brand) {
+        deltas.forEach((accountId, delta) ->
+                accountService.changeBalance(delta.groupCode, delta.brand, delta.currencyCode, delta.virtual, delta.actual));
     }
 
     /** 扣款拆分片段 */
@@ -730,6 +827,14 @@ public class FinWriteChainServiceImpl implements FinWriteChainService {
 
     /** 账户余额变动累计（actual 为 null 表示本次不涉及实收账户） */
     private static final class BalanceDelta {
+        private final String groupCode;
+        private final String brand;
+        private final String currencyCode;
+        private BalanceDelta(String groupCode, String brand, String currencyCode) {
+            this.groupCode = groupCode;
+            this.brand = brand;
+            this.currencyCode = currencyCode;
+        }
         private BigDecimal virtual = BigDecimal.ZERO;
         private BigDecimal actual;
 

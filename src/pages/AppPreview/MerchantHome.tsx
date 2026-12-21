@@ -44,10 +44,8 @@ import { fetchStores } from '@/api/store'
 import { useCardOrder } from '@/hooks/useCardOrder'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
-import AdPromotionDescription from '../_shared/ad-promotion/AdPromotionDescription'
-import { HERO_CARD_STYLES } from '../_shared/ad-promotion/heroCardStyles'
-import { useAdDisplayImageUrl } from '../_shared/ad-promotion/adDisplayAssets'
 import { BRAND_OPTIONS, type MobileBrand } from './constants'
+import { useAppToast } from './useAppToast'
 import { useMerchant } from './merchantContext'
 import { type MerchantScreen, type MobileNavApi } from './nav'
 import {
@@ -57,23 +55,18 @@ import {
   adTypeOrder,
   isPendingBackend,
   isTypeInChannel,
-  type GroupBuyTarget,
+  merchantAdCatalogScope,
 } from './adCatalog'
 import { useAdDisplayConfigs } from './adDisplay'
 import MerchantBottomSheet from './MerchantBottomSheet'
 import AppSegmentedControl from './AppSegmentedControl'
+import MerchantAdCard from './MerchantAdCard'
 import { readCurrentStore } from './MerchantStorePicker'
 import { merchantRankTrendText, useMerchantRankTrend, useMerchantScoreData } from '../TrafficSandbox/organic/display'
 
 /** 金额展示：千分位 + 两位小数，与财务报表口径一致；无数据时由调用方显示 `--` */
 function formatMop(value: number): string {
   return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
-
-/** 广告封面：objectKey 经受控接口转成可渲染地址，未配置时由卡片渐变兜底 */
-function MerchantAdCover({ objectKey, alt }: { objectKey?: string | null; alt: string }) {
-  const url = useAdDisplayImageUrl(objectKey)
-  return url ? <img className="ap-adcard-cover" src={url} alt={alt} /> : null
 }
 
 const BRAND_TABS: { value: MobileBrand | 'other'; label: string; short: string }[] = [
@@ -99,7 +92,8 @@ const WATERFALL_GROUP_BUY_TYPES = [
 
 export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen> }) {
   const { t } = useTranslation()
-  const { brand, setBrand, setStore, store, channel } = useMerchant()
+  const { brand, setBrand, setStore, store, channel, adTarget, setAdTarget, setAdCatalog } = useMerchant()
+  const { showToast, toastNode } = useAppToast()
   const currentStore = readCurrentStore() ?? store
   const { sortCards: sortAdCards } = useCardOrder(
     channel === 2 ? 'waterfall-card-order-groupBuy' : 'waterfall-card-order-delivery',
@@ -122,7 +116,8 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
   const { configs: displayConfigs, loading: displayLoading } = useAdDisplayConfigs(channel, backendBrand)
 
   /** 团购频道的推广对象：门店推广 / 商品推广（对应后台 groupBuyStarTarget） */
-  const [target, setTarget] = useState<GroupBuyTarget>('store')
+  const target = adTarget ?? 'store'
+  const setTarget = setAdTarget
   const [adTypeFilter, setAdTypeFilter] = useState<number | 0>(0)
   const [filterOpen, setFilterOpen] = useState(false)
   const [algos, setAlgos] = useState<AdAlgorithm[]>([])
@@ -139,6 +134,10 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
   useEffect(() => {
     if (activeBrand && brand !== activeBrand) setBrand(activeBrand)
   }, [activeBrand, brand, setBrand])
+
+  useEffect(() => {
+    if (currentStore && currentStore.storeCode !== store?.storeCode) setStore(currentStore)
+  }, [currentStore, store?.storeCode, setStore])
 
   useEffect(() => {
     if (currentStore?.groupCode) { setGroupCode(currentStore.groupCode); return }
@@ -252,6 +251,18 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
     return sortAdCards(filtered, (group) => group.type)
   }, [adTypeFilter, groups, sortAdCards])
 
+  const catalogItems = useMemo(() => sortAdCards(groups, group => group.type).map(group => {
+    const display = displayConfigs.find(item => item.algoType === group.type)
+    return { type: group.type, algorithms: group.list, coverImg: display?.coverImg, slogan: display?.slogan }
+  }), [groups, sortAdCards, displayConfigs])
+  const catalogStoreCode = currentStore?.storeCode
+  useEffect(() => {
+    if (!setAdCatalog) return
+    if (loading || loadFailed || displayLoading || !catalogStoreCode || !activeBrand) { setAdCatalog(null); return }
+    setAdCatalog({ scope: merchantAdCatalogScope(catalogStoreCode, activeBrand, channel, target),
+      storeCode: catalogStoreCode, brand: activeBrand, channel, target, items: catalogItems })
+  }, [loading, loadFailed, displayLoading, catalogStoreCode, activeBrand, channel, target, catalogItems, setAdCatalog])
+
   const filterTypes = useMemo(
     () => [...PURCHASABLE_TYPES].sort((a, b) => adTypeOrder(a) - adTypeOrder(b)),
     [],
@@ -297,6 +308,7 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
         onChange={(value) => {
           if (value !== 'other' && allowedBrands.some((option) => option.value === value)) setBrand(value)
         }}
+        onDisabledClick={() => showToast('尚未開通此品牌，如有疑問請聯繫業務助理', 'fail')}
         items={BRAND_TABS.map((tab) => ({
           value: tab.value,
           label: tab.label,
@@ -311,7 +323,6 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
         <div className="ap-promo-account-balance">
           <span className="ap-promo-account-label">
             {t('merchantApp.virtualBalance')}
-            <span className="ap-promo-account-gift">{t('merchantApp.includingGifts')}</span>
           </span>
           <div className="ap-promo-account-value-row">
             <span className="ap-promo-account-amount">
@@ -320,9 +331,7 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
               ) : balance === null ? (
                 <span className="ap-promo-account-empty">--</span>
               ) : (
-                <>
-                  {formatMop(balance)}
-                </>
+                formatMop(balance)
               )}
             </span>
             <button
@@ -429,39 +438,11 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
         visibleGroups.map((g) => {
           const pending = isPendingBackend(g.type)
           const display = displayConfigs.find((item) => item.algoType === g.type)
-          const hero = HERO_CARD_STYLES[g.type as AlgorithmType]
           // 卡片只表达广告类型；具体广告名称/定价方案在购买页选择
           const displayName = adTypeName(g.type)
           return (
-            <div key={g.type} className={`ap-adcard${pending ? ' is-pending' : ''}`}>
-              {/* 广告封面图 + 底部宣传语浮层；无图时使用后台同款渐变兜底 */}
-              <div
-                className="ap-adcard-cover-wrap"
-                style={{ background: hero?.gradient ?? 'linear-gradient(135deg, #FF9A3D, #E8720C)' }}
-              >
-                <MerchantAdCover objectKey={display?.coverImg} alt={`${displayName} 廣告封面圖`} />
-                <span className="ap-adcard-cover-type">{adTypeName(g.type)}</span>
-                <div className="ap-adcard-cover-slogan">
-                  {display?.slogan || <AdPromotionDescription type={g.type as AlgorithmType} />}
-                </div>
-              </div>
-              <div className="ap-adcard-body">
-                <div className="ap-adcard-head">
-                  <div className="ap-adcard-title-row">
-                    <span className="ap-adcard-title" title={displayName}>{displayName}</span>
-                    {pending && <span className="ap-adcard-pending-tag">待接入後端</span>}
-                  </div>
-                  <button
-                    type="button"
-                    className="ap-adcard-btn is-primary ap-adcard-buy"
-                    disabled={pending || displayLoading}
-                    onClick={() => openPurchase(g.type, g.list, displayName)}
-                  >
-                    購買廣告
-                  </button>
-                </div>
-              </div>
-            </div>
+            <MerchantAdCard key={g.type} type={g.type} coverImg={display?.coverImg} slogan={display?.slogan}
+              pending={pending} disabled={displayLoading} onPurchase={() => openPurchase(g.type, g.list, displayName)} />
           )
         })
       )}
@@ -490,6 +471,7 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
         </div>
       </div>
     </MerchantBottomSheet>
+    {toastNode}
     </Fragment>
   )
 }

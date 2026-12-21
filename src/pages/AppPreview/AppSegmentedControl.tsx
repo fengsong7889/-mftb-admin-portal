@@ -19,6 +19,11 @@ interface AppSegmentedControlProps<T extends string | number> {
   ariaLabel: string
   className?: string
   size?: 'small' | 'medium'
+  /**
+   * 传入后禁用项改为可点击（保留禁用视觉），点击时回调；
+   * 用于「点击未开通项给出提示」。不传则维持原生 disabled（点击无任何反应）的既有行为。
+   */
+  onDisabledClick?: (value: T) => void
 }
 
 /** APP 内固定分段切换的统一控件：选中丸滑动，选项等宽且状态明确。 */
@@ -29,10 +34,13 @@ export default function AppSegmentedControl<T extends string | number>({
   ariaLabel,
   className,
   size = 'medium',
+  onDisabledClick,
 }: AppSegmentedControlProps<T>) {
   const activeIndex = items.findIndex((item) => item.value === value)
   const inset = size === 'small' ? 2 : 3
   const count = Math.max(1, items.length)
+  // 只有显式提供 onDisabledClick 时，禁用项才改为可点击以触发提示；否则维持原生 disabled。
+  const disabledClickable = !!onDisabledClick
 
   return (
     <div
@@ -60,10 +68,15 @@ export default function AppSegmentedControl<T extends string | number>({
             role="tab"
             aria-selected={selected}
             aria-controls={item.controls}
-            disabled={item.disabled}
+            disabled={item.disabled && !disabledClickable}
+            aria-disabled={item.disabled ? true : undefined}
             className={`ap-segmented__item${selected ? ' is-active' : ''}${item.disabled ? ' is-disabled' : ''}`}
             onClick={() => {
-              if (!item.disabled) onChange(item.value)
+              if (item.disabled) {
+                if (disabledClickable) onDisabledClick?.(item.value)
+                return
+              }
+              onChange(item.value)
             }}
           >
             {item.label}

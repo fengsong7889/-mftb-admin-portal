@@ -131,3 +131,27 @@
 .organic__point-card > span { font-size: 12px; color: var(--purple); }
 .organic__mode-nav { padding: 12px 24px; background: var(--surface-2); margin-bottom: 12px; border-radius: 8px; }
 .organic button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+/* 商家权重分业务线切换：只作用于新增页签壳，保留外卖内容区域的既有布局。 */
+.organic__business-tabs > .ant-tabs > .ant-tabs-nav { padding: 0 20px; margin-bottom: 12px; border-radius: 8px; background: var(--surface-2); }
+.organic__business-tabs > .ant-tabs > .ant-tabs-nav .ant-tabs-tab { padding: 14px 0; font-weight: 600; }
+.organic__business-tabs .ant-tabs-content-holder { min-width: 0; }
+.organic__gb-target-tabs > .ant-tabs-nav { padding: 0 20px; margin-bottom: 12px; border-radius: 8px; background: var(--surface-2); }
+/* 团购原型统计卡：位于搜索区之后、操作区之前，不混入真实榜单统计。 */
+.organic__gb-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 16px; margin-bottom: 16px; }
+.organic__gb-summary > div { display: flex; flex-direction: column; gap: 6px; padding: 16px 20px; border: 1px solid var(--brand-border); border-radius: 10px; background: var(--brand-soft); box-shadow: var(--shadow-1), var(--card-outline); transition: transform 0.2s, box-shadow 0.2s; }
+.organic__gb-summary > div:hover { transform: translateY(-2px); box-shadow: var(--shadow-2), var(--card-outline); }
+.organic__gb-summary span { font-size: 13px; color: var(--text-2); }
+.organic__gb-summary b { font-size: 28px; color: var(--brand); font-variant-numeric: tabular-nums; }
+.organic__gb-summary small { font-size: 12px; color: var(--text-3); }
+/* 只读详情沿用统一头部和模块卡片；所有颜色使用现有双主题语义令牌。 */
+.organic__gb-card { margin-bottom: 16px; padding: 20px 24px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--surface-2); box-shadow: var(--shadow-1), var(--card-outline); }
+.organic__gb-card-title { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; }
+.organic__gb-card-title h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-1); }
+.organic__gb-card-icon { display: grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: 6px; background: var(--warning-soft); color: var(--warning); font-size: 14px; }
+.organic__gb-card-line { flex: 1; height: 1px; margin-left: 8px; background: var(--border-2); }
+.organic__gb-formula { margin-top: 16px; line-height: 1.8; }
+.organic__gb-footnote { margin-top: 14px; }
+@media (prefers-reduced-motion: reduce) {
+  .organic__gb-summary > div { transition: none; }
+  .organic__gb-summary > div:hover { transform: none; }
+}

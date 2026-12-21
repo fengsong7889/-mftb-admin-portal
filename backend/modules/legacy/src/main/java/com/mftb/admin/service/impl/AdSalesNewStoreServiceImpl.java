@@ -117,7 +117,8 @@ public class AdSalesNewStoreServiceImpl implements AdSalesNewStoreService {
         String brand = algorithm.getBrand();
 
         // 1. 查询赠送天数余额
-        int available = giftService.availableDays(store.getId(), GIFT_AD_TYPE);
+        int available=request.getResolvedContext()==null?giftService.availableDays(store.getId(),GIFT_AD_TYPE)
+            :giftService.availableDays(store.getId(),GIFT_AD_TYPE,request.billingCurrency(),brand);
 
         // 2. 日期去重 + 校验
         LocalDate today = LocalDate.now();
@@ -140,15 +141,13 @@ public class AdSalesNewStoreServiceImpl implements AdSalesNewStoreService {
         }
 
         // 3. 有效期校验
+        var expiryQuery=new LambdaQueryWrapper<BizGiftRecord>().eq(BizGiftRecord::getStoreId,store.getId())
+            .eq(BizGiftRecord::getAdType,GIFT_AD_TYPE).eq(BizGiftRecord::getCurrencyCode,request.billingCurrency())
+            .eq(BizGiftRecord::getStatus,1).gt(BizGiftRecord::getRemainingDays,0)
+            .ge(BizGiftRecord::getExpireDate,today).orderByDesc(BizGiftRecord::getExpireDate).last("LIMIT 1");
+        if (request.getResolvedContext()!=null) expiryQuery.eq(BizGiftRecord::getBrand,brand);
         LocalDate expireDate = giftRecordMapper.selectList(
-                new LambdaQueryWrapper<BizGiftRecord>()
-                        .eq(BizGiftRecord::getStoreId, store.getId())
-                        .eq(BizGiftRecord::getAdType, GIFT_AD_TYPE)
-                        .eq(BizGiftRecord::getStatus, 1)
-                        .gt(BizGiftRecord::getRemainingDays, 0)
-                        .ge(BizGiftRecord::getExpireDate, today)
-                        .orderByDesc(BizGiftRecord::getExpireDate)
-                        .last("LIMIT 1"))
+                expiryQuery)
                 .stream().findFirst().map(r -> r.getExpireDate()).orElse(null);
         if (expireDate == null) {
             throw new BusinessException("該門店暫無可用的贈送天數記錄");
@@ -164,6 +163,7 @@ public class AdSalesNewStoreServiceImpl implements AdSalesNewStoreService {
         String orderNo = bizSeqService.next(BizSeqService.RULE_AD_ORDER_NEW_STORE);
 
         AdOrder order = new AdOrder();
+        orderSupport.applyBillingSnapshot(order,request,brand);
         order.setOrderNo(orderNo);
         order.setAlgoType(algorithm.getAlgoType());
         order.setAlgoId(algorithm.getId());
@@ -205,8 +205,8 @@ public class AdSalesNewStoreServiceImpl implements AdSalesNewStoreService {
         }
 
         // 6. 扣减赠送天数余额并写消费流水（与订单同事务）
-        orderSupport.deductGiftDays(GIFT_AD_TYPE, store, giftDays, orderNo,
-                algorithm.getAlgoCode(), algorithm.getAlgoName());
+        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,store,giftDays,orderNo,algorithm.getAlgoCode(),algorithm.getAlgoName());
+        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,store,giftDays,orderNo,algorithm.getAlgoCode(),algorithm.getAlgoName(),brand);
 
         // 7. 不调用 finWriteChainService（实付为 0，无推广金变动）
         return AdOrderVO.from(order);

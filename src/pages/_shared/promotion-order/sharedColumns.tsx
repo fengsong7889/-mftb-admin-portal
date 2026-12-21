@@ -74,7 +74,7 @@ export function getSharedOrderColumns(deps: SharedColumnDeps): ColumnsType<BaseO
       key: 'originalPrice',
       width: 120,
       align: 'right' as const,
-      render: (price: number) => `$${price}`,
+      render: (price: number) => `MOP ${price}`,
     },
     {
       title: t('promotionOrderManage.colDiscount'),
@@ -83,7 +83,7 @@ export function getSharedOrderColumns(deps: SharedColumnDeps): ColumnsType<BaseO
       align: 'right' as const,
       render: (_, record) => {
         const disc = record.discountAmount ?? (record.originalPrice - record.actualPrice)
-        return disc > 0 ? <span style={{ color: 'var(--warning)' }}>-${disc}</span> : <span style={{ color: 'var(--text-4)' }}>-</span>
+        return disc > 0 ? <span style={{ color: 'var(--warning)' }}>-MOP {disc}</span> : <span style={{ color: 'var(--text-4)' }}>-</span>
       },
     },
     {
@@ -117,7 +117,7 @@ export function getSharedOrderColumns(deps: SharedColumnDeps): ColumnsType<BaseO
       width: 120,
       align: 'right' as const,
       render: (price: number) => (
-        <span style={{ color: 'var(--danger)', fontWeight: 600 }}>${price}</span>
+        <span style={{ color: 'var(--danger)', fontWeight: 600 }}>MOP {price}</span>
       ),
     },
     {

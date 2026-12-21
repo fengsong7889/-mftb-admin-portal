@@ -14,6 +14,8 @@ public class FinDebtRepaymentVO {
 
     private Long id;
     private String billNo;
+    private String currencyCode;
+    private String territoryCode;
 
     /** 还款日期 */
     private String date;
@@ -29,10 +31,17 @@ public class FinDebtRepaymentVO {
     /** 是否可删除（转移结算等系统生成记录为 false） */
     private Boolean canDelete;
 
+    public BillingTypes.MoneyView getMoney() {
+        return com.mftb.admin.service.support.BillingMoney.view(currencyCode,
+            java.util.Collections.singletonMap("amount",amount));
+    }
+
     public static FinDebtRepaymentVO from(FinDebtRepayment repayment) {
         FinDebtRepaymentVO vo = new FinDebtRepaymentVO();
         vo.setId(repayment.getId());
         vo.setBillNo(repayment.getBillNo());
+        vo.setCurrencyCode(repayment.getCurrencyCode());
+        vo.setTerritoryCode(repayment.getBillingTerritoryCode());
         vo.setDate(DateTimeUtils.format(repayment.getRepayDate()));
         vo.setChannel(repayment.getChannel());
         vo.setAmount(repayment.getAmount());

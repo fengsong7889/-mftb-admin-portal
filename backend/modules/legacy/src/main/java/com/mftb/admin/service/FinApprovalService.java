@@ -36,6 +36,7 @@ public interface FinApprovalService {
 
     /** 通过当前待审节点（财务节点通过后同事务写入批次/明细/欠款/余额） */
     ApproveResultVO approve(String flowNo);
+    ApproveResultVO approve(String flowNo,long expectedApprovalVersion,String expectedNodeKey);
 
     /** 驳回当前待审节点，返回被驳回的节点名称 */
     String reject(String flowNo, String reason);

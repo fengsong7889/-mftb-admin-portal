@@ -18,6 +18,14 @@ public class FinRiskConfigDTO {
 
     /** 所属品牌: flashBee / mFood */
     private String brand;
+    private String currencyCode;
+
+    public String billingCurrency() {
+        String currency = currencyCode == null || currencyCode.isBlank()
+            ? com.mftb.admin.service.support.BillingMoney.LEGACY_MOP : currencyCode;
+        com.mftb.admin.service.BillingMetadataService.validateCurrencyCode(currency);
+        return currency;
+    }
 
     /** 风控模式: repay=还款释放 monthly=每月比例释放 */
     private String releaseMode;

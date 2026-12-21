@@ -12,6 +12,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -23,7 +24,8 @@ import java.util.List;
  * 同一時段可分多次加購不同日期，按購買天數折扣檔位以「去重天數合計」匹配。
  */
 @Data
-public class AdTimeSlotOrderRequest {
+@EqualsAndHashCode(callSuper=true)
+public class AdTimeSlotOrderRequest extends BillingTradeRequest {
 
     /** 定價配置ID（biz_ad_pricing_timeslot.id） */
     @NotNull(message = "定價配置不能為空")

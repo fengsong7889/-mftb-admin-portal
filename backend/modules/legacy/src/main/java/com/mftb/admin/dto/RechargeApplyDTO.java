@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.Valid;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -15,7 +16,8 @@ import java.util.List;
  * 推广金充值申请（字段与前端 RechargeAdd 提交的 extra 一致）
  */
 @Data
-public class RechargeApplyDTO {
+@EqualsAndHashCode(callSuper=true)
+public class RechargeApplyDTO extends BillingTradeRequest {
 
     /** 集团ID */
     @NotBlank(message = "集團ID不能為空")
@@ -37,8 +39,10 @@ public class RechargeApplyDTO {
     private Boolean isActual;
 
     /** 支付方式: corporate=对公转账 mixed=混合支付 revenue=营业额支付 */
-    @Pattern(regexp = "^(corporate|mixed|revenue)$", message = "支付方式不合法")
+    @Pattern(regexp = "^(bank|corporate|mixed|revenue)$", message = "支付方式不合法")
     private String payMethod;
+    /** v2 银行凭证原币种断言；不提供自动兑换。 */
+    private String receiptCurrencyCode;
 
     /** 虚拟充值金额 */
     @NotNull(message = "虛擬充值金額不能為空")

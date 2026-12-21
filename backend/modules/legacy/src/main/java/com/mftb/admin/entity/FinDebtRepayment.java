@@ -28,6 +28,10 @@ public class FinDebtRepayment {
     /** 账单编号快照 */
     private String billNo;
 
+    /** 原账单币种与交易地区快照。 */
+    private String currencyCode;
+    private String billingTerritoryCode;
+
     /** 还款日期 */
     private LocalDate repayDate;
 

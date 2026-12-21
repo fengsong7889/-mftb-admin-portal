@@ -45,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -111,6 +112,8 @@ class AdOrderPricingSnapshotRefundTest {
         order.setAlgoId(101L);
         order.setAlgoName("團購星星門店");
         order.setBrand("flashBee");
+        order.setCurrencyCode("MOP");
+        order.setBillingTerritoryCode("MO");
         order.setChannel(4);
         order.setGroupCode("GRP0001");
         order.setGroupName("閃蜂餐飲集團");
@@ -151,7 +154,7 @@ class AdOrderPricingSnapshotRefundTest {
     /** 捕获真正写进财务链的退款金额 */
     private BigDecimal capturedRefundTotal() {
         ArgumentCaptor<BigDecimal> amount = ArgumentCaptor.forClass(BigDecimal.class);
-        verify(finWriteChainService).writeAdRefund(any(), any(), any(), any(), any(), any(),
+        verify(finWriteChainService).writeAdRefund(any(), any(), any(), eq("MOP"), eq("MO"), any(), any(), any(),
                 amount.capture(), any(), any(), any(), any(), any());
         return amount.getValue();
     }
@@ -193,8 +196,7 @@ class AdOrderPricingSnapshotRefundTest {
         BusinessException error = assertThrows(BusinessException.class, () -> service.refund(ORDER_NO));
 
         assertTrue(error.getMessage().contains("缺失或不可解析"), error.getMessage());
-        verify(finWriteChainService, never()).writeAdRefund(any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any());
+        verifyNoInteractions(finWriteChainService);
     }
 
     @Test
@@ -206,8 +208,7 @@ class AdOrderPricingSnapshotRefundTest {
         BusinessException error = assertThrows(BusinessException.class, () -> service.refund(ORDER_NO));
 
         assertTrue(error.getMessage().contains("待人工核驗"), error.getMessage());
-        verify(finWriteChainService, never()).writeAdRefund(any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any());
+        verifyNoInteractions(finWriteChainService);
     }
 
     @Test
@@ -237,8 +238,7 @@ class AdOrderPricingSnapshotRefundTest {
         BusinessException error = assertThrows(BusinessException.class, () -> service.cancel(ORDER_NO));
 
         assertTrue(error.getMessage().contains("待人工核驗"), error.getMessage());
-        verify(finWriteChainService, never()).writeAdRefund(any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any());
+        verifyNoInteractions(finWriteChainService);
     }
 
     @Test
@@ -278,7 +278,7 @@ class AdOrderPricingSnapshotRefundTest {
     /** 捕获多笔退款写入财务链的金额（按调用顺序） */
     private List<BigDecimal> capturedRefundTotals(int times) {
         ArgumentCaptor<BigDecimal> amount = ArgumentCaptor.forClass(BigDecimal.class);
-        verify(finWriteChainService, times(times)).writeAdRefund(any(), any(), any(), any(), any(), any(),
+        verify(finWriteChainService, times(times)).writeAdRefund(any(), any(), any(), eq("MOP"), eq("MO"), any(), any(), any(),
                 amount.capture(), any(), any(), any(), any(), any());
         return amount.getAllValues();
     }

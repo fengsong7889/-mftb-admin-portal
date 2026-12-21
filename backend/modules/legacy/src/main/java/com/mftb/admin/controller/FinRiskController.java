@@ -40,8 +40,9 @@ public class FinRiskController {
     /** 单集团风控配置与额度明细（配置弹窗/扣款页可用额度提示） */
     @GetMapping("/config")
     @RequirePermission(menu = "consume-risk")
-    public Result<FinRiskVO> config(@RequestParam String groupId, @RequestParam String brand) {
-        return Result.success(finRiskService.getConfig(groupId, brand));
+    public Result<FinRiskVO> config(@RequestParam String groupId, @RequestParam String brand,
+            @RequestParam(defaultValue="MOP") String currencyCode) {
+        return Result.success(finRiskService.getConfig(groupId,brand,currencyCode));
     }
 
     /** 保存风控配置（模式切换/额度修改/白名单维护；新增默认启用） */
@@ -57,8 +58,9 @@ public class FinRiskController {
     @RequirePermission(menu = "consume-risk", action = "edit")
     public Result<Void> updateStatus(@RequestParam String groupId,
                                      @RequestParam String brand,
-                                     @RequestParam String status) {
-        finRiskService.updateStatus(groupId, brand, status);
+                                     @RequestParam String status,
+                                     @RequestParam(defaultValue="MOP") String currencyCode) {
+        finRiskService.updateStatus(groupId,brand,currencyCode,status);
         return Result.success("enabled".equals(status) ? "已启用" : "已停用", null);
     }
 
@@ -66,7 +68,15 @@ public class FinRiskController {
     @GetMapping("/transfer-check")
     @RequirePermission(menu = "account-balance")
     public Result<List<FinRiskService.FinTransferBlock>> transferCheck(@RequestParam String groupId,
-                                                                       @RequestParam BigDecimal amount) {
-        return Result.success(finRiskService.checkTransferBatches(groupId, amount));
+            @RequestParam BigDecimal amount,@RequestParam(required=false) String brand,
+            @RequestParam(defaultValue="MOP") String currencyCode) {
+        if (amount.signum()<0 || amount.scale()>2)
+            throw new com.mftb.admin.service.support.BillingException(422,"AMOUNT_SCALE_INVALID","轉賬金額不能為負數或超過兩位小數");
+        if (brand==null || brand.isBlank()) {
+            if (!com.mftb.admin.service.support.BillingMoney.LEGACY_MOP.equals(currencyCode))
+                throw new com.mftb.admin.service.support.BillingException(422,"BILLING_CONTEXT_REQUIRED","非 MOP 轉賬檢查必須指定品牌");
+            return Result.success(finRiskService.checkTransferBatches(groupId,amount));
+        }
+        return Result.success(finRiskService.checkTransferBatches(groupId,brand,currencyCode,amount));
     }
 }

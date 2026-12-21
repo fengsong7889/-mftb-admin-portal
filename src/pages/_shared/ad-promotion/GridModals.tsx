@@ -96,7 +96,7 @@ export function SuccessModal({ visible, onClose, onViewOrder, onContinuePurchase
             margin: 0,
             lineHeight: 1.2,
           }}>
-            {paidAmount ? `$${paidAmount}` : '--'}
+            {paidAmount == null ? '--' : `MOP ${paidAmount}`}
           </p>
         </div>
       </div>

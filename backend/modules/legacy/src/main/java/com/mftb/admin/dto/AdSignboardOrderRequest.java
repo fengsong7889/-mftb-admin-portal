@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -12,7 +13,8 @@ import java.util.List;
  * 金字招牌下单请求（从推广金账户扣款）
  */
 @Data
-public class AdSignboardOrderRequest {
+@EqualsAndHashCode(callSuper=true)
+public class AdSignboardOrderRequest extends BillingTradeRequest {
 
     /** 算法ID（用于按「算法×頻道」定位定价；订单主表 algoId 存的才是定价配置ID） */
     @NotNull(message = "算法不能為空")

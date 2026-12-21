@@ -6,6 +6,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
+import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
 import {
   fetchAdTrafficPricingDetail,
   fetchAdTrafficPricingList,
@@ -31,10 +32,11 @@ import AppSegmentedControl from './AppSegmentedControl'
 import MerchantBottomSheet from './MerchantBottomSheet'
 import MerchantDiscountBadge, { MerchantDiscountDate } from './MerchantDiscount'
 import { adBusinessChannel, adBusinessChannelCode, adIdSuffix, adTypeName } from './adCatalog'
+import { useMerchantPurchaseText } from './useMerchantPurchaseText'
 import { channelClosedMessage, closedStoreChannelLabel, readableRequestError } from './merchantPurchaseGuards'
 import { useMerchant } from './merchantContext'
 import { readCurrentStore } from './MerchantStorePicker'
-import type { MobileNavApi, MerchantScreen } from './nav'
+import { showMerchantPurchaseSuccess, type MobileNavApi, type MerchantScreen } from './nav'
 import { useAppToast } from './useAppToast'
 
 interface MerchantTrafficBuyProps {
@@ -206,8 +208,10 @@ function TrafficSchedulePicker({ dates, initialDate, initialTime, deliverySlot, 
 }
 
 /** 投流广告移动端购买页：多定价选择、流量包档位、预约起投与赠送曝光抵扣 */
-export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyProps) {
-  const { brand, store: contextStore } = useMerchant()
+export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: MerchantTrafficBuyProps) {
+  const { t } = useTranslation()
+  const purchaseText = useMerchantPurchaseText()
+  const { brand, store: contextStore, adCatalog } = useMerchant()
   const [store] = useState(() => readCurrentStore() ?? contextStore)
   const backendBrand = UI_TO_BACKEND_BRAND[brand ?? 'mfood']
   const salesChannel = channel === 4 ? 2 : 1
@@ -215,7 +219,6 @@ export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyP
   const { mode, switchable, mixedPayment } = usePaymentRule(GIFT_AD_TYPE_TRAFFIC)
   const { showToast, toastNode } = useAppToast()
 
-  const [step, setStep] = useState<'range' | 'success'>('range')
   const [purchaseMode, setPurchaseMode] = useState<'package' | 'custom'>('package')
   const [pricings, setPricings] = useState<AdPricingTraffic[]>([])
   const [pricingLoading, setPricingLoading] = useState(true)
@@ -245,8 +248,6 @@ export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyP
   const [giftUsed, setGiftUsed] = useState(0)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [orderNo, setOrderNo] = useState('')
-  const [paidAmount, setPaidAmount] = useState(0)
 
   useEffect(() => {
     setAdSalesListContext({ salesChannel })
@@ -500,39 +501,17 @@ export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyP
         bdEmpId: store.bdList?.[0]?.bdEmpId,
         giftImpressions: effectiveGift > 0 ? effectiveGift : undefined,
       }, { silent: true })
-      setOrderNo(order.orderNo)
-      setPaidAmount(payableAmount)
       setSheetOpen(false)
-      setStep('success')
+      showMerchantPurchaseSuccess(nav, { order,
+        returnTo: { key: 'buy', algoType: AlgorithmType.TRAFFIC_AD, algoId, algoName, channel },
+        storeName: store.storeName, planName: selectedPricing.adName || selectedPricing.algoName || algoName,
+        identifier: adIdSuffix(selectedPricing), catalogScope: adCatalog?.scope })
       void loadAccount()
     } catch (error) {
       showToast(readableRequestError(error, '下單失敗，請稍後重試'), 'fail')
     } finally {
       setSubmitting(false)
     }
-  }
-
-  if (step === 'success') {
-    return (
-      <div className="ap-body">
-        <div className="ap-buy-success">
-          <div className="ap-buy-success-icon" aria-hidden="true">✅</div>
-          <div className="ap-buy-success-title">下單成功</div>
-          <div className="ap-buy-success-sub">訂單號 {orderNo}</div>
-          <div className="ap-buy-success-sub">實付 MOP {formatMop(paidAmount)}</div>
-          <div className="ap-buy-success-actions">
-            <button type="button" className="ap-adcard-btn" onClick={() => {
-              setStep('range')
-              setSelectedTierId(tiers[0]?.id ?? null)
-              setCustomQty(null)
-              setGiftUsed(0)
-              setPurchaseMode('package')
-            }}>繼續選購</button>
-            <button type="button" className="ap-adcard-btn is-primary" onClick={() => nav.reset({ key: 'home' })}>完成</button>
-          </div>
-        </div>
-      </div>
-    )
   }
 
   return (
@@ -735,7 +714,7 @@ export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyP
                     )}
                   </div>
                   <button type="button" className="ap-adcard-btn is-primary" disabled={!canPurchase} onClick={handleOpenSettlement}>
-                    立即搶購
+                    {purchaseText.confirmOrder}
                   </button>
                 </div>
               </>
@@ -779,17 +758,18 @@ export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyP
 
       <MerchantBottomSheet
         open={sheetOpen}
-        title="確認訂單"
+        title={purchaseText.confirmOrder}
         className="ap-traffic-order-sheet"
         onClose={() => setSheetOpen(false)}
         closeDisabled={submitting}
         footer={(
           <button type="button" className="ap-buy-submit" disabled={submitting || !canPurchase} onClick={() => void submitOrder()}>
-            {submitting ? '提交中…' : '確認並購買'}
+            {submitting ? purchaseText.submitting : purchaseText.confirmPurchase}
           </button>
         )}
       >
         <div className="ap-buy-sheet-row"><span>廣告名稱</span><b>{selectedPricing?.adName || selectedPricing?.algoName || '-'}</b></div>
+        <div className="ap-buy-sheet-row"><span>{t('merchantApp.purchaseBizChannel')}</span><b>{adBusinessChannel(selectedPricing ?? {}, 'business')}</b></div>
         <div className="ap-buy-sheet-row"><span>門店</span><b>{store?.storeName}</b></div>
         <div className="ap-buy-sheet-row"><span>推廣方式</span><b>{isCustom ? `自選曝光量 ${impressions.toLocaleString()} 次` : selectedTier?.name}</b></div>
         <div className="ap-buy-sheet-row"><span>投放時機</span><b>{timingMode === 'immediate' ? '立即投流' : '自定義日期'}</b></div>
@@ -834,7 +814,7 @@ export default function MerchantTrafficBuy({ nav, channel }: MerchantTrafficBuyP
           {discountAmount > 0 && <div className="ap-buy-sheet-row"><span>優惠金額</span><b>- MOP {formatMop(discountAmount)}</b></div>}
           {giftDeduction > 0 && <div className="ap-buy-sheet-row"><span>贈送抵扣</span><b>- MOP {formatMop(giftDeduction)}</b></div>}
           <div className="ap-buy-sheet-row"><span>應付金額</span><b className="ap-sheet-total">MOP {formatMop(payableAmount)}</b></div>
-          <div className="ap-buy-sheet-row"><span>推廣金餘額</span><b>{balance == null ? '--' : `MOP ${formatMop(balance)}`}</b></div>
+          <div className="ap-buy-sheet-row"><span><AdPromotionBalanceLabel /></span><b>{balance == null ? '--' : `MOP ${formatMop(balance)}`}</b></div>
           <div className="ap-buy-sheet-row"><span>贈送曝光餘額</span><b>{giftBalance.toLocaleString()} 次</b></div>
         </div>
         {pricingDetail?.refundEnabled === 2 && (

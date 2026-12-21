@@ -24,4 +24,5 @@ public interface AdSalesReviveService {
 
     /** 提交订单并从推广金账户扣款（支持赠送天数抵扣） */
     AdOrderVO placeOrder(AdReviveOrderRequest request);
+    com.mftb.admin.dto.AdBillingQuoteVO quote(AdReviveOrderRequest request);
 }

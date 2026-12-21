@@ -188,9 +188,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
 
     /* ==================== 下单扣款 ==================== */
 
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public AdOrderVO placeOrder(AdStarOrderRequest request) {
+    private PreparedOrder prepareOrder(AdStarOrderRequest request) {
         AdAlgorithm algorithm = requirePurchasableAlgorithm(request.getAlgoId());
         AdPricingStarVO pricing = resolvePricing(request.getAlgoId(), request.getChannel(), request.getPricingId());
         // 卡片级销售总开关：停售时服务端直接拒绝下单（前端禁用只是体验层）
@@ -217,8 +215,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         // 屏蔽商家拦截（规则6）
         requireNotBlocked(pricing, request.getStoreCode(), request.getGroupCode());
 
-        // 1. 推广金账户可用校验
-        FinAccount account = accountService.requireUsable(request.getGroupCode(), brand);
+        // 只读准备不查询或锁定钱包；真实下单在计价完成后锁钱包。
 
         // 2. 格子去重 + 窗口/定价校验
         LocalDate today = LocalDate.now();
@@ -272,9 +269,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
             if (taken >= limit) {
                 throw new BusinessException("部分格子已售罄，請刷新後重新選擇");
             }
-            // 原子占位: 计数+1 受 taken<limit 约束, 计数器与订单同事务, 失败即整体回滚
-            cellQuotaService.takeCell(AdCellQuotaService.MODULE_STAR,
-                    cell.getBizDate(), cell.getRegion(), cell.getMealSlot(), limit);
+            // 这里只读核验库存；真实下单在钱包锁内执行原子占位。
         }
 
         // 4. 计价: 先时段折扣（全时段/单独时段），再按时段个数梯度折上折；商品与门店同口径（格子价=商圈日单价/5）
@@ -316,6 +311,39 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
                 .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
         BigDecimal discountAmount = originalTotal.subtract(actualTotal);
 
+        return new PreparedOrder(algorithm,pricing,product,brand,orderItems,allCells,regionSalesLimit,originalTotal,actualTotal,cellPriceMap,cellDiscountedMap,discountPercent);
+    }
+
+    private record PreparedOrder(AdAlgorithm algorithm,AdPricingStarVO pricing,boolean product,String brand,
+        List<AdStarOrderRequest.ItemSelection> orderItems,List<AdStarOrderRequest.CellSelection> allCells,
+        Map<Integer,Integer> limits,BigDecimal original,BigDecimal actual,Map<String,BigDecimal> prices,
+        Map<String,BigDecimal> discountedPrices,BigDecimal percent) {}
+
+    @Override
+    @Transactional(readOnly=true)
+    public com.mftb.admin.dto.AdBillingQuoteVO quote(AdStarOrderRequest request) {
+        PreparedOrder p=prepareOrder(request);
+        return com.mftb.admin.service.support.AdBillingQuoteSupport.build(p.pricing().getId(),p.pricing(),request,p.original(),p.actual(),BigDecimal.ZERO,p.actual());
+    }
+
+    @Override
+    @Transactional(rollbackFor=Exception.class)
+    public AdOrderVO placeOrder(AdStarOrderRequest request) {
+        PreparedOrder p=prepareOrder(request);
+        AdAlgorithm algorithm=p.algorithm();
+        AdPricingStarVO pricing=p.pricing();
+        boolean product=p.product();
+        String brand=p.brand();
+        List<AdStarOrderRequest.ItemSelection> orderItems=p.orderItems();
+        List<AdStarOrderRequest.CellSelection> allCells=p.allCells();
+        Map<String,BigDecimal> cellPriceMap=p.prices(),cellDiscountedMap=p.discountedPrices();
+        BigDecimal originalTotal=p.original(),actualTotal=p.actual(),discountPercent=p.percent();
+        BigDecimal discountAmount=originalTotal.subtract(actualTotal);
+        LocalDateTime now=LocalDateTime.now();
+        FinAccount account=request.getResolvedContext()==null?accountService.requireUsable(request.getGroupCode(),brand)
+            :accountService.requireUsable(request.getGroupCode(),brand,request.billingCurrency());
+        com.mftb.admin.service.support.AdBillingQuoteSupport.assertAmount(request,actualTotal);
+        for (var cell:allCells) cellQuotaService.takeCell(AdCellQuotaService.MODULE_STAR,cell.getBizDate(),cell.getRegion(),cell.getMealSlot(),p.limits().get(cell.getRegion()));
         // 5. 余额校验
         BigDecimal balance = account.getVirtualBalance() == null ? BigDecimal.ZERO : account.getVirtualBalance();
         if (balance.compareTo(actualTotal) < 0) {
@@ -328,6 +356,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         BizStore store = orderSupport.findStore(request.getStoreCode());
 
         AdOrder order = new AdOrder();
+        orderSupport.applyBillingSnapshot(order,request,brand);
         order.setOrderNo(orderNo);
         order.setAlgoType(algorithm.getAlgoType());
         order.setAlgoId(algorithm.getId());
@@ -398,7 +427,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         String changeType = AdAlgoTypeNames.of(algorithm.getAlgoType());
         String financeChannelLabel = Objects.equals(order.getChannel(), GROUP_BUY_CHANNEL) ? "團購" : "外賣";
         String firstDetailId = finWriteChainService.writeAdConsume(
-                request.getGroupCode(), order.getGroupName(), brand,
+                request.getGroupCode(), order.getGroupName(), brand, order.getCurrencyCode(), order.getBillingTerritoryCode(),
                 order.getStoreCode(), order.getStoreName(), financeChannelLabel,
                 actualTotal, changeType, request.getBdEmpId(),
                 changeType + "廣告購買 訂單" + orderNo, orderNo, now);

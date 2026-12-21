@@ -35,6 +35,11 @@ public class FinApproval {
     /** 所属品牌 */
     private String brand;
 
+    /** 申请成交币种；旧创建入口仅使用明确 MOP 兼容值，新交易由后端上下文覆盖。 */
+    private String currencyCode = com.mftb.admin.service.support.BillingMoney.LEGACY_MOP;
+    /** 申请交易地区快照，不是门店地址或商圈。 */
+    private String billingTerritoryCode = "MO";
+
     /** 申请人: 姓名(工号) */
     private String applicant;
 

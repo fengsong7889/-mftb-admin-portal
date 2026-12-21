@@ -121,43 +121,14 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AdOrderVO placeOrder(AdReviveOrderRequest request) {
-        AdAlgorithm algorithm = requirePurchasableAlgorithm(request.getAlgoId());
-        AdPricingReviveVO pricing = resolvePricing(request.getAlgoId(), request.getChannel(), request.getPricingId());
-        // 卡片级销售总开关：停售时服务端直接拒绝下单（前端禁用只是体验层）
-        AdDisplayConfigHolder.assertSalesEnabled(3, pricing.getChannel(), null, algorithm.getBrand());
-        if (pricing.getRegionPrices().isEmpty()) {
-            throw new BusinessException("該算法未配置商圈計價");
-        }
-        String brand = algorithm.getBrand();
-        // 屏蔽商家拦截
-        requireNotBlocked(pricing, request.getStoreCode(), request.getGroupCode());
-
-        // 2. 格子去重 + 窗口/定价校验
-        LocalDate today = LocalDate.now();
-        LocalDateTime now = LocalDateTime.now();
-        LocalDate endDate = today.plusDays(pricing.getPresaleDays() - 1L);
-        Map<Integer, BigDecimal> regionDailyPrice = new LinkedHashMap<>();
-        Map<Integer, Integer> regionSalesLimit = new LinkedHashMap<>();
-        for (AdPricingReviveVO.RegionPriceItem item : pricing.getRegionPrices()) {
-            regionDailyPrice.put(item.getRegion(), item.getDailyPrice());
-            regionSalesLimit.put(item.getRegion(), item.getDailySalesLimit() == null || item.getDailySalesLimit() < 1
-                    ? 1 : item.getDailySalesLimit());
-        }
-        Set<String> requestKeys = new HashSet<>();
-        for (AdReviveOrderRequest.CellSelection cell : request.getCells()) {
-            if (cell.getBizDate() == null || cell.getRegion() == null) {
-                throw new BusinessException("格子信息不完整");
-            }
-            if (cell.getBizDate().isBefore(today) || cell.getBizDate().isAfter(endDate)) {
-                throw new BusinessException("購買日期超出預售窗口(" + today + " ~ " + endDate + ")");
-            }
-            if (!regionDailyPrice.containsKey(cell.getRegion())) {
-                throw new BusinessException("商圈未配置計價");
-            }
-            if (!requestKeys.add(cellKey(cell.getBizDate(), cell.getRegion()))) {
-                throw new BusinessException("選購日期重複");
-            }
-        }
+        PreparedOrder prepared=prepareOrder(request);
+        AdAlgorithm algorithm=prepared.algorithm();
+        AdPricingReviveVO pricing=prepared.pricing();
+        String brand=algorithm.getBrand();
+        LocalDate today=prepared.today();
+        LocalDateTime now=LocalDateTime.now();
+        LocalDate endDate=prepared.endDate();
+        Map<Integer,Integer> regionSalesLimit=prepared.limits();
 
         // 3. 库存校验（活跃订单占用）+ 其它商家加购锁校验 + 原子占位（防并发超卖）
         Map<String, Integer> occupied = occupiedCounts(today, endDate);
@@ -174,34 +145,26 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
                     cell.getBizDate(), cell.getRegion(), "", limit);
         }
 
-        // 4. 计价: 日单价合计 → 按购买天数匹配多天梯度折扣
-        BigDecimal originalTotal = BigDecimal.ZERO;
-        Map<String, BigDecimal> cellPriceMap = new LinkedHashMap<>();
-        for (AdReviveOrderRequest.CellSelection cell : request.getCells()) {
-            BigDecimal dayPrice = AdCalcUtils.round2(regionDailyPrice.get(cell.getRegion()));
-            String key = cellKey(cell.getBizDate(), cell.getRegion());
-            cellPriceMap.put(key, dayPrice);
-            originalTotal = originalTotal.add(dayPrice);
-        }
-        BigDecimal discountPercent = AdCalcUtils.matchDiscountTier(pricing.getDiscountTiers(), "minDays", request.getCells().size());
-        BigDecimal discountedTotal = AdCalcUtils.round2(originalTotal.multiply(discountPercent)
-                .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
-
-        // 5. 赠送天数抵扣: 按折后日均价折算，封顶折后总额（赠送部分不走推广金，退款不返还）
-        int giftDays = request.getGiftDays() == null ? 0 : request.getGiftDays();
-        BizStore store = orderSupport.findStore(request.getStoreCode());
-        BigDecimal giftDeduction = orderSupport.calcGiftDeduction(GIFT_AD_TYPE, store, giftDays,
-                request.getCells().size(), discountedTotal);
-        BigDecimal actualTotal = discountedTotal.subtract(giftDeduction);
-        BigDecimal discountAmount = originalTotal.subtract(actualTotal);
+        // 4、5. 与只读报价使用同一份计价结果；下单仍重新准备并锁定库存。
+        BigDecimal originalTotal=prepared.original();
+        Map<String,BigDecimal> cellPriceMap=prepared.prices();
+        BigDecimal discountPercent=prepared.percent();
+        BigDecimal discountedTotal=prepared.discounted();
+        int giftDays=prepared.giftDays();
+        BizStore store=prepared.store();
+        BigDecimal giftDeduction=prepared.gift();
+        BigDecimal actualTotal=prepared.actual();
+        BigDecimal discountAmount=originalTotal.subtract(actualTotal);
 
         // 6. 推广金账户校验 + 余额校验（仅实际需要推广金时才检查账户状态）
-        orderSupport.requireSufficientBalance(request.getGroupCode(), brand, actualTotal);
+        if (request.getResolvedContext()==null) orderSupport.requireSufficientBalance(request.getGroupCode(),brand,actualTotal);
+        else orderSupport.requireBillingBalance(request,request.getGroupCode(),brand,actualTotal);
 
         // 7. 写订单主表 + 明细
         String orderNo = bizSeqService.next(BizSeqService.RULE_AD_ORDER_REVIVE);
 
         AdOrder order = new AdOrder();
+        orderSupport.applyBillingSnapshot(order,request,brand);
         order.setOrderNo(orderNo);
         order.setAlgoType(algorithm.getAlgoType());
         order.setAlgoId(algorithm.getId());
@@ -266,8 +229,8 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
         }
 
         // 8. 扣减赠送天数余额并写消费流水（与订单同事务）
-        orderSupport.deductGiftDays(GIFT_AD_TYPE, store, giftDays, orderNo,
-                algorithm.getAlgoCode(), algorithm.getAlgoName());
+        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,store,giftDays,orderNo,algorithm.getAlgoCode(),algorithm.getAlgoName());
+        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,store,giftDays,orderNo,algorithm.getAlgoCode(),algorithm.getAlgoName(),brand);
 
         // 9. 扣款 + 写消费明细（财务写入链: 按充值批次 FIFO 拆分挂批次号, 变动类别=广告类型）
         String changeType = AdAlgoTypeNames.of(algorithm.getAlgoType());
@@ -278,6 +241,55 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
         // 10. 下单成功后释放本商家对这些格子的加购锁
         releaseLocks(request.getAlgoId(), request.getGroupCode(), request.getCells());
         return AdOrderVO.from(order);
+    }
+
+    @Override
+    @Transactional(readOnly=true)
+    public com.mftb.admin.dto.AdBillingQuoteVO quote(AdReviveOrderRequest request) {
+        PreparedOrder p=prepareOrder(request);
+        return com.mftb.admin.service.support.AdBillingQuoteSupport.build(p.pricing().getId(),p.pricing(),request,p.original(),p.discounted(),p.gift(),p.actual());
+    }
+
+    private record PreparedOrder(AdAlgorithm algorithm,AdPricingReviveVO pricing,LocalDate today,LocalDate endDate,
+        Map<Integer,Integer> limits,Map<String,BigDecimal> prices,BigDecimal percent,BigDecimal original,
+        BigDecimal discounted,BizStore store,int giftDays,BigDecimal gift,BigDecimal actual) {}
+
+    /** 共用的只读准备；不占库存、不扣推广金或权益、不建单。 */
+    private PreparedOrder prepareOrder(AdReviveOrderRequest request) {
+        if (request.getCells()==null || request.getCells().isEmpty()) throw new BusinessException("請至少選擇一個日期");
+        AdAlgorithm algorithm=requirePurchasableAlgorithm(request.getAlgoId());
+        AdPricingReviveVO pricing=resolvePricing(request.getAlgoId(),request.getChannel(),request.getPricingId());
+        AdDisplayConfigHolder.assertSalesEnabled(3,pricing.getChannel(),null,algorithm.getBrand());
+        if (pricing.getRegionPrices().isEmpty()) throw new BusinessException("該算法未配置商圈計價");
+        if (request.getResolvedContext()!=null && !request.getResolvedContext().brand().equals(algorithm.getBrand())) throw new com.mftb.admin.service.support.BillingException(422,"BRAND_MISMATCH","算法品牌與交易品牌不一致");
+        requireNotBlocked(pricing,request.getStoreCode(),request.getGroupCode());
+        LocalDate today=LocalDate.now(),end=today.plusDays(pricing.getPresaleDays()-1L);
+        Map<Integer,BigDecimal> daily=new LinkedHashMap<>();
+        Map<Integer,Integer> limits=new LinkedHashMap<>();
+        for (var item:pricing.getRegionPrices()) {
+            daily.put(item.getRegion(),item.getDailyPrice());
+            limits.put(item.getRegion(),item.getDailySalesLimit()==null || item.getDailySalesLimit()<1?1:item.getDailySalesLimit());
+        }
+        Set<String> keys=new HashSet<>();
+        Map<String,BigDecimal> prices=new LinkedHashMap<>();
+        BigDecimal original=BigDecimal.ZERO;
+        for (var cell:request.getCells()) {
+            if (cell==null || cell.getBizDate()==null || cell.getRegion()==null) throw new BusinessException("格子信息不完整");
+            if (cell.getBizDate().isBefore(today) || cell.getBizDate().isAfter(end)) throw new BusinessException("購買日期超出預售窗口(" + today + " ~ " + end + ")");
+            if (!daily.containsKey(cell.getRegion())) throw new BusinessException("商圈未配置計價");
+            String key=cellKey(cell.getBizDate(),cell.getRegion());
+            if (!keys.add(key)) throw new BusinessException("選購日期重複");
+            BigDecimal price=AdCalcUtils.round2(daily.get(cell.getRegion()));
+            prices.put(key,price);
+            original=original.add(price);
+        }
+        BigDecimal percent=AdCalcUtils.matchDiscountTier(pricing.getDiscountTiers(),"minDays",request.getCells().size());
+        BigDecimal discounted=AdCalcUtils.round2(original.multiply(percent).divide(BigDecimal.valueOf(100),RoundingMode.HALF_UP));
+        int days=request.getGiftDays()==null?0:request.getGiftDays();
+        BizStore store=orderSupport.findStore(request.getStoreCode());
+        BigDecimal gift=request.getResolvedContext()==null?orderSupport.calcGiftDeduction(GIFT_AD_TYPE,store,days,request.getCells().size(),discounted)
+            :orderSupport.calcBillingGift(request,GIFT_AD_TYPE,store,days,request.getCells().size(),discounted,algorithm.getBrand());
+        return new PreparedOrder(algorithm,pricing,today,end,limits,prices,percent,original,discounted,store,days,gift,discounted.subtract(gift));
     }
 
     /* ==================== 加购锁定（60秒） ==================== */

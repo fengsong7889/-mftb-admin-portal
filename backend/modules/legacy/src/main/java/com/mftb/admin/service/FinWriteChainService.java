@@ -26,6 +26,10 @@ public interface FinWriteChainService {
                           BigDecimal amount, String changeType, String bd,
                           String remark, String flowNo, LocalDateTime tradeTime);
 
+    String writeAdConsume(String groupCode, String groupName, String brand, String currencyCode, String territoryCode,
+                          String storeCode, String storeName, String channel,
+                          BigDecimal amount, String changeType, String bd, String remark, String flowNo, LocalDateTime tradeTime);
+
     /**
      * 广告退款写入: 找回原消费明细按消费占比回退原批次，
      * 实收按对应批次实收比例等比例回补，并同步账户余额（规则: 有实收就按比例变动）
@@ -38,4 +42,8 @@ public interface FinWriteChainService {
                          String storeCode, String storeName, String channel,
                          BigDecimal amount, String changeType, String bd,
                          String remark, String orderNo, LocalDateTime tradeTime);
+
+    String writeAdRefund(String groupCode, String groupName, String brand, String currencyCode, String territoryCode,
+                         String storeCode, String storeName, String channel,
+                         BigDecimal amount, String changeType, String bd, String remark, String orderNo, LocalDateTime tradeTime);
 }

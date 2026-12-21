@@ -143,7 +143,7 @@ const toTimeSlotPricingRow = (vo: AdPricingTimeSlot): WaterfallSlotConfig => ({
 })
 
 /** 後端計價配置 → 定價列表行（按來源設置算法類型） */
-const toPricingRow = (vo: AdPricingStar, algoType: AlgorithmType): WaterfallSlotConfig => ({
+const toPricingRow = (vo: AdPricingStar & { algoCode?: string }, algoType: AlgorithmType): WaterfallSlotConfig => ({
   id: -(vo.id ?? 0),
   adId: `${algoType === AlgorithmType.HOT_REVIVE_AD ? 'RV' : algoType === AlgorithmType.POPULAR_MERCHANT_KA ? 'HT' : algoType === AlgorithmType.GOLDEN_SIGNBOARD ? 'ZP' : 'PR'}${String(vo.id ?? 0).padStart(6, '0')}`,
   pricingNo: vo.pricingNo,
@@ -156,6 +156,7 @@ const toPricingRow = (vo: AdPricingStar, algoType: AlgorithmType): WaterfallSlot
   algorithmId: vo.algoId,
   algorithmName: vo.algoName || '-',
   algorithmType: algoType,
+  algoCode: vo.algoCode,
   // 星星/盘活等同源 VO 的推广对象快照；列表只对商品星星加标签，门店不加（存量外卖行保持无标签）
   starTargetType: algoType === AlgorithmType.INVINCIBLE_STAR ? vo.targetType : undefined,
   merchantLimit: 'unlimited',
@@ -315,7 +316,7 @@ export default function Waterfall() {
         ]
         setDataList(list)
         // 缓存全量算法列表（排除金字招牌，只需标签不需坑位配置；algoCode 前缀 SFJZ 兜底过滤）
-        setAllAlgorithms((algoRes.records ?? []).filter(a => !a.algoCode?.startsWith('SFJZ')))
+        setAllAlgorithms(algoRes.records ?? [])
       })
     return () => { mounted = false }
   }, [])
@@ -628,7 +629,7 @@ export default function Waterfall() {
       key: 'promotionName',
       width: 220,
       render: (text: string, record) => {
-        const code = algoCodeMap.get(record.algorithmId)
+        const code = record.algoCode || algoCodeMap.get(record.algorithmId)
         // 算法ID 在上、名称在下：并排时名称被编码挤成几个字，且两段信息主次不分
         return (
           <div>

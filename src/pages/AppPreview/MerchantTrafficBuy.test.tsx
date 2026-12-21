@@ -89,14 +89,16 @@ describe('商家端投流·投放时机', () => {
     render(<MerchantTrafficBuy nav={nav} algoType={15} algoId={15} algoName="投流算法" channel={2} />)
     expect(await screen.findByText('外賣流量包')).toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: /成長包/ }))
-    await waitFor(() => expect(screen.getByRole('button', { name: '立即搶購' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: '立即搶購' }))
-    fireEvent.click(await screen.findByRole('button', { name: '確認並購買' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '確認訂單' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
+    fireEvent.click(await screen.findByRole('button', { name: '確認購買' }))
     await waitFor(() => expect(state.placeAdTrafficOrder).toHaveBeenCalledWith(expect.objectContaining({
       pricingId: 21, mode: 'tier', tierId: 31, entryLine: 'delivery',
       groupCode: 'G1', storeCode: 'S1', bdEmpId: 'BD1',
     }), { silent: true }))
-    expect(await screen.findByText('訂單號 TRAFFIC1')).toBeInTheDocument()
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith(expect.objectContaining({
+      key: 'success', orderNo: 'TRAFFIC1', result: expect.objectContaining({ order: { orderNo: 'TRAFFIC1' } }),
+    })))
   })
 
   it('切换模式不弹窗，主营今天过起投时刻统一显示不可选而非已开始', async () => {
@@ -108,7 +110,7 @@ describe('商家端投流·投放时机', () => {
     expect(dialog.queryByText('已開始')).not.toBeInTheDocument()
     fireEvent.click(dialog.getByRole('button', { name: '關閉' }))
     expect(screen.getByRole('tab', { name: /自定義日期/ })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('button', { name: '立即搶購' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '確認訂單' })).toBeDisabled()
   })
 
   it('保存日期后修改草稿再关闭不丢原值，主营和全天安排不串用', async () => {
@@ -138,13 +140,14 @@ describe('商家端投流·投放时机', () => {
     expect(dialog.queryByRole('button', { name: '13:00' })).not.toBeInTheDocument()
     expect(dialog.getByRole('button', { name: '13:30' })).toBeInTheDocument()
     fireEvent.click(dialog.getByRole('button', { name: '確定時間' }))
-    expect(screen.getByRole('button', { name: '立即搶購' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '確認訂單' })).toBeEnabled()
     expect(screen.queryByText('預覽安排')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '改為立即投流' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '立即搶購' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
     const confirmation = within(screen.getByRole('dialog', { name: '確認訂單' }))
+    expect(confirmation.getByText('業務頻道').parentElement).toHaveTextContent('美食外賣')
     expect(confirmation.getByText(/12月18日.*13:30.*起投/)).toBeInTheDocument()
-    fireEvent.click(confirmation.getByRole('button', { name: '確認並購買' }))
+    fireEvent.click(confirmation.getByRole('button', { name: '確認購買' }))
     await waitFor(() => expect(state.placeAdTrafficOrder).toHaveBeenCalledWith(expect.objectContaining({
       deliverySlot: 'allday', promoStartDate: '2026-12-18', promoStartAt: '2026-12-18T13:30:00',
       pricingId: 101, storeCode: 'S1', groupCode: 'G1',
@@ -157,11 +160,11 @@ describe('商家端投流·投放时机', () => {
     const dialog = openDate()
     fireEvent.click(dialog.getByRole('button', { name: /12\/20/ }))
     fireEvent.click(dialog.getByRole('button', { name: '確定日期' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: '立即搶購' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: '立即搶購' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '確認訂單' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
     const confirmation = within(screen.getByRole('dialog', { name: '確認訂單' }))
     expect(confirmation.getByText(/12月20日.*06:00.*起投/)).toBeInTheDocument()
-    fireEvent.click(confirmation.getByRole('button', { name: '確認並購買' }))
+    fireEvent.click(confirmation.getByRole('button', { name: '確認購買' }))
     await waitFor(() => expect(state.placeAdTrafficOrder).toHaveBeenCalledOnce())
     expect(state.placeAdTrafficOrder).toHaveBeenCalledWith(expect.objectContaining({
       pricingId: 101, tierId: 5, deliverySlot: 'business', promoStartDate: '2026-12-20',
@@ -172,8 +175,8 @@ describe('商家端投流·投放时机', () => {
   it.each([1, 2])('退款开关 %s：仅不支持退款时显示退款手续费栏，不展示费率', async refundEnabled => {
     state.fetchAdTrafficPricingDetail.mockResolvedValue({ ...pricing, refundEnabled, refundFeePercent: 10 })
     await mount()
-    await waitFor(() => expect(screen.getByRole('button', { name: '立即搶購' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: '立即搶購' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '確認訂單' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
     const dialog = within(screen.getByRole('dialog', { name: '確認訂單' }))
     if (refundEnabled === 2) {
       expect(dialog.getByText('退款手續費').parentElement).toHaveTextContent('不支持退款')
@@ -187,21 +190,21 @@ describe('商家端投流·投放时机', () => {
   it('赠送次数为零时禁用抵扣输入，推广金购买仍可提交', async () => {
     state.paymentRule = { mode: 'mixed', switchable: false, mixedPayment: true }
     await mount()
-    await waitFor(() => expect(screen.getByRole('button', { name: '立即搶購' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: '立即搶購' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '確認訂單' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
     const dialog = within(screen.getByRole('dialog', { name: '確認訂單' }))
     expect(dialog.getByRole('spinbutton', { name: '贈送曝光抵扣次數' })).toBeDisabled()
     expect(dialog.getByRole('spinbutton', { name: '贈送曝光抵扣次數' })).toHaveValue(0)
     expect(dialog.getByText('贈送曝光餘額').parentElement).toHaveTextContent('0 次')
-    expect(dialog.getByRole('button', { name: '確認並購買' })).toBeEnabled()
+    expect(dialog.getByRole('button', { name: '確認購買' })).toBeEnabled()
   })
 
   it('有赠送次数时允许抵扣且仍按可用上限限制', async () => {
     state.paymentRule = { mode: 'mixed', switchable: false, mixedPayment: true }
     state.fetchGiftAvailableDays.mockResolvedValue(100)
     await mount()
-    await waitFor(() => expect(screen.getByRole('button', { name: '立即搶購' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: '立即搶購' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '確認訂單' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
     const dialog = within(screen.getByRole('dialog', { name: '確認訂單' }))
     const input = dialog.getByRole('spinbutton', { name: '贈送曝光抵扣次數' })
     expect(input).toBeEnabled()
@@ -214,11 +217,11 @@ describe('商家端投流·投放时机', () => {
   it('可切换支付且无赠送次数时禁用赠送支付入口', async () => {
     state.paymentRule = { mode: 'switchable', switchable: true, mixedPayment: false }
     await mount()
-    await waitFor(() => expect(screen.getByRole('button', { name: '立即搶購' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: '立即搶購' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '確認訂單' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
     const dialog = within(screen.getByRole('dialog', { name: '確認訂單' }))
     expect(dialog.getByRole('button', { name: '贈送曝光抵扣' })).toBeDisabled()
-    expect(dialog.getByRole('button', { name: '確認並購買' })).toBeEnabled()
+    expect(dialog.getByRole('button', { name: '確認購買' })).toBeEnabled()
   })
 
   it('无主营配置时禁止预约日期，不编造主营开始时间', async () => {
@@ -226,7 +229,7 @@ describe('商家端投流·投放时机', () => {
     await mount()
     customMode()
     expect(screen.getByRole('button', { name: '選擇投流日期' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '立即搶購' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '確認訂單' })).toBeDisabled()
   })
 })
 

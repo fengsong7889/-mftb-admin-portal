@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Tag, Button, Space, message, Empty, Modal, Select, Card, Form, Spin } from 'antd'
+import { Tag, Button, Space, message, Empty, Modal, Select, Card, Form, Spin, DatePicker } from 'antd'
 import {
   CalendarOutlined,
   SearchOutlined,
@@ -11,6 +11,7 @@ import {
 } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import dayjs from 'dayjs'
+import type { Dayjs } from 'dayjs'
 import { fetchAdAlgorithms, fetchAdNewStoreInventory, placeAdNewStoreOrder } from '@/api/adPromotion'
 import type { AdNewStoreInventoryVO } from '@/api/adPromotion'
 import { fetchStores } from '@/api/store'
@@ -75,6 +76,8 @@ export default function NewStoreDayPicker({ storeMode, viewOrdersUrl }: { storeM
   // 日历选择逻辑（共享 Hook）
   const calendar = useNewStoreCalendar(giftInfo?.expireDate)
   const { selectedDates, setSelectedDates, currentMonth, setCurrentMonth, months, calendarGrid, isDateSelectable, getCellStyle, datesByMonth } = calendar
+  const [batchRange, setBatchRange] = useState<[Dayjs, Dayjs] | null>(null)
+  const [restWeekdays, setRestWeekdays] = useState<number[]>([])
 
   // 品牌变更处理：清空已选算法、门店、BD
   const handleBrandChange = (value: string | null) => {
@@ -137,6 +140,8 @@ export default function NewStoreDayPicker({ storeMode, viewOrdersUrl }: { storeM
     setQueriedStoreCode(searchStoreCode)
     calendar.setSelectedDates([])
     calendar.setCurrentMonth(dayjs())
+    setBatchRange(null)
+    setRestWeekdays([])
     setHasSearched(true)
     setLoading(true)
     try {
@@ -154,6 +159,7 @@ export default function NewStoreDayPicker({ storeMode, viewOrdersUrl }: { storeM
     setSearchStoreCode(null); setSearchBD(null)
     setQueriedStoreCode(null); setQueriedGroupCode(null)
     calendar.setSelectedDates([]); setInventory(null)
+    setBatchRange(null); setRestWeekdays([])
     setHasSearched(false)
   }
 
@@ -171,6 +177,23 @@ export default function NewStoreDayPicker({ storeMode, viewOrdersUrl }: { storeM
       return
     }
     setSelectedDates([...selectedDates, dateStr].sort())
+  }
+
+  // 批量仅更新已选日期；额度、重复投放及资源归属仍由后端下单时重验。
+  const handleBatchAdd = () => {
+    if (!giftInfo || loading) return
+    if (!batchRange) { message.warning(t('selectDateRangeFirst')); return }
+    const added: string[] = []
+    for (let date = batchRange[0].startOf('day'); !date.isAfter(batchRange[1], 'day'); date = date.add(1, 'day')) {
+      const value = date.format('YYYY-MM-DD')
+      if (isDateSelectable(date) && !restWeekdays.includes(date.day()) && !selectedDates.includes(value)) added.push(value)
+    }
+    if (!added.length) { message.info(t('noDatesInRange')); return }
+    if (selectedDates.length + added.length > giftInfo.remainingDays) {
+      message.warning(t('maxDaysSelectable', { max: giftInfo.remainingDays })); return
+    }
+    setSelectedDates(current => [...new Set([...current, ...added])].sort())
+    message.success(t(restWeekdays.length ? 'batchAddSkipRest' : 'batchAddSuccess', { count: added.length }))
   }
 
   // 提交订单：打开确认弹窗
@@ -345,6 +368,28 @@ export default function NewStoreDayPicker({ storeMode, viewOrdersUrl }: { storeM
                   </div>
                 </Card>
 
+                <div style={{ background: 'var(--surface-3)', borderRadius: 8, padding: '10px 12px', marginBottom: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 13, color: 'var(--text-2)' }}>{t('batchAddLabel')}</span>
+                    <DatePicker.RangePicker size="small" value={batchRange}
+                      onChange={value => setBatchRange(value && value[0] && value[1] ? [value[0], value[1]] : null)}
+                      disabledDate={date => !isDateSelectable(date)} />
+                    <Button size="small" type="primary" disabled={loading} onClick={handleBatchAdd}>{t('addToCalendar')}</Button>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                    <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('weeklyRestDays')}</span>
+                    {WEEKDAY_LABELS.map((label, index) => {
+                      const excluded = restWeekdays.includes(index)
+                      return <Button key={label} size="small" danger={excluded} aria-pressed={excluded}
+                        style={{ fontSize: 12, textDecoration: excluded ? 'line-through' : 'none' }}
+                        onClick={() => setRestWeekdays(current => current.includes(index) ? current.filter(day => day !== index) : [...current, index])}>
+                        {t('weekdayPrefix')}{label}
+                      </Button>
+                    })}
+                  </div>
+                  <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-3)' }}>{t('merchantApp:newStoreBatchNote', { count: giftInfo.remainingDays })}</div>
+                </div>
+
                 {/* 日历网格 */}
                 <div style={{ border: '1px solid #f0f0f0', borderRadius: 8, overflow: 'hidden' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', background: '#FAFAFA', borderBottom: '1px solid #f0f0f0' }}>
@@ -473,7 +518,7 @@ export default function NewStoreDayPicker({ storeMode, viewOrdersUrl }: { storeM
             </div>
             <div style={{ display: 'flex', alignItems: 'flex-start' }}>
               <span style={{ color: '#8c8c8c', whiteSpace: 'nowrap' }}>{t('promoDates')}</span>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 240, overflowY: 'auto' }}>
                 {selectedDates.map(d => <Tag key={d} color="orange" style={{ margin: 0 }}>{d}</Tag>)}
               </div>
             </div>

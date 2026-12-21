@@ -12,7 +12,8 @@
  * 后退时 react-router 读到的仍是同一路由，不会误判成业务菜单跳转。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AdAlgorithm } from '@/api/adPromotion'
+import type { AdAlgorithm, AdOrder } from '@/api/adPromotion'
+import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 
 export type MerchantOrderSection = 'order' | 'promotion'
 export type MerchantPromotionView = 'chart' | 'list'
@@ -24,6 +25,31 @@ export interface MerchantPromotionPeriod {
   to?: string
 }
 
+/** 返回同类型选购时只恢复方案，不恢复已成交的日期、格子和抵扣输入。 */
+export type MerchantPurchaseReturn =
+  | { key: 'cells' }
+  | { key: 'buy'; algoType: number; algoId: number; algoName: string; channel: number; algorithms?: AdAlgorithm[] }
+
+/** 兼容旧客户端只声明订单号的响应；原样保留返回对象，缺少财务字段时由界面显示 --。 */
+export type MerchantPurchaseOrder = Pick<AdOrder, 'orderNo'> & Partial<AdOrder>
+
+/** 服务端成交快照与少量只用于展示、继续购买的会话上下文；不进入持久化草稿。 */
+export interface MerchantPurchaseResult {
+  order: MerchantPurchaseOrder
+  returnTo: MerchantPurchaseReturn
+  storeName?: string
+  planName?: string
+  identifier?: string
+  catalogScope?: string
+}
+
+/** 类型缺失时只用已确认的选购上下文选择展示形态，不补造金额、额度或业务编号。 */
+export function merchantPurchaseResultType(result?: MerchantPurchaseResult): number | undefined {
+  if (result?.order.algoType != null) return result.order.algoType
+  if (!result) return undefined
+  return result.returnTo.key === 'buy' ? result.returnTo.algoType : AlgorithmType.INVINCIBLE_STAR
+}
+
 /** 商家端屏幕（buy 系列为购买闭环的连续步骤） */
 export type MerchantScreen =
   | { key: 'home' }
@@ -31,8 +57,9 @@ export type MerchantScreen =
   | { key: 'store'; channel?: number }
   | { key: 'algo' }
   | { key: 'cells' }
-  | { key: 'cart' }
-  | { key: 'success'; orderNo: string; amount: number }
+  /** 仅传递当前定价的频道展示，不参与订单请求或权限判定。 */
+  | { key: 'cart'; businessChannel?: string }
+  | { key: 'success'; orderNo: string; amount?: number | null; result?: MerchantPurchaseResult }
   | { key: 'orders'; algoType?: number }
   | { key: 'orderDetail'; orderNo: string; section?: MerchantOrderSection; promotionView?: MerchantPromotionView; promotionDate?: string; promotionPeriod?: MerchantPromotionPeriod }
   | { key: 'promotionPaths'; orderNo: string; recordKeys?: string[]; date?: string; dateFrom?: string; dateTo?: string }
@@ -91,8 +118,17 @@ export interface MobileNavApi<S> {
   back: () => void
   reset: (screen: S) => void
   replace: (screen: S) => void
+  /** 原子替换完整导航栈；支付完成后只保留推广目录和成功屏。 */
+  replaceAll?: (screens: S[]) => void
   /** 仅更新当前页的展示状态，不清空导航栈或新增浏览器历史。 */
   updateCurrent?: (screen: S) => void
+}
+
+/** 成功入口唯一化，既有 mock 导航仍可用 replace 接收同一成交结果。 */
+export function showMerchantPurchaseSuccess(nav: MobileNavApi<MerchantScreen>, result: MerchantPurchaseResult) {
+  const screen: MerchantScreen = { key: 'success', orderNo: result.order.orderNo, result }
+  if (nav.replaceAll) nav.replaceAll([{ key: 'home' }, screen])
+  else nav.replace(screen)
 }
 
 /** 本 hook 压入的 history 条目携带的栈深；宿主条目没有该字段 */
@@ -125,6 +161,17 @@ export function useMobileNav<S>(root: S): MobileNavApi<S> {
   const pushedRef = useRef(0)
   /** 本 hook 主动改 history 待消化的 popstate 数：命中即吞掉，不再据此退栈（栈已就地更新） */
   const suppressPopRef = useRef(0)
+  const replacingHistoryRef = useRef(false)
+
+  const rebuildHistory = useCallback(() => {
+    const screens = stackRef.current
+    history.replaceState({ ...history.state, navDepth: 1 } satisfies NavHistoryState, '')
+    for (let index = 1; index < screens.length; index += 1) {
+      history.pushState({ navDepth: index + 1 } satisfies NavHistoryState, '')
+    }
+    pushedRef.current = screens.length - 1
+    replacingHistoryRef.current = false
+  }, [])
 
   const apply = useCallback((next: S[]) => {
     stackRef.current = next
@@ -137,7 +184,8 @@ export function useMobileNav<S>(root: S): MobileNavApi<S> {
       // app 主动 back/reset/replace 引发的 popstate：栈已就地更新，只校正 pushed 记账，绝不再退一层
       if (suppressPopRef.current > 0) {
         suppressPopRef.current -= 1
-        pushedRef.current = typeof depth === 'number' ? Math.max(0, depth - 1) : 0
+        if (replacingHistoryRef.current && suppressPopRef.current === 0) rebuildHistory()
+        else pushedRef.current = typeof depth === 'number' ? Math.max(0, depth - 1) : 0
         return
       }
       const current = stackRef.current
@@ -153,7 +201,7 @@ export function useMobileNav<S>(root: S): MobileNavApi<S> {
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [apply])
+  }, [apply, rebuildHistory])
 
   /** 回退本 hook 压入的全部条目，让「栈深 1」始终对应「宿主条目」；一次 go(-extra) 只触发一条 popstate */
   const trimToRoot = useCallback(() => {
@@ -168,6 +216,7 @@ export function useMobileNav<S>(root: S): MobileNavApi<S> {
   const push = useCallback((screen: S) => {
     const next = [...stackRef.current, screen]
     apply(next)
+    if (replacingHistoryRef.current) return
     // 第二个参数 title 在多数浏览器被忽略，传空串保持当前 URL 不变
     history.pushState({ navDepth: next.length } satisfies NavHistoryState, '')
     pushedRef.current = next.length - 1
@@ -178,6 +227,7 @@ export function useMobileNav<S>(root: S): MobileNavApi<S> {
     const current = stackRef.current
     if (current.length <= 1) return
     apply(current.slice(0, -1))
+    if (replacingHistoryRef.current) return
     suppressPopRef.current += 1
     history.back()
   }, [apply])
@@ -199,8 +249,22 @@ export function useMobileNav<S>(root: S): MobileNavApi<S> {
     trimToRoot()
   }, [apply, trimToRoot])
 
+  // 等旧 history 回退结束后再重建新条目，避免 reset 后立刻 push 被异步 popstate 吞掉。
+  const replaceAll = useCallback((screens: S[]) => {
+    if (!screens.length) return
+    apply([...screens])
+    if (replacingHistoryRef.current) return
+    const extra = pushedRef.current
+    pushedRef.current = 0
+    if (extra > 0) {
+      replacingHistoryRef.current = true
+      suppressPopRef.current += 1
+      history.go(-extra)
+    } else rebuildHistory()
+  }, [apply, rebuildHistory])
+
   const current = stack[stack.length - 1]
   const canGoBack = stack.length > 1
 
-  return { current, stack, canGoBack, push, back, reset, replace, updateCurrent }
+  return { current, stack, canGoBack, push, back, reset, replace, replaceAll, updateCurrent }
 }

@@ -12,5 +12,10 @@ public class FinReconcileVO {
 
     private List<FinReconcileRowVO> records;
     private long total;
+    private String currencyCode;
     private FinReconcileSummaryVO summary;
+
+    public BillingTypes.MoneyView getMoney() {
+        return summary == null ? null : summary.getMoney();
+    }
 }

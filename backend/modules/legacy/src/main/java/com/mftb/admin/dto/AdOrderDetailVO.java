@@ -67,6 +67,9 @@ public class AdOrderDetailVO extends AdOrderVO {
         vo.setProductName(order.getProductName());
         vo.setProductCount(order.getProductCount());
         vo.setBrand(order.getBrand());
+        vo.setCurrencyCode(order.getCurrencyCode());
+        vo.setTerritoryCode(order.getTerritoryCode());
+        vo.setCurrencySnapshotSource(order.getCurrencySnapshotSource());
         vo.setChannel(order.getChannel());
         vo.setGroupCode(order.getGroupCode());
         vo.setGroupName(order.getGroupName());

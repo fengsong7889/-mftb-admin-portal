@@ -178,6 +178,7 @@ export const keyToPath: Record<string, string> = {
   'rule-seq': '/rule-center/seq',
   'rule-meal-slot': '/rule-center/meal-slot',
   'notification-config': '/notification-config',
+    'billing-territory-config': '/territory-currency-config',
   'workflow-config': '/workflow-config',
   'version-history': '/version-history',
   // 智能中心(AI)
@@ -745,7 +746,7 @@ export const BACKEND_CONNECTED_KEYS: Set<string> = new Set([
   // 系统配置
   'menu-config', 'translation-manage',
   'i18n-language', 'i18n-import-export', 'i18n-mt-engine', 'i18n-dashboard',
-  'rule-config', 'notification-config', 'workflow-config', 'version-history',
+  'rule-config', 'notification-config', 'billing-territory-config', 'workflow-config', 'version-history',
   'rule-ad-sales', 'rule-gift', 'rule-security', 'rule-algorithm', 'rule-seq',
   // 智能中心(AI)
   'ai_model_hub', 'ai-operation-auth', 'ai-assistant-overview', 'ai-assistant-capability',

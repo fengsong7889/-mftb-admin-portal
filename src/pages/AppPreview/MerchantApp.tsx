@@ -15,6 +15,7 @@
  */
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useBillingCurrency } from '@/contexts/useBillingCurrency'
 import { MerchantProvider } from './merchantContext'
 import MerchantLogin from './MerchantLogin'
 import MerchantStorePicker, { clearCurrentStore, readCurrentStore } from './MerchantStorePicker'
@@ -41,6 +42,7 @@ import { StoreStep, AlgoStep, CellsStep, CartStep, SuccessStep } from './Merchan
 import { useMerchant } from './merchantContext'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import type { MerchantChannel } from './adCatalog'
+import { useMerchantPurchaseText } from './useMerchantPurchaseText'
 import type { MerchantGroupItem } from '@/api/merchantGroup'
 import {
   clearAppLoggedOut,
@@ -81,7 +83,6 @@ const NAV_TITLE: Partial<Record<MerchantScreen['key'], string>> = {
   algo: '選擇方案',
   cells: '選購時段',
   cart: '確認訂單',
-  success: '下單成功',
   orders: '推廣記錄',
   orderDetail: '訂單詳情',
   balanceDetail: '虛擬推廣金賬戶',
@@ -114,9 +115,17 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
   onSwitchStore: () => void
 }) {
   const { t } = useTranslation()
+  const purchaseText = useMerchantPurchaseText()
   const nav = useMobileNav<MerchantScreen>(MERCHANT_ROOT.deliveryOrders)
   const { current, canGoBack } = nav
-  const { channel, setChannel } = useMerchant()
+  const { channel, setChannel, cart } = useMerchant()
+  const billing = useBillingCurrency()
+  const registerGuard = billing.registerGuard
+  useEffect(() => {
+    if (billing.status !== 'ready' && billing.status !== 'legacy') return
+    return registerGuard({ isBusy: () => current.key !== 'home' || cart.length > 0,
+      isDirty: () => false, cleanup: async () => {}, discard: () => {} })
+  }, [registerGuard, current.key, cart.length, billing.status])
   const [logoutOpen, setLogoutOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
   const [passwordChanged, setPasswordChanged] = useState(false)
@@ -142,6 +151,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
   const handleBack = () => {
     if (passwordChanged || loggingOut) return
     if (canGoBack) { nav.back(); return }
+    if (current.key === 'success') { nav.reset({ key: 'home' }); return }
     nav.reset(MERCHANT_ROOT[lastTab as keyof typeof MERCHANT_ROOT])
   }
 
@@ -163,6 +173,13 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
   }
 
   const renderScreen = () => {
+    // 兼容购买组件尚未全部接入 v2：不显示旧 MOP 定价/余额充当新市场数据，历史详情仍按原单读取。
+    if (billing.status !== 'legacy' && ['home','store','algo','cells','cart','buy','balanceDetail'].includes(current.key)
+      && (billing.status !== 'ready' || billing.currencyCode !== 'MOP')) {
+      return <div className="ap-placeholder"><p>{t(billing.status === 'error' ? 'billing.loadFailed' : 'billing.safetyHint')}</p>
+        <button type="button" className="ap-btn is-plain" onClick={() => nav.push({ key: 'orders' })}>{t('adSales.viewOrders')}</button>
+      </div>
+    }
     switch (current.key) {
       case 'deliveryOrders': return <DeliveryOrders />
       case 'deliveryManage': return <DeliveryManage onOpenAds={() => openAds(1)}
@@ -197,8 +214,8 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
       case 'store': return <StoreStep nav={nav} channel={current.channel} />
       case 'algo': return <AlgoStep nav={nav} />
       case 'cells': return <CellsStep nav={nav} />
-      case 'cart': return <CartStep nav={nav} />
-      case 'success': return <SuccessStep nav={nav} orderNo={current.orderNo} amount={current.amount} />
+      case 'cart': return <CartStep nav={nav} businessChannel={current.businessChannel} />
+      case 'success': return <SuccessStep nav={nav} orderNo={current.orderNo} amount={current.amount} result={current.result} />
       case 'orders': return <OrdersScreen key={`orders-${current.algoType ?? 'all'}`} nav={nav} initialAlgoType={current.algoType} />
       case 'orderDetail': return <OrderDetailScreen key={`order-${current.orderNo}`} nav={nav} orderNo={current.orderNo}
         initialSection={current.section} initialPromotionView={current.promotionView} initialPromotionDate={current.promotionDate} initialPromotionPeriod={current.promotionPeriod} />
@@ -245,6 +262,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
           </button>
           <span className="ap-navbar-title">
             {current.key === 'home' ? t(channel === 2 ? 'merchantApp.groupBuyPortal' : 'merchantApp.deliveryPortal')
+              : current.key === 'success' ? purchaseText.success
               : current.key === 'balanceDetail' ? t('merchantApp.virtualAccount')
               : current.key === 'weightScore' ? t('merchantApp.weightDetails')
               : current.key === 'orders' ? t('merchantApp.promotionRecords')

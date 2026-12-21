@@ -10,6 +10,8 @@ import java.math.BigDecimal;
 @Data
 public class FinReconcileSummaryVO {
 
+    private String currencyCode;
+
     /** 周期期初余额（首日期初） */
     private BigDecimal initVirtual = BigDecimal.ZERO;
     private BigDecimal initActual = BigDecimal.ZERO;
@@ -42,4 +44,26 @@ public class FinReconcileSummaryVO {
     /** 周期期末余额（末日期末） */
     private BigDecimal endVirtual = BigDecimal.ZERO;
     private BigDecimal endActual = BigDecimal.ZERO;
+
+    public BillingTypes.MoneyView getMoney() {
+        java.util.Map<String,BigDecimal> amounts = new java.util.LinkedHashMap<>();
+        amounts.put("initVirtual",initVirtual);
+        amounts.put("initActual",initActual);
+        amounts.put("virtualRecharge",virtualRecharge);
+        amounts.put("actualRecharge",actualRecharge);
+        amounts.put("bankReceipt",bankReceipt);
+        amounts.put("revenuePayment",revenuePayment);
+        amounts.put("consumeTotal",consumeTotal);
+        amounts.put("deductVirtual",deductVirtual);
+        amounts.put("deductActual",deductActual);
+        amounts.put("virtualTransferIn",virtualTransferIn);
+        amounts.put("actualTransferIn",actualTransferIn);
+        amounts.put("virtualTransferOut",virtualTransferOut);
+        amounts.put("actualTransferOut",actualTransferOut);
+        amounts.put("virtualNet",virtualNet);
+        amounts.put("actualNet",actualNet);
+        amounts.put("endVirtual",endVirtual);
+        amounts.put("endActual",endActual);
+        return com.mftb.admin.service.support.BillingMoney.view(currencyCode,amounts);
+    }
 }

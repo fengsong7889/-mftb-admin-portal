@@ -47,6 +47,7 @@ class AdOrderPromotionReportTest {
     private static AdOrderDetailVO order(int type) {
         AdOrderDetailVO order = new AdOrderDetailVO();
         order.setId(1L); order.setOrderNo("DDMOCK1"); order.setAlgoType(type); order.setStatus(2);
+        order.setCurrencyCode("MOP"); order.setTerritoryCode("MO"); order.setCurrencySnapshotSource(1);
         order.setAdName("冬季推廣"); order.setPricingNo("DJ20261219001"); order.setBrand("flashBee"); order.setChannel(2);
         order.setOrderTime(NOW.minusDays(1)); order.setRefundEnabled(1); order.setRegions(List.of(1));
         AdOrderDetailVO.Item item = new AdOrderDetailVO.Item();
@@ -121,6 +122,7 @@ class AdOrderPromotionReportTest {
         var entity = new AdOrder(); entity.setAdName("冬季推廣"); entity.setPricingNo("DJ1"); entity.setRefundEnabled(1);
         var detail = AdOrderDetailVO.from(AdOrderVO.from(entity));
         assertEquals("冬季推廣", detail.getAdName()); assertEquals("DJ1", detail.getPricingNo());
+        assertEquals("MOP", detail.getMoney().currencyCode()); assertEquals("MO", detail.getTerritoryCode());
         var item = new AdOrderItemTraffic(); item.setImpressions(1000); item.setConsumedImpressions(120);
         item.setUnitPrice(new BigDecimal("0.2")); item.setRefundFeePercent(10); item.setDeliveryStatus(1);
         var before = (AdOrderDetailVO.TrafficRefundPreview) ReflectionTestUtils.invokeMethod(AdOrderServiceImpl.class,

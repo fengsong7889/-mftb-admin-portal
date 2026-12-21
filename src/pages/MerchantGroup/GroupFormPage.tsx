@@ -10,12 +10,16 @@
  * 依 form-page-style 规范：页面头部 + 模块卡片 + .form-footer。
  * 來源渠道已随 374 迁移入库（biz_merchant_group.source_channel），随集团接口一并提交。
  */
-import { useEffect, useState } from 'react'
-import { Button, Form, Input, Select, message } from 'antd'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Alert, Button, Form, Input, Select, Space, Spin, Switch, message } from 'antd'
 import { ArrowLeftOutlined, SaveOutlined, ShopOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { MerchantGroupItem } from '@/api/merchantGroup'
-import { createMerchantGroup, updateMerchantGroup } from '@/api/merchantGroup'
+import { createMerchantGroup, updateMerchantGroup, fetchAllMerchantGroups } from '@/api/merchantGroup'
+import { fetchBillingMetadata, fetchGroupBillingMarkets, saveGroupBillingMarkets, type GroupBillingView } from '@/api/billing'
+import type { BillingMetadata } from '@mftb/contracts/money'
+import { useAuth } from '@/contexts/AuthContext'
+import HelpPopover from '@/components/HelpPopover'
 import { useTranslation } from 'react-i18next'
 
 /** 来源渠道选项（与后端白名单 platform/bd/invite 一致；文案按 labelKey 在使用处翻译） */
@@ -24,6 +28,65 @@ const SOURCE_CHANNEL_OPTIONS = [
   { labelKey: 'sourceChannelBd', value: 'bd' },
   { labelKey: 'sourceChannelInvite', value: 'invite' },
 ]
+
+/** 集团交易配置独立保存，不借集团基本信息接口覆盖全局映射或推进修订号。 */
+function GroupBillingSettings({ groupCode }: { groupCode: string }) {
+  const { t } = useTranslation()
+  const { hasPermission } = useAuth()
+  const canEdit = hasPermission('merchant-group-list:edit')
+  const [view, setView] = useState<GroupBillingView | null>(null)
+  const [metadata, setMetadata] = useState<BillingMetadata | null>(null)
+  const [persistedKeys, setPersistedKeys] = useState<string[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const ticket = useRef(0)
+  const submitting = useRef(false)
+  const load = useCallback(async () => {
+    const id = ++ticket.current
+    setLoading(true)
+    setError(false)
+    try {
+      const [markets, config] = await Promise.all([fetchGroupBillingMarkets(groupCode), fetchBillingMetadata()])
+      if (id !== ticket.current) return
+      setView(markets)
+      setPersistedKeys(markets.markets.map(m => `${m.brand}:${m.territoryCode}`))
+      setMetadata(config)
+    } catch { if (id === ticket.current) { setView(null); setError(true) } }
+    finally { if (id === ticket.current) setLoading(false) }
+  }, [groupCode])
+  const cancelLoad = useCallback(() => { ticket.current++ }, [])
+  useEffect(() => { void load(); return cancelLoad }, [load, cancelLoad])
+  const handleSave = async () => {
+    if (submitting.current || !view || !canEdit) return
+    if (view.markets.some(m => !m.brand || !m.territoryCode)) { message.warning(t('billing.groupHint')); return }
+    submitting.current = true
+    setSaving(true)
+    try { await saveGroupBillingMarkets(groupCode, view); message.success(t('billing.saved')); await load() }
+    catch (ex) { message.error(ex instanceof Error ? ex.message : t('billing.saveFailed')) }
+    finally { submitting.current = false; setSaving(false) }
+  }
+  return <div className="detail-card">
+    <h3>{t('billing.groupTitle')} <HelpPopover title={t('billing.groupTitle')} ariaLabel={t('billing.help')} content={t('billing.groupHint')} /></h3>
+    {loading ? <Spin /> : error || !view || !metadata ? <Alert type="error" message={t('billing.loadFailed')} action={<Button onClick={() => { void load() }}>{t('billing.retry')}</Button>} /> : <>
+      <Form layout="vertical"><Form.Item label={t('billing.systemDefault')}><Select value={view.defaultBillingTerritoryCode} disabled={!canEdit || saving}
+        options={metadata.territories.filter(c => c.enabled && view.markets.some(m => m.enabled && m.territoryCode === c.territoryCode)).map(c => ({ value: c.territoryCode, label: `${t(c.nameKey, c.nameZh)} · ${c.currencyCode}` }))}
+        onChange={value => setView({ ...view, defaultBillingTerritoryCode: value })} /></Form.Item></Form>
+      {view.markets.map((market, index) => <Space key={`${index}-${market.version}`} style={{ display: 'flex', marginBottom: 12 }}>
+        <Select aria-label={t('billing.brand')} value={market.brand || undefined} disabled={!canEdit || saving || persistedKeys.includes(`${market.brand}:${market.territoryCode}`)}
+          options={view.brands.map(brand => ({ value: brand, label: brand }))} style={{ width: 180 }}
+          onChange={brand => setView({ ...view, markets: view.markets.map((m, i) => i === index ? { ...m, brand } : m) })} />
+        <Select aria-label={t('billing.territory')} value={market.territoryCode} disabled={!canEdit || saving || persistedKeys.includes(`${market.brand}:${market.territoryCode}`)}
+          options={metadata.territories.map(c => ({ value: c.territoryCode, label: `${t(c.nameKey, c.nameZh)} · ${c.currencyCode}` }))} style={{ width: 240 }}
+          onChange={territoryCode => setView({ ...view, markets: view.markets.map((m, i) => i === index ? { ...m, territoryCode } : m) })} />
+        <Switch aria-label={t('billing.enabled')} checked={market.enabled} disabled={!canEdit || saving}
+          onChange={enabled => setView({ ...view, markets: view.markets.map((m, i) => i === index ? { ...m, enabled } : m) })} />
+      </Space>)}
+      <Button disabled={!canEdit || saving || !view.brands.length} onClick={() => setView({ ...view, markets: [...view.markets, { brand: '', territoryCode: metadata.defaultTerritoryCode, enabled: false, version: 0 }] })}>{t('billing.addMarket')}</Button>
+      <div className="form-footer"><Button type="primary" icon={<SaveOutlined />} disabled={!canEdit} loading={saving} onClick={() => { void handleSave() }}>{t('billing.saveMarkets')}</Button></div>
+    </>}
+  </div>
+}
 
 interface GroupFormValues {
   groupName: string
@@ -39,18 +102,24 @@ export default function GroupFormPage() {
   const isEdit = !!editId
   const [form] = Form.useForm<GroupFormValues>()
   const [loading, setLoading] = useState(false)
+  const [groupCode, setGroupCode] = useState('')
 
-  // 编辑模式：从列表页跳转时通过 navigate state 带入记录（第一阶段不新增查询接口）
+  // 编辑模式优先复用列表记录；刷新后从有权限的集团列表恢复业务码，不把数字主键当业务码。
   useEffect(() => {
     const record = (window.history.state?.usr?.record ?? null) as MerchantGroupItem | null
-    if (isEdit && record) {
-      form.setFieldsValue({
-        groupName: record.groupName,
-        loginAccount: record.loginAccount,
-        sourceChannel: record.sourceChannel ?? undefined,
-      })
+    let active = true
+    const applyRecord = (value: MerchantGroupItem) => {
+      if (!active) return
+      form.setFieldsValue({ groupName: value.groupName, loginAccount: value.loginAccount, sourceChannel: value.sourceChannel ?? undefined })
+      setGroupCode(value.groupCode)
     }
-  }, [isEdit, form])
+    if (isEdit && record) applyRecord(record)
+    else if (isEdit) void fetchAllMerchantGroups().then(records => {
+      const value = records.find(item => String(item.id) === editId)
+      if (value) applyRecord(value)
+    }).catch(() => { /* 统一请求层处理错误；未知集团不渲染交易配置。 */ })
+    return () => { active = false }
+  }, [isEdit, editId, form])
 
   const handleBack = () => navigate('/merchant-group-list')
 
@@ -151,6 +220,8 @@ export default function GroupFormPage() {
           </div>
         </div>
       </Form>
+
+      {isEdit && groupCode && <GroupBillingSettings groupCode={groupCode} />}
 
       {/* 底部操作 */}
       <div className="form-footer">

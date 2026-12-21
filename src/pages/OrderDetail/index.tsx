@@ -1446,10 +1446,6 @@ export default function OrderDetail() {
                   {reportLoading && <Spin />}
                   {reportError && <Alert type="error" showIcon message={t('orderDetail.promoLoadFailed')}
                     action={<Button onClick={reloadReport}>{t('common.retry')}</Button>} />}
-                  {promotionReport && <Space style={{ marginBottom: 12 }}>
-                    <Tag color={promotionReport.source === 'MOCK' ? 'gold' : 'green'}>{t(promotionReport.source === 'MOCK' ? 'orderDetail.promoSourceMock' : promotionReport.source === 'REAL' ? 'orderDetail.promoSourceReal' : 'orderDetail.noPromoData')}</Tag>
-                    <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{t('orderDetail.promoSnapshotVersion', { version: promotionReport.dataVersion })}</span>
-                  </Space>}
                   {/* 待推广状态：显示全0 + 提醒 */}
                   {order.status === OrderStatus.PENDING_PROMOTION && (
                     <div style={{

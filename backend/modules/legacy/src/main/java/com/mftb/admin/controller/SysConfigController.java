@@ -155,6 +155,10 @@ public class SysConfigController {
         // 与数据库不区分大小写/重音的排序规则对齐，防止通用入口绕过密钥脱敏和专属权限。
         String normalized = Normalizer.normalize(key, Normalizer.Form.NFKD)
                 .replaceAll("\\p{M}", "").trim().toLowerCase(Locale.ROOT);
+        // 金融配置必须走独立权限、版本和共享行锁入口，通用配置接口不能绕过。
+        if (normalized.startsWith("commerce.")) {
+            throw new BusinessException(403, "交易配置請使用國家/地區與幣種專用入口");
+        }
         if (DingTalkAppService.APP_CONFIG_KEYS.contains(normalized)) {
             throw new BusinessException(403, "企業內部應用配置請使用通知配置專用入口");
         }

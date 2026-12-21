@@ -79,6 +79,9 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
                 this::ensureTimeSlotPricingTables, this::verifyTimeSlotPricing);
         runVerified("時段推薦訂單明細表自動創建", "adpromo:timeslot_order_item_table:v1",
                 this::ensureTimeSlotOrderItemTable, this::verifyTimeSlotOrderItemTable);
+        // 历史 55/59 SQL 未登记自动执行，缺表会让库存、下单和订单详情同时失败。
+        runVerified("金字招牌订单明细建表与场景补列", AdSignboardOrderSchema.VERSION,
+                () -> AdSignboardOrderSchema.ensure(jdbcTemplate), () -> AdSignboardOrderSchema.verify(jdbcTemplate));
         // 投流订单明细补「起投日」：购买时可预约起投，未到起投日为待推广且退款不收手续费
         runVerified("投流訂單明細起投日補列", "adpromo:traffic-start-date-v1.0",
                 this::ensureTrafficStartDateColumn, this::verifyTrafficStartDateColumn);
@@ -153,6 +156,8 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
                 versionTracker.applyOnce("adpromo:hot-skin-discount-v1.0",
                         this::ensureHotDiscountColumns, this::verifyHotDiscountColumns));
         seedTrafficPricingIfAbsent();
+        // 币种 expand/backfill 必须晚于六类广告基础表；不在子应用或其它初始化器重复执行。
+        BillingCurrencySnapshots.ensureAfterAds(jdbcTemplate, versionTracker, migrationLock);
     }
 
     /** 投流廣告固定算法类型（algo_type=15，與 BizSeqService.algoRuleKey 一致） */

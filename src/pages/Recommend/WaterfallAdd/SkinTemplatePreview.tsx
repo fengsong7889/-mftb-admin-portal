@@ -12,11 +12,11 @@ import './SkinTemplateSection.css'
 
 // 阶段一视觉确认文案，第二阶段统一接入 i18n；店铺与商品均为效果示意（商品图为示意素材，价格照参考图口径）。
 const DISHES = [
-  { emoji: '🍔', name: '招牌雙層牛堡', price: '$9.9', original: '$280', img: DISH_IMAGES.dish_burger, bg: 'linear-gradient(135deg, #FFE2B8, #FFAE5E)' },
-  { emoji: '🍋', name: '招牌暴打檸檬茶', price: '$29.9', original: '$280', img: DISH_IMAGES.dish_lemon_tea, bg: 'linear-gradient(135deg, #FFF3C4, #FFD662)' },
-  { emoji: '🍟', name: '黃金薯條（大）', price: '$12.9', original: '$19', img: DISH_IMAGES.dish_fries, bg: 'linear-gradient(135deg, #C9E7FF, #7FB8F0)' },
-  { emoji: '🥤', name: '冰爽可樂（中）', price: '$5.9', original: '$9', img: DISH_IMAGES.dish_coke, bg: 'linear-gradient(135deg, #FFE9F0, #FFC1D4)' },
-  { emoji: '🍦', name: '新地雪糕', price: '$8.9', original: '$12', img: DISH_IMAGES.dish_icecream, bg: 'linear-gradient(135deg, #FFF3C4, #FFD662)' },
+  { emoji: '🍔', name: '招牌雙層牛堡', price: 'MOP 9.9', original: 'MOP 280', img: DISH_IMAGES.dish_burger, bg: 'linear-gradient(135deg, #FFE2B8, #FFAE5E)' },
+  { emoji: '🍋', name: '招牌暴打檸檬茶', price: 'MOP 29.9', original: 'MOP 280', img: DISH_IMAGES.dish_lemon_tea, bg: 'linear-gradient(135deg, #FFF3C4, #FFD662)' },
+  { emoji: '🍟', name: '黃金薯條（大）', price: 'MOP 12.9', original: 'MOP 19', img: DISH_IMAGES.dish_fries, bg: 'linear-gradient(135deg, #C9E7FF, #7FB8F0)' },
+  { emoji: '🥤', name: '冰爽可樂（中）', price: 'MOP 5.9', original: 'MOP 9', img: DISH_IMAGES.dish_coke, bg: 'linear-gradient(135deg, #FFE9F0, #FFC1D4)' },
+  { emoji: '🍦', name: '新地雪糕', price: 'MOP 8.9', original: 'MOP 12', img: DISH_IMAGES.dish_icecream, bg: 'linear-gradient(135deg, #FFF3C4, #FFD662)' },
 ]
 
 /** 严格按来源和语言展示，缺失的自定义图不静默替换成兑底图。兑底图已换真实海报切图，SVG 仅作缺图兑底。 */
@@ -146,14 +146,14 @@ function MerchantInfo({ merchantName = '示例门店名称' }: { merchantName?: 
       <div className="skin-stage__rating"><strong>★4.5</strong><span>月售 1196</span></div>
       <div className="skin-stage__delivery">
         <span className="skin-stage__delivery-icon">🛵</span>
-        起送$80 · 配送$12 · 30分鐘 · 2.5km
+        起送MOP 80 · 配送MOP 12 · 30分鐘 · 2.5km
       </div>
       <div className="skin-stage__rank-tags">
         <span className="skin-stage__rank-tag skin-stage__rank-tag--gold">🏆 全澳西餐銷量第1名 &gt;</span>
         <span className="skin-stage__rank-tag skin-stage__rank-tag--purple">⭐ 威尼斯熱門店鋪</span>
       </div>
       <div className="skin-stage__coupons">
-        <span className="skin-stage__coupon skin-stage__coupon--member">神會員 最高膨至$50</span>
+        <span className="skin-stage__coupon skin-stage__coupon--member">神會員 最高膨至MOP 50</span>
         <span className="skin-stage__coupon skin-stage__coupon--reduce">125減50</span>
         <span className="skin-stage__coupon skin-stage__coupon--reduce">80減20</span>
         <span className="skin-stage__coupon skin-stage__coupon--reduce">50減10</span>

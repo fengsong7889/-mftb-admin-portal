@@ -23,10 +23,18 @@ import java.util.List;
 public class FinDetailServiceImpl implements FinDetailService {
 
     private final FinDetailMapper detailMapper;
+    private final com.mftb.admin.service.DataScopeService dataScopeService;
+    private final com.mftb.admin.service.PermissionService permissionService;
+    private final com.mftb.admin.util.OperatorResolver operatorResolver;
 
     @Override
     public PageResult<FinDetailVO> page(FinDetailQuery query) {
+        java.util.Set<String> groups = com.mftb.admin.service.FinReadAccess.require(
+            "detail-query", operatorResolver, permissionService, dataScopeService);
+        if (groups != null && groups.isEmpty()) return new PageResult<>(List.of(), 0L);
         LambdaQueryWrapper<FinDetail> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(FinDetail::getCurrencyCode, query.billingCurrency());
+        if (groups != null) wrapper.in(FinDetail::getGroupCode, groups);
         if (StringUtils.hasText(query.getGroupId())) {
             wrapper.like(FinDetail::getGroupCode, query.getGroupId());
         }

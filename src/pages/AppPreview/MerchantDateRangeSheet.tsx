@@ -5,11 +5,39 @@
  * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
 import { readTextArray } from '@/i18n'
 import MerchantBottomSheet from './MerchantBottomSheet'
+
+interface MerchantPurchaseDatesProps {
+  dates: string[]
+  formatDate: (date: string) => string
+  onRemove?: (date: string) => void
+}
+
+/** 长日期集合默认只显示六天，展开部分独立滚动，不改变完整的选购集合。 */
+export function MerchantPurchaseDates({ dates, formatDate, onRemove }: MerchantPurchaseDatesProps) {
+  const { t } = useTranslation()
+  const [expanded, setExpanded] = useState(false)
+  const listId = useId()
+  const renderDate = (date: string) => onRemove
+    ? <button type="button" key={date} onClick={() => onRemove(date)}>{formatDate(date)} ×</button>
+    : <span key={date}>{formatDate(date)}</span>
+  const chipsClass = onRemove ? 'ap-revive-selected-chips' : 'ap-sheet-date-chips'
+  if (!dates.length) return null
+  return <div className="ap-purchase-dates">
+    <div id={listId} className={`${chipsClass} ap-purchase-dates-scroll`} role="region" aria-label={t('orderDetail.promoDate')} tabIndex={0}>
+      {(expanded ? dates : dates.slice(0, 6)).map(renderDate)}
+    </div>
+    {dates.length > 6 && <button type="button" className="ap-ts-text-button ap-purchase-dates-toggle"
+      aria-expanded={expanded} aria-controls={listId} onClick={() => setExpanded(current => !current)}>
+      <span>{!expanded && '……'}{t('appAdReport.chartRangeCount', { count: dates.length })}</span>
+      <span>{t(expanded ? 'orderDetail.collapse' : 'orderDetail.expand')}</span>
+    </button>}
+  </div>
+}
 
 interface MerchantDateRangeSheetProps {
   /** 滚动模式必传；分页模式不传时可一直向前翻月。 */

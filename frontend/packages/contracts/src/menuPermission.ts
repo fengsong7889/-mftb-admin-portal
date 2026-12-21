@@ -1574,6 +1574,10 @@ export const MENU_ACTIONS_MAP: Record<string, Array<{ key: string; label: string
   'ai-conversation-audit': [
     { key: 'view', label: '查看' },
   ],
+  'billing-territory-config': [
+    { key: 'view', label: '查看' },
+    { key: 'edit', label: '編輯' },
+  ],
   'notification-config': [
     { key: 'view', label: '查看' },
     { key: 'edit', label: '編輯' },
@@ -2345,6 +2349,7 @@ export const CONTROLLED_MENU_KEYS: string[] = [
   'asset-tag',
   'purchase-order',
   // 系統配置 / OA / AI
+  'billing-territory-config',
   'notification-config',
   'version-history',
   'process-center',
@@ -2578,6 +2583,7 @@ export const ROUTE_MENU_KEY_MAP: Record<string, string> = {
     '/rule-center/algorithm': 'rule-algorithm',
     '/rule-center/seq': 'rule-seq',
     '/rule-center/meal-slot': 'rule-meal-slot',
+  '/territory-currency-config': 'billing-territory-config',
   '/notification-config': 'notification-config',
   '/notification-channel-form': 'notification-config',
   '/notification-app-form': 'notification-config',

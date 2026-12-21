@@ -29,6 +29,9 @@ public class FinAccount {
     /** 所属品牌: flashBee / mFood */
     private String brand;
 
+    /** 钱包币种；同集团同品牌不同币种独立记账。 */
+    private String currencyCode;
+
     /** 虚拟账户余额 */
     private BigDecimal virtualBalance;
 

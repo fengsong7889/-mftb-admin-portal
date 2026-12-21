@@ -461,6 +461,7 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
       .then(res => {
         if (!res) return
         const options = (res.records ?? [])
+          .filter(p => p.channel === RecommendChannel.GROUP_BUY)
           .filter(p => p.skins && p.skins.length > 0)
           // 屏蔽商家跟隨定價走：A 定價屏蔽了該門店就選不到 A，B 定價沒屏蔽就選得到 B
           .filter(p => !isPricingBlockedForStore(p, searchStoreName ? storeMap[searchStoreName] : undefined))
@@ -961,7 +962,7 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                             <span className="skin-gallery-card__footer">
                               <span className="skin-purchase__sold">{t('soldCount', { count: skin.sold })}</span>
                               <span className="skin-gallery-card__spacer" />
-                              <span className="skin-purchase__price">${skinRealPrice} <span className="skin-gallery-card__price-unit">{t('perDay')}</span></span>
+                              <span className="skin-purchase__price">MOP {skinRealPrice} <span className="skin-gallery-card__price-unit">{t('perDay')}</span></span>
                             </span>
                           </button>
                           {isDisabled && <span className="skin-purchase__disabled-hint">{t('exceedCashValueTag')}</span>}
@@ -1107,7 +1108,7 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                                 : <span style={{ fontSize: 9, lineHeight: 1, color: '#52c41a' }}>{t('availableTag')}</span>
                               )}
                               {isAvailable && selectedSkin && (
-                                <span style={{ fontSize: 9, lineHeight: 1.2, color: '#ff4d4f', fontWeight: 500 }}>${effectiveSkinPricePerDay}</span>
+                                <span style={{ fontSize: 9, lineHeight: 1.2, color: '#ff4d4f', fontWeight: 500 }}>MOP {effectiveSkinPricePerDay}</span>
                               )}
                             </div>
                           )
@@ -1202,7 +1203,7 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
               {(mixedPayment || activeMode === 'promo') && (
                 <div style={{ padding: '12px 16px', marginBottom: 12, background: 'linear-gradient(135deg, #E8720C 0%, #F39C12 100%)', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: 13, color: '#fff', opacity: 0.9 }}>{t('promoBalance')}</span>
-                  <span style={{ fontSize: 22, fontWeight: 700, color: '#fff' }}>{merchantBalance == null ? '--' : `$${merchantBalance.toLocaleString()}`}</span>
+                  <span style={{ fontSize: 22, fontWeight: 700, color: '#fff' }}>{merchantBalance == null ? '--' : `MOP ${merchantBalance.toLocaleString()}`}</span>
                 </div>
               )}
               {/* 贈送天數抵扣：橙色橫幅 */}
@@ -1216,7 +1217,7 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
               <div style={{ background: '#fafafa', padding: 16, borderRadius: 8, marginBottom: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                   <span style={{ color: '#595959' }}>{t('orderOriginal')}：</span>
-                  <span style={{ fontWeight: 600 }}>${priceSummary.original}</span>
+                  <span style={{ fontWeight: 600 }}>MOP {priceSummary.original}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                   <span style={{ color: '#595959' }}>享受折扣：</span>
@@ -1228,13 +1229,13 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                   <span>{t('orderDiscount')}：</span>
-                  <span style={{ fontWeight: 600 }}>-${priceSummary.saved}</span>
+                  <span style={{ fontWeight: 600 }}>-MOP {priceSummary.saved}</span>
                 </div>
                 {/* 赠送天数抵扣金额（非混合支付时显示，混合支付在下方块内展示） */}
                 {effectiveGiftDays > 0 && giftDeduction > 0 && !mixedPayment && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                     <span>{t('giftDaysDeductLabel')}：</span>
-                    <span style={{ fontWeight: 600 }}>-${giftDeduction}</span>
+                    <span style={{ fontWeight: 600 }}>-MOP {giftDeduction}</span>
                   </div>
                 )}
                 {/* 混合支付：抵扣天數 + 現金價值抵扣明細 + 補差價 */}
@@ -1264,16 +1265,16 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                     <>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, marginTop: 8, fontSize: 12, color: '#595959' }}>
                         <span>每日抵扣（{t('giftCashValueShort')}）：</span>
-                        <span style={{ fontWeight: 600, color: '#E8720C' }}>${dailyGiftCover}/天</span>
+                        <span style={{ fontWeight: 600, color: '#E8720C' }}>MOP {dailyGiftCover}/天</span>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                         <span>{t('giftDaysDeductLabel')}：</span>
-                        <span style={{ fontWeight: 600 }}>-${giftDeduction}</span>
+                        <span style={{ fontWeight: 600 }}>-MOP {giftDeduction}</span>
                       </div>
                       {dailySupplement > 0 && (
                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 12, color: '#FF4D4F' }}>
                           <span>{t('supplementHint')}：</span>
-                          <span style={{ fontWeight: 600 }}>${dailySupplement}/天 × {effectiveGiftDays}天 = ${dailySupplement * effectiveGiftDays}</span>
+                          <span style={{ fontWeight: 600 }}>MOP {dailySupplement}/天 × {effectiveGiftDays}天 = MOP {dailySupplement * effectiveGiftDays}</span>
                         </div>
                       )}
                     </>
@@ -1291,7 +1292,7 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                 {(mixedPayment || activeMode === 'promo') && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
                     <span style={{ fontWeight: 600 }}>{t('totalPayable')}：</span>
-                    <span style={{ fontWeight: 700 }}>${priceSummary.payable}</span>
+                    <span style={{ fontWeight: 700 }}>MOP {priceSummary.payable}</span>
                   </div>
                 )}
               </div>
@@ -1340,7 +1341,7 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                       <tr key={date}>
                         <td style={{ padding: '8px', border: '1px solid #e8e8e8' }}>{date}</td>
                         <td style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'right', color: '#ff4d4f', fontWeight: 600 }}>
-                          ${effectiveSkinPricePerDay}
+                          MOP {effectiveSkinPricePerDay}
                         </td>
                       </tr>
                     ))}</tbody>
@@ -1349,7 +1350,7 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                 <div style={{ background: '#fafafa', padding: 16, borderRadius: 8 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                     <span style={{ color: '#595959' }}>{t('orderOriginal')}：</span>
-                    <span style={{ fontWeight: 600 }}>${priceSummary.original}</span>
+                    <span style={{ fontWeight: 600 }}>MOP {priceSummary.original}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                     <span style={{ color: '#595959' }}>享受折扣：</span>
@@ -1361,11 +1362,11 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                     <span>{t('orderDiscount')}：</span>
-                    <span style={{ fontWeight: 600 }}>-${priceSummary.saved}</span>
+                    <span style={{ fontWeight: 600 }}>-MOP {priceSummary.saved}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
                     <span style={{ fontWeight: 600 }}>{t('totalPayable')}：</span>
-                    <span style={{ fontWeight: 700 }}>${priceSummary.payable}</span>
+                    <span style={{ fontWeight: 700 }}>MOP {priceSummary.payable}</span>
                   </div>
                 </div>
               </>
@@ -1385,7 +1386,7 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                       <tr key={date}>
                         <td style={{ padding: '8px', border: '1px solid #e8e8e8' }}>{date}</td>
                         <td style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'right', color: '#ff4d4f', fontWeight: 600 }}>
-                          ${effectiveSkinPricePerDay}
+                          MOP {effectiveSkinPricePerDay}
                         </td>
                       </tr>
                     ))}</tbody>
@@ -1394,7 +1395,7 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                 <div style={{ background: '#fafafa', padding: 16, borderRadius: 8 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                     <span style={{ color: '#595959' }}>{t('orderOriginal')}：</span>
-                    <span style={{ fontWeight: 600 }}>${priceSummary.original}</span>
+                    <span style={{ fontWeight: 600 }}>MOP {priceSummary.original}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                     <span style={{ color: '#595959' }}>享受折扣：</span>
@@ -1406,13 +1407,13 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                     <span>{t('orderDiscount')}：</span>
-                    <span style={{ fontWeight: 600 }}>-${priceSummary.saved}</span>
+                    <span style={{ fontWeight: 600 }}>-MOP {priceSummary.saved}</span>
                   </div>
                   {/* 赠送天数抵扣金额 */}
                   {effectiveGiftDays > 0 && giftDeduction > 0 && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                       <span>{t('giftDaysDeductLabel')}：</span>
-                      <span style={{ fontWeight: 600 }}>-${giftDeduction}</span>
+                      <span style={{ fontWeight: 600 }}>-MOP {giftDeduction}</span>
                     </div>
                   )}
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
@@ -1437,7 +1438,7 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                       <tr key={date}>
                         <td style={{ padding: '8px', border: '1px solid #e8e8e8' }}>{date}</td>
                         <td style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'right', color: '#ff4d4f', fontWeight: 600 }}>
-                          ${effectiveSkinPricePerDay}
+                          MOP {effectiveSkinPricePerDay}
                         </td>
                       </tr>
                     ))}</tbody>
@@ -1446,7 +1447,7 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                 <div style={{ background: '#fafafa', padding: 16, borderRadius: 8 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                     <span style={{ color: '#595959' }}>{t('orderOriginal')}：</span>
-                    <span style={{ fontWeight: 600 }}>${priceSummary.original}</span>
+                    <span style={{ fontWeight: 600 }}>MOP {priceSummary.original}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                     <span style={{ color: '#595959' }}>享受折扣：</span>
@@ -1458,13 +1459,13 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                     <span>{t('orderDiscount')}：</span>
-                    <span style={{ fontWeight: 600 }}>-${priceSummary.saved}</span>
+                    <span style={{ fontWeight: 600 }}>-MOP {priceSummary.saved}</span>
                   </div>
                   {/* 赠送天数抵扣金额（非混合支付时显示，混合支付在下方块内展示） */}
                   {effectiveGiftDays > 0 && giftDeduction > 0 && !mixedPayment && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                       <span>{t('giftDaysDeductLabel')}：</span>
-                      <span style={{ fontWeight: 600 }}>-${giftDeduction}</span>
+                      <span style={{ fontWeight: 600 }}>-MOP {giftDeduction}</span>
                     </div>
                   )}
                   {/* 現金價值抵扣明細（在前） */}
@@ -1472,16 +1473,16 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                     <>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 12, color: '#595959' }}>
                         <span>每日抵扣（{t('giftCashValueShort')}）：</span>
-                        <span style={{ fontWeight: 600, color: '#E8720C' }}>${dailyGiftCover}/天</span>
+                        <span style={{ fontWeight: 600, color: '#E8720C' }}>MOP {dailyGiftCover}/天</span>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                         <span>{t('giftDaysDeductLabel')}：</span>
-                        <span style={{ fontWeight: 600 }}>-${giftDeduction}</span>
+                        <span style={{ fontWeight: 600 }}>-MOP {giftDeduction}</span>
                       </div>
                       {dailySupplement > 0 && (
                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 12, color: '#FF4D4F' }}>
                           <span>{t('supplementHint')}：</span>
-                          <span style={{ fontWeight: 600 }}>${dailySupplement}/天 × {effectiveGiftDays}天 = ${dailySupplement * effectiveGiftDays}</span>
+                          <span style={{ fontWeight: 600 }}>MOP {dailySupplement}/天 × {effectiveGiftDays}天 = MOP {dailySupplement * effectiveGiftDays}</span>
                         </div>
                       )}
                     </>
@@ -1492,7 +1493,7 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
                     <span style={{ fontWeight: 600 }}>{t('totalPayable')}：</span>
-                    <span style={{ fontWeight: 700 }}>${priceSummary.payable}</span>
+                    <span style={{ fontWeight: 700 }}>MOP {priceSummary.payable}</span>
                   </div>
                 </div>
               </>

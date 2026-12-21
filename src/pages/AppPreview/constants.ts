@@ -61,6 +61,15 @@ export const ORDER_STATUS_NAME: Record<number, string> = {
   5: '已退款',
 }
 
+/** 直接读取后端有效状态，文案与后台订单详情一致，不将取消展示成退款。 */
+export const ORDER_STATUS_LABEL_KEY: Record<number, string> = {
+  1: 'promotionOrderManage.statusPending',
+  2: 'promotionOrderManage.statusPromoting',
+  3: 'promotionOrderManage.statusCompleted',
+  4: 'promotionOrderManage.statusRefunded',
+  5: 'promotionOrderManage.statusCancelled',
+}
+
 /** 订单状态语义色（复用 §A.1 设计令牌，不新增色值） */
 export const ORDER_STATUS_COLOR: Record<number, { fg: string; bg: string }> = {
   1: { fg: '#FAAD14', bg: '#FFFBE6' },

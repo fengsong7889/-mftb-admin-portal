@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -12,7 +13,8 @@ import java.util.List;
  * 新店广告下单请求（赠送天数全额抵扣，无推广金扣款，实付为 $0）
  */
 @Data
-public class AdNewStoreOrderRequest {
+@EqualsAndHashCode(callSuper=true)
+public class AdNewStoreOrderRequest extends BillingTradeRequest {
 
     /** 算法ID */
     @NotNull(message = "算法不能為空")

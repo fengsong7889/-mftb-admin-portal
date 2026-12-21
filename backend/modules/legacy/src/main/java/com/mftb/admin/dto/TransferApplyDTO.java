@@ -5,6 +5,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 import java.math.BigDecimal;
 
@@ -12,7 +13,8 @@ import java.math.BigDecimal;
  * 推广金转账申请（字段与前端 TransferAdd 提交的 extra 一致）
  */
 @Data
-public class TransferApplyDTO {
+@EqualsAndHashCode(callSuper=true)
+public class TransferApplyDTO extends BillingTradeRequest {
 
     /** 转出集团ID */
     @NotBlank(message = "轉出集團ID不能為空")

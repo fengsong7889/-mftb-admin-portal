@@ -19,6 +19,7 @@ public class FinAccountVO {
 
     private String groupName;
     private String brand;
+    private String currencyCode;
     private BigDecimal virtualBalance;
     private BigDecimal actualBalance;
 
@@ -28,12 +29,20 @@ public class FinAccountVO {
     private String updatedBy;
     private String updatedAt;
 
+    public BillingTypes.MoneyView getMoney() {
+        var amounts = new java.util.LinkedHashMap<String, BigDecimal>();
+        amounts.put("virtualBalance", virtualBalance);
+        amounts.put("actualBalance", actualBalance);
+        return com.mftb.admin.service.support.BillingMoney.view(currencyCode, amounts);
+    }
+
     public static FinAccountVO from(FinAccount account) {
         FinAccountVO vo = new FinAccountVO();
         vo.setId(account.getId());
         vo.setGroupId(account.getGroupCode());
         vo.setGroupName(account.getGroupName());
         vo.setBrand(account.getBrand());
+        vo.setCurrencyCode(account.getCurrencyCode());
         vo.setVirtualBalance(account.getVirtualBalance());
         vo.setActualBalance(account.getActualBalance());
         vo.setStatus(account.getStatus());

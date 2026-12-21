@@ -26,6 +26,8 @@ public class FinDetailVO {
 
     private String groupName;
     private String brand;
+    private String currencyCode;
+    private String territoryCode;
 
     /** 门店ID（对应 biz_fin_detail.store_code，集团维度为 --） */
     private String storeId;
@@ -52,6 +54,13 @@ public class FinDetailVO {
     private String bd;
     private String remark;
 
+    public BillingTypes.MoneyView getMoney() {
+        java.util.Map<String,BigDecimal> amounts = new java.util.LinkedHashMap<>();
+        amounts.put("virtualChange",virtualChange);
+        amounts.put("actualChange",actualChange);
+        return com.mftb.admin.service.support.BillingMoney.view(currencyCode,amounts);
+    }
+
     public static FinDetailVO from(FinDetail detail) {
         FinDetailVO vo = new FinDetailVO();
         vo.setId(detail.getId());
@@ -59,6 +68,8 @@ public class FinDetailVO {
         vo.setGroupId(detail.getGroupCode());
         vo.setGroupName(detail.getGroupName());
         vo.setBrand(detail.getBrand());
+        vo.setCurrencyCode(detail.getCurrencyCode());
+        vo.setTerritoryCode(detail.getBillingTerritoryCode());
         vo.setStoreId(detail.getStoreCode());
         vo.setStoreName(detail.getStoreName());
         vo.setChannel(detail.getChannel());

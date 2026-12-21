@@ -43,6 +43,12 @@ import java.util.Map;
 public class FinReconcileServiceImpl implements FinReconcileService {
 
     private final FinDetailMapper detailMapper;
+    private final com.mftb.admin.service.DataScopeService dataScopeService;
+    private final com.mftb.admin.service.PermissionService permissionService;
+    private final com.mftb.admin.util.OperatorResolver operatorResolver;
+
+    /** 同币种多地区共用一个钱包；品牌不能被集团维度的累计余额合并。 */
+    private record WalletKey(String groupCode, String brand, String currencyCode) {}
 
     @Override
     public FinReconcileVO writeoff(FinReconcileQuery query) {
@@ -51,14 +57,22 @@ public class FinReconcileServiceImpl implements FinReconcileService {
 
         FinReconcileVO result = new FinReconcileVO();
         result.setTotal(rows.size());
-        result.setSummary(summarize(rows));
+        result.setCurrencyCode(query.billingCurrency());
+        FinReconcileSummaryVO summary = summarize(rows);
+        summary.setCurrencyCode(query.billingCurrency());
+        result.setSummary(summary);
         result.setRecords(paginate(rows, query.getPage(), query.getSize()));
         return result;
     }
 
     /** 拉取截止统计结束日的全部明细（统计起始日之前的部分用于计算期初余额） */
     private List<FinDetail> loadDetails(FinReconcileQuery query) {
+        java.util.Set<String> groups = com.mftb.admin.service.FinReadAccess.require(
+            "writeoff-reconcile",operatorResolver,permissionService,dataScopeService);
+        if (groups != null && groups.isEmpty()) return List.of();
         LambdaQueryWrapper<FinDetail> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(FinDetail::getCurrencyCode,query.billingCurrency());
+        if (groups != null) wrapper.in(FinDetail::getGroupCode,groups);
         if (StringUtils.hasText(query.getGroupId())) {
             wrapper.like(FinDetail::getGroupCode, query.getGroupId());
         }
@@ -78,23 +92,23 @@ public class FinReconcileServiceImpl implements FinReconcileService {
     /** 按集团按日聚合，日期倒序、集团正序输出 */
     private List<FinReconcileRowVO> aggregate(List<FinDetail> details, LocalDate startDate) {
         // 集团 -> 累计余额 [虚拟, 实收]，明细按时间升序遍历，切换到新日期时累计值即为该日期初
-        Map<String, BigDecimal[]> running = new HashMap<>();
-        Map<String, Map<LocalDate, FinReconcileRowVO>> rowsByGroup = new LinkedHashMap<>();
+        Map<WalletKey, BigDecimal[]> running = new HashMap<>();
+        Map<WalletKey, Map<LocalDate, FinReconcileRowVO>> rowsByGroup = new LinkedHashMap<>();
 
         for (FinDetail detail : details) {
             if (detail.getTradeTime() == null) {
                 continue;
             }
-            String groupCode = detail.getGroupCode();
+            WalletKey wallet = new WalletKey(detail.getGroupCode(),detail.getBrand(),detail.getCurrencyCode());
             LocalDate date = detail.getTradeTime().toLocalDate();
-            BigDecimal[] balance = running.computeIfAbsent(groupCode,
+            BigDecimal[] balance = running.computeIfAbsent(wallet,
                     key -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
             BigDecimal virtual = FinExtras.nonNull(detail.getVirtualChange());
             BigDecimal actual = FinExtras.nonNull(detail.getActualChange());
 
             if (startDate == null || !date.isBefore(startDate)) {
                 Map<LocalDate, FinReconcileRowVO> dayRows =
-                        rowsByGroup.computeIfAbsent(groupCode, key -> new LinkedHashMap<>());
+                        rowsByGroup.computeIfAbsent(wallet, key -> new LinkedHashMap<>());
                 FinReconcileRowVO row = dayRows.get(date);
                 if (row == null) {
                     row = newRow(detail, date, balance);
@@ -112,7 +126,8 @@ public class FinReconcileServiceImpl implements FinReconcileService {
             rows.add(row);
         }));
         rows.sort(Comparator.comparing(FinReconcileRowVO::getDate).reversed()
-                .thenComparing(FinReconcileRowVO::getGroupId));
+                .thenComparing(FinReconcileRowVO::getGroupId)
+                .thenComparing(FinReconcileRowVO::getBrand,Comparator.nullsFirst(String::compareTo)));
         return rows;
     }
 
@@ -122,6 +137,7 @@ public class FinReconcileServiceImpl implements FinReconcileService {
         row.setGroupId(detail.getGroupCode());
         row.setGroupName(detail.getGroupName());
         row.setBrand(detail.getBrand());
+        row.setCurrencyCode(detail.getCurrencyCode());
         row.setInitVirtual(FinExtras.round2(balance[0]));
         row.setInitActual(FinExtras.round2(balance[1]));
         return row;
@@ -193,8 +209,8 @@ public class FinReconcileServiceImpl implements FinReconcileService {
      */
     private FinReconcileSummaryVO summarize(List<FinReconcileRowVO> rows) {
         FinReconcileSummaryVO summary = new FinReconcileSummaryVO();
-        Map<String, FinReconcileRowVO> firstRow = new LinkedHashMap<>();
-        Map<String, FinReconcileRowVO> lastRow = new LinkedHashMap<>();
+        Map<WalletKey, FinReconcileRowVO> firstRow = new LinkedHashMap<>();
+        Map<WalletKey, FinReconcileRowVO> lastRow = new LinkedHashMap<>();
 
         for (FinReconcileRowVO row : rows) {
             summary.setVirtualRecharge(summary.getVirtualRecharge().add(row.getVirtualRecharge()));
@@ -212,8 +228,9 @@ public class FinReconcileServiceImpl implements FinReconcileService {
             summary.setActualNet(summary.getActualNet().add(row.getActualNet()));
 
             // rows 已按日期倒序排列：首次出现为该集团末日，末次出现为该集团首日
-            lastRow.putIfAbsent(row.getGroupId(), row);
-            firstRow.put(row.getGroupId(), row);
+            WalletKey wallet = new WalletKey(row.getGroupId(),row.getBrand(),row.getCurrencyCode());
+            lastRow.putIfAbsent(wallet, row);
+            firstRow.put(wallet, row);
         }
 
         for (FinReconcileRowVO row : firstRow.values()) {

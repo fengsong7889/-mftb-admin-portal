@@ -3,6 +3,7 @@ package com.mftb.admin.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -15,7 +16,8 @@ import java.time.LocalDateTime;
  * - custom: 传 impressions（自定义曝光数量），按阶梯单价服务端计价。
  */
 @Data
-public class AdTrafficOrderRequest {
+@EqualsAndHashCode(callSuper=true)
+public class AdTrafficOrderRequest extends BillingTradeRequest {
 
     /** 投流定价配置ID（biz_ad_pricing_traffic.id，即某算法某业务频道的定价） */
     @NotNull(message = "定價配置不能為空")

@@ -11,10 +11,14 @@ import en from '@/i18n/locales/en.json'
 import MerchantApp from './MerchantApp'
 import type { MerchantScreen, MobileNavApi } from './nav'
 
-const api = vi.hoisted(() => ({ kind: 'merchant',
+const api = vi.hoisted(() => ({ kind: 'merchant', billingStatus: 'legacy', currencyCode: 'MOP', registerGuard: vi.fn(),
   merchantChangePassword: vi.fn(), changePassword: vi.fn(), clearAppSessionAfterPasswordChange: vi.fn(),
   merchantLogout: vi.fn(), merchantStaffLogout: vi.fn(),
 }))
+// 本组验收导航闭环；默认复现已受支持的 legacy_mop，会另外校验非 MOP 入口仍拒绝交易。
+vi.mock('@/contexts/useBillingCurrency', () => ({ useBillingCurrency: () => ({
+  status: api.billingStatus, currencyCode: api.currencyCode, registerGuard: api.registerGuard,
+}) }))
 vi.mock('@/api/auth', () => ({ changePassword: api.changePassword,
   getUserInfo: vi.fn().mockResolvedValue({ username: 'staff-user', name: '測試員工' }),
 }))
@@ -74,6 +78,8 @@ const mount = () => render(<I18nextProvider i18n={i18n}><MerchantApp /></I18next
 beforeEach(async () => {
   vi.clearAllMocks()
   api.kind = 'merchant'
+  api.billingStatus = 'legacy'
+  api.currencyCode = 'MOP'
   api.changePassword.mockResolvedValue(undefined)
   api.merchantChangePassword.mockResolvedValue(undefined)
   sessionStorage.clear()
@@ -137,6 +143,17 @@ describe('商户通入口与导航标题', () => {
     fireEvent.click(screen.getByRole('button', { name: '舊數據入口' }))
     expect(container.querySelector('.ap-navbar-title')).toHaveTextContent(zhTW.orderDetail.detailTitle)
     expect(screen.getByText('詳情正文 ORDER1 promotion')).toBeInTheDocument()
+  })
+
+  it.each(['ready', 'error'])('币种状态 %s 且为 CNY 时只读历史，不开放旧 MOP 新购买', status => {
+    api.billingStatus = status
+    api.currencyCode = 'CNY'
+    const view = mount()
+    fireEvent.click(screen.getByRole('button', { name: /外賣管理$/ }))
+    fireEvent.click(screen.getByRole('button', { name: /到家商戶通(?: right)?$/ }))
+    expect(view.container).toHaveTextContent(status === 'error' ? zhTW.billing.loadFailed : zhTW.billing.safetyHint)
+    expect(screen.queryByRole('button', { name: '權重入口' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: zhTW.adSales.viewOrders })).toBeInTheDocument()
   })
 
   it('到店商户通入口与标题随语言切换', async () => {

@@ -18,4 +18,5 @@ public interface AdSalesSignboardService {
 
     /** 提交订单并从推广金账户扣款 */
     AdOrderVO placeOrder(AdSignboardOrderRequest request);
+    com.mftb.admin.dto.AdBillingQuoteVO quote(AdSignboardOrderRequest request);
 }

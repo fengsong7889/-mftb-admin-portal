@@ -268,9 +268,7 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
             ) : hideBalance ? (
               '******'
             ) : (
-              <>
-                {balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </>
+              balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
             )}
           </span>
           <button

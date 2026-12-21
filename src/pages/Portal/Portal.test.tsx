@@ -15,6 +15,7 @@ import { fetchMySystemAccessRequests } from '@/api/systemAccessRequest'
 import { fetchPortalFavorites, savePortalFavorites } from '@/api/auth'
 import { fetchLanguages, LANGUAGES_CHANGED_EVENT, type LanguageVO } from '@/api/translation'
 import { loadSystemNavigation } from '@/hooks/useSystemNavigation'
+import { BillingCurrencyProvider } from '@/contexts/BillingCurrencyProvider'
 import i18n, { ensureLanguageBundle, getSavedLanguage, injectTranslationBundle, SUPPORTED_LANGUAGES } from '@/i18n'
 import en from '@/i18n/locales/en.json'
 import zh from '@/i18n/locales/zh-TW.json'
@@ -65,6 +66,23 @@ vi.mock('@/api/systemAccessRequest', () => ({
 vi.mock('@/hooks/useSystemNavigation', async importOriginal => ({
   ...await importOriginal<typeof import('@/hooks/useSystemNavigation')>(),
   loadSystemNavigation: vi.fn(),
+}))
+// 顶栏交易地区选择器（BillingTerritorySelect）依赖 billing 元数据；默认给一份 ready 的 CN/MO/US，
+// 让「地區獨立於語言且持久化」用例可跑；其余门户用例不碰它，mock 无副作用。
+vi.mock('@/api/billing', () => ({
+  fetchBillingMetadata: vi.fn(async () => ({
+    defaultTerritoryCode: 'MO', moneyMode: 'multi_currency', contextVersion: '1',
+    territories: [
+      { territoryCode: 'CN', countryCode: 'CN', currencyCode: 'CNY', nameZh: '中國（大陸）', nameEn: 'China', nameKey: 'billing.territories.CN', enabled: true, version: 0 },
+      { territoryCode: 'MO', countryCode: 'CN', currencyCode: 'MOP', nameZh: '中國-澳門', nameEn: 'Macao', nameKey: 'billing.territories.MO', enabled: true, version: 0 },
+      { territoryCode: 'US', countryCode: 'US', currencyCode: 'USD', nameZh: '美國', nameEn: 'United States', nameKey: 'billing.territories.US', enabled: true, version: 0 },
+    ],
+    currencies: [
+      { currencyCode: 'CNY', nameZh: '人民幣', nameEn: 'Yuan', symbol: '￥', minorUnit: 2, enabled: true, version: 0 },
+      { currencyCode: 'MOP', nameZh: '澳門元', nameEn: 'Pataca', symbol: 'MOP', minorUnit: 2, enabled: true, version: 0 },
+      { currencyCode: 'USD', nameZh: '美元', nameEn: 'Dollar', symbol: '$', minorUnit: 2, enabled: true, version: 0 },
+    ],
+  })),
 }))
 vi.mock('@/i18n', async importOriginal => ({
   ...await importOriginal<typeof import('@/i18n')>(),
@@ -993,18 +1011,30 @@ describe('门户多语言与系统继承', () => {
     expect(screen.getByRole('combobox', { name: '言語' }).closest('.ant-select')).toHaveTextContent('日本語')
   })
 
-  it('国家独立持久化，不改变当前语言；重新挂载恢复国家', async () => {
-    const { unmount } = mount()
-    await screen.findByRole('button', { name: '財務結算系統 · 進入系統' })
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: '國家' }))
-    fireEvent.change(screen.getByRole('combobox', { name: '國家' }), { target: { value: '日本' } })
-    fireEvent.click(await screen.findByText('🇯🇵 日本', { selector: '.ant-select-item-option-content' }))
-    expect(localStorage.getItem('selected_country')).toBe('japan')
+  it('地區獨立持久化，不改變當前語言；重新掛載恢復地區', async () => {
+    // 顶栏已从「國家選擇器」換成交易地區選擇器（BillingTerritorySelect）：選地區只寫 billing 會話，
+    // 不碰 selected_country，也不切語言；持久化鍵 billing.territory.v2:<principal>。
+    const mountBilling = () => render(
+      <ThemeProvider>
+        <I18nextProvider i18n={i18n}>
+          <ConfigProvider locale={enUS}>
+            <MemoryRouter>
+              <BillingCurrencyProvider principalId="platform:1"><PortalTopBar /></BillingCurrencyProvider>
+            </MemoryRouter>
+          </ConfigProvider>
+        </I18nextProvider>
+      </ThemeProvider>,
+    )
+    const { unmount } = mountBilling()
+    // 等元數據就緒：默認中國-澳門
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '國家/地區' }).closest('.ant-select')).toHaveTextContent('中國-澳門'))
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '國家/地區' }))
+    fireEvent.click(await screen.findByText('中國（大陸）', { selector: '.ant-select-item-option-content' }))
+    await waitFor(() => expect(localStorage.getItem('billing.territory.v2:platform:1')).toBe('CN'))
     expect(i18n.language).toBe('zh-TW')
     unmount()
-    mount()
-    expect(screen.getByRole('combobox', { name: '國家' }).closest('.ant-select')).toHaveTextContent('日本')
-    await screen.findByRole('button', { name: '財務結算系統 · 進入系統' })
+    mountBilling()
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '國家/地區' }).closest('.ant-select')).toHaveTextContent('中國（大陸）'))
   })
 
   it('慢语言包不会阻塞进入系统，也不会把后来的语言切回旧语言', async () => {

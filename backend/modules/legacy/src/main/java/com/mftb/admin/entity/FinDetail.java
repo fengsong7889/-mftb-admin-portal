@@ -32,6 +32,10 @@ public class FinDetail {
     /** 所属品牌 */
     private String brand;
 
+    /** 流水币种与交易市场快照。 */
+    private String currencyCode;
+    private String billingTerritoryCode;
+
     /** 门店ID（集团维度记 --） */
     private String storeCode;
 

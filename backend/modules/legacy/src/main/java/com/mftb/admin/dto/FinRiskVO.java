@@ -13,6 +13,7 @@ public class FinRiskVO {
     private String groupId;
     private String groupName;
     private String brand;
+    private String currencyCode;
 
     /** 未结清欠款合计 */
     private BigDecimal unsettledDebt;
@@ -47,4 +48,14 @@ public class FinRiskVO {
     private String remark;
     private String updatedBy;
     private String updatedAt;
+
+    public BillingTypes.MoneyView getMoney() {
+        java.util.Map<String,BigDecimal> amounts = new java.util.LinkedHashMap<>();
+        amounts.put("unsettledDebt",unsettledDebt);
+        amounts.put("paidPool",paidPool);
+        amounts.put("totalConsumed",totalConsumed);
+        amounts.put("monthlyRelease",monthlyRelease);
+        amounts.put("availableAmount",availableAmount);
+        return com.mftb.admin.service.support.BillingMoney.view(currencyCode,amounts);
+    }
 }

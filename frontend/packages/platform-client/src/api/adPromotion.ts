@@ -1458,6 +1458,8 @@ export interface AdPricingSignboard {
   id?: number
   pricingNo?: string
   algoId: number
+  /** 绑定算法业务编号，由定价接口直接返回，不依赖算法列表分页。 */
+  algoCode?: string
   algoName?: string
   /** 廣告名稱（運營自擬，供購買頁選方案；純展示，不參與金額與唯一性判定） */
   adName?: string

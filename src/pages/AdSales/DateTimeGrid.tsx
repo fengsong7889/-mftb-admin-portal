@@ -1357,7 +1357,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                               color: isSoldOut ? '#bfbfbf' : isLockedStatus ? '#722ed1' : '#fa541c',
                               marginBottom: 1,
                             }}>
-                              ${price}
+                              MOP {price}
                             </div>
                           )}
                           {/* 商品模式：格内展示投放商品（一格一商品；配色与购物车商品列一致）。
@@ -1374,7 +1374,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                               <div style={{ fontSize: 10, color: '#8c8c8c', marginBottom: 1 }}>{t('noDiscount')}</div>
                             ) : (
                               <div style={{ fontSize: 10, color: '#bfbfbf', textDecoration: 'line-through', marginBottom: 1 }}>
-                                ${inventoryItem.dailyPrice}
+                                MOP {inventoryItem.dailyPrice}
                               </div>
                             )
                           )}
@@ -1714,7 +1714,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                 width: 80,
                 align: 'right' as const,
                 render: (price: number) => (
-                  <span style={{ fontSize: 12, color: '#ff4d4f', fontWeight: 600 }}>${price}</span>
+                  <span style={{ fontSize: 12, color: '#ff4d4f', fontWeight: 600 }}>MOP {price}</span>
                 ),
               },
               {
@@ -1795,7 +1795,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
               fontWeight: 700, 
               color: '#fff',
             }}>
-              {merchantBalance == null ? '--' : `$${merchantBalance.toLocaleString()}`}
+              {merchantBalance == null ? '--' : `MOP ${merchantBalance.toLocaleString()}`}
             </span>
           </div>
 
@@ -1807,7 +1807,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
               <div style={{ background: '#fafafa', padding: 16, borderRadius: 8, marginBottom: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                   <span style={{ color: '#595959' }}>{t('orderOriginal')}：</span>
-                  <span style={{ fontWeight: 600 }}>${totalOriginal}</span>
+                  <span style={{ fontWeight: 600 }}>MOP {totalOriginal}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                   <span style={{ color: '#595959' }}>享受折扣：</span>
@@ -1819,11 +1819,11 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                   <span>{t('orderDiscount')}：</span>
-                  <span style={{ fontWeight: 600 }}>-${totalDiscount}</span>
+                  <span style={{ fontWeight: 600 }}>-MOP {totalDiscount}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
                   <span style={{ fontWeight: 600 }}>{t('totalPayable')}：</span>
-                  <span style={{ fontWeight: 700 }}>${totalFinal}</span>
+                  <span style={{ fontWeight: 700 }}>MOP {totalFinal}</span>
                 </div>
               </div>
             )
@@ -1889,7 +1889,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                   <td style={{ padding: '8px', border: '1px solid #e8e8e8' }}>{item.mealSlot}</td>
                   {productMode && <td style={{ padding: '8px', border: '1px solid #e8e8e8', color: 'var(--purple)', fontWeight: 600 }}><TruncatedText text={item.storeName} style={{ maxWidth: 180 }} /></td>}
                   <td style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'right', color: '#ff4d4f', fontWeight: 600 }}>
-                    ${item.salePrice}
+                    MOP {item.salePrice}
                   </td>
                 </tr>
               ))}
@@ -1905,7 +1905,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
               <>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                   <span style={{ color: '#595959' }}>{t('orderOriginal')}：</span>
-                  <span style={{ fontWeight: 600 }}>${s.totalOriginal}</span>
+                  <span style={{ fontWeight: 600 }}>MOP {s.totalOriginal}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                   <span style={{ color: '#595959' }}>享受折扣：</span>
@@ -1917,11 +1917,11 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                   <span>{t('orderDiscount')}：</span>
-                  <span style={{ fontWeight: 600 }}>-${totalDiscount}</span>
+                  <span style={{ fontWeight: 600 }}>-MOP {totalDiscount}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
                   <span style={{ fontWeight: 600 }}>{t('actualAmount')}：</span>
-                  <span style={{ fontWeight: 700 }}>${s.totalFinal}</span>
+                  <span style={{ fontWeight: 700 }}>MOP {s.totalFinal}</span>
                 </div>
               </>
             )

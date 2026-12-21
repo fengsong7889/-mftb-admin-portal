@@ -53,7 +53,7 @@ gh api repos/<owner>/<repo>/actions/secrets --jq '.total_count'
    `SEALOS_KUBECONFIG`。
 3. 可选（不配则对应步骤仍跳过或用默认值）：
    - `SEALOS_DEPLOYMENT`（默认 `mftb-admin-backend`）
-   - `SEALOS_NAMESPACE`（默认 `mftb-admin`）
+   - `SEALOS_NAMESPACE`（默认 `ns-omaer9g2`，即 Sealos「MFTB項目」實際命名空間；舊默認 `mftb-admin` 已作廢）
    - `VERIFY_BASE_URL` / `VERIFY_USER` / `VERIFY_PASS`：供 `scripts/verify-deploy.sh`
      做部署后验收；验收账号请用最小权限专用账号，不要用管理员。
 4. **配置后必须再有一次 push 到 `main` 才会部署**：`deploy` job 同样带

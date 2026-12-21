@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
 import type { AdReviveInventoryCell } from '@/api/adPromotion'
+import { formatAdAmount } from '../_shared/ad-promotion/adCurrency'
 import {
   buildCalendarGrid,
   buildMonthList,
@@ -116,7 +117,7 @@ export default function MerchantMonthCalendar({
                 </>
               ) : (
                 <>
-                  <span className="ap-cal-price">${Math.round(cell?.dailyPrice ?? 0)}</span>
+                  <span className="ap-cal-price">{formatAdAmount(cell?.dailyPrice)}</span>
                   <span className="ap-cal-stock">餘{(cell?.remaining ?? 0)}</span>
                 </>
               )}

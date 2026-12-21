@@ -23,4 +23,5 @@ public interface AdSalesHotService {
 
     /** 与下单同源的只读报价，不写订单或流水。 */
     AdHotQuoteVO quote(AdHotOrderRequest request);
+    com.mftb.admin.dto.AdBillingQuoteVO billingQuote(AdHotOrderRequest request);
 }

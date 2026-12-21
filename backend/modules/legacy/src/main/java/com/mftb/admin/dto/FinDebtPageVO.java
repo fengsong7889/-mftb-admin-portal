@@ -13,6 +13,7 @@ public class FinDebtPageVO {
 
     private List<FinDebtBillVO> records;
     private long total;
+    private String currencyCode;
 
     /** 闪蜂 / mFood 品牌待还统计（仅统计未结清账单的剩余待还） */
     private BrandStats brandStats = new BrandStats();

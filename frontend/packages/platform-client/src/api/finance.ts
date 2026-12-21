@@ -1,4 +1,7 @@
 import request, { SILENT_HEADER } from './request'
+import type { MoneyView } from '@mftb/contracts/money'
+import { parseMoneyView } from '../utils/money'
+const BILLING_V2 = { headers: { [SILENT_HEADER]: '1', 'X-Billing-Contract': '2' } }
 
 /**
  * 財務管理接口封装（推廣金賬戶 / 審批中心 / 批次 / 明細 / 充消對賬 / 欠款對賬）
@@ -25,6 +28,8 @@ export interface FinAccount {
   brand: string
   virtualBalance: number
   actualBalance: number
+  currencyCode?: string
+  money?: MoneyView
   /** normal=正常 | frozen=凍結 | mergeFrozen=合併凍結 */
   status: string
   updatedBy?: string
@@ -39,11 +44,27 @@ export interface FinAccountQuery {
   groupName?: string
   brand?: string
   status?: string
+  currencyCode?: string
 }
 
+/** 显式币种读取必须核验每行钱包快照；旧消费者保持原请求兼容。 */
+export function parseFinAccounts(value: unknown, currencyCode: string): FinPageResult<FinAccount> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('FIN_ACCOUNTS_INVALID')
+  const page = value as Record<string, unknown>
+  if (!Array.isArray(page.records) || !Number.isSafeInteger(page.total) || Number(page.total) < 0) throw new Error('FIN_ACCOUNTS_INVALID')
+  const records = page.records.map(value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('FIN_ACCOUNTS_INVALID')
+    const row = value as Record<string, unknown>
+    if (row.currencyCode !== currencyCode || typeof row.groupId !== 'string' || typeof row.brand !== 'string'
+      || typeof row.groupName !== 'string' || typeof row.status !== 'string') throw new Error('FIN_ACCOUNTS_INVALID')
+    return { ...row, money: parseMoneyView(row.money, currencyCode) } as unknown as FinAccount
+  })
+  return { records, total: page.total as number }
+}
 /** 賬戶餘額分頁查詢 */
-export function fetchFinAccounts(params: FinAccountQuery) {
-  return request.get<unknown, FinPageResult<FinAccount>>('/fin/accounts', { params, ...SILENT })
+export async function fetchFinAccounts(params: FinAccountQuery, signal?: AbortSignal) {
+  const result = await request.get<unknown, FinPageResult<FinAccount>>('/fin/accounts', { params, signal, ...SILENT })
+  return params.currencyCode ? parseFinAccounts(result, params.currencyCode) : result
 }
 
 /** 下單頁推廣金餘額（單個集團 + 單個品牌） */
@@ -70,13 +91,15 @@ export function fetchFinAccountBalance(groupId?: string | null, brand?: string |
 }
 
 /** 凍結賬戶（賬戶按集團+品牌隔離） */
-export function freezeFinAccount(groupId: string, brand: string) {
-  return request.put<unknown, void>(`/fin/accounts/${groupId}/freeze`, null, { params: { brand }, ...SILENT })
+export function freezeFinAccount(groupId: string, brand: string, currencyCode?: string) {
+  return request.put<unknown, void>(`/fin/accounts/${encodeURIComponent(groupId)}/freeze`, null,
+    { params: { brand, ...(currencyCode ? { currencyCode } : {}) }, ...(currencyCode ? BILLING_V2 : SILENT) })
 }
 
 /** 解凍賬戶（賬戶按集團+品牌隔離） */
-export function unfreezeFinAccount(groupId: string, brand: string) {
-  return request.put<unknown, void>(`/fin/accounts/${groupId}/unfreeze`, null, { params: { brand }, ...SILENT })
+export function unfreezeFinAccount(groupId: string, brand: string, currencyCode?: string) {
+  return request.put<unknown, void>(`/fin/accounts/${encodeURIComponent(groupId)}/unfreeze`, null,
+    { params: { brand, ...(currencyCode ? { currencyCode } : {}) }, ...(currencyCode ? BILLING_V2 : SILENT) })
 }
 
 /* ==================== 審批流程 ==================== */

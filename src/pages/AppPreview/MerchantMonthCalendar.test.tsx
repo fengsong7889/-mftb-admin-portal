@@ -27,7 +27,8 @@ describe('MerchantMonthCalendar', () => {
       />,
     )
 
-    const todayCell = screen.getByRole('button', { name: /\$100/ })
+    const todayCell = screen.getByRole('button', { name: /MOP 100\.00/ })
+    expect(todayCell).not.toHaveTextContent('$')
     fireEvent.click(todayCell)
     expect(onToggleDate).toHaveBeenCalledWith(today)
 

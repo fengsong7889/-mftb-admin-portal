@@ -18,6 +18,7 @@
  * - 团购频道的类型白名单 = GROUP_BUY_CARD_TYPES（盘活复苏团购入口 2026-11-18 已下线，不得加回）
  */
 import dayjs from 'dayjs'
+import type { AdAlgorithm } from '@/api/adPromotion'
 import { AlgorithmType, RecommendChannel } from '@mftb/contracts/recommendConstants'
 import { BIZ_CHANNEL, BIZ_CHANNEL_LABEL_MAP } from '@/constants/bizChannel'
 import { RECOMMEND_TYPE_CONFIGS } from '../_shared/ad-promotion/types'
@@ -34,6 +35,50 @@ export const CHANNEL_OPTIONS: { value: MerchantChannel; label: string; icon: str
 
 /** 团购频道的推广对象（后台 AdSales 的 groupBuyStarTarget 同口径） */
 export type GroupBuyTarget = 'store' | 'product'
+
+/** 购买闭环文案的默认值真源；正式显示由 useMerchantPurchaseText 按当前语言解析。 */
+export const MERCHANT_PURCHASE_TEXT = {
+  confirmOrder: '確認訂單',
+  confirmPurchase: '確認購買',
+  preparing: '準備中…',
+  submitting: '提交中…',
+  success: '購買成功',
+  viewOrder: '查看訂單',
+  continuePurchase: '繼續購買',
+  otherPromotions: '其他推廣方式',
+} as const
+
+/** 全部广告共用同一键表，不在业务页面选择同义文案。 */
+export const MERCHANT_PURCHASE_KEYS: Record<keyof typeof MERCHANT_PURCHASE_TEXT, string> = {
+  confirmOrder: 'merchantApp.purchaseConfirmOrder',
+  confirmPurchase: 'merchantApp.purchaseConfirmPurchase',
+  preparing: 'merchantApp.purchasePreparing',
+  submitting: 'merchantApp.purchaseSubmitting',
+  success: 'adSales.purchaseSuccess',
+  viewOrder: 'merchantApp.purchaseViewOrders',
+  continuePurchase: 'adSales.continueBuy',
+  otherPromotions: 'merchantApp.purchaseOtherPromotions',
+}
+
+/** 目录只缓存已经加载的售卖入口与封面，不缓存库存、价格或赠送额度。 */
+export interface MerchantAdCatalogItem {
+  type: number
+  algorithms: AdAlgorithm[]
+  coverImg?: string | null
+  slogan?: string | null
+}
+export interface MerchantAdCatalogSnapshot {
+  scope: string
+  storeCode: string
+  brand: string
+  channel: MerchantChannel
+  target: GroupBuyTarget
+  items: MerchantAdCatalogItem[]
+}
+
+export function merchantAdCatalogScope(storeCode: string | undefined, brand: string | null, channel: MerchantChannel, target: GroupBuyTarget): string {
+  return JSON.stringify([storeCode ?? '', brand ?? '', channel, channel === 2 ? target : 'store'])
+}
 
 export const TARGET_OPTIONS: { value: GroupBuyTarget; label: string }[] = [
   { value: 'store', label: '門店推廣' },
@@ -63,10 +108,20 @@ export function adTypeName(type: number): string {
   return RECOMMEND_TYPE_CONFIGS.find((c) => c.type === type)?.name ?? `類型 ${type}`
 }
 
+/** 业务编号只展示来源前缀前两字母及数字末四位；缺前缀的存量编号不补造 SF/DJ。 */
+export function formatMerchantBusinessId(code?: string | null): string {
+  const value = code?.trim() ?? ''
+  const suffix = value.match(/\d{1,4}$/)?.[0]
+  if (!suffix) return '--'
+  const prefix = value.match(/^[A-Za-z]{2}/)?.[0]
+  return prefix ? `${prefix}${suffix}` : suffix
+}
+
 /** 广告 ID 指真实定价编号，只展示数字末四位；缺值不以算法 ID 或数组序号代替。 */
 export function adIdSuffix(item: object): string {
   const pricingNo = 'pricingNo' in item && typeof item.pricingNo === 'string' ? item.pricingNo.trim() : ''
-  return pricingNo.match(/\d{1,4}$/)?.[0] ?? '--'
+  // 数字部分仍只留末四位；新增两字母来源前缀用于区分算法与销售定价。
+  return formatMerchantBusinessId(pricingNo)
 }
 
 /** 限时折扣日期只在卡片展示一次：同年用 M/D，跨年补年份，避免歧义。 */

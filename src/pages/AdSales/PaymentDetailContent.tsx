@@ -39,7 +39,7 @@ export default function PaymentDetailContent({
               <tr key={`${item.key}-${date}`}>
                 <td style={{ padding: '8px', border: '1px solid #e8e8e8' }}>{date}</td>
                 <td style={{ padding: '8px', border: '1px solid #e8e8e8', textAlign: 'right', color: '#ff4d4f', fontWeight: 600 }}>
-                  ${Math.round(item.originalPrice * (item.discount > 10 ? item.discount : item.discount * 10) / 100 / item.dates.length)}
+                  MOP {Math.round(item.originalPrice * (item.discount > 10 ? item.discount : item.discount * 10) / 100 / item.dates.length)}
                 </td>
               </tr>
             ))
@@ -49,7 +49,7 @@ export default function PaymentDetailContent({
       <div style={{ background: '#fafafa', padding: 16, borderRadius: 8 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
           <span style={{ color: '#595959' }}>{t('orderOriginal')}：</span>
-          <span style={{ fontWeight: 600 }}>${totalOriginal}</span>
+          <span style={{ fontWeight: 600 }}>MOP {totalOriginal}</span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
           <span style={{ color: '#595959' }}>{showDaysMode ? '享受折扣：' : '享受折扣：'}</span>
@@ -78,7 +78,7 @@ export default function PaymentDetailContent({
           ) : (
             <>
               <span style={{ fontWeight: 600 }}>{t('totalPayable')}：</span>
-              <span style={{ fontWeight: 700 }}>${payableAmount}</span>
+              <span style={{ fontWeight: 700 }}>MOP {payableAmount}</span>
             </>
           )}
         </div>

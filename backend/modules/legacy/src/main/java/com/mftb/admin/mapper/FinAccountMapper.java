@@ -25,7 +25,7 @@ public interface FinAccountMapper extends BaseMapper<FinAccount> {
                           WHERE s.group_id = g.id AND s.deleted = 0
                             AND FIND_IN_SET(b.brand, REPLACE(IFNULL(s.brand, ''), ' ', '')))
             LEFT JOIN biz_fin_account a
-              ON a.group_code = g.group_code AND a.brand = b.brand AND a.deleted = 0
+              ON a.group_code = g.group_code AND a.brand = b.brand AND a.currency_code = #{currencyCode} AND a.deleted = 0
             WHERE g.deleted = 0
             <if test='authorizedGroupCodes != null'>
               AND g.group_code IN
@@ -46,7 +46,7 @@ public interface FinAccountMapper extends BaseMapper<FinAccount> {
             """;
 
     @Select("<script>"
-            + "SELECT a.id AS id, g.group_code AS group_id, g.group_name AS group_name, b.brand AS brand, "
+            + "SELECT a.id AS id, g.group_code AS group_id, g.group_name AS group_name, b.brand AS brand, #{currencyCode} AS currency_code, "
             + "COALESCE(a.virtual_balance, 0) AS virtual_balance, "
             + "COALESCE(a.actual_balance, 0) AS actual_balance, "
             + "COALESCE(a.status, 'normal') AS status, "
@@ -56,21 +56,39 @@ public interface FinAccountMapper extends BaseMapper<FinAccount> {
             + "ORDER BY g.group_code ASC, b.brand ASC "
             + "LIMIT #{offset}, #{size}"
             + "</script>")
-    List<FinAccountVO> selectDerivedPage(@Param("groupId") String groupId,
+    List<FinAccountVO> selectDerivedCurrencyPage(@Param("groupId") String groupId,
                                          @Param("groupName") String groupName,
                                          @Param("brand") String brand,
                                          @Param("status") String status,
                                          @Param("authorizedGroupCodes") java.util.Collection<String> authorizedGroupCodes,
+                                         @Param("currencyCode") String currencyCode,
                                          @Param("offset") long offset,
                                          @Param("size") long size);
+
+    /** 旧接口只读 MOP，不把多个钱包合并为一行。 */
+    default List<FinAccountVO> selectDerivedPage(String groupId, String groupName, String brand, String status,
+            java.util.Collection<String> authorizedGroupCodes, long offset, long size) {
+        return selectDerivedCurrencyPage(groupId, groupName, brand, status, authorizedGroupCodes,
+                com.mftb.admin.service.support.BillingMoney.LEGACY_MOP, offset, size);
+    }
 
     @Select("<script>"
             + "SELECT COUNT(*) "
             + DERIVED_FROM
             + "</script>")
-    long countDerived(@Param("groupId") String groupId,
+    long countDerivedCurrency(@Param("groupId") String groupId,
                       @Param("groupName") String groupName,
                       @Param("brand") String brand,
                       @Param("status") String status,
-                      @Param("authorizedGroupCodes") java.util.Collection<String> authorizedGroupCodes);
+                      @Param("authorizedGroupCodes") java.util.Collection<String> authorizedGroupCodes,
+                      @Param("currencyCode") String currencyCode);
+
+    default long countDerived(String groupId, String groupName, String brand, String status,
+            java.util.Collection<String> authorizedGroupCodes) {
+        return countDerivedCurrency(groupId, groupName, brand, status, authorizedGroupCodes,
+                com.mftb.admin.service.support.BillingMoney.LEGACY_MOP);
+    }
+
+    @Select("SELECT COUNT(*) FROM sys_currency WHERE currency_code=#{currencyCode} AND minor_unit=2")
+    int knownCurrency(@Param("currencyCode") String currencyCode);
 }

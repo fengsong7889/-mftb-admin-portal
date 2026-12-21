@@ -13,6 +13,7 @@ public class FinRiskPageRow {
     private String groupId;
     private String groupName;
     private String brand;
+    private String currencyCode;
     /** 账户状态（与账户余额菜单同步）: normal / frozen / mergeFrozen / cancelled */
     private String accountStatus;
     /** 风控模式: repay / monthly */

@@ -834,7 +834,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
                   alignItems: 'center',
                 }}>
                   <span style={{ fontSize: 13, color: '#fff', opacity: 0.9 }}>{t('promoBalance')}</span>
-                  <span style={{ fontSize: 22, fontWeight: 700, color: '#fff' }}>{merchantBalance == null ? '--' : `$${merchantBalance.toLocaleString()}`}</span>
+                  <span style={{ fontSize: 22, fontWeight: 700, color: '#fff' }}>{merchantBalance == null ? '--' : `MOP ${merchantBalance.toLocaleString()}`}</span>
                 </div>
               )}
               {/* 贈送曝光次數餘額 */}
@@ -856,7 +856,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
               <div style={{ background: '#fafafa', padding: 16, borderRadius: 8, marginBottom: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                   <span style={{ color: '#595959' }}>{t('orderOriginal')}：</span>
-                  <span style={{ fontWeight: 600 }}>${summary ? summary.original.toLocaleString() : '-'}</span>
+                  <span style={{ fontWeight: 600 }}>MOP {summary ? summary.original.toLocaleString() : '-'}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                   <span style={{ color: '#595959' }}>{t('trafficEnjoyDiscount')}：</span>
@@ -868,13 +868,13 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                   <span>{t('orderDiscount')}：</span>
-                  <span style={{ fontWeight: 600 }}>-${discountAmount.toLocaleString()}</span>
+                  <span style={{ fontWeight: 600 }}>-MOP {discountAmount.toLocaleString()}</span>
                 </div>
                 {/* 贈送曝光次數抵扣金額 */}
                 {giftDeductAmount > 0 && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
-                    <span>贈送曝光次數抵扣（${giftUnitValue}/{t('trafficImpressionsUnit')}）：</span>
-                    <span style={{ fontWeight: 600 }}>-${giftDeductAmount.toLocaleString()}</span>
+                    <span>贈送曝光次數抵扣（MOP {giftUnitValue}/{t('trafficImpressionsUnit')}）：</span>
+                    <span style={{ fontWeight: 600 }}>-MOP {giftDeductAmount.toLocaleString()}</span>
                   </div>
                 )}
                 {/* 混合支付：抵扣曝光次數手動輸入 */}
@@ -910,7 +910,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
                 {(mixedPayment || activeMode === 'promo') && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
                     <span style={{ fontWeight: 600 }}>{t('totalPayable')}：</span>
-                    <span style={{ fontWeight: 700 }}>${payableAmount.toLocaleString()}</span>
+                    <span style={{ fontWeight: 700 }}>MOP {payableAmount.toLocaleString()}</span>
                   </div>
                 )}
               </div>
@@ -964,18 +964,18 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
             <div style={{ background: '#fafafa', padding: 16, borderRadius: 8, marginTop: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                 <span style={{ color: '#595959' }}>{t('orderOriginal')}：</span>
-                <span style={{ fontWeight: 600 }}>${summary.original.toLocaleString()}</span>
+                <span style={{ fontWeight: 600 }}>MOP {summary.original.toLocaleString()}</span>
               </div>
               {discountAmount > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
                   <span>{t('orderDiscount')}：</span>
-                  <span style={{ fontWeight: 600 }}>-${discountAmount.toLocaleString()}</span>
+                  <span style={{ fontWeight: 600 }}>-MOP {discountAmount.toLocaleString()}</span>
                 </div>
               )}
               {giftDeductAmount > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}>
-                  <span>贈送曝光次數抵扣（{effectiveGiftExposures.toLocaleString()}{t('trafficImpressionsUnit')} × ${giftUnitValue}）：</span>
-                  <span style={{ fontWeight: 600 }}>-${giftDeductAmount.toLocaleString()}</span>
+                  <span>贈送曝光次數抵扣（{effectiveGiftExposures.toLocaleString()}{t('trafficImpressionsUnit')} × MOP {giftUnitValue}）：</span>
+                  <span style={{ fontWeight: 600 }}>-MOP {giftDeductAmount.toLocaleString()}</span>
                 </div>
               )}
               {!mixedPayment && activeMode === 'gift' && (
@@ -987,7 +987,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
               {(mixedPayment || activeMode === 'promo') && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: '#ff4d4f', borderTop: '1px solid #d9d9d9', paddingTop: 8, marginTop: 8 }}>
                   <span style={{ fontWeight: 600 }}>{t('totalPayable')}：</span>
-                  <span style={{ fontWeight: 700 }}>${payableAmount.toLocaleString()}</span>
+                  <span style={{ fontWeight: 700 }}>MOP {payableAmount.toLocaleString()}</span>
                 </div>
               )}
             </div>

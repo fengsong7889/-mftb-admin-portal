@@ -137,16 +137,14 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
 
     /* ==================== 下单扣款 ==================== */
 
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public AdOrderVO placeOrder(AdSignboardOrderRequest request) {
+    private PreparedOrder prepareOrder(AdSignboardOrderRequest request) {
         AdPricingSignboardVO pricing = resolvePricing(request.getAlgoId(), request.getChannel(), request.getPricingId());
         // 卡片级销售总开关：停售时服务端直接拒绝下单（前端禁用只是体验层）
         AdDisplayConfigHolder.assertSalesEnabled(13, pricing.getChannel(), null, pricing.getBrand());
         if (pricing.getSignboardItems().isEmpty()) {
             throw new BusinessException("該算法未配置標籤計價");
         }
-        String brand = pricing.getBrand();
+        String brand = request.getResolvedContext()==null?pricing.getBrand():request.getResolvedContext().brand();
         Integer channel = pricing.getChannel();
 
         // 1. 构建标签价格映射（key = labelType:scenario，全局模式下所有标签共用主表全局折扣）
@@ -230,18 +228,47 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
 
         // 5. 赠送天数抵扣
         int giftDays = request.getGiftDays() == null ? 0 : request.getGiftDays();
-        BigDecimal giftDeduction = orderSupport.calcGiftDeduction(GIFT_AD_TYPE, store, giftDays,
-                request.getCells().size(), discountedTotal);
+        BigDecimal giftDeduction = request.getResolvedContext()==null?orderSupport.calcGiftDeduction(GIFT_AD_TYPE,store,giftDays,request.getCells().size(),discountedTotal)
+            :orderSupport.calcBillingGift(request,GIFT_AD_TYPE,store,giftDays,request.getCells().size(),discountedTotal,brand);
         BigDecimal actualTotal = discountedTotal.subtract(giftDeduction);
         BigDecimal discountAmount = originalTotal.subtract(actualTotal);
 
+        return new PreparedOrder(pricing,brand,channel,store,cellPriceMap,labelDiscountPercent,originalTotal,discountedTotal,giftDays,giftDeduction,actualTotal);
+    }
+
+    private record PreparedOrder(AdPricingSignboardVO pricing,String brand,Integer channel,BizStore store,
+        Map<String,BigDecimal> prices,Map<String,BigDecimal> percents,BigDecimal original,BigDecimal discounted,
+        int giftDays,BigDecimal gift,BigDecimal actual) {}
+
+    @Override
+    @Transactional(readOnly=true)
+    public com.mftb.admin.dto.AdBillingQuoteVO quote(AdSignboardOrderRequest request) {
+        PreparedOrder p=prepareOrder(request);
+        return com.mftb.admin.service.support.AdBillingQuoteSupport.build(p.pricing().getId(),p.pricing(),request,p.original(),p.discounted(),p.gift(),p.actual());
+    }
+
+    @Override
+    @Transactional(rollbackFor=Exception.class)
+    public AdOrderVO placeOrder(AdSignboardOrderRequest request) {
+        PreparedOrder p=prepareOrder(request);
+        AdPricingSignboardVO pricing=p.pricing();
+        String brand=p.brand();
+        Integer channel=p.channel();
+        BizStore store=p.store();
+        Map<String,BigDecimal> cellPriceMap=p.prices(),labelDiscountPercent=p.percents();
+        BigDecimal originalTotal=p.original(),discountedTotal=p.discounted(),giftDeduction=p.gift(),actualTotal=p.actual();
+        BigDecimal discountAmount=originalTotal.subtract(actualTotal);
+        int giftDays=p.giftDays();
+        LocalDateTime now=LocalDateTime.now();
         // 6. 推广金账户校验 + 余额校验
-        orderSupport.requireSufficientBalance(request.getGroupCode(), brand, actualTotal);
+        if (request.getResolvedContext()==null) orderSupport.requireSufficientBalance(request.getGroupCode(),brand,actualTotal);
+        else orderSupport.requireBillingBalance(request,request.getGroupCode(),brand,actualTotal);
 
         // 7. 写订单主表
         String orderNo = bizSeqService.next(BizSeqService.RULE_AD_ORDER_SIGNBOARD);
 
         AdOrder order = new AdOrder();
+        orderSupport.applyBillingSnapshot(order,request,brand);
         order.setOrderNo(orderNo);
         order.setAlgoType(13); // 金字招牌固定类型
         order.setAlgoId(pricing.getId()); // 存定价配置ID
@@ -309,8 +336,8 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
         }
 
         // 9. 扣减赠送天数
-        orderSupport.deductGiftDays(GIFT_AD_TYPE, store, giftDays, orderNo,
-                pricing.getPricingNo(), pricing.getAlgoName());
+        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName());
+        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName(),brand);
 
         // 10. 扣款 + 写消费明细
         String changeType = "金字招牌";
@@ -374,6 +401,7 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
         List<Long> orderIds = orderMapper.selectList(
                 new LambdaQueryWrapper<AdOrder>()
                         .select(AdOrder::getId)
+                        .eq(AdOrder::getAlgoType, 13)
                         .eq(AdOrder::getAlgoId, algoId)
                         .eq(AdOrder::getGroupCode, groupCode)
                         .in(AdOrder::getStatus, 1, 2))

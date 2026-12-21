@@ -3245,6 +3245,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
                 Map.entry("i18n-import-export", "Import & Export"),
                 Map.entry("i18n-mt-engine", "MT Engine"),
                 Map.entry("i18n-dashboard", "Translation Dashboard"),
+                Map.entry("billing-territory-config", "Territory & Currency Configuration"),
                Map.entry("rule-config", "Rule Overview"),
                 Map.entry("rule-center", "Rule Center"),
                 Map.entry("rule-ad-sales", "Ad Sales Rules"),
@@ -4110,6 +4111,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         menus.put("rule-seq",            new String[]{"編號生成規則",     "rule-center",        "5"});
         // 時段配置：餐段時段的全系統公共口徑（規則中心獨立版塊），與前端 DEFAULT_RULE_GROUPS.meal_slot 對齊
         menus.put("rule-meal-slot",      new String[]{"時段配置",         "rule-center",        "6"});
+        menus.put("billing-territory-config", new String[]{"國家/地區與幣種配置", null, "6"});
         menus.put("version-history",    new String[]{"版本管理",         null,      "4"});
         menus.put("notification-config", new String[]{"通知渠道配置",     null,      "5"});
 
@@ -5331,6 +5333,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
             Map.entry("merchant-promotion-diagnose", "MedicineBoxOutlined"),
             Map.entry("merchant-reconcile", "AuditOutlined"),
             Map.entry("merchant-score-insight", "TrophyOutlined"),
+            Map.entry("billing-territory-config", "GlobalOutlined"),
             Map.entry("merchant_group", "ShopOutlined"),
             Map.entry("merchant_promotion", "CrownOutlined"),
             Map.entry("notification-config", "BellOutlined"),

@@ -24,6 +24,8 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Spin, message } from 'antd'
+import { useTranslation } from 'react-i18next'
+import { useMerchantPurchaseText } from './useMerchantPurchaseText'
 import dayjs from 'dayjs'
 import type { StoreItem } from '@/api/store'
 import { fetchFinAccountBalance } from '@/api/finance'
@@ -48,6 +50,8 @@ import {
 } from '@/api/adPromotion'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
+import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
+import { formatAdAmount } from '../_shared/ad-promotion/adCurrency'
 import { useMerchant } from './merchantContext'
 import { adBusinessChannel, adIdSuffix, adTypeName } from './adCatalog'
 import { MerchantAdChoice, MerchantAdPreview } from './AdExampleBanner'
@@ -57,10 +61,9 @@ import MerchantTrafficBuy from './MerchantTrafficBuy'
 import MerchantTimeSlotBuy from './MerchantTimeSlotBuy'
 import MerchantNewStoreBuy from './MerchantNewStoreBuy'
 import { readCurrentStore } from './MerchantStorePicker'
-import type { MobileNavApi, MerchantScreen } from './nav'
+import { showMerchantPurchaseSuccess, type MerchantPurchaseOrder, type MobileNavApi, type MerchantScreen } from './nav'
 
 /** 步骤：直接展示当前门店的可购内容；不再出现选店步骤 */
-type Step = 'range' | 'success'
 
 /** 可选日期窗口：与后台 ROLLING_WINDOW_DAYS 同口径（今天起 12 天） */
 const WINDOW_DAYS = 12
@@ -114,11 +117,13 @@ export default function MerchantBuy(props: MerchantBuyProps) {
 }
 
 function MerchantGenericBuy(props: MerchantBuyProps) {
+  const { t } = useTranslation()
+  const purchaseText = useMerchantPurchaseText()
   const { algoType, algoId, channel, nav } = props
   const [selectorOpen, setSelectorOpen] = useState(false)
   const [pricingKeyword, setPricingKeyword] = useState('')
   const [pendingAlgoId, setPendingAlgoId] = useState<number | null>(null)
-  const { brand, store: contextStore } = useMerchant()
+  const { brand, store: contextStore, adCatalog } = useMerchant()
   const backendBrand = UI_TO_BACKEND_BRAND[brand ?? 'mfood']
   const displayChannel = channel === 4 ? 2 : 1
 
@@ -128,19 +133,17 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
     return () => setAdSalesListContext(null)
   }, [channel])
 
-  const [step, setStep] = useState<Step>('range')
   const [store] = useState<StoreItem | null>(() => readCurrentStore() ?? contextStore)
 
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
   const [pricingExampleImg, setPricingExampleImg] = useState<string | null | undefined>(undefined)
   const [pricingReady, setPricingReady] = useState(false)
-  const [pricingDisplay, setPricingDisplay] = useState<Pick<AdPricingHot, 'pricingNo' | 'channel' | 'adName'> | null>(null)
+  const [pricingDisplay, setPricingDisplay] = useState<Pick<AdPricingHot, 'id' | 'pricingNo' | 'channel' | 'adName'> | null>(null)
   const [chosen, setChosen] = useState<Chosen[]>([])
   const [balance, setBalance] = useState<number | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
-  const [orderNo, setOrderNo] = useState('')
 
   /** 各类型的库存原始数据 */
   const [reviveCells, setReviveCells] = useState<AdReviveInventoryCell[]>([])
@@ -248,21 +251,23 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
         setGiftDays(Number(res.remainingGiftDays ?? 0))
       } else if (algoType === AlgorithmType.POPULAR_MERCHANT_KA) {
         // 契约陷阱：人气库存接口的 algoId 实为定价配置ID
-        const pricing = await fetchAdHotPricingList({ algoId, brand: backendBrand, status: 1, page: 1, size: 1 })
-        const pricingId = pricing.records?.[0]?.id
-        setPricingExampleImg(pricing.records?.[0]?.exampleImg)
-        setPricingDisplay(pricing.records?.[0] ?? null)
+        const pricing = await fetchAdHotPricingList({ algoId, brand: backendBrand, channel, status: 1, page: 1, size: 200 })
+        const currentPricing = pricing.records?.find(item => item.channel === channel && item.brand === backendBrand)
+        const pricingId = currentPricing?.id
+        setPricingExampleImg(currentPricing?.exampleImg)
+        setPricingDisplay(currentPricing ?? null)
         if (!pricingId) throw new Error('NO_PRICING')
         const res = await fetchAdHotInventory(pricingId, store.storeCode, store.groupCode)
         setHotCells(res.cells ?? [])
       } else if (algoType === AlgorithmType.GOLDEN_SIGNBOARD) {
         const pricing = await fetchAdSignboardPricingList({
           algoId, brand: backendBrand, status: 1, page: 1, size: 200,
-        }).catch(() => null)
-        const currentPricing = pricing?.records?.find(item => item.channel === channel)
+        })
+        const currentPricing = pricing.records?.find(item => item.channel === channel && item.brand === backendBrand)
+        if (!currentPricing?.id) throw new Error('NO_PRICING')
         setPricingExampleImg(currentPricing?.exampleImg)
         setPricingDisplay(currentPricing ?? null)
-        const res = await fetchAdSignboardInventory(algoId, store.storeCode, store.groupCode, channel)
+        const res = await fetchAdSignboardInventory(algoId, store.storeCode, store.groupCode, channel, currentPricing.id)
         setSignLabels(res.labels ?? [])
         setSignCells(res.cells ?? [])
       }
@@ -275,8 +280,8 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
   }, [algoType, algoId, backendBrand, channel, store])
 
   useEffect(() => {
-    if (step === 'range') loadInventory()
-  }, [step, loadInventory])
+    loadInventory()
+  }, [loadInventory])
 
   /* ── 可选维度 ───────────────────────────────────────────── */
 
@@ -319,39 +324,42 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
     if (!store || chosen.length === 0) return
     setSubmitting(true)
     try {
-      let orderNoResult = ''
+      let placedOrder: MerchantPurchaseOrder | undefined
       if (algoType === AlgorithmType.HOT_REVIVE_AD) {
         const order = await placeAdReviveOrder({
           algoId, groupCode: store.groupCode, storeCode: store.storeCode, channel,
           cells: chosen.map((c) => ({ bizDate: c.bizDate, region: Number(c.variant) })),
         })
-        orderNoResult = order.orderNo
+        placedOrder = order
       } else if (algoType === AlgorithmType.NEW_STORE_AD) {
         const order = await placeAdNewStoreOrder({
           algoId, groupCode: store.groupCode, storeCode: store.storeCode,
           giftDays: chosen.length,
           cells: chosen.map((c) => ({ bizDate: c.bizDate })),
         })
-        orderNoResult = order.orderNo
+        placedOrder = order
       } else if (algoType === AlgorithmType.POPULAR_MERCHANT_KA) {
-        const pricing = await fetchAdHotPricingList({ algoId, status: 1, page: 1, size: 1 })
-        const pricingId = pricing.records?.[0]?.id
+        const pricingId = pricingDisplay?.id
         if (!pricingId) throw new Error('NO_PRICING')
         const order = await placeAdHotOrder({
           algoId: pricingId, groupCode: store.groupCode, storeCode: store.storeCode,
           cells: chosen.map((c) => ({ bizDate: c.bizDate, skinName: c.variant ?? '' })),
         })
-        orderNoResult = order.orderNo
+        placedOrder = order
       } else if (algoType === AlgorithmType.GOLDEN_SIGNBOARD) {
+        if (!pricingDisplay?.id) throw new Error('NO_PRICING')
         const order = await placeAdSignboardOrder({
-          algoId, groupCode: store.groupCode, storeCode: store.storeCode, channel,
+          algoId, pricingId: pricingDisplay.id, groupCode: store.groupCode, storeCode: store.storeCode, channel,
           cells: chosen.map((c) => ({ bizDate: c.bizDate, labelType: c.variant ?? '', scenario: c.scenario ?? null })),
         })
-        orderNoResult = order.orderNo
+        placedOrder = order
       }
-      setOrderNo(orderNoResult)
+      if (!placedOrder) throw new Error(t('merchantApp.purchaseOrderResultMissing'))
       setConfirmOpen(false)
-      setStep('success')
+      showMerchantPurchaseSuccess(nav, { order: placedOrder,
+        returnTo: { key: 'buy', algoType, algoId, algoName: props.algoName, channel, algorithms: props.algorithms },
+        storeName: store.storeName, planName: pricingDisplay?.adName || props.algoName,
+        identifier: adIdSuffix(pricingDisplay ?? {}), catalogScope: adCatalog?.scope })
     } catch (err) {
       setConfirmOpen(false)
       message.error(err instanceof Error ? err.message : '下單失敗，請稍後重試')
@@ -362,23 +370,6 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
 
   /* ── 渲染 ───────────────────────────────────────────────── */
 
-  if (step === 'success') {
-    return (
-      <div className="ap-body">
-        <div className="ap-buy-success">
-          <div className="ap-buy-success-icon" aria-hidden="true">✅</div>
-          <div className="ap-buy-success-title">下單成功</div>
-          <div className="ap-buy-success-sub">訂單號 {orderNo}</div>
-          <div className="ap-buy-success-actions">
-            <button type="button" className="ap-adcard-btn" onClick={() => setStep('range')}>繼續選購</button>
-            <button type="button" className="ap-adcard-btn is-primary" onClick={() => nav.reset({ key: 'home' })}>完成</button>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  if (step === 'range') {
     if (!store) {
       return (
         <div className="ap-body">
@@ -527,7 +518,7 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
                     <span className="ap-buy-date-week">{week}</span>
                     <span className="ap-buy-date-day">{day}</span>
                     <span className="ap-buy-date-price">
-                      {algoType === AlgorithmType.NEW_STORE_AD ? '贈送' : price > 0 ? `MOP ${Math.round(price)}` : soldOut ? '售罄' : '—'}
+                      {algoType === AlgorithmType.NEW_STORE_AD ? t('merchantApp.purchaseGiftTag') : price > 0 ? formatAdAmount(price) : soldOut ? t('merchantApp.purchaseSoldOut') : '—'}
                     </span>
                     {active && <strong className="ap-traffic-tier-check" aria-hidden="true">✓</strong>}
                   </button>
@@ -542,7 +533,7 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
                 <div className="ap-revive-bottom-sub">{chosen.length > 0 ? `已選 ${chosen.length} 天` : '請選擇投放日期'}</div>
               </div>
               <button type="button" className="ap-adcard-btn is-primary" disabled={chosen.length === 0} onClick={() => setConfirmOpen(true)}>
-                立即搶購
+                {purchaseText.confirmOrder}
               </button>
             </div>
           </>
@@ -554,9 +545,10 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
           open={confirmOpen}
           onClose={() => setConfirmOpen(false)}
           closeDisabled={submitting}
-          title="確認訂單"
+          title={purchaseText.confirmOrder}
         >
-          <div className="ap-buy-sheet-row"><span>廣告名稱</span><b>{planName}</b></div>
+          <div className="ap-buy-sheet-row"><span>{t('merchantApp.purchaseAdName')}</span><b>{planName}</b></div>
+          <div className="ap-buy-sheet-row"><span>{t('merchantApp.purchaseBizChannel')}</span><b>{adBusinessChannel(pricingDisplay ?? selectedAlgorithm ?? { channel })}</b></div>
           <div className="ap-buy-sheet-row"><span>廣告類型</span><b>{typeName}</b></div>
           <div className="ap-buy-sheet-row"><span>門店</span><b>{store?.storeName}</b></div>
           <div className="ap-buy-sheet-row"><span>投放數量</span><b>{chosen.length} 個</b></div>
@@ -565,7 +557,7 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
             <b style={{ color: 'var(--brand)' }}>MOP {formatMop(total)}</b>
           </div>
           <div className="ap-buy-sheet-row">
-            <span>推廣金餘額</span>
+            <span><AdPromotionBalanceLabel /></span>
             <b>{balance === null ? '--' : `MOP ${formatMop(balance)}`}</b>
           </div>
           <button
@@ -574,12 +566,9 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
             disabled={submitting}
             onClick={submit}
           >
-            {submitting ? '提交中…' : '確認並購買'}
+            {submitting ? purchaseText.submitting : purchaseText.confirmPurchase}
           </button>
         </MerchantBottomSheet>
       </>
     )
-  }
-
-  return null
 }

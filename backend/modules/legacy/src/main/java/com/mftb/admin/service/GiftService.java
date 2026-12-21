@@ -35,6 +35,7 @@ public interface GiftService {
 
     /** 门店在指定广告类型下的可用赠送天数合计（可用、未过期、有余额） */
     int availableDays(Long storeId, String adType);
+    int availableDays(Long storeId, String adType, String currencyCode, String brand);
 
     /**
      * 广告下单扣减赠送天数: 按到期时间 FIFO 扣减可用记录并写消费流水（tradeType=ad_purchase）
@@ -42,4 +43,6 @@ public interface GiftService {
      */
     void deductForOrder(Long storeId, String adType, int days, String orderNo,
                         String algorithmId, String algorithmName);
+    void deductForOrder(Long storeId, String adType, int days, String orderNo,
+                        String algorithmId, String algorithmName, String currencyCode, String brand);
 }

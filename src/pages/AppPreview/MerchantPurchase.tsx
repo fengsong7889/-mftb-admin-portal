@@ -19,6 +19,8 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { Spin, message } from 'antd'
+import { useTranslation } from 'react-i18next'
+import { useMerchantPurchaseText } from './useMerchantPurchaseText'
 import dayjs from 'dayjs'
 import {
   fetchAdAlgorithms,
@@ -32,6 +34,8 @@ import {
 import { fetchStores, type StoreItem } from '@/api/store'
 import { fetchFinAccountBalance } from '@/api/finance'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
+import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
+import { formatAdAmount } from '../_shared/ad-promotion/adCurrency'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import {
   BRAND_OPTIONS,
@@ -41,10 +45,11 @@ import {
   type MobileBrand,
 } from './constants'
 import { useMerchant, type ChosenCell } from './merchantContext'
-import { MerchantAdChoice, MerchantAdPreview } from './AdExampleBanner'
+import { MerchantAdChoice, MerchantAdPreview, MerchantAdResult } from './AdExampleBanner'
+import MerchantAdRecommendations from './MerchantAdRecommendations'
 import MerchantBottomSheet from './MerchantBottomSheet'
 import { adBusinessChannel, adIdSuffix } from './adCatalog'
-import type { MobileNavApi } from './nav'
+import { showMerchantPurchaseSuccess, merchantPurchaseResultType, type MerchantPurchaseResult, type MobileNavApi } from './nav'
 import type { MerchantScreen } from './nav'
 
 type Nav = MobileNavApi<MerchantScreen>
@@ -169,6 +174,7 @@ export function AlgoStep({ nav }: { nav: Nav }) {
 
 /* ───────────────────────── 选格子 ───────────────────────── */
 export function CellsStep({ nav, algorithms = [] }: { nav: Nav; algorithms?: AdAlgorithm[] }) {
+  const purchaseText = useMerchantPurchaseText()
   const { algo, setAlgo, store, inventory, setInventory, cart, clearCart, toggleCell, isInCart, cartTotal, brand, channel } = useMerchant()
   const [selectorOpen, setSelectorOpen] = useState(false)
   const [pricingKeyword, setPricingKeyword] = useState('')
@@ -269,7 +275,7 @@ export function CellsStep({ nav, algorithms = [] }: { nav: Nav; algorithms?: AdA
 
   const goCart = () => {
     if (cart.length === 0) { message.warning('請先選擇至少一個時段'); return }
-    nav.push({ key: 'cart' })
+    nav.push({ key: 'cart', businessChannel: adBusinessChannel(pricingDisplay ?? algo ?? {}) })
   }
 
   return (
@@ -335,7 +341,7 @@ export function CellsStep({ nav, algorithms = [] }: { nav: Nav; algorithms?: AdA
                           onClick={() => handleToggle(cell)}
                         >
                           <span className="ap-cell-slot">{mealSlotLabel(cell.mealSlot)}</span>
-                          <span className="ap-cell-price">MOP {Math.round(cell.cellPrice)}</span>
+                          <span className="ap-cell-price">{formatAdAmount(cell.cellPrice)}</span>
                           <span className="ap-cell-stock">
                             {cell.status === 'available' ? `剩 ${cell.remaining ?? 1}`
                               : cell.status === 'soldOut' ? '已售罄'
@@ -353,10 +359,10 @@ export function CellsStep({ nav, algorithms = [] }: { nav: Nav; algorithms?: AdA
         </section>
         <div className="ap-revive-bottom-bar">
           <div className="ap-revive-bottom-info">
-            <div className="ap-revive-bottom-total">{cart.length > 0 ? `MOP ${Math.round(cartTotal)}` : '--'}</div>
+            <div className="ap-revive-bottom-total">{cart.length > 0 ? formatAdAmount(cartTotal) : '--'}</div>
             <div className="ap-revive-bottom-sub">{cart.length > 0 ? `已選 ${cart.length} 個時段` : '請選擇投放日期與時段'}</div>
           </div>
-          <button type="button" className="ap-adcard-btn is-primary" onClick={goCart} disabled={loading || cart.length === 0}>立即搶購</button>
+          <button type="button" className="ap-adcard-btn is-primary" onClick={goCart} disabled={loading || cart.length === 0}>{purchaseText.confirmOrder}</button>
         </div>
       </div>
       <MerchantBottomSheet open={selectorOpen} title="選擇推廣" onClose={() => setSelectorOpen(false)}>
@@ -389,8 +395,10 @@ export function CellsStep({ nav, algorithms = [] }: { nav: Nav; algorithms?: AdA
 }
 
 /* ───────────────────────── 购物车 / 结算 ───────────────────────── */
-export function CartStep({ nav }: { nav: Nav }) {
-  const { brand, store, algo, cart, cartTotal, removeCell, clearCart } = useMerchant()
+export function CartStep({ nav, businessChannel }: { nav: Nav; businessChannel?: string }) {
+  const { t } = useTranslation()
+  const purchaseText = useMerchantPurchaseText()
+  const { brand, store, algo, cart, cartTotal, removeCell, clearCart, adCatalog } = useMerchant()
   const [balance, setBalance] = useState<number | null>(null)
   const [paying, setPaying] = useState(false)
   /** 下单确认底部 sheet 开关（例外登记见文件头：真机按 APP 惯例用底部弹层替代居中 Modal.confirm） */
@@ -423,7 +431,9 @@ export function CartStep({ nav }: { nav: Nav }) {
       })
       clearCart()
       setConfirmOpen(false)
-      nav.replace({ key: 'success', orderNo: order.orderNo, amount: Number(order.actualAmount) || 0 })
+      showMerchantPurchaseSuccess(nav, { order, returnTo: { key: 'cells' },
+        storeName: store.storeName, planName: order.adName || algo.algoName,
+        identifier: adIdSuffix(order), catalogScope: adCatalog?.scope })
     } catch (err) {
       message.error(err instanceof Error ? err.message : '下單失敗')
     } finally {
@@ -437,8 +447,8 @@ export function CartStep({ nav }: { nav: Nav }) {
         <div className="ap-traffic-section ap-ad-purchase-section">
           <div className="ap-kv"><span>門店</span><b>{store?.storeName}</b></div>
           <div className="ap-kv"><span>所屬集團</span><b>{store?.groupName}</b></div>
-          <div className="ap-kv"><span>推廣方案</span><b>{algo?.algoName}</b></div>
-          <div className="ap-kv"><span>推廣金餘額</span><b>{balance == null ? '--' : `MOP ${Math.round(balance)}`}</b></div>
+          <div className="ap-kv"><span>{t('merchantApp.purchasePlan')}</span><b>{algo?.algoName}</b></div>
+          <div className="ap-kv"><span><AdPromotionBalanceLabel /></span><b>{formatAdAmount(balance)}</b></div>
         </div>
         <div className="ap-traffic-section ap-ad-purchase-section">
           <div className="ap-traffic-section-title">已選時段（{cart.length}）</div>
@@ -448,7 +458,7 @@ export function CartStep({ nav }: { nav: Nav }) {
                 <div className="ap-cart-line1">{regionName(c.region)} · {mealSlotLabel(c.mealSlot)}</div>
                 <div className="ap-cart-line2">{c.bizDate}</div>
               </div>
-              <span className="ap-cart-price">MOP {Math.round(c.cellPrice)}</span>
+              <span className="ap-cart-price">{formatAdAmount(c.cellPrice)}</span>
               <button type="button" className="ap-cart-remove" onClick={() => removeCell(c)} aria-label="移除">×</button>
             </div>
           ))}
@@ -456,32 +466,33 @@ export function CartStep({ nav }: { nav: Nav }) {
       </div>
       <div className="ap-stickybar ap-revive-bottom-bar ap-ad-checkout-bar">
         <div className="ap-revive-bottom-info">
-          <div className="ap-revive-bottom-total">MOP {Math.round(cartTotal)}</div>
+          <div className="ap-revive-bottom-total">{formatAdAmount(cartTotal)}</div>
           <div className="ap-revive-bottom-sub">成交價以下單返回為準</div>
         </div>
         <button type="button" className="ap-adcard-btn is-primary" onClick={handleSubmit} disabled={paying || cart.length === 0}>
-          {paying ? '提交中…' : '提交訂單'}
+          {paying ? purchaseText.preparing : purchaseText.confirmOrder}
         </button>
       </div>
       {/* 下单二次确认：真机底部 sheet（例外登记见文件头），提交中禁止遮罩关闭避免重复扣款 */}
       <MerchantBottomSheet
         open={confirmOpen}
-        title="確認提交訂單？"
+        title={purchaseText.confirmOrder}
         closeDisabled={paying}
         onClose={() => { if (!paying) setConfirmOpen(false) }}
       >
         <div className="confirm-info-card">
           <div className="confirm-info-row"><span>門店：</span><b>{store?.storeName}</b></div>
           <div className="confirm-info-row"><span>方案：</span><b>{algo?.algoName}</b></div>
+          <div className="confirm-info-row"><span>{t('merchantApp.purchaseBizChannel')}：</span><b>{businessChannel ?? adBusinessChannel(algo ?? {})}</b></div>
           <div className="confirm-info-row"><span>時段數：</span><b>{cart.length}</b></div>
-          <div className="confirm-info-row"><span>預估金額：</span><b>MOP {Math.round(cartTotal)}</b></div>
+          <div className="confirm-info-row"><span>{t('merchantApp.purchaseEstimatedAmount')}：</span><b>{formatAdAmount(cartTotal)}</b></div>
         </div>
         <div className="ap-sheet-actions">
           <button type="button" className="ap-btn is-plain" disabled={paying} onClick={() => setConfirmOpen(false)}>
             返回修改
           </button>
           <button type="button" className="ap-btn" disabled={paying} onClick={doPlaceOrder}>
-            {paying ? '提交中…' : '確認下單'}
+            {paying ? purchaseText.submitting : purchaseText.confirmPurchase}
           </button>
         </div>
       </MerchantBottomSheet>
@@ -490,18 +501,20 @@ export function CartStep({ nav }: { nav: Nav }) {
 }
 
 /* ───────────────────────── 下单成功 ───────────────────────── */
-export function SuccessStep({ nav, orderNo, amount }: { nav: Nav; orderNo: string; amount: number }) {
-  return (
-    <div className="ap-success">
-      <div className="ap-success-icon">✓</div>
-      <div className="ap-success-title">下單成功</div>
-      <div style={{ fontSize: 13, color: 'var(--text-3)', marginTop: 6 }}>已從推廣金賬戶扣款 MOP {Math.round(amount)}</div>
-      <div className="ap-success-no">訂單號：{orderNo}</div>
-      <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 12 }}>可在後台「推廣訂單管理」查看此訂單</div>
-      <div style={{ display: 'flex', gap: 12, marginTop: 26 }}>
-        <button type="button" className="ap-btn is-danger" style={{ marginLeft: 0 }} onClick={() => nav.reset({ key: 'home' })}>繼續選購</button>
-        <button type="button" className="ap-btn" style={{ marginLeft: 0 }} onClick={() => nav.reset({ key: 'orderDetail', orderNo })}>查看訂單</button>
-      </div>
-    </div>
-  )
+export function SuccessStep({ nav, orderNo, amount, result }: { nav: Nav; orderNo: string; amount?: number | null; result?: MerchantPurchaseResult }) {
+  const { algo, clearCart, setInventory } = useMerchant()
+  const completedOrderNo = result?.order.orderNo || orderNo
+  const completedType = merchantPurchaseResultType(result)
+  const continuePurchase = () => {
+    if (completedType === AlgorithmType.INVINCIBLE_STAR) { clearCart(); setInventory(null) }
+    const next: MerchantScreen = result?.returnTo.key === 'cells' && !algo?.id
+      ? { key: 'algo' } : result?.returnTo ?? { key: 'algo' }
+    if (nav.replaceAll) nav.replaceAll([{ key: 'home' }, next])
+    else nav.replace(next)
+  }
+  return <div className="ap-body ap-purchase-success-body">
+    <MerchantAdResult result={result} orderNo={completedOrderNo} amount={amount}
+      onView={() => nav.push({ key: 'orderDetail', orderNo: completedOrderNo })} onContinue={continuePurchase} />
+    <MerchantAdRecommendations currentType={completedType} catalogScope={result?.catalogScope} nav={nav} />
+  </div>
 }

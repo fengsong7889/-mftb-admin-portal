@@ -7,6 +7,8 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { message } from 'antd'
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
+import { readTextArray } from '@/i18n'
+import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
 import {
   fetchAdReviveInventory,
   fetchAdRevivePricingList,
@@ -31,13 +33,16 @@ import {
   parseDayTiers,
 } from '../_shared/ad-promotion/dayPickerConstants'
 import MerchantBottomSheet from './MerchantBottomSheet'
+import MerchantDateRangeSheet from './MerchantDateRangeSheet'
+import { useAppToast } from './useAppToast'
 import { adBusinessChannel, adIdSuffix } from './adCatalog'
+import { useMerchantPurchaseText } from './useMerchantPurchaseText'
 import { MerchantAdChoice } from './AdExampleBanner'
 import MerchantMonthCalendar from './MerchantMonthCalendar'
 import MerchantPricingSwitcher, { type MerchantPricingOption } from './MerchantPricingSwitcher'
 import { useMerchant } from './merchantContext'
 import { readCurrentStore } from './MerchantStorePicker'
-import type { MobileNavApi, MerchantScreen } from './nav'
+import { showMerchantPurchaseSuccess, type MobileNavApi, type MerchantScreen } from './nav'
 import {
   calcReviveQuote,
   filterEligibleRevivePricings,
@@ -60,16 +65,18 @@ function formatMop(value: number): string {
 }
 
 /** 盘活复苏独立购买页：多定价选择 + 当前商圈日历 + 赠送抵扣 + 加购锁 */
-export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyProps) {
+export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: MerchantReviveBuyProps) {
   const { t } = useTranslation()
-  const { brand, store: contextStore } = useMerchant()
+  const purchaseText = useMerchantPurchaseText()
+  const weekdays = readTextArray(t, 'merchantApp.purchaseWeekdays', 'merchantApp.purchaseWeekdays')
+  const { showToast, toastNode } = useAppToast()
+  const { brand, store: contextStore, adCatalog } = useMerchant()
   const [store] = useState(() => readCurrentStore() ?? contextStore)
   const backendBrand = UI_TO_BACKEND_BRAND[brand ?? 'mfood']
   const salesChannel = channel === 4 ? 2 : 1
   const { mode, switchable } = usePaymentRule(GIFT_AD_TYPE)
   const lockSeconds = getSystemRuleValue<number>('ad_click_cart_lock_seconds') || DEFAULT_LOCK_SECONDS
 
-  const [step, setStep] = useState<'range' | 'success'>('range')
   const [pricings, setPricings] = useState<AdPricingRevive[]>([])
   const [pricingLoading, setPricingLoading] = useState(true)
   const [pricingError, setPricingError] = useState(false)
@@ -82,6 +89,10 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
   const [inventoryLoading, setInventoryLoading] = useState(false)
   const [inventoryError, setInventoryError] = useState(false)
   const [selectedDates, setSelectedDates] = useState<string[]>([])
+  const [batchOpen, setBatchOpen] = useState(false)
+  const [batchStart, setBatchStart] = useState('')
+  const [batchEnd, setBatchEnd] = useState('')
+  const [restDays, setRestDays] = useState<number[]>([])
   const [balance, setBalance] = useState<number | null>(null)
   const [giftDaysBalance, setGiftDaysBalance] = useState(0)
   const [paymentMode, setPaymentMode] = useState<'promo' | 'gift'>('promo')
@@ -92,8 +103,6 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
   const [submitting, setSubmitting] = useState(false)
   const [lockExpireAt, setLockExpireAt] = useState<number | null>(null)
   const [now, setNow] = useState(Date.now())
-  const [orderNo, setOrderNo] = useState('')
-  const [paidAmount, setPaidAmount] = useState(0)
   const lockRequestRef = useRef<AdReviveOrderRequest | null>(null)
   const lockExpiredRef = useRef(false)
   const inventoryRequestRef = useRef(0)
@@ -282,12 +291,13 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
     setSubmitting(true)
     try {
       const order = await placeAdReviveOrder(orderRequest)
-      setOrderNo(order.orderNo)
-      setPaidAmount(quote.payableAmount)
       lockRequestRef.current = null
       setLockExpireAt(null)
       setSheetOpen(false)
-      setStep('success')
+      showMerchantPurchaseSuccess(nav, { order,
+        returnTo: { key: 'buy', algoType: AlgorithmType.HOT_REVIVE_AD, algoId, algoName, channel },
+        storeName: store?.storeName, planName: selectedPricing ? revivePricingName(selectedPricing) : algoName,
+        identifier: adIdSuffix(selectedPricing ?? {}), catalogScope: adCatalog?.scope })
       void loadAccount()
     } catch (error) {
       message.error(error instanceof Error ? error.message : '下單失敗，請稍後重試')
@@ -318,6 +328,9 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
     inventoryRequestRef.current += 1
     setSelectedPricingId(id)
     setSelectedDates([])
+    setBatchOpen(false)
+    setBatchStart('')
+    setBatchEnd('')
     setInventory(null)
     setGiftDaysUsed(0)
     setSelectorOpen(false)
@@ -343,6 +356,29 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
       : [...current, date].sort())
   }
 
+  const today = dayjs().format('YYYY-MM-DD')
+  const presaleDays = selectedPricing?.presaleDays ?? inventory?.presaleDays ?? 180
+  const lastDate = dayjs().add(presaleDays - 1, 'day').format('YYYY-MM-DD')
+  const handleBatchRange = (from: string, to: string) => {
+    if (!selectedPricing || !inventory || inventoryLoading || inventoryError) return
+    if (!from || !to || from > to || from < today || to > lastDate) {
+      showToast(t('merchantApp.timeSlotSelectRangeWarn')); return
+    }
+    const added: string[] = []
+    for (let date = dayjs(from); !date.isAfter(dayjs(to), 'day'); date = date.add(1, 'day')) {
+      const value = date.format('YYYY-MM-DD')
+      const cell = cellMap.get(value)
+      if (!restDays.includes(date.day()) && cell && cell.remaining > 0 && cell.status !== 'soldOut'
+        && !selectedDates.includes(value)) added.push(value)
+    }
+    if (!added.length) { showToast(t('merchantApp.purchaseNoDatesToAdd')); return }
+    setSelectedDates(current => [...new Set([...current, ...added])].sort())
+    setBatchStart(from)
+    setBatchEnd(to)
+    setBatchOpen(false)
+    showToast(t('adSales.batchAddSuccess', { count: added.length }), 'success')
+  }
+
   const handlePresaleClick = (date: string) => {
     const openTime = getPresaleOpenTime(dayjs(date), selectedPricing?.presaleDays ?? 180)
     message.info(`${dayjs(date).format('M月D日')} 將於 ${openTime.format('M月D日 HH:mm')} 開售`)
@@ -353,29 +389,6 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
     if (!keyword) return eligiblePricings
     return eligiblePricings.filter((pricing) => revivePricingName(pricing).toLowerCase().includes(keyword))
   }, [eligiblePricings, pricingKeyword])
-
-  if (step === 'success') {
-    return (
-      <div className="ap-body">
-        <div className="ap-buy-success">
-          <div className="ap-buy-success-icon" aria-hidden="true">✅</div>
-          <div className="ap-buy-success-title">下單成功</div>
-          <div className="ap-buy-success-sub">訂單號 {orderNo}</div>
-          <div className="ap-buy-success-sub">實付 MOP {formatMop(paidAmount)}</div>
-          <div className="ap-buy-success-actions">
-            <button type="button" className="ap-adcard-btn" onClick={() => {
-              setStep('range')
-              setSelectedDates([])
-              setGiftDaysUsed(0)
-              void loadInventory(true)
-              void loadAccount()
-            }}>繼續選購</button>
-            <button type="button" className="ap-adcard-btn is-primary" onClick={() => nav.reset({ key: 'home' })}>完成</button>
-          </div>
-        </div>
-      </div>
-    )
-  }
 
   const lockRemaining = lockExpireAt ? Math.max(0, Math.ceil((lockExpireAt - now) / 1000)) : 0
   const basePricingCount = pricings.filter((pricing) => pricing.brand === backendBrand
@@ -454,7 +467,11 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
                       <div className="ap-traffic-section-title">投放安排</div>
                       <div className="ap-traffic-section-desc">選擇投放日期與商圈</div>
                     </div>
-                    <span className="ap-sec-sub">{regionLabel}</span>
+                    <span className="ap-ad-purchase-section-actions">
+                      <span className="ap-sec-sub">{regionLabel}</span>
+                      <button type="button" className="ap-ts-text-button" disabled={inventoryLoading || inventoryError || !inventory}
+                        onClick={() => setBatchOpen(true)}>{t('merchantApp.purchaseBatch')}</button>
+                    </span>
                   </div>
 
                   {inventoryLoading ? (
@@ -513,7 +530,7 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
                     disabled={selectedDates.length === 0 || inventoryLoading || inventoryError || locking || giftInsufficient || balanceInsufficient}
                     onClick={() => void openSettlement()}
                   >
-                    {locking ? '鎖定中…' : '立即搶購'}
+                    {locking ? purchaseText.preparing : purchaseText.confirmOrder}
                   </button>
                 </div>
               </>
@@ -564,9 +581,21 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
         <div className="ap-revive-confirm-text">更換推廣後，已選日期與結算信息將被清空。</div>
       </MerchantBottomSheet>
 
+      {batchOpen && selectedPricing && <MerchantDateRangeSheet mode="paged" minDate={today} maxDate={lastDate}
+        initialFrom={batchStart || today} initialTo={batchEnd || undefined}
+        title={t('merchantApp.purchaseBatchTitle')} confirmText={t('merchantApp.purchaseAddCalendar')}
+        onClose={() => setBatchOpen(false)} onConfirm={handleBatchRange}
+        extra={<div className="ap-ts-rest-block">
+          <div className="ap-sheet-section-title">{t('merchantApp.purchaseRestDays')}</div>
+          <div className="ap-ts-rest-days">{weekdays.map((label, index) => <button key={label} type="button"
+            className={`ap-adcard-btn${restDays.includes(index) ? ' is-primary' : ''}`} aria-pressed={restDays.includes(index)}
+            onClick={() => setRestDays(current => current.includes(index) ? current.filter(day => day !== index) : [...current, index])}>{label}</button>)}</div>
+          <div className="ap-traffic-section-desc ap-ts-calendar-note">{t('merchantApp.purchaseCalendarSkipNote')}</div>
+        </div>} />}
+
       <MerchantBottomSheet
         open={sheetOpen}
-        title="確認訂單"
+        title={purchaseText.confirmOrder}
         className="ap-revive-order-sheet"
         onClose={() => void closeSettlement()}
         closeDisabled={submitting}
@@ -577,7 +606,7 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
             disabled={submitting || giftInsufficient || balanceInsufficient}
             onClick={() => void submitOrder()}
           >
-            {submitting ? '提交中…' : '確認並購買'}
+            {submitting ? purchaseText.submitting : purchaseText.confirmPurchase}
           </button>
         )}
       >
@@ -591,6 +620,7 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
           <div className="ap-revive-lock-desc">把握推廣機會，逾時未付將開放其他商家購買。</div>
         </div>
         <div className="ap-buy-sheet-row"><span>廣告名稱</span><b>{selectedPricing ? revivePricingName(selectedPricing) : '-'}</b></div>
+        <div className="ap-buy-sheet-row"><span>{t('merchantApp.purchaseBizChannel')}</span><b>{adBusinessChannel(selectedPricing ?? {})}</b></div>
         <div className="ap-buy-sheet-row"><span>門店</span><b>{store?.storeName}</b></div>
         <div className="ap-buy-sheet-row"><span>商圈</span><b>{regionLabel || '-'}</b></div>
         <div className="ap-buy-sheet-row"><span>投放日期</span><b>{selectedDates.length} 天</b></div>
@@ -648,7 +678,7 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
             <div className="ap-buy-sheet-row"><span>贈送抵扣</span><b>- MOP {formatMop(quote.giftDeduction)}</b></div>
           )}
           <div className="ap-buy-sheet-row"><span>應付金額</span><b className="ap-sheet-total">MOP {formatMop(quote.payableAmount)}</b></div>
-          <div className="ap-buy-sheet-row"><span>推廣金餘額</span><b>{balance == null ? '--' : `MOP ${formatMop(balance)}`}</b></div>
+          <div className="ap-buy-sheet-row"><span><AdPromotionBalanceLabel /></span><b>{balance == null ? '--' : `MOP ${formatMop(balance)}`}</b></div>
         </div>
 
         {refundEnabled === 2 && <div className="ap-revive-no-refund">此廣告不支持退款</div>}
@@ -666,6 +696,7 @@ export default function MerchantReviveBuy({ nav, channel }: MerchantReviveBuyPro
           </div>
         )}
       </MerchantBottomSheet>
+      {toastNode}
     </Fragment>
   )
 }

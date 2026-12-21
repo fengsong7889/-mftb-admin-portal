@@ -1,5 +1,5 @@
-import { useState, useMemo, useEffect, useCallback } from 'react'
-import { Button, Space, Input, Select, Table, Tag, Form, message, Modal } from 'antd'
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
+import { Alert, Button, Space, Input, Select, Table, Tag, Form, message, Modal } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -12,6 +12,9 @@ import {
 import { useColumnConfig } from '@/hooks/useColumnConfig'
 import BrandTag from '@/components/BrandTag'
 import { useAuth } from '@/contexts/AuthContext'
+import { useBillingCurrency } from '@/contexts/useBillingCurrency'
+import MoneyAmount from '@/components/MoneyAmount'
+import { LEGACY_BILLING_CURRENCY_CODE } from '@mftb/contracts/money'
 import { BRAND_OPTIONS_WITH_ALL as brandOptions } from '@/constants/brand'
 import {
   fetchFinAccounts,
@@ -38,11 +41,6 @@ const STATUS_MAP_KEYS: Record<string, { key: string; color: string }> = {
 /** 账户记录（后端 FinAccountVO，Mock 降级时结构一致） */
 type AccountRecord = FinAccount & { key?: string }
 
-/** 格式化金额 */
-const formatAmount = (val: number) => {
-  return val.toLocaleString('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
-
 /** 搜索筛选条件 */
 interface AccountFilters {
   groupId?: string
@@ -53,8 +51,16 @@ interface AccountFilters {
 
 export default function AccountBalance() {
   const navigate = useNavigate()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { hasPermission } = useAuth()
+  const { epoch, status: billingStatus, currencyCode, metadata, captureRequest, registerGuard } = useBillingCurrency()
+  const mutationBusy = useRef(false)
+  const mutationSubmitted = useRef(false)
+  useEffect(() => registerGuard({ isBusy: () => mutationBusy.current, isDirty: () => false,
+    cleanup: async () => {}, discard: () => {} }), [registerGuard, billingStatus])
+  const requestTicket = useRef(0)
+  const [loadedEpoch, setLoadedEpoch] = useState(-1)
+  const [loadError, setLoadError] = useState(false)
   const statusOptions = STATUS_OPTION_KEYS.map(o => ({ label: t(o.key), value: o.value }))
   const [form] = Form.useForm<AccountFilters>()
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([])
@@ -66,20 +72,34 @@ export default function AccountBalance() {
 
   /** 加載賬戶列表 */
   const loadAccounts = useCallback(async () => {
-    const query: FinAccountQuery = { ...filters, page: pagination.page, size: pagination.size }
+    const ticket = ++requestTicket.current
+    if (billingStatus !== 'legacy' && (billingStatus !== 'ready' || !currencyCode)) return
+    const scope = billingStatus === 'legacy' ? null : captureRequest()
+    const query: FinAccountQuery = { ...filters, ...(scope ? { currencyCode: scope.expectedCurrencyCode } : {}), page: pagination.page, size: pagination.size }
     setLoading(true)
+    setLoadError(false)
     try {
-      const res = await fetchFinAccounts(query)
+      const res = await fetchFinAccounts(query, scope?.signal)
+      if (ticket !== requestTicket.current || (scope && !scope.isCurrent())) return
+      if (!scope && res.records?.some(record => record.currencyCode && record.currencyCode !== LEGACY_BILLING_CURRENCY_CODE)) throw new Error('FIN_ACCOUNTS_INVALID')
       setData(res.records ?? [])
       setTotal(res.total ?? 0)
+      setLoadedEpoch(epoch)
+    } catch {
+      if (ticket !== requestTicket.current || (scope && !scope.isCurrent())) return
+      setData([]); setTotal(0); setLoadError(true)
     } finally {
-      setLoading(false)
+      scope?.release()
+      if (ticket === requestTicket.current) setLoading(false)
     }
-  }, [filters, pagination])
+  }, [filters, pagination, billingStatus, currencyCode, captureRequest, epoch])
 
+  const cancelRequest = useCallback(() => { ++requestTicket.current }, [])
   useEffect(() => {
     void loadAccounts()
-  }, [loadAccounts])
+    return cancelRequest
+  }, [loadAccounts, cancelRequest])
+  useEffect(() => { setSelectedRowKeys([]); setPagination(previous => ({ ...previous, page: 1 })) }, [epoch])
 
   /** 查詢 */
   const handleSearch = () => {
@@ -96,6 +116,8 @@ export default function AccountBalance() {
 
   /** 凍結賬戶 */
   const handleFreeze = (record: AccountRecord) => {
+    if ((billingStatus !== 'legacy' && !record.currencyCode) || mutationBusy.current) return
+    mutationBusy.current = true
     Modal.confirm({
       className: 'custom-confirm-modal',
       icon: <div className="confirm-icon-wrapper"><span className="confirm-icon-text">!</span></div>,
@@ -104,16 +126,23 @@ export default function AccountBalance() {
       okText: t('accountBalance.freezeOk'),
       cancelText: t('common.cancel'),
       okButtonProps: { danger: true },
+      onCancel: () => { if (!mutationSubmitted.current) mutationBusy.current = false },
       onOk: async () => {
-        await freezeFinAccount(record.groupId, record.brand)
+        if (mutationSubmitted.current) throw new Error(t('billing.switchNotApplied'))
+        mutationSubmitted.current = true
+        await freezeFinAccount(record.groupId, record.brand, billingStatus === 'legacy' ? undefined : record.currencyCode)
         message.success(t('accountBalance.freezeSuccess', { name: record.groupName }))
         await loadAccounts()
+        mutationSubmitted.current = false
+        mutationBusy.current = false
       },
     })
   }
 
   /** 解凍賬戶 */
   const handleUnfreeze = (record: AccountRecord) => {
+    if ((billingStatus !== 'legacy' && !record.currencyCode) || mutationBusy.current) return
+    mutationBusy.current = true
     Modal.confirm({
       className: 'custom-confirm-modal',
       icon: <div className="confirm-icon-wrapper"><span className="confirm-icon-text">!</span></div>,
@@ -121,10 +150,15 @@ export default function AccountBalance() {
       content: t('accountBalance.unfreezeContent', { name: record.groupName }),
       okText: t('accountBalance.unfreezeOk'),
       cancelText: t('common.cancel'),
+      onCancel: () => { if (!mutationSubmitted.current) mutationBusy.current = false },
       onOk: async () => {
-        await unfreezeFinAccount(record.groupId, record.brand)
+        if (mutationSubmitted.current) throw new Error(t('billing.switchNotApplied'))
+        mutationSubmitted.current = true
+        await unfreezeFinAccount(record.groupId, record.brand, billingStatus === 'legacy' ? undefined : record.currencyCode)
         message.success(t('accountBalance.unfreezeSuccess', { name: record.groupName }))
         await loadAccounts()
+        mutationSubmitted.current = false
+        mutationBusy.current = false
       },
     })
   }
@@ -194,6 +228,9 @@ export default function AccountBalance() {
     { key: 'action', visible: true, locked: 'tail' },
   ])
 
+  // 仅确认旧接口缺失时沿用原 MOP 数值字段；不生成假 money 或数据库币种快照。
+  const legacyAmount = (amount: number) => Number.isFinite(amount)
+    ? `${LEGACY_BILLING_CURRENCY_CODE} ${amount.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '--'
   const columns: TableColumnsType<AccountRecord> = [
     {
       title: t('accountBalance.colGroupId'),
@@ -222,7 +259,8 @@ export default function AccountBalance() {
       key: 'virtualBalance',
       width: 160,
       align: 'right',
-      render: (val: number) => <span style={{ color: '#333', fontWeight: 500 }}>¥{formatAmount(val)}</span>,
+      render: (_: number, record) => billingStatus === 'legacy' ? legacyAmount(record.virtualBalance) : <MoneyAmount amount={record.money?.amounts.virtualBalance}
+        currency={metadata?.currencies.find(currency => currency.currencyCode === record.currencyCode)} display="iso" />,
     },
     {
       title: t('accountBalance.colActualBalance'),
@@ -230,7 +268,8 @@ export default function AccountBalance() {
       key: 'actualBalance',
       width: 160,
       align: 'right',
-      render: (val: number) => <span style={{ color: '#333', fontWeight: 500 }}>¥{formatAmount(val)}</span>,
+      render: (_: number, record) => billingStatus === 'legacy' ? legacyAmount(record.actualBalance) : <MoneyAmount amount={record.money?.amounts.actualBalance}
+        currency={metadata?.currencies.find(currency => currency.currencyCode === record.currencyCode)} display="iso" />,
     },
     {
       title: t('accountBalance.colStatus'),
@@ -263,6 +302,7 @@ export default function AccountBalance() {
 
   return (
     <div className="content-area">
+      {(loadError || billingStatus === 'error') && <Alert type="error" showIcon message={t('billing.loadFailed')} />}
       {/* 查询区域 */}
       <div className="search-section">
         <Form layout="inline" form={form}>
@@ -309,23 +349,23 @@ export default function AccountBalance() {
       {/* 数据列表区域 */}
       <div className="table-section">
         <Table<AccountRecord>
-          rowKey="groupId"
-          loading={loading}
+          rowKey={record => `${record.groupId}:${record.brand}:${record.currencyCode}`}
+          loading={loading || billingStatus === 'loading'}
           rowSelection={{
             selectedRowKeys,
             onChange: setSelectedRowKeys,
           }}
           columns={applyConfig(columns)}
-          dataSource={data}
+          dataSource={(billingStatus === 'ready' || billingStatus === 'legacy') && loadedEpoch === epoch ? data : []}
           pagination={{
             current: pagination.page,
             pageSize: pagination.size,
-            total,
+            total: loadedEpoch === epoch ? total : 0,
             showTotal: (total) => t('common.total', { count: total }),
             showSizeChanger: true,
             pageSizeOptions: ['10', '20', '50', '100'],
             showQuickJumper: true,
-            onChange: (page, size) => setPagination({ page, size }),
+            onChange: (page, size) => setPagination(previous => ({ page: previous.size !== size ? 1 : page, size })),
           }}
           size="middle"
           bordered={false}

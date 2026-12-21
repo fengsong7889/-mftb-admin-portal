@@ -5,6 +5,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import MerchantReviveBuy from './MerchantReviveBuy'
+import i18n from '@/i18n'
 
 const api = vi.hoisted(() => ({
   fetchAdRevivePricingList: vi.fn(),
@@ -24,7 +25,6 @@ vi.mock('@/hooks/usePaymentRule', () => ({
   usePaymentRule: () => ({ mode: 'promo_only', switchable: false, mixedPayment: false }),
 }))
 vi.mock('@/hooks/useSystemRules', () => ({ getSystemRuleValue: () => 60 }))
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('./AdExampleBanner', () => ({
   default: () => null,
   MerchantAdPreview: ({ name, onOpenPlans }: { name: string; onOpenPlans?: () => void }) => (
@@ -67,10 +67,11 @@ const pricing = {
   regionPrices: [{ region: 1, dailyPrice: 100, dailySalesLimit: 2 }],
 }
 
-const nav = { push: vi.fn(), back: vi.fn(), reset: vi.fn() }
+const nav = { push: vi.fn(), back: vi.fn(), reset: vi.fn(), replace: vi.fn() }
 
 describe('MerchantReviveBuy', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('zh-TW')
     vi.clearAllMocks()
     window.localStorage.clear()
     api.fetchAdRevivePricingList.mockResolvedValue({ records: [pricing], total: 1 })
@@ -100,7 +101,7 @@ describe('MerchantReviveBuy', () => {
 
     expect(await screen.findByText('開業方案')).toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: 'select-date' }))
-    fireEvent.click(screen.getByRole('button', { name: '立即搶購' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
 
     await screen.findByRole('dialog', { name: '確認訂單' })
     expect(api.lockAdReviveCells).toHaveBeenCalledWith(expect.objectContaining({
@@ -111,13 +112,14 @@ describe('MerchantReviveBuy', () => {
       cells: [{ bizDate: '2026-12-18', region: 1 }],
     }))
 
-    fireEvent.click(screen.getByRole('button', { name: '確認並購買' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認購買' }))
     await waitFor(() => expect(api.placeAdReviveOrder).toHaveBeenCalledWith(expect.objectContaining({
       algoId: 101,
       pricingId: 11,
       channel: 2,
       bdEmpId: 'BD1',
     })))
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith(expect.objectContaining({ key: 'success', orderNo: 'ORDER1' })))
   })
 
   it('多个定价时默认展示第一套，并可点击标签切换', async () => {

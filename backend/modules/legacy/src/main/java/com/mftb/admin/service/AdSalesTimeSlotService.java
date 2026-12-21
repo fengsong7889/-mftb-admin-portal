@@ -19,6 +19,7 @@ public interface AdSalesTimeSlotService {
 
     /** 提交訂單並從推廣金賬戶扣款 */
     AdOrderVO placeOrder(AdTimeSlotOrderRequest request);
+    com.mftb.admin.dto.AdBillingQuoteVO quote(AdTimeSlotOrderRequest request);
 
     /**
      * 預售窗口內已購買（活躍訂單）的格子集合，元素格式「YYYY-MM-DD|slotKey」。

@@ -63,9 +63,7 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
     private final OperatorResolver operatorResolver;
     private final GiftService giftService;
 
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public AdOrderVO placeOrder(AdTrafficOrderRequest request) {
+    private PreparedOrder prepareOrder(AdTrafficOrderRequest request) {
         // 1. 定价配置校验（必须启用中）
         AdPricingTraffic pricing = pricingMapper.selectById(request.getPricingId());
         if (pricing == null) {
@@ -144,7 +142,8 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         int giftImpressions = request.getGiftImpressions() == null ? 0 : request.getGiftImpressions();
         BigDecimal giftDeduction = BigDecimal.ZERO;
         if (giftImpressions > 0) {
-            int available = giftService.availableDays(store.getId(), GIFT_AD_TYPE);
+            int available = request.getResolvedContext()==null?giftService.availableDays(store.getId(),GIFT_AD_TYPE)
+                :giftService.availableDays(store.getId(),GIFT_AD_TYPE,request.billingCurrency(),request.getResolvedContext().brand());
             if (available < giftImpressions) {
                 throw new BusinessException("贈送曝光次數餘額不足，當前可用 " + available + " 次");
             }
@@ -158,20 +157,52 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         BigDecimal actualTotal = originalTotal.subtract(giftDeduction);
         BigDecimal discountAmount = originalTotal.subtract(actualTotal);
 
+        if (giftImpressions<0) throw new com.mftb.admin.service.support.BillingException(422,"GIFT_QUANTITY_INVALID","贈送曝光數量不能為負數");
+        String brand=request.getResolvedContext()==null?pricing.getBrand():request.getResolvedContext().brand();
+        return new PreparedOrder(pricing,brand,store,tierMode,packageName,impressions,deliverySlot,promoStartDate,promoStartAt,originalTotal,giftImpressions,giftDeduction,actualTotal);
+    }
+
+    private record PreparedOrder(AdPricingTraffic pricing,String brand,BizStore store,boolean tierMode,String packageName,
+        int impressions,String deliverySlot,LocalDate promoStartDate,LocalDateTime promoStartAt,
+        BigDecimal original,int giftQuantity,BigDecimal gift,BigDecimal actual) {}
+
+    @Override
+    @Transactional(readOnly=true)
+    public com.mftb.admin.dto.AdBillingQuoteVO quote(AdTrafficOrderRequest request) {
+        PreparedOrder p=prepareOrder(request);
+        return com.mftb.admin.service.support.AdBillingQuoteSupport.build(p.pricing().getId(),p.pricing(),request,p.original(),p.original(),p.gift(),p.actual());
+    }
+
+    @Override
+    @Transactional(rollbackFor=Exception.class)
+    public AdOrderVO placeOrder(AdTrafficOrderRequest request) {
+        PreparedOrder p=prepareOrder(request);
+        AdPricingTraffic pricing=p.pricing();
+        String brand=p.brand();
+        BizStore store=p.store();
+        boolean tierMode=p.tierMode();
+        String packageName=p.packageName(),deliverySlot=p.deliverySlot();
+        int impressions=p.impressions(),giftImpressions=p.giftQuantity();
+        LocalDate promoStartDate=p.promoStartDate();
+        LocalDateTime promoStartAt=p.promoStartAt();
+        BigDecimal originalTotal=p.original(),giftDeduction=p.gift(),actualTotal=p.actual();
+        BigDecimal discountAmount=originalTotal.subtract(actualTotal);
         // 4. 推广金账户校验 + 余额校验（仅实际需要推广金时才检查账户状态）
-        orderSupport.requireSufficientBalance(request.getGroupCode(), pricing.getBrand(), actualTotal);
+        if (request.getResolvedContext()==null) orderSupport.requireSufficientBalance(request.getGroupCode(),brand,actualTotal);
+        else orderSupport.requireBillingBalance(request,request.getGroupCode(),brand,actualTotal);
 
         // 5. 写订单主表 + 明细
         LocalDateTime now = LocalDateTime.now();
         String orderNo = bizSeqService.next(BizSeqService.RULE_AD_ORDER_TRAFFIC);
 
         AdOrder order = new AdOrder();
+        orderSupport.applyBillingSnapshot(order,request,brand);
         order.setOrderNo(orderNo);
         order.setAlgoType(ALGO_TYPE_TRAFFIC);
         order.setAlgoId(pricing.getId()); // 存定价配置ID，用于回查业务频道/退款配置
         order.setAlgoName(pricing.getAlgoName());
         order.setAlgoCode(pricing.getPricingNo()); // 存定价编号，用于订单列表展示"配置ID"
-        order.setBrand(pricing.getBrand());
+        order.setBrand(brand);
         // 订单频道统一语义: 2=外卖 3=超市百货 4=团购（业务频道 1/2/3 映射）
         order.setChannel(trafficOrderChannel(pricing.getBizChannel()));
         order.setGroupCode(request.getGroupCode());
@@ -224,13 +255,13 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         itemMapper.insert(item);
 
         // 6. 扣减赠送天数余额并写消费流水（与订单同事务）
-        orderSupport.deductGiftDays(GIFT_AD_TYPE, store, giftImpressions, orderNo,
-                pricing.getPricingNo(), pricing.getAlgoName());
+        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,store,giftImpressions,orderNo,pricing.getPricingNo(),pricing.getAlgoName());
+        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,store,giftImpressions,orderNo,pricing.getPricingNo(),pricing.getAlgoName(),brand);
 
         // 7. 扣款 + 写消费明细（财务写入链: 按充值批次 FIFO 拆分挂批次号, 变动类别=投流广告）
         String changeType = "投流廣告";
         String finChannel = Integer.valueOf(4).equals(order.getChannel()) ? "團購" : "外賣";
-        orderSupport.writeAdConsume(order, request.getGroupCode(), pricing.getBrand(), finChannel,
+        orderSupport.writeAdConsume(order, request.getGroupCode(), brand, finChannel,
                 actualTotal, changeType, request.getBdEmpId(), now);
         return AdOrderVO.from(order);
     }

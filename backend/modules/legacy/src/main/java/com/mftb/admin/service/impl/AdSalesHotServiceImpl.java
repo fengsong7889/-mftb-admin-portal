@@ -128,7 +128,7 @@ public class AdSalesHotServiceImpl implements AdSalesHotService {
         AdDisplayConfigHolder.assertSalesEnabled(5, pricing.getChannel(), null, pricing.getBrand());
         AdHotQuoteVO quote = prepared.quote();
         BizStore store = prepared.store();
-        String brand = pricing.getBrand();
+        String brand = request.getResolvedContext()==null?pricing.getBrand():request.getResolvedContext().brand();
         Integer channel = pricing.getChannel();
         LocalDateTime now = LocalDateTime.now();
         BigDecimal originalTotal = quote.originalAmount();
@@ -141,12 +141,14 @@ public class AdSalesHotServiceImpl implements AdSalesHotService {
         }
 
         // 6. 推广金账户校验 + 余额校验（仅实际需要推广金时才检查账户状态）
-        orderSupport.requireSufficientBalance(request.getGroupCode(), brand, actualTotal);
+        if (request.getResolvedContext()==null) orderSupport.requireSufficientBalance(request.getGroupCode(),brand,actualTotal);
+        else orderSupport.requireBillingBalance(request,request.getGroupCode(),brand,actualTotal);
 
         // 7. 写订单主表 + 明细
         String orderNo = bizSeqService.next(BizSeqService.RULE_AD_ORDER_POPULAR);
 
         AdOrder order = new AdOrder();
+        orderSupport.applyBillingSnapshot(order,request,brand);
         order.setOrderNo(orderNo);
         order.setAlgoType(5); // 人气商家固定类型
         order.setAlgoId(pricing.getId()); // 解耦后存定价配置ID，用于已购格子查询
@@ -198,8 +200,8 @@ public class AdSalesHotServiceImpl implements AdSalesHotService {
         }
 
         // 8. 扣减赠送天数余额并写消费流水（与订单同事务）
-        orderSupport.deductGiftDays(GIFT_AD_TYPE, store, giftDays, orderNo,
-                pricing.getPricingNo(), pricing.getAlgoName());
+        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName());
+        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName(),brand);
 
         // 9. 扣款 + 写消费明细（财务写入链: 按充值批次 FIFO 拆分挂批次号, 变动类别=广告类型）
         String changeType = "人氣商家";
@@ -213,6 +215,14 @@ public class AdSalesHotServiceImpl implements AdSalesHotService {
     @Transactional(readOnly = true)
     public AdHotQuoteVO quote(AdHotOrderRequest request) {
         return prepareOrder(request).quote();
+    }
+
+    @Override
+    @Transactional(readOnly=true)
+    public com.mftb.admin.dto.AdBillingQuoteVO billingQuote(AdHotOrderRequest request) {
+        PreparedOrder p=prepareOrder(request);
+        AdHotQuoteVO q=p.quote();
+        return com.mftb.admin.service.support.AdBillingQuoteSupport.build(p.pricing().getId(),p.pricing(),request,q.originalAmount(),q.discountedAmount(),q.giftAmount(),q.actualAmount());
     }
 
     private record PreparedOrder(AdPricingHotVO pricing, BizStore store, AdHotQuoteVO quote) { }
@@ -230,6 +240,7 @@ public class AdSalesHotServiceImpl implements AdSalesHotService {
             if (!dates.add(cell.getBizDate())) throw new BusinessException("同一皮膚的購買日期不能重複");
         }
         requireGroupAccess(request.getGroupCode());
+        if (request.getPricingId()!=null && !request.getPricingId().equals(request.getAlgoId())) throw new com.mftb.admin.service.support.BillingException(422,"PRICING_ID_MISMATCH","人气商家定價 ID 與 algoId 不一致");
         AdPricingHotVO pricing = requireActivePricing(request.getAlgoId());
         BizMerchantGroup group = groupMapper.selectOne(new LambdaQueryWrapper<BizMerchantGroup>()
                 .eq(BizMerchantGroup::getGroupCode, request.getGroupCode()).last("LIMIT 1"));
@@ -264,7 +275,8 @@ public class AdSalesHotServiceImpl implements AdSalesHotService {
         BigDecimal discounted = original.multiply(percent).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
         int giftDays = request.getGiftDays() == null ? 0 : request.getGiftDays();
         if (giftDays < 0 || giftDays > dates.size()) throw new BusinessException("贈送抵扣天數無效");
-        BigDecimal gift = orderSupport.calcGiftDeduction(GIFT_AD_TYPE, store, giftDays, dates.size(), discounted);
+        BigDecimal gift = request.getResolvedContext()==null?orderSupport.calcGiftDeduction(GIFT_AD_TYPE,store,giftDays,dates.size(),discounted)
+            :orderSupport.calcBillingGift(request,GIFT_AD_TYPE,store,giftDays,dates.size(),discounted,request.getResolvedContext().brand());
         AdHotQuoteVO quote = new AdHotQuoteVO(pricing.getId(), skinName, skin.getDisplayMode(), dates.size(),
                 effective.source(), matched == null ? null : matched.minDays().intValueExact(), percent,
                 unitPrice, original, discounted, giftDays, gift, discounted.subtract(gift));

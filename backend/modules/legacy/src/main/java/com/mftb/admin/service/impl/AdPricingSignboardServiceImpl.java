@@ -13,6 +13,7 @@ import com.mftb.admin.entity.AdPricingSignboardLabel;
 import com.mftb.admin.entity.AdAlgorithm;
 import com.mftb.admin.mapper.AdPricingSignboardLabelMapper;
 import com.mftb.admin.mapper.AdPricingSignboardMapper;
+import com.mftb.admin.mapper.AdAlgorithmMapper;
 import com.mftb.admin.service.AdPricingSignboardService;
 import com.mftb.admin.service.support.AdSalesLifecycleGuard;
 import com.mftb.admin.util.BizSeqService;
@@ -45,14 +46,16 @@ public class AdPricingSignboardServiceImpl extends
     private final AdPricingSignboardLabelMapper labelMapper;
     private final BizSeqService bizSeqService;
     private final AdSalesLifecycleGuard lifecycleGuard;
+    private final AdAlgorithmMapper algorithmMapper;
 
     public AdPricingSignboardServiceImpl(AdPricingSignboardMapper pricingMapper, OperatorResolver operatorResolver,
                                          AdPricingSignboardLabelMapper labelMapper, BizSeqService bizSeqService,
-                                         AdSalesLifecycleGuard lifecycleGuard) {
+                                         AdSalesLifecycleGuard lifecycleGuard, AdAlgorithmMapper algorithmMapper) {
         super(pricingMapper, operatorResolver);
         this.labelMapper = labelMapper;
         this.bizSeqService = bizSeqService;
         this.lifecycleGuard = lifecycleGuard;
+        this.algorithmMapper = algorithmMapper;
     }
 
     /* ==================== 接口方法 — 签名各异不能提至基类 ==================== */
@@ -162,6 +165,12 @@ public class AdPricingSignboardServiceImpl extends
     @Override
     protected AdPricingSignboardVO toVO(AdPricingSignboard entity) {
         AdPricingSignboardVO vo = AdPricingSignboardVO.from(entity);
+        // 定价列表直接携带绑定算法编号，不再依赖前端算法库权限或分页候选是否恰好包含它。
+        AdAlgorithm algorithm = entity.getAlgoId() == null ? null : algorithmMapper.selectByIdIncludeDeleted(entity.getAlgoId());
+        if (algorithm != null) {
+            vo.setAlgoCode(algorithm.getAlgoCode());
+            if (StringUtils.hasText(algorithm.getAlgoName())) vo.setAlgoName(algorithm.getAlgoName());
+        }
         // 只读失配原因码：算法停用/已删除都不算失配（不影响售卖），只报"绑定坏了"
         vo.setSaleBlockReason(lifecycleGuard.bindingMismatchReason(
                 AdSalesLifecycleGuard.TYPE_SIGNBOARD, entity.getAlgoId(), entity.getBrand()));

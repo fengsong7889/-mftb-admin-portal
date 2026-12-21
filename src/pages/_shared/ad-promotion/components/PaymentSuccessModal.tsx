@@ -47,7 +47,7 @@ export default function PaymentSuccessModal({
             <div style={{ display: 'flex', justifyContent: 'center', gap: 32 }}>
               <div>
                 <p style={{ fontSize: 14, color: 'var(--text-3)', marginBottom: 8 }}>{t('deductedPromo')}</p>
-                <p style={{ fontSize: 30, fontWeight: 700, color: 'var(--brand)', margin: 0, lineHeight: 1.2 }}>${paidAmount}</p>
+                <p style={{ fontSize: 30, fontWeight: 700, color: 'var(--brand)', margin: 0, lineHeight: 1.2 }}>MOP {paidAmount}</p>
               </div>
               {paidGiftDays > 0 && (
                 <div>
@@ -61,7 +61,7 @@ export default function PaymentSuccessModal({
           {paidPaymentMode === 'promo' && (
             <>
               <p style={{ fontSize: 14, color: 'var(--text-3)', marginBottom: 8 }}>{t('deductedPromoFull')}</p>
-              <p style={{ fontSize: 36, fontWeight: 700, color: '#fa541c', margin: 0, lineHeight: 1.2 }}>${paidAmount}</p>
+              <p style={{ fontSize: 36, fontWeight: 700, color: '#fa541c', margin: 0, lineHeight: 1.2 }}>MOP {paidAmount}</p>
             </>
           )}
           {/* 僅贈送天數抵扣 */}

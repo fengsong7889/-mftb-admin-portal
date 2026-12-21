@@ -94,14 +94,14 @@ describe('OrdersScreen 初始筛选', () => {
     expect(screen.getByText('REVIVE1')).toBeInTheDocument()
     expect(container).not.toHaveTextContent('PRIVATE_STORE_902')
     expect(container).not.toHaveTextContent('PRIVATE_PRICING_0902')
-    expect(container).toHaveTextContent('廣告ID 0902')
+    expect(container).toHaveTextContent('廣告ID PR0902')
     expect(container.querySelector('[title*="PRIVATE"], [aria-label*="PRIVATE"]')).toBeNull()
     expect(api.fetchAdOrders).toHaveBeenCalledWith(expect.objectContaining({ storeCode: 'S1', groupCode: 'G1' }))
   })
 })
 
 const detail: AdOrderDetail = {
-  id: 1, orderNo: 'ORDER1', algoType: 15, algoId: 1, algoName: '投流算法', adName: '冬季推廣', pricingNo: 'DJ0001',
+  id: 1, orderNo: 'ORDER1', algoType: 15, algoId: 1, algoName: '投流算法', adName: '冬季推廣', pricingNo: 'DJ12340001',
   brand: 'flashBee', channel: 2, groupCode: 'G1', storeCode: 'S1', storeName: '測試門店', status: 2,
   originalAmount: 200, discountAmount: 0, actualAmount: 200, refundAmount: 0, refundEnabled: 1,
   trafficImpressions: 100, orderTime: '2026-12-17 10:00:00',
@@ -139,9 +139,9 @@ describe('订单详情合并页签与手机退款确认', () => {
     await screen.findByText('冬季推廣')
     const header = view.container.querySelector('.ap-od-head')
     expect(header).toHaveTextContent('ORDER1')
-    expect(header).toHaveTextContent('廣告ID 0001')
-    expect(header).not.toHaveTextContent('DJ0001')
-    expect(header?.querySelector('[title*="DJ0001"], [aria-label*="DJ0001"]')).toBeNull()
+    expect(header).toHaveTextContent('廣告ID DJ0001')
+    expect(header).not.toHaveTextContent('DJ12340001')
+    expect(header?.querySelector('[title*="DJ12340001"], [aria-label*="DJ12340001"]')).toBeNull()
     expect(screen.queryByRole('button', { name: '查看推廣數據' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: '推廣數據' }))
     await screen.findByText('每日推廣表現')

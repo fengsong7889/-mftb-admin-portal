@@ -21,10 +21,14 @@ public interface FinRiskConfigMapper extends BaseMapper<FinRiskConfig> {
     String RISK_FROM = """
             FROM biz_fin_risk_config c
             LEFT JOIN biz_fin_account a
-              ON a.group_code = c.group_code AND a.brand = c.brand AND a.deleted = 0
+              ON a.group_code = c.group_code AND a.brand = c.brand AND a.currency_code = c.currency_code AND a.deleted = 0
             LEFT JOIN biz_merchant_group g
               ON g.group_code = c.group_code AND g.deleted = 0
-            WHERE c.deleted = 0
+            WHERE c.deleted = 0 AND c.currency_code = #{currencyCode}
+            <if test='authorizedGroupCodes != null'>
+              AND c.group_code IN
+              <foreach collection="authorizedGroupCodes" item="code" open="(" separator="," close=")">#{code}</foreach>
+            </if>
             <if test='groupId != null and groupId != ""'>
               AND c.group_code LIKE CONCAT('%', #{groupId}, '%')
             </if>
@@ -52,8 +56,8 @@ public interface FinRiskConfigMapper extends BaseMapper<FinRiskConfig> {
             """;
 
     @Select("<script>"
-            + "SELECT c.group_code AS group_code, COALESCE(g.group_name, c.group_name) AS group_name, "
-            + "c.brand AS brand, COALESCE(a.status, 'normal') AS account_status, "
+            + "SELECT c.group_code AS group_id, COALESCE(g.group_name, c.group_name) AS group_name, "
+            + "c.brand AS brand, c.currency_code AS currency_code, COALESCE(a.status, 'normal') AS account_status, "
             + "COALESCE(c.release_mode, 'repay') AS release_mode, c.monthly_release_ratio AS monthly_release_ratio, "
             + "c.status AS status, c.remark AS remark, c.updated_by AS updated_by, "
             + "DATE_FORMAT(c.updated_at, '%Y-%m-%d %H:%i:%s') AS updated_at "
@@ -61,7 +65,7 @@ public interface FinRiskConfigMapper extends BaseMapper<FinRiskConfig> {
             + "ORDER BY c.id ASC "
             + "LIMIT #{offset}, #{size}"
             + "</script>")
-    List<FinRiskPageRow> selectRiskPage(@Param("groupId") String groupId,
+    List<FinRiskPageRow> selectRiskCurrencyPage(@Param("groupId") String groupId,
                                         @Param("groupName") String groupName,
                                         @Param("brand") String brand,
                                         @Param("accountStatus") String accountStatus,
@@ -69,6 +73,8 @@ public interface FinRiskConfigMapper extends BaseMapper<FinRiskConfig> {
                                         @Param("updatedBy") String updatedBy,
                                         @Param("updatedFrom") java.time.LocalDateTime updatedFrom,
                                         @Param("updatedTo") java.time.LocalDateTime updatedTo,
+                                        @Param("authorizedGroupCodes") java.util.Collection<String> authorizedGroupCodes,
+                                        @Param("currencyCode") String currencyCode,
                                         @Param("offset") long offset,
                                         @Param("size") long size);
 
@@ -76,12 +82,26 @@ public interface FinRiskConfigMapper extends BaseMapper<FinRiskConfig> {
             + "SELECT COUNT(*) "
             + RISK_FROM
             + "</script>")
-    long countRisk(@Param("groupId") String groupId,
+    long countRiskCurrency(@Param("groupId") String groupId,
                    @Param("groupName") String groupName,
                    @Param("brand") String brand,
                    @Param("accountStatus") String accountStatus,
                    @Param("releaseMode") String releaseMode,
                    @Param("updatedBy") String updatedBy,
                    @Param("updatedFrom") java.time.LocalDateTime updatedFrom,
-                   @Param("updatedTo") java.time.LocalDateTime updatedTo);
+                   @Param("updatedTo") java.time.LocalDateTime updatedTo,
+                   @Param("authorizedGroupCodes") java.util.Collection<String> authorizedGroupCodes,
+                   @Param("currencyCode") String currencyCode);
+
+    /** 无币种参数的旧入口只读 MOP；业务服务仍必须传入授权集团交集。 */
+    default List<FinRiskPageRow> selectRiskPage(String groupId,String groupName,String brand,String accountStatus,
+            String releaseMode,String updatedBy,java.time.LocalDateTime updatedFrom,java.time.LocalDateTime updatedTo,long offset,long size) {
+        return selectRiskCurrencyPage(groupId,groupName,brand,accountStatus,releaseMode,updatedBy,updatedFrom,updatedTo,
+            null,com.mftb.admin.service.support.BillingMoney.LEGACY_MOP,offset,size);
+    }
+    default long countRisk(String groupId,String groupName,String brand,String accountStatus,String releaseMode,
+            String updatedBy,java.time.LocalDateTime updatedFrom,java.time.LocalDateTime updatedTo) {
+        return countRiskCurrency(groupId,groupName,brand,accountStatus,releaseMode,updatedBy,updatedFrom,updatedTo,
+            null,com.mftb.admin.service.support.BillingMoney.LEGACY_MOP);
+    }
 }

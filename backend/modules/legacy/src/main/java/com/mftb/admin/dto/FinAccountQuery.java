@@ -19,6 +19,9 @@ public class FinAccountQuery extends FinPageQuery {
     /** 所属品牌: flashBee / mFood */
     private String brand;
 
+    /** 钱包币种过滤；旧接口省略时只查询 MOP，不跨币种合并。 */
+    private String currencyCode;
+
     /** 账户状态: normal / frozen / mergeFrozen / cancelled */
     private String status;
 }

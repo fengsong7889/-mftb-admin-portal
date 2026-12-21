@@ -19,7 +19,7 @@ import {
   generateMockInventory,
 } from './types'
 import { DELIVERY_CARD_TYPES, GROUP_BUY_CARD_TYPES } from '../_shared/ad-promotion/adPromotionConstants'
-import { DELIVERY_TAB_CHANNELS, GROUP_BUY_TAB_CHANNELS, DELIVERY_STAR_CHANNELS, DELIVERY_TRAFFIC_BIZ_CHANNELS, GROUP_BUY_TRAFFIC_BIZ_CHANNELS, buildAdSalesOrderUrl, type AdSalesTab } from '../_shared/ad-promotion/gridConstants'
+import { DELIVERY_TAB_CHANNELS, GROUP_BUY_TAB_CHANNELS, DELIVERY_STAR_CHANNELS, DELIVERY_TRAFFIC_BIZ_CHANNELS, GROUP_BUY_TRAFFIC_BIZ_CHANNELS, buildAdSalesOrderUrl, tabOrderChannels, type AdSalesTab } from '../_shared/ad-promotion/gridConstants'
 import { AdPromotionCardList } from '../_shared/ad-promotion/AdPromotionCardList'
 import { fetchAdDisplayConfigList, setAdSalesListContext, type AdDisplayConfig } from '@/api/adPromotion'
 import { AdPromotionPageHeader } from '../_shared/ad-promotion/AdPromotionPageHeader'
@@ -231,7 +231,7 @@ export default function AdSales() {
       {/* Step 2: 选择标签并购买 - 金字招牌 */}
       {currentStep === 1 && selectedAlgorithmType === AlgorithmType.GOLDEN_SIGNBOARD && (
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 24px' }}>
-          <GoldenSignboardLabelPicker viewOrdersUrl={viewOrdersUrl} />
+          <GoldenSignboardLabelPicker viewOrdersUrl={viewOrdersUrl} allowedChannels={tabOrderChannels(selectedTab)} />
         </Card>
       )}
 

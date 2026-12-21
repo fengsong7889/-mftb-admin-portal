@@ -103,6 +103,7 @@ public class FinApprovalServiceImpl implements FinApprovalService {
         java.util.Set<String> groups = FinReadAccess.require("approval-center", operatorResolver, permissionService, dataScopeService);
         if (groups != null && groups.isEmpty()) return new PageResult<>(List.of(), 0L);
         LambdaQueryWrapper<FinApproval> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(FinApproval::getCurrencyCode, query.billingCurrency());
         FinReadAccess.constrain(wrapper, groups, FinApproval::getGroupCode, FinApproval::getApprovalType);
         if (StringUtils.hasText(query.getGroupId())) {
             wrapper.like(FinApproval::getGroupCode, query.getGroupId());
@@ -170,6 +171,25 @@ public class FinApprovalServiceImpl implements FinApprovalService {
         return FinApprovalVO.from(approval);
     }
 
+    private static void attachBilling(Map<String,Object> extra,com.mftb.admin.dto.BillingTradeRequest request) {
+        extra.put("currencyCode",request.billingCurrency());
+        extra.put("territoryCode",request.billingTerritory());
+        extra.put("billingContractV2",request.getResolvedContext()!=null);
+    }
+    private static void applyBilling(FinApproval approval,Map<String,Object> extra) {
+        approval.setCurrencyCode(String.valueOf(extra.getOrDefault("currencyCode",com.mftb.admin.service.support.BillingMoney.LEGACY_MOP)));
+        approval.setBillingTerritoryCode(String.valueOf(extra.getOrDefault("territoryCode","MO")));
+    }
+    private FinAccount findWallet(com.mftb.admin.dto.BillingTradeRequest request,String group,String brand) {
+        return request.getResolvedContext()==null?accountService.find(group,brand):accountService.find(group,brand,request.billingCurrency());
+    }
+    private FinAccount requireWallet(com.mftb.admin.dto.BillingTradeRequest request,String group,String brand) {
+        return request.getResolvedContext()==null?accountService.requireUsable(group,brand):accountService.requireUsable(group,brand,request.billingCurrency());
+    }
+    private FinAccount createWallet(com.mftb.admin.dto.BillingTradeRequest request,String group,String name,String brand) {
+        return request.getResolvedContext()==null?accountService.getOrCreate(group,name,brand):accountService.getOrCreate(group,name,brand,request.billingCurrency());
+    }
+
     /* ==================== 申请提交 ==================== */
 
     @Override
@@ -180,14 +200,15 @@ public class FinApprovalServiceImpl implements FinApprovalService {
             throw new BusinessException("虛擬賬戶充值金額必須大於 0");
         }
         // 首次充值自动建户，已冻结/已注销账户不允许充值（账户按集团+品牌隔离）
-        FinAccount account = accountService.find(request.getGroupId(), request.getBrand());
+        FinAccount account = findWallet(request,request.getGroupId(),request.getBrand());
         if (account == null) {
-            accountService.getOrCreate(request.getGroupId(), request.getGroupName(), request.getBrand());
+            createWallet(request,request.getGroupId(),request.getGroupName(),request.getBrand());
         } else {
-            accountService.requireUsable(request.getGroupId(), request.getBrand());
+            requireWallet(request,request.getGroupId(),request.getBrand());
         }
 
         Map<String, Object> extra = new LinkedHashMap<>();
+        attachBilling(extra,request);
         extra.put("businessType", request.getBusinessType());
         extra.put("businessChannelLabel", FinExtras.DASH);
         if (StringUtils.hasText(request.getBusinessChannelLabel())) {
@@ -222,16 +243,18 @@ public class FinApprovalServiceImpl implements FinApprovalService {
 
         // 构造内存中的审批对象（不入库），仅用于传递业务参数给 writeChainService
         FinApproval approval = new FinApproval();
-        approval.setFlowNo(DIRECT_EXEC_MARKER);
+        boolean v2=Boolean.TRUE.equals(extra.get("billingContractV2"));
+        approval.setFlowNo(v2?bizSeqService.next(flowRuleKey):DIRECT_EXEC_MARKER);
         approval.setApprovalType(approvalType);
         approval.setGroupCode(groupCode);
         approval.setGroupName(groupName);
         approval.setBrand(brand);
+        applyBilling(approval,extra);
         approval.setExtra(JsonUtils.toJson(extra));
 
         // 直接执行业务写入（批次/明细/欠款单/余额变动）
-        writeChainService.writeApprovedRecords(approval, now);
-        return DIRECT_EXEC_MARKER;
+        writeChainService.writeApprovedRecords(approval,now);
+        return v2?approval.getFlowNo():DIRECT_EXEC_MARKER;
     }
 
     @Override
@@ -246,13 +269,13 @@ public class FinApprovalServiceImpl implements FinApprovalService {
         if (amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("轉賬金額必須大於 0");
         }
-        FinAccount from = accountService.requireUsable(request.getFromGroupId(), request.getBrand());
+        FinAccount from = requireWallet(request,request.getFromGroupId(),request.getBrand());
         if (FinExtras.nonNull(from.getVirtualBalance()).compareTo(amount) < 0) {
             throw new BusinessException("轉賬金額超出轉出集團推廣金餘額");
         }
         // 风控拦截：转账按 FIFO 拆分会触碰含未结清欠款的批次时禁止发起（白名单集团同样受限）
         List<FinRiskService.FinTransferBlock> blocks =
-                finRiskService.checkTransferBatches(request.getFromGroupId(), amount);
+                finRiskService.checkTransferBatches(request.getFromGroupId(),request.getBrand(),request.billingCurrency(),amount);
         if (!blocks.isEmpty()) {
             String batchNos = blocks.stream().map(FinRiskService.FinTransferBlock::batchNo)
                     .distinct().reduce((a, b) -> a + "、" + b).orElse("");
@@ -261,6 +284,7 @@ public class FinApprovalServiceImpl implements FinApprovalService {
         }
 
         Map<String, Object> extra = new LinkedHashMap<>();
+        attachBilling(extra,request);
         extra.put("fromGroupId", request.getFromGroupId());
         extra.put("fromGroupName", request.getFromGroupName());
         extra.put("fromVirtualBalance", FinExtras.nonNull(from.getVirtualBalance()));
@@ -285,7 +309,7 @@ public class FinApprovalServiceImpl implements FinApprovalService {
         if (amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("扣款金額必須大於 0");
         }
-        FinAccount account = accountService.requireUsable(request.getGroupId(), request.getBrand());
+        FinAccount account = requireWallet(request,request.getGroupId(),request.getBrand());
         if (FinExtras.nonNull(account.getVirtualBalance()).compareTo(amount) < 0) {
             throw new BusinessException("扣款金額超出集團推廣金餘額");
         }
@@ -295,10 +319,12 @@ public class FinApprovalServiceImpl implements FinApprovalService {
         }
         // 消费风控：仅消费扣款纳入限额管控（账户扣款/批次扣款为财务资金回收操作，不受限）
         if ("consume".equals(method)) {
-            finRiskService.requireConsumable(request.getGroupId(), request.getBrand(), amount);
+            if (request.getResolvedContext()==null) finRiskService.requireConsumable(request.getGroupId(),request.getBrand(),amount);
+            else finRiskService.requireConsumable(request.getGroupId(),request.getBrand(),request.billingCurrency(),amount);
         }
 
         Map<String, Object> extra = new LinkedHashMap<>();
+        attachBilling(extra,request);
         extra.put("deductMethod", method);
         extra.put("deductAmount", amount);
         extra.put("virtualBalance", FinExtras.nonNull(account.getVirtualBalance()));
@@ -326,18 +352,18 @@ public class FinApprovalServiceImpl implements FinApprovalService {
             throw new BusinessException("注銷集團與存續集團不能相同");
         }
         // 注销集团：未充值开户或余额为 0 时无资金可并，直接拦截
-        FinAccount source = accountService.find(request.getSourceGroupId(), request.getBrand());
+        FinAccount source = findWallet(request,request.getSourceGroupId(),request.getBrand());
         if (source == null || FinExtras.nonNull(source.getVirtualBalance()).compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("集團 " + request.getSourceGroupId() + " 品牌 " + brandLabel(request.getBrand())
                     + " 推广金账户余额为 0，无需合并推广金申请");
         }
-        source = accountService.requireUsable(request.getSourceGroupId(), request.getBrand());
+        source = requireWallet(request,request.getSourceGroupId(),request.getBrand());
         // 存续集团：余额为 0（未开户）也可接收资产，先自动零余额开户再校验状态
-        accountService.getOrCreate(request.getTargetGroupId(), request.getTargetGroupName(), request.getBrand());
-        FinAccount target = accountService.requireUsable(request.getTargetGroupId(), request.getBrand());
+        createWallet(request,request.getTargetGroupId(),request.getTargetGroupName(),request.getBrand());
+        FinAccount target = requireWallet(request,request.getTargetGroupId(),request.getBrand());
 
         // 欠款偿还金额必须恰好等于注销集团待还欠款总额
-        BigDecimal debtTotal = unsettledDebtTotal(request.getSourceGroupId());
+        BigDecimal debtTotal = unsettledDebtTotal(request.getSourceGroupId(),request.getBrand(),request.billingCurrency());
         BigDecimal repayTotal = BigDecimal.ZERO;
         for (StoreAmountDTO store : storeList(request.getRepayStores())) {
             repayTotal = repayTotal.add(FinExtras.nonNull(store.getAmount()));
@@ -351,6 +377,7 @@ public class FinApprovalServiceImpl implements FinApprovalService {
         }
 
         Map<String, Object> extra = new LinkedHashMap<>();
+        attachBilling(extra,request);
         extra.put("sourceGroupId", request.getSourceGroupId());
         extra.put("sourceGroupName", request.getSourceGroupName());
         extra.put("sourceVirtualBalance", FinExtras.nonNull(source.getVirtualBalance()));
@@ -368,8 +395,13 @@ public class FinApprovalServiceImpl implements FinApprovalService {
         String flowNo = createApproval("merge", request.getSourceGroupId(), request.getSourceGroupName(),
                 request.getBrand(), extra);
         // 合并申请提交即冻结双方账户，避免审批期间余额变动
-        accountService.updateStatus(source.getGroupCode(), request.getBrand(), FinAccountServiceImpl.STATUS_MERGE_FROZEN);
-        accountService.updateStatus(target.getGroupCode(), request.getBrand(), FinAccountServiceImpl.STATUS_MERGE_FROZEN);
+        if (request.getResolvedContext()==null) {
+            accountService.updateStatus(source.getGroupCode(),request.getBrand(),FinAccountServiceImpl.STATUS_MERGE_FROZEN);
+            accountService.updateStatus(target.getGroupCode(),request.getBrand(),FinAccountServiceImpl.STATUS_MERGE_FROZEN);
+        } else {
+            accountService.updateStatus(source.getGroupCode(),request.getBrand(),request.billingCurrency(),FinAccountServiceImpl.STATUS_MERGE_FROZEN);
+            accountService.updateStatus(target.getGroupCode(),request.getBrand(),request.billingCurrency(),FinAccountServiceImpl.STATUS_MERGE_FROZEN);
+        }
         return flowNo;
     }
 
@@ -387,6 +419,7 @@ public class FinApprovalServiceImpl implements FinApprovalService {
         approval.setGroupCode(groupCode);
         approval.setGroupName(groupName);
         approval.setBrand(brand);
+        applyBilling(approval,extra);
         approval.setApplicant(operatorResolver.operatorSignature(current));
         approval.setApplyTime(LocalDateTime.now());
         approval.setBizApproveStatus(FLOW_PENDING);
@@ -525,12 +558,26 @@ public class FinApprovalServiceImpl implements FinApprovalService {
         return result.isEmpty() ? null : result;
     }
 
+    @Override
+    @Transactional(rollbackFor=Exception.class)
+    public ApproveResultVO approve(String flowNo,long expectedApprovalVersion,String expectedNodeKey) {
+        FinApproval approval=requirePendingApproval(flowNo);
+        FinApprovalVO snapshot=FinApprovalVO.from(approval);
+        if (snapshot.getApprovalVersion()!=expectedApprovalVersion || !java.util.Objects.equals(snapshot.getExpectedNodeKey(),expectedNodeKey))
+            throw new com.mftb.admin.service.support.BillingException(409,"APPROVAL_NODE_CHANGED","審批節點已更新，不能重复推进下一节点");
+        return approveLocked(approval);
+    }
+
     /* ==================== 审批流转 ==================== */
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ApproveResultVO approve(String flowNo) {
-        FinApproval approval = requirePendingApproval(flowNo);
+        return approveLocked(requirePendingApproval(flowNo));
+    }
+
+    /** 同一锁定快照完成节点断言及推进，不重新加载另一份节点状态。 */
+    private ApproveResultVO approveLocked(FinApproval approval) {
         SysUser current = operatorResolver.currentUser();
         LocalDateTime now = LocalDateTime.now();
         String approver = operatorResolver.operatorSignature(current);
@@ -631,8 +678,8 @@ public class FinApprovalServiceImpl implements FinApprovalService {
             return;
         }
         Map<String, Object> extra = JsonUtils.parseMap(approval.getExtra());
-        restoreAccount(approval.getGroupCode(), approval.getBrand());
-        restoreAccount(FinExtras.text(extra, "targetGroupId"), approval.getBrand());
+        restoreAccount(approval.getGroupCode(),approval.getBrand(),approval.getCurrencyCode());
+        restoreAccount(FinExtras.text(extra,"targetGroupId"),approval.getBrand(),approval.getCurrencyCode());
     }
 
     /** 赠送审批通过后：将赠送记录审批状态更新为已审批(2) */
@@ -662,13 +709,13 @@ public class FinApprovalServiceImpl implements FinApprovalService {
     }
 
     /** 合并冻结账户恢复正常状态 */
-    private void restoreAccount(String groupCode, String brand) {
+    private void restoreAccount(String groupCode,String brand,String currencyCode) {
         if (groupCode == null) {
             return;
         }
-        FinAccount account = accountService.find(groupCode, brand);
-        if (account != null && FinAccountServiceImpl.STATUS_MERGE_FROZEN.equals(account.getStatus())) {
-            accountService.updateStatus(groupCode, brand, FinAccountServiceImpl.STATUS_NORMAL);
+        FinAccount account=accountService.find(groupCode,brand,currencyCode);
+        if (account!=null && FinAccountServiceImpl.STATUS_MERGE_FROZEN.equals(account.getStatus())) {
+            accountService.updateStatus(groupCode,brand,currencyCode,FinAccountServiceImpl.STATUS_NORMAL);
         }
     }
 
@@ -729,10 +776,12 @@ public class FinApprovalServiceImpl implements FinApprovalService {
     }
 
     /** 集团未结清欠款合计 */
-    private BigDecimal unsettledDebtTotal(String groupCode) {
+    private BigDecimal unsettledDebtTotal(String groupCode,String brand,String currencyCode) {
         List<FinDebtBill> bills = debtBillMapper.selectList(
                 new LambdaQueryWrapper<FinDebtBill>()
-                        .eq(FinDebtBill::getGroupCode, groupCode)
+                        .eq(FinDebtBill::getGroupCode,groupCode)
+                        .eq(FinDebtBill::getBrand,brand)
+                        .eq(FinDebtBill::getCurrencyCode,currencyCode)
                         .eq(FinDebtBill::getStatus, "unsettled"));
         BigDecimal total = BigDecimal.ZERO;
         for (FinDebtBill bill : bills) {

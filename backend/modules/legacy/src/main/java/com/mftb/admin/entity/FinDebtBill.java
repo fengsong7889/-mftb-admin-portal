@@ -34,6 +34,10 @@ public class FinDebtBill {
     /** 所属品牌 */
     private String brand;
 
+    /** 原欠款币种与交易地区；还款必须沿用此快照。 */
+    private String currencyCode;
+    private String billingTerritoryCode;
+
     /** 门店ID */
     private String storeCode;
 

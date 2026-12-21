@@ -42,6 +42,8 @@ public class FinDebtServiceImpl implements FinDebtService {
     private final FinDebtBillMapper billMapper;
     private final FinDebtRepaymentMapper repaymentMapper;
     private final OperatorResolver operatorResolver;
+    private final com.mftb.admin.service.DataScopeService dataScopeService;
+    private final com.mftb.admin.service.PermissionService permissionService;
 
     @Override
     public FinDebtPageVO page(FinDebtQuery query) {
@@ -53,6 +55,7 @@ public class FinDebtServiceImpl implements FinDebtService {
         FinDebtPageVO vo = new FinDebtPageVO();
         vo.setRecords(result.getRecords().stream().map(FinDebtBillVO::from).toList());
         vo.setTotal(result.getTotal());
+        vo.setCurrencyCode(query.billingCurrency());
         vo.setBrandStats(brandStats(query));
         return vo;
     }
@@ -68,7 +71,7 @@ public class FinDebtServiceImpl implements FinDebtService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void addRepayment(String billNo, DebtRepaymentDTO request) {
-        FinDebtBill bill = requireBill(billNo);
+        FinDebtBill bill = requireBill(billNo, true);
         if (STATUS_TRANSFERRED.equals(bill.getStatus())) {
             throw new BusinessException("該賬單已轉結至存續集團，不可再新增扣款");
         }
@@ -76,6 +79,9 @@ public class FinDebtServiceImpl implements FinDebtService {
             throw new BusinessException("請選擇扣款渠道");
         }
         BigDecimal amount = FinExtras.nonNull(request.getAmount());
+        if (amount.scale() > 2) throw new com.mftb.admin.service.support.BillingException(422,"AMOUNT_SCALE_INVALID","還款金額精度超過兩位小數");
+        if (bill.getCurrencyCode() == null || bill.getBillingTerritoryCode() == null)
+            throw new com.mftb.admin.service.support.BillingException(503,"CURRENCY_SNAPSHOT_REQUIRED","原欠款單幣種快照缺失");
         if (amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("扣款金額必須大於 0");
         }
@@ -87,6 +93,8 @@ public class FinDebtServiceImpl implements FinDebtService {
         FinDebtRepayment repayment = new FinDebtRepayment();
         repayment.setBillId(bill.getId());
         repayment.setBillNo(bill.getBillNo());
+        repayment.setCurrencyCode(bill.getCurrencyCode());
+        repayment.setBillingTerritoryCode(bill.getBillingTerritoryCode());
         repayment.setRepayDate(request.getDate() == null ? LocalDate.now() : request.getDate());
         repayment.setChannel(request.getChannel());
         repayment.setAmount(amount);
@@ -109,11 +117,15 @@ public class FinDebtServiceImpl implements FinDebtService {
         if (repayment.getCanDelete() != null && repayment.getCanDelete() == 0) {
             throw new BusinessException("系統生成的轉移結算記錄不可刪除");
         }
-        FinDebtBill bill = billMapper.selectById(repayment.getBillId());
-        if (bill == null) {
-            throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "还款记录对应的欠款单不存在");
-        }
-        repaymentMapper.deleteById(id);
+        FinDebtBill bill = requireBill(repayment.getBillNo(), true);
+        // 与新增还款统一先锁父单，再读子行，避免重复删除或与并发新增互相覆盖余额。
+        repayment = repaymentMapper.selectOne(new LambdaQueryWrapper<FinDebtRepayment>()
+            .eq(FinDebtRepayment::getId,id).eq(FinDebtRepayment::getBillId,bill.getId()).last("FOR UPDATE"));
+        if (repayment == null) throw new BusinessException(404,"還款記錄不存在或已刪除");
+        if (!java.util.Objects.equals(bill.getCurrencyCode(),repayment.getCurrencyCode())
+            || !java.util.Objects.equals(bill.getBillingTerritoryCode(),repayment.getBillingTerritoryCode()))
+            throw new com.mftb.admin.service.support.BillingException(422,"CURRENCY_MISMATCH","還款幣種與原欠款單不一致");
+        if (repaymentMapper.deleteById(id) != 1) throw new BusinessException(409,"還款記錄已更新，請重新載入");
         applyPaid(bill, FinExtras.nonNull(bill.getPaidAmount()).subtract(FinExtras.nonNull(repayment.getAmount())));
     }
 
@@ -165,7 +177,12 @@ public class FinDebtServiceImpl implements FinDebtService {
     }
 
     private LambdaQueryWrapper<FinDebtBill> buildWrapper(FinDebtQuery query, boolean withOrder) {
+        java.util.Set<String> groups = com.mftb.admin.service.FinReadAccess.require(
+            "debt-reconcile",operatorResolver,permissionService,dataScopeService);
         LambdaQueryWrapper<FinDebtBill> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(FinDebtBill::getCurrencyCode,query.billingCurrency());
+        if (groups != null && groups.isEmpty()) wrapper.apply("1=0");
+        else if (groups != null) wrapper.in(FinDebtBill::getGroupCode,groups);
         if (StringUtils.hasText(query.getGroupId())) {
             wrapper.like(FinDebtBill::getGroupCode, query.getGroupId());
         }
@@ -209,11 +226,18 @@ public class FinDebtServiceImpl implements FinDebtService {
     }
 
     private FinDebtBill requireBill(String billNo) {
-        FinDebtBill bill = billMapper.selectOne(
-                new LambdaQueryWrapper<FinDebtBill>().eq(FinDebtBill::getBillNo, billNo));
-        if (bill == null) {
-            throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "欠款单不存在: " + billNo);
-        }
+        return requireBill(billNo, false);
+    }
+
+    private FinDebtBill requireBill(String billNo, boolean lock) {
+        java.util.Set<String> groups = com.mftb.admin.service.FinReadAccess.require(
+            "debt-reconcile",operatorResolver,permissionService,dataScopeService);
+        if (groups != null && groups.isEmpty()) throw new BusinessException(404,"欠款單不存在或無權查看");
+        LambdaQueryWrapper<FinDebtBill> wrapper = new LambdaQueryWrapper<FinDebtBill>().eq(FinDebtBill::getBillNo,billNo);
+        if (groups != null) wrapper.in(FinDebtBill::getGroupCode,groups);
+        if (lock) wrapper.last("FOR UPDATE");
+        FinDebtBill bill = billMapper.selectOne(wrapper);
+        if (bill == null) throw new BusinessException(404,"欠款單不存在或無權查看");
         return bill;
     }
 }

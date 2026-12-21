@@ -27,6 +27,7 @@ import {
 import type { Dayjs } from 'dayjs'
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
+import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
 import {
   fetchAdTimeSlotPricingList, placeAdTimeSlotOrder, fetchAdTimeSlotPurchasedCells,
   type AdPricingTimeSlot, type AdTimeSlotItem,
@@ -579,7 +580,7 @@ export default function TimeSlotAdPicker({ viewOrdersUrl, allowedChannels = DELI
               <Card size="small" title="訂單結算">
                 {/* 推廣金餘額橙色漸變塊（樣式對齊盤活復蘇/人氣商家結算模組） */}
                 <div style={{ padding: '12px 16px', marginBottom: 12, background: 'linear-gradient(135deg, #E8720C 0%, #F39C12 100%)', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 13, color: '#fff', opacity: 0.9 }}>推廣金餘額：</span>
+                  <span style={{ fontSize: 13, color: '#fff', opacity: 0.9 }}><AdPromotionBalanceLabel />：</span>
                   <span style={{ fontSize: 22, fontWeight: 700, color: '#fff' }}>{merchantBalance == null ? '--' : `MOP ${merchantBalance.toLocaleString()}`}</span>
                 </div>
                 <div style={{ background: '#fafafa', padding: 16, borderRadius: 8 }}>

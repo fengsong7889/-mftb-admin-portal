@@ -38,6 +38,12 @@ public class AdOrder {
     /** 所属品牌: flashBee / mFood */
     private String brand;
 
+    /** 成交币种和交易地区；旧创建入口使用明确的 MO/MOP 兼容上下文。 */
+    private String currencyCode = com.mftb.admin.service.support.BillingMoney.LEGACY_MOP;
+    private String billingTerritoryCode = "MO";
+    /** 1=成交固化，2=历史 MOP 回填。 */
+    private Integer currencySnapshotSource = 1;
+
     /** 业务频道快照 */
     private Integer channel;
 

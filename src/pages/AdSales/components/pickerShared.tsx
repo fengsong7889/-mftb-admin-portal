@@ -266,7 +266,7 @@ export function PickerPaymentSuccessModal({
             <div style={{ display: 'flex', justifyContent: 'center', gap: 32 }}>
               <div>
                 <p style={{ fontSize: 14, color: '#8c8c8c', marginBottom: 8 }}>{t('deductedPromo')}</p>
-                <p style={{ fontSize: 30, fontWeight: 700, color: '#E8720C', margin: 0, lineHeight: 1.2 }}>${paidAmount}</p>
+                <p style={{ fontSize: 30, fontWeight: 700, color: '#E8720C', margin: 0, lineHeight: 1.2 }}>MOP {paidAmount}</p>
               </div>
               {paidGiftDays > 0 && (
                 <div>
@@ -280,7 +280,7 @@ export function PickerPaymentSuccessModal({
           {paidPaymentMode === 'promo' && (
             <>
               <p style={{ fontSize: 14, color: '#8c8c8c', marginBottom: 8 }}>{t('deductedPromo')}</p>
-              <p style={{ fontSize: 36, fontWeight: 700, color: '#fa541c', margin: 0, lineHeight: 1.2 }}>${paidAmount}</p>
+              <p style={{ fontSize: 36, fontWeight: 700, color: '#fa541c', margin: 0, lineHeight: 1.2 }}>MOP {paidAmount}</p>
             </>
           )}
           {/* 僅贈送天數抵扣 */}

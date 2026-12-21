@@ -13,7 +13,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { StoreItem } from '@/api/store'
 import type { AdAlgorithm, AdInventoryVO } from '@/api/adPromotion'
 import type { MobileBrand } from './constants'
-import type { MerchantChannel } from './adCatalog'
+import { merchantAdCatalogScope, type GroupBuyTarget, type MerchantAdCatalogSnapshot, type MerchantChannel } from './adCatalog'
 
 /** 购物车格子：字段命名与后端下单请求 cells 对齐（bizDate / region / mealSlot） */
 export interface ChosenCell {
@@ -86,6 +86,10 @@ interface MerchantState {
    * 放 Context 而不是路由参数：下单成功页会 reset 回推广首页，参数会丢而频道不能丢。
    */
   channel: MerchantChannel
+  adTarget: GroupBuyTarget
+  setAdTarget: (target: GroupBuyTarget) => void
+  adCatalog: MerchantAdCatalogSnapshot | null
+  setAdCatalog: (catalog: MerchantAdCatalogSnapshot | null) => void
   setBrand: (b: MobileBrand | null) => void
   setStore: (s: StoreItem | null) => void
   setAlgo: (a: AdAlgorithm | null) => void
@@ -111,6 +115,15 @@ export function MerchantProvider({ children }: { children: ReactNode }) {
   const [inventory, setInventory] = useState<AdInventoryVO | null>(null)
   const [cart, setCart] = useState<ChosenCell[]>(draft.cart)
   const [channel, setChannel] = useState<MerchantChannel>(1)
+  const [adTarget, setAdTarget] = useState<GroupBuyTarget>('store')
+  const [adCatalog, setAdCatalog] = useState<MerchantAdCatalogSnapshot | null>(null)
+
+  // 目录只在本次会话有效；门店、品牌、业务线或团购对象切换后，不复活旧推荐快照。
+  useEffect(() => {
+    setAdCatalog(current => current && (current.brand !== brand || current.channel !== channel
+      || current.storeCode !== store?.storeCode
+      || (channel === 2 && current.target !== adTarget)) ? null : current)
+  }, [brand, store?.storeCode, channel, adTarget])
 
   /** 动线草稿跟随选择结果落盘（库存是取数结果，不参与持久化） */
   useEffect(() => {
@@ -138,6 +151,8 @@ export function MerchantProvider({ children }: { children: ReactNode }) {
     setAlgo(null)
     setInventory(null)
     setCart([])
+    setAdCatalog(null)
+    setAdTarget('store')
     // 显式清草稿：下一次进原型必须从「未选门店」开始，不能带着上一次的下单动线
     clearMerchantDraft()
   }, [])
@@ -150,7 +165,9 @@ export function MerchantProvider({ children }: { children: ReactNode }) {
   )
 
   const value: MerchantState = {
-    brand, store, algo, inventory, cart, channel,
+    brand, store, algo, inventory, cart, channel, adTarget, setAdTarget,
+    adCatalog: adCatalog?.scope === merchantAdCatalogScope(store?.storeCode, brand, channel, adTarget) ? adCatalog : null,
+    setAdCatalog,
     setBrand, setStore, setAlgo, setInventory, setChannel,
     toggleCell, removeCell, clearCart, reset, cartTotal, isInCart,
   }

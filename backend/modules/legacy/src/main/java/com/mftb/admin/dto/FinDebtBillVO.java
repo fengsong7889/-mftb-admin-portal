@@ -21,6 +21,8 @@ public class FinDebtBillVO {
 
     private String groupName;
     private String brand;
+    private String currencyCode;
+    private String territoryCode;
 
     /** 门店ID（对应 biz_fin_debt_bill.store_code） */
     private String storeId;
@@ -45,6 +47,14 @@ public class FinDebtBillVO {
     /** 还款明细（详情接口返回，列表接口为空） */
     private List<FinDebtRepaymentVO> repayments;
 
+    public BillingTypes.MoneyView getMoney() {
+        java.util.Map<String,BigDecimal> amounts = new java.util.LinkedHashMap<>();
+        amounts.put("debtTotal",debtTotal);
+        amounts.put("paidAmount",paidAmount);
+        amounts.put("remainAmount",remainAmount);
+        return com.mftb.admin.service.support.BillingMoney.view(currencyCode,amounts);
+    }
+
     public static FinDebtBillVO from(FinDebtBill bill) {
         FinDebtBillVO vo = new FinDebtBillVO();
         vo.setId(bill.getId());
@@ -52,6 +62,8 @@ public class FinDebtBillVO {
         vo.setGroupId(bill.getGroupCode());
         vo.setGroupName(bill.getGroupName());
         vo.setBrand(bill.getBrand());
+        vo.setCurrencyCode(bill.getCurrencyCode());
+        vo.setTerritoryCode(bill.getBillingTerritoryCode());
         vo.setStoreId(bill.getStoreCode());
         vo.setStoreName(bill.getStoreName());
         vo.setChannel(bill.getChannel());

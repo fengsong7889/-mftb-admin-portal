@@ -40,6 +40,10 @@ public class BizGiftConsume {
     /** 品牌 */
     private String brand;
 
+    /** 原权益币种与交易地区快照。 */
+    private String currencyCode;
+    private String billingTerritoryCode;
+
     /** 广告类型 */
     private String adType;
 

@@ -27,7 +27,7 @@ vi.mock('./MerchantStorePicker', () => ({ readCurrentStore: () => api.noStore ? 
 vi.mock('./adDisplay', () => ({ useAdDisplay: () => null }))
 vi.mock('../_shared/ad-promotion/adDisplayAssets', () => ({ useAdDisplayImageUrl: () => null }))
 const i18n = createInstance()
-const resources = (json: typeof zhTW | typeof zhCN | typeof en) => ({ translation: json, merchantApp: json.merchantApp, common: json.common, adSales: json.adSales })
+const resources = (json: typeof zhTW | typeof zhCN | typeof en) => ({ translation: json, merchantApp: json.merchantApp, common: json.common, adSales: json.adSales, orderDetail: json.orderDetail, appAdOrders: json.appAdOrders })
 void i18n.init({ lng: 'zh-TW', fallbackLng: 'en', initAsync: false,
   resources: { 'zh-TW': resources(zhTW), 'zh-CN': resources(zhCN), en: resources(en) },
   interpolation: { escapeValue: false } })
@@ -69,11 +69,13 @@ describe('新店广告购买', () => {
     const view = await mount()
     expect(api.inventory).toHaveBeenCalledWith(11, 'S1')
     expect(screen.getByText('免費投放')).toBeInTheDocument()
-    expect(screen.getByText('美食外賣')).toBeInTheDocument()
+    expect(screen.queryByText('美食外賣')).not.toBeInTheDocument()
+    expect(screen.queryByText('頻道待同步')).not.toBeInTheDocument()
     const footer = view.container.querySelector('.ap-revive-bottom-bar')
-    expect(footer).toHaveTextContent('贈送天數抵扣')
+    expect(footer).toHaveTextContent(i18n.t('orderDetail.deductDays'))
     expect(footer).not.toHaveTextContent('MOP')
-    expect(view.container.querySelector('.ap-ad-choice-id')).not.toBeInTheDocument()
+    expect(view.container.querySelector('.ap-ad-choice-id')).toHaveTextContent('NE11')
+    expect(view.container).not.toHaveTextContent('NEW11')
     expect(screen.getByRole('button', { name: '確認訂單' })).toBeDisabled()
     expect(api.order).not.toHaveBeenCalled()
   })
@@ -146,16 +148,17 @@ describe('新店广告购买', () => {
     chooseDay(20)
     fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
     const dialog = confirmation()
-    expect(dialog.getByText('下單後預計剩餘').parentElement).toHaveTextContent('1 天')
+    expect(dialog.getByText(i18n.t('adSales:afterSubmitRemaining')).parentElement).toHaveTextContent('1 天')
     expect(api.order).not.toHaveBeenCalled()
-    fireEvent.click(dialog.getByRole('button', { name: '確認並下單' }))
+    fireEvent.click(dialog.getByRole('button', { name: '確認購買' }))
     await waitFor(() => expect(api.order).toHaveBeenCalledWith({
       algoId: 11, groupCode: 'G1', storeCode: 'S1', giftDays: 2,
       cells: [{ bizDate: '2026-12-19' }, { bizDate: '2026-12-20' }],
     }))
-    expect(await screen.findByText('NEW-TEST')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '查看訂單' }))
-    expect(nav.push).toHaveBeenCalledWith({ key: 'orderDetail', orderNo: 'NEW-TEST' })
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith(expect.objectContaining({
+      key: 'success', orderNo: 'NEW-TEST', result: expect.objectContaining({ order: { orderNo: 'NEW-TEST' } }),
+    })))
+    expect(dialog.queryByText('業務頻道')).not.toBeInTheDocument()
   })
 
   it('提交中关闭按钮禁用且连点只提交一次，下单失败保留选择可重试', async () => {
@@ -165,16 +168,16 @@ describe('新店广告购买', () => {
     chooseDay(19)
     fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
     const dialog = confirmation()
-    const button = dialog.getByRole('button', { name: '確認並下單' })
+    const button = dialog.getByRole('button', { name: '確認購買' })
     fireEvent.click(button)
     fireEvent.click(button)
     expect(api.order).toHaveBeenCalledOnce()
     expect(dialog.getByRole('button', { name: '關閉' })).toBeDisabled()
     rejectOrder?.(new Error('贈送額度已變更'))
     expect(await screen.findByText('贈送額度已變更')).toBeInTheDocument()
-    expect(dialog.getByRole('button', { name: '確認並下單' })).toBeEnabled()
-    fireEvent.click(dialog.getByRole('button', { name: '確認並下單' }))
-    expect(await screen.findByText('NEW-TEST')).toBeInTheDocument()
+    expect(dialog.getByRole('button', { name: '確認購買' })).toBeEnabled()
+    fireEvent.click(dialog.getByRole('button', { name: '確認購買' }))
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith(expect.objectContaining({ key: 'success', orderNo: 'NEW-TEST' })))
     expect(api.order).toHaveBeenCalledTimes(2)
   })
 

@@ -621,7 +621,7 @@ public class AdOrderServiceImpl implements AdOrderService {
         String changeType = AdAlgoTypeNames.of(order.getAlgoType());
         String finChannel = order.getChannel() != null && order.getChannel() == 4 ? "團購" : "外賣";
         finWriteChainService.writeAdRefund(
-                order.getGroupCode(), order.getGroupName(), order.getBrand(),
+                order.getGroupCode(), order.getGroupName(), order.getBrand(), order.getCurrencyCode(), order.getBillingTerritoryCode(),
                 order.getStoreCode(), order.getStoreName(), finChannel,
                 refundTotal, changeType, order.getBdEmpId(),
                 changeType + "廣告退款 訂單" + order.getOrderNo(), order.getOrderNo(), now);
@@ -712,7 +712,7 @@ public class AdOrderServiceImpl implements AdOrderService {
         String changeType = AdAlgoTypeNames.of(order.getAlgoType());
         String finChannel = order.getChannel() != null && order.getChannel() == 4 ? "團購" : "外賣";
         finWriteChainService.writeAdRefund(
-                order.getGroupCode(), order.getGroupName(), order.getBrand(),
+                order.getGroupCode(), order.getGroupName(), order.getBrand(), order.getCurrencyCode(), order.getBillingTerritoryCode(),
                 order.getStoreCode(), order.getStoreName(), finChannel,
                 refundTotal, changeType, order.getBdEmpId(),
                 changeType + "廣告退款(商品行) 訂單" + order.getOrderNo() + " 商品" + pid, order.getOrderNo(), now);
@@ -912,7 +912,7 @@ public class AdOrderServiceImpl implements AdOrderService {
         String changeType = AdAlgoTypeNames.of(order.getAlgoType());
         String finChannel = order.getChannel() != null && order.getChannel() == 4 ? "團購" : "外賣";
         finWriteChainService.writeAdRefund(
-                order.getGroupCode(), order.getGroupName(), order.getBrand(),
+                order.getGroupCode(), order.getGroupName(), order.getBrand(), order.getCurrencyCode(), order.getBillingTerritoryCode(),
                 order.getStoreCode(), order.getStoreName(), finChannel,
                 refundTotal, changeType, order.getBdEmpId(),
                 changeType + "廣告取消 訂單" + order.getOrderNo(), order.getOrderNo(), now);

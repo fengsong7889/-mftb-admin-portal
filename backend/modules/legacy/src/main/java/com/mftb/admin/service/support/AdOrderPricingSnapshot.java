@@ -168,7 +168,10 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
         order.setPricingNo(pricingNo);
         order.setAdName(adName);
         order.setAlgorithmRefId(algoId);
-        order.setPricingSnapshot(encode());
+        Map<String,Object> snapshot=JsonUtils.parseMap(encode());
+        snapshot.put("currencyCode",order.getCurrencyCode());
+        snapshot.put("territoryCode",order.getBillingTerritoryCode());
+        order.setPricingSnapshot(JsonUtils.toJson(snapshot));
         order.setSnapshotSource(SOURCE_ORDER);
     }
 

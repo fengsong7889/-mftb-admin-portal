@@ -31,6 +31,9 @@ public class BizMerchantGroup {
     /** 來源渠道：platform=平台入駐 / bd=BD拓展 / invite=邀請入駐（商家中台批次1） */
     private String sourceChannel;
 
+    /** 默认广告/资金交易地区；不改变门店地址、商圈或经营结算币种。 */
+    private String defaultBillingTerritoryCode;
+
     /** 最后更新人 */
     private String updatedBy;
 

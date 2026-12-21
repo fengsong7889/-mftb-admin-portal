@@ -1,0 +1,8 @@
+-- Copyright (c) 2026 fengsong7889. All Rights Reserved.
+-- 本文件属专有软件组成部分，完整许可见仓库根目录 LICENSE。
+-- 405: 国家/地区与币种元数据、集团默认地区及原合法品牌 MO 市场授权。
+-- 完整建表与补种 DDL 真源：modules/legacy/src/main/resources/405_billing_currency_metadata.sql。
+-- 自动执行器：BillingCurrencySchemaInitializer；版本 billing:currency-metadata-v1。
+-- 通过 MigrationLock + applyOnce(task, verify) 执行，并在每次启动重新验证约束。
+-- 集团默认地区补列前查询 INFORMATION_SCHEMA；不执行任何金额兑换或旧唯一键移除。
+-- 回滚保留元数据表和扩展列；未满足全部账本隔离验收前保持 legacy_mop。

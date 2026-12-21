@@ -6,7 +6,7 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { CalendarOutlined, GiftOutlined, ShopOutlined } from '@ant-design/icons'
+import { GiftOutlined, ShopOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { readTextArray } from '@/i18n'
 import dayjs from 'dayjs'
@@ -16,16 +16,17 @@ import {
 } from '@/api/adPromotion'
 import { AlgorithmType, RecommendChannel } from '@mftb/contracts/recommendConstants'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
-import { MerchantAdChoice, MerchantAdPreview, MerchantAdResult } from './AdExampleBanner'
+import { MerchantAdChoice, MerchantAdPreview, MerchantAlgorithmId } from './AdExampleBanner'
 import MerchantBottomSheet from './MerchantBottomSheet'
-import MerchantDateRangeSheet from './MerchantDateRangeSheet'
+import MerchantDateRangeSheet, { MerchantPurchaseDates } from './MerchantDateRangeSheet'
+import { formatMerchantBusinessId } from './adCatalog'
+import { useMerchantPurchaseText } from './useMerchantPurchaseText'
 import MerchantTimeSlotCalendar from './MerchantTimeSlotCalendar'
-import { adBusinessChannel } from './adCatalog'
 import { readCurrentStore } from './MerchantStorePicker'
 import { useMerchant } from './merchantContext'
 import { readableRequestError } from './merchantPurchaseGuards'
 import { useAppToast } from './useAppToast'
-import type { MobileNavApi, MerchantScreen } from './nav'
+import { showMerchantPurchaseSuccess, type MobileNavApi, type MerchantScreen } from './nav'
 
 interface MerchantNewStoreBuyProps {
   algoId: number
@@ -34,18 +35,15 @@ interface MerchantNewStoreBuyProps {
   channel: number
   nav: MobileNavApi<MerchantScreen>
 }
-interface SubmittedOrder {
-  orderNo: string
-  dates: string[]
-}
 const daysValue = (value: number | undefined) => Math.max(0, Math.trunc(Number(value) || 0))
 
 /** 新店广告沿用已有赠送查询和零金额下单，只独立呈现免费选购动线，不引入定价或推广金支付。 */
 export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [], channel, nav }: MerchantNewStoreBuyProps) {
   const { t } = useTranslation('merchantApp')
+  const purchaseText = useMerchantPurchaseText()
   const weekdays = readTextArray(t, 'purchaseWeekdays', 'merchantApp.purchaseWeekdays')
   const dateText = (date: string) => dayjs(date).format(t(dayjs(date).year() === dayjs().year() ? 'purchaseMonthDayFormat' : 'purchaseFullDateFormat'))
-  const { brand, store: contextStore } = useMerchant()
+  const { brand, store: contextStore, adCatalog } = useMerchant()
   const [store] = useState(() => readCurrentStore() ?? contextStore)
   const backendBrand = UI_TO_BACKEND_BRAND[brand ?? 'mfood']
   const { showToast, toastNode } = useAppToast()
@@ -63,7 +61,6 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
   const [restDays, setRestDays] = useState<number[]>([])
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [submitted, setSubmitted] = useState<SubmittedOrder | null>(null)
   const requestSeq = useRef(0)
   const submittingRef = useRef(false)
 
@@ -96,12 +93,17 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
   const plans = algorithms.filter((item): item is AdAlgorithm & { id: number } => item.id != null && item.algoType === AlgorithmType.NEW_STORE_AD)
   const selectedPlan = plans.find(item => item.id === algoId)
   const planName = inventory?.algoName || selectedPlan?.algoName || algoName || t('newStoreName')
-  const businessChannel = adBusinessChannel(selectedPlan?.channel != null ? selectedPlan : { channel })
   const visiblePlans = plans.filter(item => item.algoName.toLowerCase().includes(keyword.trim().toLowerCase()))
   const totalDays = daysValue(inventory?.totalGiftDays)
   const usedDays = daysValue(inventory?.usedGiftDays)
   const remainingDays = daysValue(inventory?.remainingGiftDays)
   const today = dayjs().format('YYYY-MM-DD')
+  /*
+   * fetchAdNewStoreInventory（/ad/sales/newstore/inventory）的 expireDate 是所有可用赠送记录中最晚到期日，
+   * 不是多笔赠送的共同有效期，不能据此承诺全部剩余额度都能用到该日期。
+   * 页面不得再展示“赠送有效期至”字段；多笔赠送各自的有效期与扣减由后端按批次重验。
+   * 此处仅保留既有日历窗口与下单 UX 校验，不因删除展示字段而取消日期、额度或归属校验。
+   */
   // 新店没有预售或逐日库存：日期上限只取服务端赠送有效期，缺失时不补造固定窗口。
   const expireDate = inventory?.expireDate && dayjs(inventory.expireDate).isValid()
     ? dayjs(inventory.expireDate).format('YYYY-MM-DD') : null
@@ -173,8 +175,10 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
         algoId, groupCode: store.groupCode, storeCode: store.storeCode,
         giftDays: dates.length, cells: dates.map(bizDate => ({ bizDate })),
       })
-      setSubmitted({ orderNo: order.orderNo, dates })
       setConfirmOpen(false)
+      showMerchantPurchaseSuccess(nav, { order,
+        returnTo: { key: 'buy', algoType: AlgorithmType.NEW_STORE_AD, algoId, algoName: planName, channel, algorithms: plans },
+        storeName: store.storeName, planName, identifier: formatMerchantBusinessId(selectedPlan?.algoCode), catalogScope: adCatalog?.scope })
     } catch (error) {
       showToast(readableRequestError(error, t('purchaseOrderFailed')), 'fail')
     } finally {
@@ -183,22 +187,6 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
     }
   }
 
-  if (submitted) return <Fragment>
-    <div className="ap-body">
-      <MerchantAdResult description={t('newStoreSuccessUsage', { count: submitted.dates.length })}
-        onView={() => nav.push({ key: 'orderDetail', orderNo: submitted.orderNo })}
-        onContinue={() => { setSubmitted(null); setSelectedDates([]); setBatchStart(''); setBatchEnd(''); void loadInventory() }}
-        onDone={() => nav.reset({ key: 'home' })}>
-          <div className="ap-buy-sheet-row"><span>{t('purchaseAdName')}</span><b>{planName}</b></div>
-          <div className="ap-buy-sheet-row"><span>{t('purchaseStore')}</span><b>{store?.storeName}</b></div>
-          <div className="ap-buy-sheet-row"><span>{t('purchaseOrderNumber')}</span><b>{submitted.orderNo}</b></div>
-          <div className="ap-buy-sheet-row"><span>{t('purchasePaidAmount')}</span><b className="ap-sheet-total">MOP 0.00</b></div>
-          <div className="ap-sheet-date-chips">{submitted.dates.map(date => <span key={date}>{dateText(date)}</span>)}</div>
-      </MerchantAdResult>
-    </div>
-    {toastNode}
-  </Fragment>
-
   return <Fragment>
     <div className="ap-body ap-newstore-buy">
       {!store ? <div className="ap-empty">
@@ -206,9 +194,10 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
         <div className="ap-empty-title">{t('purchaseStoreMissing')}</div>
         <div className="ap-empty-sub">{t('purchaseStoreLoginNotice')}</div>
       </div> : <>
+        {/* 新店直接选算法，无销售定价与业务频道；编号取 algoCode，不取内部主键或 pricingNo。 */}
         <MerchantAdPreview channel={channel === RecommendChannel.GROUP_BUY ? 2 : 1}
           algoType={AlgorithmType.NEW_STORE_AD} brand={backendBrand} name={planName}
-          businessChannel={businessChannel} showPricingNo={false}
+          algorithmNo={selectedPlan?.algoCode ?? null} showBusinessChannel={false} showPricingNo={false}
           onOpenPlans={plans.length > 1 ? () => setSelectorOpen(true) : undefined} />
         {loading ? <div className="ap-empty-tip">{t('newStoreGiftLoading')}</div> : loadError ? <div className="ap-empty" role="alert">
           <div className="ap-empty-title">{t('newStoreGiftLoadFailedTitle')}</div>
@@ -218,7 +207,7 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
           <section className="ap-traffic-section ap-ad-purchase-section ap-newstore-benefits" aria-label={t('newStoreBenefitsTitle')}>
             <div className="ap-ad-purchase-section-head">
               <div><div className="ap-traffic-section-title">{t('newStoreBenefitsTitle')}</div>
-                <div className="ap-traffic-section-desc">{t('newStoreBenefitsDescription')}</div></div>
+                <div className="ap-traffic-section-desc">{t('newStoreCapacityNote', { count: remainingDays })}</div></div>
               <span className="ap-newstore-free-badge"><GiftOutlined aria-hidden="true" />{t('newStoreFreeTag')}</span>
             </div>
             <div className="ap-newstore-gift-values">
@@ -226,15 +215,12 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
               <div><span>{t('newStoreGiftUsed')}</span><b>{usedDays}<i>{t('adSales:dayUnitCount')}</i></b></div>
               <div><span>{t('newStoreGiftTotal')}</span><b>{totalDays}<i>{t('adSales:dayUnitCount')}</i></b></div>
             </div>
-            <div className="ap-newstore-benefit-note"><CalendarOutlined aria-hidden="true" />
-              <span>{t('purchaseGiftExpireDate')} <b>{expireDate ? dayjs(expireDate).format(t('purchaseFullDateFormat')) : t('purchasePending')}</b></span>
-            </div>
             <div className="ap-newstore-benefit-note"><ShopOutlined aria-hidden="true" /><span>{store.storeName}</span></div>
           </section>
           <section className="ap-traffic-section ap-ad-purchase-section" aria-label={t('purchaseChooseDates')}>
             <div className="ap-ad-purchase-section-head"><div>
               <div className="ap-traffic-section-title">{t('purchaseChooseDates')}</div>
-              <div className="ap-traffic-section-desc">{eligible && expireDate ? t('newStoreAvailableUntil', { date: dateText(expireDate), count: selectedDates.length }) : t('newStoreGiftCheckFirst')}</div>
+              <div className="ap-traffic-section-desc">{eligible ? t('purchaseSelectedDays', { count: selectedDates.length }) : t('newStoreGiftCheckFirst')}</div>
             </div><button type="button" className="ap-ts-text-button" disabled={!eligible} onClick={() => setBatchOpen(true)}>{t('purchaseBatch')}</button></div>
             {eligible ? <>
               <MerchantTimeSlotCalendar presaleDays={windowDays} showPresaleDates={false}
@@ -245,19 +231,26 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
               {selectedDates.length > 0 && <div className="ap-revive-selected">
                 <div className="ap-revive-selected-head"><span>{t('purchaseSelectedDays', { count: selectedDates.length })}</span>
                   <button type="button" onClick={() => setSelectedDates([])}>{t('purchaseClear')}</button></div>
-                <div className="ap-revive-selected-chips">{selectedDates.map(date => <button type="button" key={date}
-                  onClick={() => handleToggleDate(date)}>{dateText(date)} ×</button>)}</div>
+                <MerchantPurchaseDates dates={selectedDates} formatDate={dateText} onRemove={handleToggleDate} />
               </div>}
             </> : <div className="ap-empty"><div className="ap-empty-title">{unavailableTitle}</div>
               <div className="ap-empty-sub">{unavailableNote}</div>
               <button type="button" className="ap-retry" onClick={() => void loadInventory()}>{t('newStoreGiftRefresh')}</button></div>}
           </section>
         </>}
+        {!loading && !loadError && inventory && <section className="ap-traffic-section ap-ad-purchase-section" aria-label={t('adSales:orderSettlement')}>
+          <div className="ap-traffic-section-title">{t('adSales:orderSettlement')}</div>
+          <div className="ap-newstore-settlement-balance"><span>{t('adSales:remainingGiftDays')}</span><b>{t('purchaseDays', { count: remainingDays })}</b></div>
+          <div className="ap-newstore-settlement-summary">
+            <div className="ap-buy-sheet-row"><span>{t('adSales:useGiftDays')}</span><b className="ap-sheet-total">{t('purchaseDays', { count: selectedDates.length })}</b></div>
+            <div className="ap-buy-sheet-row"><span>{t('adSales:afterSubmitRemaining')}</span><b>{t('purchaseDays', { count: Math.max(0, remainingDays - selectedDates.length) })}</b></div>
+          </div>
+        </section>}
         <div className="ap-revive-bottom-bar">
-          <div className="ap-revive-bottom-info"><div className="ap-revive-bottom-total">{selectedDates.length ? t('purchaseSelectedDays', { count: selectedDates.length }) : t('purchaseGiftDeduction')}</div>
+          <div className="ap-revive-bottom-info"><div className="ap-revive-bottom-total">{t('orderDetail:deductDays')} {t('purchaseDays', { count: selectedDates.length })}</div>
             <div className="ap-revive-bottom-sub">{loading ? t('newStoreGiftLoadingShort') : loadError ? t('newStoreGiftReload') : !eligible ? unavailableTitle
               : selectedDates.length ? t('newStoreAvailableDays', { count: remainingDays }) : t('newStoreIdleFooter', { count: remainingDays })}</div></div>
-          <button type="button" className="ap-adcard-btn is-primary" disabled={!canConfirm} onClick={handleOpenConfirm}>{t('purchaseConfirmOrder')}</button>
+          <button type="button" className="ap-adcard-btn is-primary" disabled={!canConfirm} onClick={handleOpenConfirm}>{purchaseText.confirmOrder}</button>
         </div>
       </>}
     </div>
@@ -267,7 +260,7 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
         className={`ap-revive-option${plan.id === algoId ? ' is-active' : ''}`} aria-pressed={plan.id === algoId}
         onClick={() => handleSelectPlan(plan.id)}>
         <MerchantAdChoice name={plan.algoName} idSuffix="" showId={false}
-          businessChannel={adBusinessChannel(plan)} selected={plan.id === algoId} />
+          algorithmNo={plan.algoCode ?? null} selected={plan.id === algoId} />
       </button>)}</div>
       {!visiblePlans.length && <div className="ap-empty-tip">{t('purchaseNoMatchingPlan')}</div>}
     </MerchantBottomSheet>
@@ -285,23 +278,24 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
           onClick={() => setRestDays(current => current.includes(index) ? current.filter(day => day !== index) : [...current, index])}>{label}</button>)}</div>
         <div className="ap-traffic-section-desc ap-ts-calendar-note">{t('newStoreBatchNote', { count: remainingDays })}</div>
       </div>} />}
-    <MerchantBottomSheet open={confirmOpen} title={t('purchaseConfirmOrder')} className="ap-ts-order-sheet" closeDisabled={submitting}
+    <MerchantBottomSheet open={confirmOpen} title={purchaseText.confirmOrder} className="ap-ts-order-sheet" closeDisabled={submitting}
       onClose={() => setConfirmOpen(false)} footer={<button type="button" className="ap-buy-submit" disabled={submitting || !canConfirm}
-        onClick={() => void handleSubmit()}>{submitting ? t('purchaseSubmitting') : t('purchaseConfirmSubmit')}</button>}>
-      <div className="ap-buy-sheet-row"><span>{t('purchaseAdName')}</span><b>{planName}</b></div>
-      <div className="ap-buy-sheet-row"><span>{t('purchaseAdType')}</span><b>{t('newStoreName')}</b></div>
-      <div className="ap-buy-sheet-row"><span>{t('purchaseBizChannel')}</span><b>{businessChannel}</b></div>
-      <div className="ap-buy-sheet-row"><span>{t('purchaseStore')}</span><b>{store?.storeName}</b></div>
-      <div className="ap-buy-sheet-row"><span>{t('timeSlotDayCountLabel')}</span><b>{t('purchaseDays', { count: selectedDates.length })}</b></div>
-      <div className="ap-sheet-date-chips">{selectedDates.map(date => <span key={date}>{dateText(date)}</span>)}</div>
-      <div className="ap-sheet-section"><div className="ap-sheet-section-title">{t('purchaseGiftDeduction')}</div>
-        <div className="ap-buy-sheet-row"><span>{t('purchaseGiftAvailableDays')}</span><b>{t('purchaseDays', { count: remainingDays })}</b></div>
-        <div className="ap-buy-sheet-row"><span>{t('purchaseGiftUse')}</span><b>{t('purchaseDays', { count: selectedDates.length })}</b></div>
-        <div className="ap-buy-sheet-row"><span>{t('purchaseGiftProjectedRemaining')}</span><b>{t('purchaseDays', { count: Math.max(0, remainingDays - selectedDates.length) })}</b></div>
-        <div className="ap-buy-sheet-row"><span>{t('purchaseGiftExpireDate')}</span><b>{expireDate ? dayjs(expireDate).format(t('purchaseFullDateFormat')) : '--'}</b></div>
+        onClick={() => void handleSubmit()}>{submitting ? purchaseText.submitting : purchaseText.confirmPurchase}</button>}>
+      <div className="ap-sheet-section-title">{t('adSales:promoDetail')}</div>
+      <div className="ap-buy-sheet-row"><span>{t('adSales:promoStore')}</span><b>{store?.storeName}</b></div>
+      <div className="ap-buy-sheet-row"><span>{t('purchaseAdName')}</span><b>{planName}
+        <MerchantAlgorithmId algorithmNo={selectedPlan?.algoCode ?? null} /></b></div>
+      <div className="ap-buy-sheet-row"><span>{t('adSales:promoType')}</span><b>{t('newStoreName')}</b></div>
+      <div className="ap-buy-sheet-row"><span>{t('adSales:promoDates')}</span><b>{t('purchaseDays', { count: selectedDates.length })}</b></div>
+      <MerchantPurchaseDates dates={selectedDates} formatDate={dateText} />
+      <div className="ap-sheet-section">
+        <div className="ap-buy-sheet-row"><span>{t('adSales:promoDaysTotal')}</span><b>{t('purchaseDays', { count: selectedDates.length })}</b></div>
+        <div className="ap-buy-sheet-row"><span>{t('adSales:giftDaysDeduction')}</span><b className="ap-sheet-total">-{t('purchaseDays', { count: selectedDates.length })}</b></div>
       </div>
-      <div className="ap-sheet-section"><div className="ap-buy-sheet-row"><span>{t('purchasePayableAmount')}</span><b className="ap-sheet-total">MOP 0.00</b></div>
-        <div className="ap-newstore-selection-note">{t('newStoreGiftUsageNote')}</div></div>
+      <div className="ap-sheet-section">
+        <div className="ap-buy-sheet-row"><span>{t('adSales:remainingGiftDays')}</span><b>{t('purchaseDays', { count: remainingDays })}</b></div>
+        <div className="ap-buy-sheet-row"><span>{t('adSales:afterSubmitRemaining')}</span><b>{t('purchaseDays', { count: Math.max(0, remainingDays - selectedDates.length) })}</b></div>
+      </div>
     </MerchantBottomSheet>
     {toastNode}
   </Fragment>

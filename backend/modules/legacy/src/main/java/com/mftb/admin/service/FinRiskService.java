@@ -30,6 +30,8 @@ public interface FinRiskService {
     String STATUS_DISABLED = "disabled";
 
     /** 充值结算方式：对公转账=全额支付（不限制） */
+    String PAY_BANK = "bank";
+    /** 仅供读取历史批次，不是新充值请求的合法枚举。 */
     String PAY_CORPORATE = "corporate";
 
     /** 风控额度检查结果（availableAmount 为 null 表示不限额） */
@@ -44,22 +46,27 @@ public interface FinRiskService {
 
     /** 计算集团×品牌的风控额度明细 */
     FinRiskCheck check(String groupCode, String brand);
+    FinRiskCheck check(String groupCode, String brand, String currencyCode);
 
     /** 消费限额校验：受限且超限时抛出业务异常 */
     void requireConsumable(String groupCode, String brand, BigDecimal amount);
+    void requireConsumable(String groupCode, String brand, String currencyCode, BigDecimal amount);
 
     /** 转账欠款批次检查：按 FIFO 模拟拆分，返回会触碰的欠款批次（空=放行） */
     List<FinTransferBlock> checkTransferBatches(String groupCode, BigDecimal amount);
+    List<FinTransferBlock> checkTransferBatches(String groupCode, String brand, String currencyCode, BigDecimal amount);
 
     /** 消费风控列表（分页，仅已登记集团） */
     PageResult<FinRiskVO> page(FinRiskQuery query);
 
     /** 单集团风控配置与额度明细（配置弹窗/页面提示用） */
     FinRiskVO getConfig(String groupCode, String brand);
+    FinRiskVO getConfig(String groupCode, String brand, String currencyCode);
 
     /** 保存风控配置（不存在则新增，新增默认启用） */
     void saveConfig(FinRiskConfigDTO dto);
 
     /** 启用/停用风控登记（停用后不限制消费） */
     void updateStatus(String groupCode, String brand, String status);
+    void updateStatus(String groupCode, String brand, String currencyCode, String status);
 }

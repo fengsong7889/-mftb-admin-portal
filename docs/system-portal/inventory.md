@@ -94,6 +94,7 @@
 | ~~`oa-center`~~ | OA中心 | `oa` | **v45 已物理删除** — v45 已退役；流程中心/流程事項/流程配置 提升为顶级 |
 | ~~`permission`~~ | 權限管理 | `iam` | **v45 已物理删除** — v45 已退役；授權中心/角色管理/數據授權 提升为顶级 |
 | ~~`system-config`~~ | 系統配置 | `platform` | **v45 已物理删除** — v45 已退役；規則總覽/規則中心/版本管理/通知渠道配置 提升为顶级。`menu-config`（菜單配置）归 `iam` 治理面，不随 platform |
+| `billing-territory-config` | 國家/地區與幣種配置 | `platform` | 独立顶级页面 `/territory-currency-config`，独立 view/edit 权限；不继承翻译权限，集团市场在集团编辑入口管理 |
 | `i18n-center` | 多語言管理 | `platform` |  |
 | `hcm-org-legal` | 法人主體 | `organization` | 顶级菜单，sort 66；法人是雇佣关系的法律一方，未核实的法人不得用于正式计薪 |
 | `hcm-org-unit` | 管理組織 | `organization` | 顶级菜单，sort 67；`org_unit` 带法人外键与物化路径，禁止跨法人挂树 |
