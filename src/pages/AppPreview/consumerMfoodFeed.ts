@@ -24,7 +24,7 @@ import hotPosterOrangeImg from '@/assets/consumer-home/posters/poster_orange.png
 import type { MfoodStore, MfoodHotDish } from './MfoodDeliveryStoreCard'
 import type { PreferredMerchant, PreferredGood } from './PreferredMerchantCard'
 
-/* ─── 美食外賣門店瀑布流（MFOOD 专属组件 MfoodDeliveryStoreCard；勁爆券皮）
+/* ─── 美食外賣門店瀑布流（MFOOD 专属组件 MfoodDeliveryStoreCard；勁會員皮）
    门店顺序与閃蜂 DELIVERY_STORES 逐位形态对齐（新店/品质标签/打烊三态/预定/免配送費/自取/準時寶/
    会员展开/人气商家大小图逐位同位，便于双机并排逐行对比） ─── */
 export const MFOOD_STORES: MfoodStore[] = [

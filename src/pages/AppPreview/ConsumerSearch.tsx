@@ -590,7 +590,7 @@ export default function ConsumerSearch({
 
         {feed === 'delivery' && (
           <div className="apf-feed-list">
-            {/* 双 APP 瀑布流刻意分叉：閃蜂=DeliveryStoreCard / MFOOD=MfoodDeliveryStoreCard（勁爆券皮），数据各自同源 */}
+            {/* 双 APP 瀑布流刻意分叉：閃蜂=DeliveryStoreCard / MFOOD=MfoodDeliveryStoreCard（勁會員皮），数据各自同源 */}
             {brand === 'mfood'
               ? MFOOD_SEARCH_STORES.map((store) => (
                   <MfoodDeliveryStoreCard key={store.key} store={store} showProducts />
@@ -602,7 +602,7 @@ export default function ConsumerSearch({
         )}
         {feed === 'groupbuy' && (
           <div className="apq-feed">
-            {/* 團購瀑布流=優選商家/附近好店同構卡：閃蜂=優選商家（神會員标）/ MFOOD=附近好店（勁爆券标） */}
+            {/* 團購瀑布流=優選商家/附近好店同構卡：閃蜂=優選商家（神會員标）/ MFOOD=附近好店（勁會員标） */}
             {(brand === 'mfood' ? MFOOD_NEAR_SEARCH_STORES : PREFERRED_SEARCH_MERCHANTS).map((item) => (
               <PreferredMerchantCard key={item.key} item={item} layout="small" brand={brand === 'mfood' ? 'mfood' : 'bee'} showProducts />
             ))}

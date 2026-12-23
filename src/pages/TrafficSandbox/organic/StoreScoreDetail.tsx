@@ -98,7 +98,7 @@ export default function StoreScoreDetail({ store, snapshot, onBack }: {
     {r.matchStatus !== 'scored' && r.matchStatus !== 'deducted' && <p className="organic__muted">未得分原因：<span>{r.reason}</span>；處理建議：核對{r.ruleStatus === 'inapplicable' ? '品牌適用範圍，無需補報名' : r.matchStatus === 'insufficient' ? '統計窗口與有效訂單樣本，不用0替代未知取消率' : r.matchStatus === 'stale' ? '指標任務與更新時間' : r.matchStatus === 'error' ? '指標任務執行日誌與重跑結果' : activity ? '活動平台回傳的生效活動與梯度配置' : '活動報名、有效期、配置及資料來源'}。本頁不執行業務修改。</p>}
   </div>
 } }} />
-  return <div className="content-area organic">
+  return <div>
     <DetailPageHeader title="門店計分詳情" meta={`${store.storeId} · ${store.storeName}`} onBack={onBack} />
     {realStore && <>
       <section className="organic__section">

@@ -26,7 +26,7 @@ public final class AdSignboardOrderSchema implements SchemaContractProvider {
           order_no VARCHAR(64) NOT NULL,
           biz_date DATE NOT NULL,
           label_type VARCHAR(32) NOT NULL,
-          scenario VARCHAR(32) DEFAULT NULL COMMENT '场景：all_macau/district，统计类为空',
+          scenario VARCHAR(32) DEFAULT NULL COMMENT '场景：all_macau/all_macau_category/district/district_category，统计类为空',
           original_price DECIMAL(12,2) NOT NULL DEFAULT 0.00,
           sale_price DECIMAL(12,2) NOT NULL DEFAULT 0.00,
           refund_price DECIMAL(12,2) NOT NULL DEFAULT 0.00,

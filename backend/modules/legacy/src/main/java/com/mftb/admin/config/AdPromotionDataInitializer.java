@@ -569,7 +569,7 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
                 + "id              BIGINT        PRIMARY KEY AUTO_INCREMENT COMMENT '主键ID', "
                 + "pricing_id      BIGINT        NOT NULL                   COMMENT '计价主表ID', "
                 + "label_type      VARCHAR(32)   NOT NULL                   COMMENT '标签类型', "
-                + "scenario        VARCHAR(32)   DEFAULT NULL               COMMENT '场景（all_macau/district/NULL）', "
+                + "scenario        VARCHAR(32)   DEFAULT NULL               COMMENT '场景（all_macau/all_macau_category/district/district_category/NULL）', "
                 + "enabled         TINYINT       NOT NULL DEFAULT 1         COMMENT '是否启用', "
                 + "price           DECIMAL(12,2) NOT NULL DEFAULT 0.00      COMMENT '标签日单价', "
                 + "discount_tiers  TEXT          DEFAULT NULL               COMMENT '梯度折扣JSON', "
@@ -588,7 +588,7 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
                 + " COMMENT '全局折扣梯度JSON' AFTER discount_mode");
         addColumnIfAbsent("biz_ad_pricing_signboard_label", "scenario",
                 "ALTER TABLE biz_ad_pricing_signboard_label ADD COLUMN scenario VARCHAR(32) DEFAULT NULL"
-                + " COMMENT '场景（all_macau/district/NULL）' AFTER label_type");
+                + " COMMENT '场景（all_macau/all_macau_category/district/district_category/NULL）' AFTER label_type");
 
         log.info("金字招牌计价表结构就绪: biz_ad_pricing_signboard + biz_ad_pricing_signboard_label");
     }

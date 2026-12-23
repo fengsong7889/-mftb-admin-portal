@@ -91,7 +91,7 @@ export function useDateTimeGridCommon(config: GridCommonConfig) {
 
   // ─── 分页 ──────────────────────────────────────────────────────────────────
   const [currentPage, setCurrentPage] = useState(1)
-  const pageSize = 7
+  const pageSize = 6
 
   const dateList = useMemo(() => {
     const startIndex = (currentPage - 1) * pageSize

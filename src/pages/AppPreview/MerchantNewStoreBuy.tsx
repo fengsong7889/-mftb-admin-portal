@@ -8,7 +8,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { GiftOutlined, ShopOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
-import { readTextArray } from '@/i18n'
 import dayjs from 'dayjs'
 import {
   fetchAdNewStoreInventory, placeAdNewStoreOrder, setAdSalesListContext,
@@ -19,6 +18,7 @@ import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import { MerchantAdChoice, MerchantAdPreview, MerchantAlgorithmId } from './AdExampleBanner'
 import MerchantBottomSheet from './MerchantBottomSheet'
 import MerchantDateRangeSheet, { MerchantPurchaseDates } from './MerchantDateRangeSheet'
+import ExcludedWeekdayPicker from '../_shared/ad-promotion/ExcludedWeekdayPicker'
 import { formatMerchantBusinessId } from './adCatalog'
 import { useMerchantPurchaseText } from './useMerchantPurchaseText'
 import MerchantTimeSlotCalendar from './MerchantTimeSlotCalendar'
@@ -41,7 +41,6 @@ const daysValue = (value: number | undefined) => Math.max(0, Math.trunc(Number(v
 export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [], channel, nav }: MerchantNewStoreBuyProps) {
   const { t } = useTranslation('merchantApp')
   const purchaseText = useMerchantPurchaseText()
-  const weekdays = readTextArray(t, 'purchaseWeekdays', 'merchantApp.purchaseWeekdays')
   const dateText = (date: string) => dayjs(date).format(t(dayjs(date).year() === dayjs().year() ? 'purchaseMonthDayFormat' : 'purchaseFullDateFormat'))
   const { brand, store: contextStore, adCatalog } = useMerchant()
   const [store] = useState(() => readCurrentStore() ?? contextStore)
@@ -52,6 +51,7 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
   const [loadFailure, setLoadFailure] = useState<unknown>(null)
   const loadError = loadFailure ? readableRequestError(loadFailure, t('newStoreGiftLoadFailed')) : ''
   const [selectedDates, setSelectedDates] = useState<string[]>([])
+  const [detailOpen, setDetailOpen] = useState(false)
   const [selectorOpen, setSelectorOpen] = useState(false)
   const [keyword, setKeyword] = useState('')
   const [pendingAlgoId, setPendingAlgoId] = useState<number | null>(null)
@@ -137,13 +137,13 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
     if (selectedDates.length >= remainingDays) { showToast(t('newStoreMaxDaysWarn', { count: remainingDays })); return }
     setSelectedDates(current => [...current, date].sort())
   }
-  const handleBatchRange = (from: string, to: string) => {
+  const handleBatchRange = (from: string, to: string, excludedDates: string[] = []) => {
     if (!eligible || !expireDate || from < today || to > expireDate || from > to) {
       showToast(t('newStoreBatchDateInvalid')); return
     }
     const dates: string[] = []
     for (let date = dayjs(from); !date.isAfter(dayjs(to), 'day'); date = date.add(1, 'day')) {
-      if (!restDays.includes(date.day())) dates.push(date.format('YYYY-MM-DD'))
+      if (!restDays.includes(date.day()) && !excludedDates.includes(date.format('YYYY-MM-DD'))) dates.push(date.format('YYYY-MM-DD'))
     }
     if (!dates.length) { showToast(t('purchaseNoDatesToAdd')); return }
     const combined = [...new Set([...selectedDates, ...dates])].sort()
@@ -228,28 +228,16 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
                 unavailableLabel={date => selectedDates.length >= remainingDays && !selectedDates.includes(date) ? t('purchaseUnselectable') : null}
                 note={t('newStoreCapacityNote', { count: remainingDays })} />
               {selectedDates.length >= remainingDays && <div className="ap-newstore-selection-note">{t('newStoreCapacityReached')}</div>}
-              {selectedDates.length > 0 && <div className="ap-revive-selected">
-                <div className="ap-revive-selected-head"><span>{t('purchaseSelectedDays', { count: selectedDates.length })}</span>
-                  <button type="button" onClick={() => setSelectedDates([])}>{t('purchaseClear')}</button></div>
-                <MerchantPurchaseDates dates={selectedDates} formatDate={dateText} onRemove={handleToggleDate} />
-              </div>}
             </> : <div className="ap-empty"><div className="ap-empty-title">{unavailableTitle}</div>
               <div className="ap-empty-sub">{unavailableNote}</div>
               <button type="button" className="ap-retry" onClick={() => void loadInventory()}>{t('newStoreGiftRefresh')}</button></div>}
           </section>
         </>}
-        {!loading && !loadError && inventory && <section className="ap-traffic-section ap-ad-purchase-section" aria-label={t('adSales:orderSettlement')}>
-          <div className="ap-traffic-section-title">{t('adSales:orderSettlement')}</div>
-          <div className="ap-newstore-settlement-balance"><span>{t('adSales:remainingGiftDays')}</span><b>{t('purchaseDays', { count: remainingDays })}</b></div>
-          <div className="ap-newstore-settlement-summary">
-            <div className="ap-buy-sheet-row"><span>{t('adSales:useGiftDays')}</span><b className="ap-sheet-total">{t('purchaseDays', { count: selectedDates.length })}</b></div>
-            <div className="ap-buy-sheet-row"><span>{t('adSales:afterSubmitRemaining')}</span><b>{t('purchaseDays', { count: Math.max(0, remainingDays - selectedDates.length) })}</b></div>
-          </div>
-        </section>}
         <div className="ap-revive-bottom-bar">
           <div className="ap-revive-bottom-info"><div className="ap-revive-bottom-total">{t('orderDetail:deductDays')} {t('purchaseDays', { count: selectedDates.length })}</div>
             <div className="ap-revive-bottom-sub">{loading ? t('newStoreGiftLoadingShort') : loadError ? t('newStoreGiftReload') : !eligible ? unavailableTitle
               : selectedDates.length ? t('newStoreAvailableDays', { count: remainingDays }) : t('newStoreIdleFooter', { count: remainingDays })}</div></div>
+          <button type="button" className="ap-ad-detail-button" disabled={selectedDates.length === 0} onClick={() => setDetailOpen(true)}>明細</button>
           <button type="button" className="ap-adcard-btn is-primary" disabled={!canConfirm} onClick={handleOpenConfirm}>{purchaseText.confirmOrder}</button>
         </div>
       </>}
@@ -270,14 +258,28 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
       <div className="ap-revive-confirm-text">{t('purchaseSwitchClearsDates')}</div>
     </MerchantBottomSheet>
     {batchOpen && expireDate && <MerchantDateRangeSheet mode="paged" minDate={today} maxDate={expireDate}
-      initialFrom={batchStart || today} initialTo={batchEnd || undefined} title={t('purchaseBatchTitle')} confirmText={t('purchaseAddCalendar')}
+      allowExcludedDates excludedWeekdays={restDays}
+      initialFrom={batchStart || today} initialTo={batchEnd || undefined} title="批量添加投放日期" confirmText={t('purchaseAddCalendar')}
       onClose={() => setBatchOpen(false)} onConfirm={handleBatchRange}
-      extra={<div className="ap-ts-rest-block"><div className="ap-sheet-section-title">{t('purchaseRestDays')}</div>
-        <div className="ap-ts-rest-days">{weekdays.map((label, index) => <button type="button" key={label}
-          className={`ap-adcard-btn${restDays.includes(index) ? ' is-primary' : ''}`} aria-pressed={restDays.includes(index)}
-          onClick={() => setRestDays(current => current.includes(index) ? current.filter(day => day !== index) : [...current, index])}>{label}</button>)}</div>
-        <div className="ap-traffic-section-desc ap-ts-calendar-note">{t('newStoreBatchNote', { count: remainingDays })}</div>
+      extra={<div>
+        <ExcludedWeekdayPicker variant="mobile" value={restDays} onChange={setRestDays} />
+        <div className="ap-traffic-section-desc ap-ts-calendar-note">合計不可超過 {remainingDays} 天贈送額度。</div>
       </div>} />}
+    <MerchantBottomSheet open={detailOpen} title="已選明細" onClose={() => setDetailOpen(false)}
+      footer={<div className="ap-sheet-actions">
+        <button type="button" className="ap-adcard-btn" disabled={selectedDates.length === 0} onClick={() => setSelectedDates([])}>{t('purchaseClear')}</button>
+        <button type="button" className="ap-adcard-btn is-primary" disabled={!canConfirm} onClick={() => { setDetailOpen(false); handleOpenConfirm() }}>{purchaseText.confirmOrder}</button>
+      </div>}>
+      {selectedDates.length > 0 ? <>
+        <div className="ap-sheet-section-title">{t('purchaseSelectedDays', { count: selectedDates.length })}</div>
+        <MerchantPurchaseDates dates={selectedDates} formatDate={dateText} onRemove={handleToggleDate} />
+        <div className="ap-sheet-section">
+          <div className="ap-buy-sheet-row"><span>{t('adSales:remainingGiftDays')}</span><b>{t('purchaseDays', { count: remainingDays })}</b></div>
+          <div className="ap-buy-sheet-row"><span>{t('adSales:useGiftDays')}</span><b>{t('purchaseDays', { count: selectedDates.length })}</b></div>
+          <div className="ap-buy-sheet-row"><span>{t('adSales:afterSubmitRemaining')}</span><b>{t('purchaseDays', { count: Math.max(0, remainingDays - selectedDates.length) })}</b></div>
+        </div>
+      </> : <div className="ap-empty-tip">暫無已選日期</div>}
+    </MerchantBottomSheet>
     <MerchantBottomSheet open={confirmOpen} title={purchaseText.confirmOrder} className="ap-ts-order-sheet" closeDisabled={submitting}
       onClose={() => setConfirmOpen(false)} footer={<button type="button" className="ap-buy-submit" disabled={submitting || !canConfirm}
         onClick={() => void handleSubmit()}>{submitting ? purchaseText.submitting : purchaseText.confirmPurchase}</button>}>

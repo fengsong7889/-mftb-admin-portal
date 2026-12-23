@@ -41,6 +41,7 @@ import {
 } from '@/api/adPromotion'
 import { cardShellStyle, cardTitle, type CancelFeeRule } from './components/shared'
 import PricingExampleImageUpload from '../../_shared/ad-promotion/PricingExampleImageUpload'
+import { SIGNBOARD_SCENARIOS, SIGNBOARD_SCENARIO_API_VALUES, signboardScenarioMeta } from '../signboardLabels'
 
 /* ──────────────── 常量 ──────────────── */
 
@@ -57,17 +58,13 @@ const SIGNBOARD_LABELS = [
 
 type LabelValue = typeof SIGNBOARD_LABELS[number]['value']
 
-/** 對比類標籤：按全澳/商圈兩個場景定價 */
+/** 對比類標籤：按全澳 / 全澳品類 / 商圈 / 商圈品類四個場景定價 */
 const COMPARISON_LABELS = ['hot', 'popular', 'sales', 'rating', 'repurchase']
 /** 統計類標籤：全量數據門檻，無場景 */
 const AGGREGATE_LABELS = ['favorites', 'customers']
-/** 場景定義（與 AlgorithmAdd.tsx 保持一致） */
-const SCENARIO_DEFS = [
-  { key: 'allMacau', apiValue: 'all_macau', label: '全澳售价', icon: '🌏', color: '#E8720C', bg: '#FFF7E6', border: '#FFD591' },
-  { key: 'district', apiValue: 'district', label: '商圈售价', icon: '🏙️', color: '#1890FF', bg: '#E6F7FF', border: '#91D5FF' },
-] as const
 
 const isComparisonLabel = (v: string) => COMPARISON_LABELS.includes(v)
+const isPriced = (price: number | undefined | null): price is number => price != null && price > 0
 
 /** 折扣模式：全局（所有標籤共用）/ 局部（每個標籤獨立） */
 type DiscountMode = 'global' | 'local'
@@ -161,15 +158,25 @@ export default function GoldenSignboardPricing() {
               params.signboardItems
                 .filter((item: { labelType?: string; enabled?: boolean }) =>
                   item.labelType && item.enabled === true)
-                .forEach((item: { labelType: string; scenarios?: Record<string, { enabled?: boolean }> }) => {
+                .forEach((item: { labelType: string; scenarios?: Record<string, { enabled?: boolean; conditions?: Array<{ qualificationScope?: string }> }> }) => {
                   if (COMPARISON_LABELS.includes(item.labelType)) {
                     if (item.scenarios && typeof item.scenarios === 'object') {
-                      labelScenariosMap[item.labelType] = SCENARIO_DEFS
+                      const enabledScenarios = new Set(SIGNBOARD_SCENARIOS
                         .filter(d => item.scenarios?.[d.key]?.enabled)
+                        .map(d => d.apiValue))
+                      // 旧两场景配置可能在同一场景混用品类/非品类条件，定价页按范围补出品类场景。
+                      SIGNBOARD_SCENARIOS.filter(d => d.key === 'allMacau' || d.key === 'district').forEach(def => {
+                        item.scenarios?.[def.key]?.conditions?.forEach(cond => {
+                          const matched = SIGNBOARD_SCENARIOS.find(candidate => candidate.scope === cond.qualificationScope)
+                          if (matched) enabledScenarios.add(matched.apiValue)
+                        })
+                      })
+                      labelScenariosMap[item.labelType] = SIGNBOARD_SCENARIOS
+                        .filter(d => enabledScenarios.has(d.apiValue))
                         .map(d => d.apiValue)
                     } else {
-                      // 舊算法配置無 scenarios 字段，視為全部場景啟用
-                      labelScenariosMap[item.labelType] = SCENARIO_DEFS.map(d => d.apiValue)
+                      // 舊算法配置無 scenarios 字段時，定價界面仍按四場景真源完整展示。
+                      labelScenariosMap[item.labelType] = [...SIGNBOARD_SCENARIO_API_VALUES]
                     }
                   }
                 })
@@ -242,15 +249,13 @@ export default function GoldenSignboardPricing() {
             // 計算複合鍵：對比類舊數據（scenario=NULL）歸入 all_macau
             let stateKey: string
             if (COMPARISON_LABELS.includes(item.labelType)) {
-              stateKey = `${item.labelType}:${item.scenario || 'all_macau'}`
-              // 回填場景：對比類標籤需要記錄場景列表
-              if (item.scenario) {
-                if (!scenariosMap[item.labelType]) {
-                  scenariosMap[item.labelType] = []
-                }
-                if (!scenariosMap[item.labelType].includes(item.scenario)) {
-                  scenariosMap[item.labelType].push(item.scenario)
-                }
+              const scenario = item.scenario || 'all_macau'
+              stateKey = `${item.labelType}:${scenario}`
+              if (!scenariosMap[item.labelType]) {
+                scenariosMap[item.labelType] = []
+              }
+              if (!scenariosMap[item.labelType].includes(scenario)) {
+                scenariosMap[item.labelType].push(scenario)
               }
             } else {
               stateKey = item.labelType
@@ -273,10 +278,14 @@ export default function GoldenSignboardPricing() {
           setLabelPrices(prices)
           setLabelGradientEnabled(gradientOn)
           setLabelDiscounts(discounts)
-          // 回填場景狀態
-          if (Object.keys(scenariosMap).length > 0) {
-            setLabelScenarios(scenariosMap)
-          }
+          // 對比類定價固定展示四場景；舊定價只填了部分場景時，其餘場景以未定價行保留。
+          ;[...new Set(enabledLabels)].forEach(label => {
+            if (!COMPARISON_LABELS.includes(label)) return
+            scenariosMap[label] = SIGNBOARD_SCENARIO_API_VALUES
+              .filter(scenario => scenariosMap[label]?.includes(scenario))
+              .concat(SIGNBOARD_SCENARIO_API_VALUES.filter(scenario => !scenariosMap[label]?.includes(scenario)))
+          })
+          setLabelScenarios(scenariosMap)
           const uniqueLabels = [...new Set(enabledLabels)]
           if (uniqueLabels.length > 0) setActiveTab(uniqueLabels[0] as LabelValue)
         }
@@ -305,7 +314,7 @@ export default function GoldenSignboardPricing() {
       const next = { ...prev }
       alg.signboardLabels.forEach(l => {
         if (!COMPARISON_LABELS.includes(l)) return
-        const algoScenarios = alg.labelScenarios[l] ?? SCENARIO_DEFS.map(d => d.apiValue)
+        const algoScenarios = [...SIGNBOARD_SCENARIO_API_VALUES]
         const cur = next[l] ?? []
         const added = algoScenarios.filter(s => !cur.includes(s))
         if (added.length > 0) {
@@ -344,7 +353,7 @@ export default function GoldenSignboardPricing() {
     const scenarios: Record<string, string[]> = {}
     labels.forEach(l => {
       if (COMPARISON_LABELS.includes(l)) {
-        scenarios[l] = alg.labelScenarios[l] ?? SCENARIO_DEFS.map(d => d.apiValue)
+        scenarios[l] = [...SIGNBOARD_SCENARIO_API_VALUES]
       }
     })
     setLabelScenarios(scenarios)
@@ -476,29 +485,42 @@ export default function GoldenSignboardPricing() {
       const globalDiscountPayload = discountMode === 'global' && globalDiscountEnabled
         ? globalDiscountTiers.filter(g => g.days && g.discount).map(g => ({ minDays: g.days!, discount: g.discount! }))
         : undefined
-      const signboardItems = configuredLabels.flatMap(l => {
+      const signboardItems: {
+        labelType: string
+        scenario?: string | null
+        enabled: boolean
+        price?: number
+        discountTiers?: { minDays: number; discount: number }[]
+      }[] = configuredLabels.flatMap((l): {
+        labelType: string
+        scenario?: string | null
+        enabled: boolean
+        price?: number
+        discountTiers?: { minDays: number; discount: number }[]
+      }[] => {
         const discountPayload = discountMode === 'global'
           ? globalDiscountPayload
           : (labelGradientEnabled[l]
             ? (labelDiscounts[l] || []).filter(g => g.days && g.discount).map(g => ({ minDays: g.days!, discount: g.discount! }))
             : undefined)
         if (isComparisonLabel(l)) {
-          const scenarios = labelScenarios[l] ?? []
-          return scenarios.map(s => ({
-            labelType: l,
-            scenario: s,
-            enabled: true,
-            price: labelPrices[`${l}:${s}`],
-            discountTiers: discountPayload,
-          }))
+          return (labelScenarios[l] ?? SIGNBOARD_SCENARIO_API_VALUES)
+            .map(s => ({
+              labelType: l,
+              scenario: s,
+              enabled: true,
+              price: labelPrices[`${l}:${s}`],
+              discountTiers: discountPayload,
+            }))
+            .filter(item => isPriced(item.price))
         }
-        return [{
+        return isPriced(labelPrices[l]) ? [{
           labelType: l,
-          scenario: undefined as string | undefined,
+          scenario: null,
           enabled: true,
           price: labelPrices[l],
           discountTiers: discountPayload,
-        }]
+        }] : []
       })
 
       const payload = {
@@ -635,16 +657,16 @@ export default function GoldenSignboardPricing() {
         {/* 售價區域 */}
         {isComparison ? (
           <div style={{
-            display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px 24px',
+            display: 'flex', flexDirection: 'column', gap: 10,
             padding: '12px 16px', background: 'var(--surface-3)', borderRadius: 8, marginBottom: 16,
           }}>
             {scenarios.map(sc => {
-              const scDef = SCENARIO_DEFS.find(d => d.apiValue === sc)
+              const scDef = signboardScenarioMeta(sc)
               if (!scDef) return null
               const key = `${labelValue}:${sc}`
               const unpriced = labelPrices[key] == null || labelPrices[key]! <= 0
               return (
-                <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 8, maxWidth: 620 }}>
                   <span style={{ fontSize: 14, flexShrink: 0 }}>{scDef.icon}</span>
                   <span style={{ fontSize: 13, color: scDef.color, fontWeight: 500, whiteSpace: 'nowrap' }}>{scDef.label}</span>
                   {unpriced && (

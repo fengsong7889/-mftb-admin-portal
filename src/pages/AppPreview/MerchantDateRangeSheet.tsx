@@ -47,12 +47,15 @@ interface MerchantDateRangeSheetProps {
   initialTo?: string
   title: string
   onClose: () => void
-  onConfirm: (from: string, to: string) => void
+  onConfirm: (from: string, to: string, excludedDates?: string[]) => void
   /** 自定义确认文案；不传时沿用推广记录的「确定（共 N 天）」。 */
   confirmText?: string
   /** scroll=连续滚动月历（短窗口）；paged=单月切换（订单历史等长窗口）。 */
   mode?: 'scroll' | 'paged'
-  /** 日历上方的补充操作区，如批量选日期的每周休息日。 */
+  /** 仅购买页开启；订单查询等区间筛选保持原行为。 */
+  allowExcludedDates?: boolean
+  excludedWeekdays?: number[]
+  /** 日历上方的补充操作区，如不投放星期。 */
   extra?: ReactNode
 }
 
@@ -62,10 +65,13 @@ interface MerchantDateRangeSheetProps {
  */
 export default function MerchantDateRangeSheet({
   minDate, maxDate, initialFrom, initialTo, title, onClose, onConfirm, confirmText, mode = 'scroll', extra,
+  allowExcludedDates = false, excludedWeekdays = [],
 }: MerchantDateRangeSheetProps) {
   const { t } = useTranslation()
   const [from, setFrom] = useState(initialFrom)
   const [to, setTo] = useState(initialTo)
+  const [excluding, setExcluding] = useState(false)
+  const [excludedDates, setExcludedDates] = useState<string[]>([])
   const [visibleMonth, setVisibleMonth] = useState(() => dayjs(initialFrom ?? initialTo ?? maxDate).startOf('month'))
   const scrollRef = useRef<HTMLDivElement>(null)
   const months = useMemo(() => {
@@ -84,12 +90,23 @@ export default function MerchantDateRangeSheet({
     ? visibleMonth.format('YYYY-MM')
     : dayjs(from ?? initialFrom ?? maxDate).format('YYYY-MM')
   const canConfirm = !!from && !!to && from <= to && (!minDate || from >= minDate) && to <= maxDate
-  const dayCount = canConfirm ? dayjs(to).diff(dayjs(from), 'day') + 1 : 0
+  let dayCount = canConfirm ? dayjs(to).diff(dayjs(from), 'day') + 1 : 0
+  if (canConfirm && allowExcludedDates) {
+    dayCount = 0
+    for (let date = dayjs(from); !date.isAfter(dayjs(to), 'day'); date = date.add(1, 'day')) {
+      if (!excludedDates.includes(date.format('YYYY-MM-DD')) && !excludedWeekdays.includes(date.day())) dayCount++
+    }
+  }
   const monthDay = (value: string) => dayjs(value).format(t('appAdReport.monthDayFormat'))
   const monthTitle = (value: string) => dayjs(value).format(t('appAdReport.monthYearFormat'))
   const weekLabels = useMemo(() => readTextArray(t, 'adSales.weekdayShort', 'adSales.weekdayShort'), [t])
   const selectDate = (value: string) => {
-    if (!from || to) { setFrom(value); setTo(undefined); return }
+    if (allowExcludedDates && excluding) {
+      if (!from || !to || value < from || value > to) return
+      setExcludedDates(current => current.includes(value) ? current.filter(date => date !== value) : [...current, value].sort())
+      return
+    }
+    if (!from || to) { setFrom(value); setTo(undefined); setExcludedDates([]); return }
     if (value < from) { setFrom(value); setTo(from) } else setTo(value)
   }
   useEffect(() => {
@@ -106,11 +123,24 @@ export default function MerchantDateRangeSheet({
         <span>{t('appAdReport.rangeStartValue', { date: from ? monthDay(from) : t('appAdReport.rangeUnselected') })}</span>
         <span>{t('appAdReport.rangeEndValue', { date: to ? monthDay(to) : t('appAdReport.rangeUnselected') })}</span>
       </div>
-      <button type="button" className="ap-range-confirm" disabled={!canConfirm} onClick={() => canConfirm && onConfirm(from!, to!)}>
+      <button type="button" className="ap-range-confirm" disabled={!canConfirm || (allowExcludedDates && !dayCount)}
+        onClick={() => {
+          if (!canConfirm) return
+          if (allowExcludedDates) onConfirm(from!, to!, excludedDates)
+          else onConfirm(from!, to!)
+        }}>
         {confirmText ?? (canConfirm ? t('appAdReport.rangeConfirmCount', { count: dayCount }) : t('appAdReport.rangeConfirm'))}
       </button>
     </div>}>
     {extra && <div className="ap-range-extra">{extra}</div>}
+    {allowExcludedDates && <div className="ap-range-exclusion-tools">
+      <div>
+        <button type="button" className={`ap-adcard-btn${!excluding ? ' is-primary' : ''}`} onClick={() => setExcluding(false)}>選日期區間</button>
+        <button type="button" className={`ap-adcard-btn${excluding ? ' is-filtering' : ''}`} disabled={!canConfirm}
+          onClick={() => setExcluding(true)}>不投放日期{excludedDates.length ? `（${excludedDates.length}）` : ''}</button>
+      </div>
+      <span>{excluding ? '點日期可排除，再點恢復；可跨月。' : '選好區間後，可排除指定日期。'}</span>
+    </div>}
     {mode === 'paged' && <div className="ap-range-month-nav">
       <button type="button" aria-label={t('meeting.previousMonth')} disabled={previousDisabled} onClick={() => setVisibleMonth(month => month.subtract(1, 'month'))}>‹</button>
       <b>{monthTitle(visibleMonth.format('YYYY-MM'))}</b>
@@ -128,16 +158,21 @@ export default function MerchantDateRangeSheet({
           <div className="ap-range-days">{cells.map((day, index) => {
             if (!day) return <span key={`blank-${month}-${index}`} className="ap-range-blank" />
             const value = day.format('YYYY-MM-DD')
-            const disabled = !!minDate && value < minDate || value > maxDate
+            const disabled = (!!minDate && value < minDate) || value > maxDate
+              || (allowExcludedDates && excluding && (!from || !to || value < from || value > to))
+            const isExcluded = allowExcludedDates && !!from && !!to && value >= from && value <= to
+              && (excludedDates.includes(value) || excludedWeekdays.includes(day.day()))
             const isFrom = value === from
             const isTo = value === to
             const inRange = !!from && !!to && value > from && value < to
-            return <button key={value} type="button" disabled={disabled} aria-label={value} aria-pressed={isFrom || isTo}
-              className={`ap-range-day${isFrom ? ' is-start' : ''}${isTo ? ' is-end' : ''}${inRange ? ' is-in-range' : ''}${value === dayjs().format('YYYY-MM-DD') ? ' is-today' : ''}`}
+            return <button key={value} type="button" disabled={disabled} aria-label={value} aria-pressed={allowExcludedDates && excluding ? excludedDates.includes(value) : isFrom || isTo}
+              className={`ap-range-day${isFrom ? ' is-start' : ''}${isTo ? ' is-end' : ''}${inRange ? ' is-in-range' : ''}${value === dayjs().format('YYYY-MM-DD') ? ' is-today' : ''}${isExcluded ? ' is-excluded' : ''}`}
               onClick={() => selectDate(value)}>
               <b>{day.date()}</b>
-              {isFrom && <small>{t('appAdReport.rangeStart')}</small>}
-              {isTo && <small>{t('appAdReport.rangeEnd')}</small>}
+              {isExcluded ? <small>跳過</small> : <>
+                {isFrom && <small>{t('appAdReport.rangeStart')}</small>}
+                {isTo && <small>{t('appAdReport.rangeEnd')}</small>}
+              </>}
             </button>
           })}</div>
         </section>

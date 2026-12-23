@@ -1,0 +1,81 @@
+/*
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ * 本文件属「MFTB 企业一体化管理平台软件」专有代码，完整许可见根目录 LICENSE。
+ */
+.ad-weekday-exclusion {
+  --ad-weekday-text: var(--text-2);
+  --ad-weekday-muted: var(--text-3);
+  --ad-weekday-surface: var(--surface-2);
+  --ad-weekday-border: var(--border-1);
+  --ad-weekday-filter-text: var(--danger);
+  --ad-weekday-filter-bg: var(--surface-1);
+  --ad-weekday-filter-border: var(--danger-border);
+  margin-top: 10px;
+}
+.ad-weekday-exclusion__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 8px; }
+.ad-weekday-exclusion__head b { color: var(--ad-weekday-text); font-size: 13px; font-weight: 600; }
+.ad-weekday-exclusion__head > span { color: var(--ad-weekday-muted); font-size: 11px; line-height: 1.5; }
+.ad-weekday-exclusion__days { display: flex; flex-wrap: wrap; gap: 6px; }
+.ad-weekday-exclusion__day { display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; gap: 2px; box-sizing: border-box; width: 58px; min-width: 0; min-height: 44px; padding: 4px 2px; border: 1px solid var(--ad-weekday-border); border-radius: 8px; background: var(--ad-weekday-surface); color: var(--ad-weekday-text); cursor: pointer; font-family: inherit; text-decoration: none; transition: border-color 0.18s ease, background 0.18s ease; }
+.ad-weekday-exclusion__day.is-excluded { border-style: dashed; border-color: var(--ad-weekday-filter-text); background: var(--ad-weekday-filter-bg); }
+.ad-weekday-exclusion__label { font-size: 12px; font-weight: 500; line-height: 16px; white-space: nowrap; text-decoration: none; }
+.ad-weekday-exclusion__day.is-excluded .ad-weekday-exclusion__label { color: var(--ad-weekday-muted); }
+.ad-weekday-exclusion__status { min-height: 12px; padding: 0 1px; border-radius: 4px; color: var(--ad-weekday-filter-text); font-size: 9px; font-weight: 600; line-height: 12px; white-space: nowrap; }
+.ad-weekday-exclusion__day.is-excluded .ad-weekday-exclusion__status { background: var(--ad-weekday-surface); border: 1px solid var(--ad-weekday-filter-border); }
+.ad-weekday-exclusion__day:focus-visible { outline: 2px solid var(--ad-weekday-filter-text); outline-offset: 2px; }
+.ad-weekday-exclusion[data-variant='mobile'] { margin-top: 0; }
+.ad-weekday-exclusion[data-variant='mobile'] .ad-weekday-exclusion__days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.ad-weekday-exclusion[data-variant='mobile'] .ad-weekday-exclusion__day { width: 100%; }
+
+/* 后台与 APP 批量面板共用排除态；手机壳仅调整容器宽度与固定浅色色板。 */
+.ad-weekday-exclusion:is([data-variant='batch'], [data-variant='mobile']) { margin-top: 0; --ad-weekday-filter-text: var(--brand-deep); --ad-weekday-filter-bg: var(--brand-soft); --ad-weekday-filter-border: var(--brand-border); }
+.ad-weekday-exclusion:is([data-variant='batch'], [data-variant='mobile']) .ad-weekday-exclusion__head { justify-content: space-between; margin-bottom: 12px; }
+.ad-weekday-exclusion:is([data-variant='batch'], [data-variant='mobile']) .ad-weekday-exclusion__days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.ad-weekday-exclusion:is([data-variant='batch'], [data-variant='mobile']) .ad-weekday-exclusion__day { width: 100%; min-height: 50px; border-color: var(--ad-weekday-border); }
+.ad-weekday-exclusion:is([data-variant='batch'], [data-variant='mobile']) .ad-weekday-exclusion__day.is-excluded { border-style: solid; border-color: var(--ad-weekday-filter-outline, var(--brand)); }
+.ad-weekday-exclusion:is([data-variant='batch'], [data-variant='mobile']) .ad-weekday-exclusion__day.is-excluded .ad-weekday-exclusion__status { border: none; background: transparent; }
+.ad-weekday-exclusion[data-variant='mobile'] .ad-weekday-exclusion__status { padding: 0; font-size: 8px; }
+
+/* 批量日期弹窗：白色内卡、灰色过滤区域、底栏左结果右操作。 */
+.ad-batch-date-modal .ant-modal-content { padding: 16px; border-radius: 22px; background: var(--surface-1); }
+.ad-batch-date-modal .ant-modal-close { top: 30px; right: 30px; }
+.ad-batch-date-modal .ant-modal-header { margin-bottom: 0; padding: 18px 22px; border: 1px solid var(--border-2); border-radius: 14px 14px 0 0; background: var(--surface-2); }
+.ad-batch-date-heading { display: flex; flex-direction: column; gap: 5px; padding-right: 28px; }
+.ad-batch-date-heading b { color: var(--text-1); font-size: 16px; line-height: 1.5; font-weight: 600; }
+.ad-batch-date-heading > span { color: var(--text-3); font-size: 12px; font-weight: 400; line-height: 1.5; }
+.ad-batch-date-modal .ant-modal-body { max-height: calc(100vh - 260px); overflow-y: auto; padding: 18px 22px; border-right: 1px solid var(--border-2); border-left: 1px solid var(--border-2); background: var(--surface-2); }
+.ad-batch-date-body { display: flex; flex-direction: column; gap: 16px; }
+.ad-batch-date-extra { color: var(--text-2); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.ad-batch-date-section-title { display: block; margin-bottom: 8px; color: var(--text-1); font-size: 13px; line-height: 1.5; font-weight: 600; }
+.ad-batch-date-scope-controls { display: flex; flex-direction: column; gap: 6px; }
+.ad-batch-date-scope-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0 10px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--surface-2); }
+.ad-batch-date-scope-row > span { flex: none; color: var(--text-1); font-size: 12px; }
+.ad-batch-date-scope-row > .ant-select { flex: 1; min-width: 0; }
+.ad-batch-date-scope-row .ant-select-selection-item { border: none; background: transparent; }
+.ad-batch-date-range { display: grid; grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr); align-items: center; gap: 8px; }
+.ad-batch-date-field { min-width: 0; padding: 7px 10px; border: 1px solid var(--border-2); border-radius: 9px; background: var(--surface-2); }
+.ad-batch-date-field:focus-within { border-color: var(--brand); }
+.ad-batch-date-field > span { display: block; margin-bottom: 2px; color: var(--text-3); font-size: 12px; }
+.ad-batch-date-field > .ant-picker { width: 100%; padding: 0; border-radius: 0; }
+.ad-batch-date-field .ant-picker-input > input { font-variant-numeric: tabular-nums; }
+.ad-batch-date-range-divider { color: var(--text-3); font-size: 12px; text-align: center; }
+.ad-batch-date-filters { padding: 14px; border-radius: 12px; background: var(--surface-1); }
+.ad-batch-date-exclusions { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-3); }
+.ad-batch-date-exclusion-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-height: 128px; overflow-y: auto; }
+.ad-batch-date-exclusion-chips > .ant-btn { padding: 0 10px; border-color: var(--border-2); border-radius: 8px; font-size: 12px; }
+.ad-batch-date-exclusion-picker { width: 196px; max-width: 100%; border-color: var(--border-2); border-radius: 8px; background: var(--surface-2); }
+.ad-batch-date-exclusion-picker .ant-picker-selection-item { border: none; padding: 0; background: transparent; font-size: 12px; }
+.ad-batch-date-modal .ant-modal-footer { margin-top: 0; padding: 16px 22px; border: 1px solid var(--border-2); border-radius: 0 0 14px 14px; background: var(--surface-2); }
+.ad-batch-date-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; text-align: left; }
+.ad-batch-date-result { display: flex; flex-direction: column; gap: 3px; }
+.ad-batch-date-result b { color: var(--text-1); font-size: 13px; line-height: 1.5; }
+.ad-batch-date-result strong { font-variant-numeric: tabular-nums; }
+.ad-batch-date-result > span { color: var(--text-3); font-size: 12px; line-height: 1.5; }
+.ad-batch-date-actions { display: flex; gap: 8px; margin-left: auto; }
+.ad-batch-date-actions > .ant-btn { border-radius: 8px; }
+@media (max-width: 560px) {
+  .ad-batch-date-modal .ant-modal-content { padding: 10px; }
+  .ad-batch-date-modal .ant-modal-header, .ad-batch-date-modal .ant-modal-body, .ad-batch-date-modal .ant-modal-footer { padding: 14px; }
+  .ad-weekday-exclusion[data-variant='batch'] .ad-weekday-exclusion__days { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ad-batch-date-modal .ant-modal-close { top: 22px; right: 22px; }
+}

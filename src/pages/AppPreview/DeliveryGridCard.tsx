@@ -11,10 +11,10 @@
  *
  * 由说明面板「展示模式」切换器驱动（DualView 下发，两台手机同步切换）：
  *   - 大封面图 + 左下角「外賣/自取 + 距离（+自取折扣）| 时间」叠加条
- *   - 门店名称 → 评分 ｜ 配送类型（统一占位） → 红包券行（勁爆券/神會員 + 最多 2 张券）
+ *   - 门店名称 → 评分 ｜ 配送类型（统一占位） → 红包券行（勁會員/神會員 + 最多 2 张券）
  *
  * 与列表模式共用同一批 SpecField 锚点 id：封面图 15 / 名称 1 / 评分 4 /
- * 时间距离 8 / 配送类型 14 / 自取折扣 25 / 勁爆券·神會員 16 / 券行 12；
+ * 时间距离 8 / 配送类型 14 / 自取折扣 25 / 勁會員·神會員 16 / 券行 12；
  * 卡片模式不渲染的字段（起送/減配、準時寶、营业状态、标签栏、红包展开区）无锚点，悬停不高亮。
  * 类名前缀 apw-grid-（外賣瀑布流卡片模式），样式全部走语义令牌（不新增裸色值）。
  */
@@ -41,7 +41,7 @@ export default function DeliveryGridCard({ brand, store, onOpenStore }: {
   store: DeliveryGridStore
   onOpenStore?: (merchantId: string) => void
 }) {
-  /* 券行：勁爆券/神會員（id16）+ 最多 2 张券（id12）；point/gray/plain 属「其它」类目，卡片模式不展示 */
+  /* 券行：勁會員/神會員（id16）+ 最多 2 张券（id12）；point/gray/plain 属「其它」类目，卡片模式不展示 */
   const shen = store.memberTags.find((m) => m.kind === 'shen')
   const coupons = store.memberTags
     .filter((m) => m.kind === 'green' || m.kind === 'red' || m.kind === 'coupon')
@@ -95,8 +95,8 @@ export default function DeliveryGridCard({ brand, store, onOpenStore }: {
               {brand === 'mfood' ? (
                 <span className="apw-pill-group">
                   <span className="apw-pill apw-pill-bao">
-                    <span className="apw-pill-bao-ico" aria-hidden="true">🧨</span>
-                    勁爆券
+                    <span className="apw-pill-bao-ico" aria-hidden="true">👑</span>
+                    勁會員
                   </span>
                   <span className="apw-pill apw-pill-bao-text">{shen.text}</span>
                 </span>

@@ -12,7 +12,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ReactNode, CSSProperties } from 'react'
-import { Button, Card, DatePicker, Empty, Form, Modal, Select, Space, Tag, message, InputNumber, Radio } from 'antd'
+import { Button, Card, Empty, Form, Modal, Select, Space, Tag, message, InputNumber, Radio } from 'antd'
 import {
   SearchOutlined,
   ReloadOutlined,
@@ -51,11 +51,11 @@ import { RecommendChannel } from '@mftb/contracts/recommendConstants'
 import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
 import { MAX_BUY_DAYS, PRESALE_OPEN_HOUR, MONTHS_PER_PAGE, parseDayTiers, getPresaleOpenTime, MonthTabBar, PickerPresaleInfoModal, PickerPaymentSuccessModal } from './components/pickerShared'
 import { readWeekdayShort } from '../_shared/ad-promotion/weekdayLabels'
+import BatchDateAddModal from '../_shared/ad-promotion/BatchDateAddModal'
 
 /** 人氣商家廣告類型標識（與後端一致） */
 const GIFT_AD_TYPE_POPULAR = 'popular_merchant'
 
-const { RangePicker } = DatePicker
 
 /**
  * 人氣商家 - 購買廣告（皮膚售賣）
@@ -271,8 +271,6 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
   const [customDates, setCustomDates] = useState<string[]>([])
   const [calMonth, setCalMonth] = useState<Dayjs>(dayjs().add(1, 'day').startOf('month'))
   const [monthPage, setMonthPage] = useState(0)
-  const [batchRange, setBatchRange] = useState<[Dayjs | null, Dayjs | null] | null>(null)
-  const [excludedWeekdays, setExcludedWeekdays] = useState<number[]>([])
   // 待開售提醒彈窗（同盤活復蘇規範）
   const [presaleInfo, setPresaleInfo] = useState<{ date: string; weekday: string; openTime: string } | null>(null)
   /** 推廣金餘額：null = 未取到（無權限/無數據權限/後端不可用），展示 '--' 且跳過前端預校驗 */
@@ -683,24 +681,13 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
     const key = date.format('YYYY-MM-DD')
     setCustomDates(prev => prev.includes(key) ? prev.filter(d => d !== key) : [...prev, key].sort())
   }
-  // 自選日期：切換每週休息日（批量添加時自動跳過）
-  const handleToggleWeekday = (day: number) => {
-    setExcludedWeekdays(prev => prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day])
-  }
-  // 自選日期：按範圍批量添加（自動跳過休息日與不可選日期）
-  const handleBatchAdd = () => {
-    if (!batchRange || !batchRange[0] || !batchRange[1]) { message.warning(t('selectDateRangeFirst')); return }
-    const merged = new Set(customDates)
-    let added = 0
-    for (let d = batchRange[0].startOf('day'); !d.isAfter(batchRange[1], 'day'); d = d.add(1, 'day')) {
-      if (d.isBefore(customMinDate, 'day') || d.isAfter(customMaxDate, 'day')) continue
-      if (excludedWeekdays.includes(d.day())) continue
-      const key = d.format('YYYY-MM-DD')
-      if (!merged.has(key)) { merged.add(key); added++ }
-    }
-    if (added === 0) { message.info(t('noDatesInRange')); return }
-    setCustomDates([...merged].sort())
-    message.success(excludedWeekdays.length > 0 ? t('batchAddSkipRest', { count: added }) : t('batchAddSuccess', { count: added }))
+  // 彈窗完成日期過濾後，只追加，不改寫原有獨立日期。
+  const handleBatchAdd = (dates: string[]) => {
+    const added = dates.filter(date => !customDates.includes(date)
+      && !dayjs(date).isBefore(customMinDate, 'day') && !dayjs(date).isAfter(customMaxDate, 'day'))
+    if (!added.length) { message.info(t('noDatesInRange')); return false }
+    setCustomDates(current => [...new Set([...current, ...added])].sort())
+    message.success(t('batchAddSuccess', { count: added.length }))
   }
   const handleClearCustomDates = () => setCustomDates([])
 
@@ -1015,7 +1002,7 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                         }
                         setCalMonth(m)
                       }}
-                      labelOf={m => (m.year() === dayjs().year() ? m.format(t('monthFormat')) : m.format(t('yearMonthFormat')))}
+                      labelOf={m => m.format(t('yearMonthFormat'))}
                       presaleTag={t('presaleTag')}
                     />
                     <Button
@@ -1027,38 +1014,9 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
                     </Button>
                   </div>
 
-                  {/* 批量添加工具欄：日期範圍 + 每週休息日排除 */}
-                  <div style={{ background: '#FAFAFA', borderRadius: 8, padding: '10px 12px', marginBottom: 12 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 13, color: '#595959' }}>{t('batchAddLabel')}</span>
-                      <RangePicker
-                        size="small"
-                        value={batchRange}
-                        onChange={v => setBatchRange(v)}
-                        disabledDate={d => d.isBefore(customMinDate, 'day') || d.isAfter(customMaxDate, 'day')}
-                      />
-                      <Button size="small" type="primary" onClick={handleBatchAdd}>{t('addToCalendar')}</Button>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-                      <span style={{ fontSize: 12, color: '#8C8C8C' }}>{t('weeklyRestDays')}</span>
-                      {WEEKDAY_LABELS.map((label, i) => {
-                        const isExcluded = excludedWeekdays.includes(i)
-                        return (
-                          <div
-                            key={label}
-                            onClick={() => handleToggleWeekday(i)}
-                            style={{
-                              padding: '2px 10px', borderRadius: 4, cursor: 'pointer', fontSize: 12,
-                              border: isExcluded ? '1px solid #FF4D4F' : '1px solid #d9d9d9',
-                              background: isExcluded ? '#FFF1F0' : '#fff',
-                              color: isExcluded ? '#FF4D4F' : '#595959',
-                              textDecoration: isExcluded ? 'line-through' : 'none',
-                              transition: 'all 0.2s',
-                            }}
-                          >{t('weekdayPrefix')}{label}</div>
-                        )
-                      })}
-                    </div>
+                  <div style={{ marginBottom: 12 }}>
+                    <BatchDateAddModal key={`${searchAlgorithm}:${searchStoreName}`} minDate={customMinDate.format('YYYY-MM-DD')}
+                      maxDate={customMaxDate.format('YYYY-MM-DD')} onConfirm={handleBatchAdd} />
                   </div>
 
 

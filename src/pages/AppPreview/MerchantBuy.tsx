@@ -51,7 +51,7 @@ import {
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
-import { formatAdAmount } from '../_shared/ad-promotion/adCurrency'
+import { formatAdAmount, formatAdNumber } from '../_shared/ad-promotion/adCurrency'
 import { useMerchant } from './merchantContext'
 import { adBusinessChannel, adIdSuffix, adTypeName } from './adCatalog'
 import { MerchantAdChoice, MerchantAdPreview } from './AdExampleBanner'
@@ -60,6 +60,7 @@ import MerchantReviveBuy from './MerchantReviveBuy'
 import MerchantTrafficBuy from './MerchantTrafficBuy'
 import MerchantTimeSlotBuy from './MerchantTimeSlotBuy'
 import MerchantNewStoreBuy from './MerchantNewStoreBuy'
+import MerchantGoldenSignboardBuy from './MerchantGoldenSignboardBuy'
 import { readCurrentStore } from './MerchantStorePicker'
 import { showMerchantPurchaseSuccess, type MerchantPurchaseOrder, type MobileNavApi, type MerchantScreen } from './nav'
 
@@ -113,6 +114,7 @@ export default function MerchantBuy(props: MerchantBuyProps) {
   if (props.algoType === AlgorithmType.TRAFFIC_AD) return <MerchantTrafficBuy {...props} />
   if (props.algoType === AlgorithmType.TIME_SLOT_AD) return <MerchantTimeSlotBuy {...props} />
   if (props.algoType === AlgorithmType.NEW_STORE_AD) return <MerchantNewStoreBuy key={`${props.channel}:${props.algoId}`} {...props} />
+  if (props.algoType === AlgorithmType.GOLDEN_SIGNBOARD) return <MerchantGoldenSignboardBuy key={`${props.channel}:${props.algoId}`} {...props} />
   return <MerchantGenericBuy key={`${props.algoType}:${props.channel}:${props.algoId}`} {...props} />
 }
 
@@ -518,7 +520,7 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
                     <span className="ap-buy-date-week">{week}</span>
                     <span className="ap-buy-date-day">{day}</span>
                     <span className="ap-buy-date-price">
-                      {algoType === AlgorithmType.NEW_STORE_AD ? t('merchantApp.purchaseGiftTag') : price > 0 ? formatAdAmount(price) : soldOut ? t('merchantApp.purchaseSoldOut') : '—'}
+                      {algoType === AlgorithmType.NEW_STORE_AD ? t('merchantApp.purchaseGiftTag') : price > 0 ? formatAdNumber(price, 0) : soldOut ? t('merchantApp.purchaseSoldOut') : '—'}
                     </span>
                     {active && <strong className="ap-traffic-tier-check" aria-hidden="true">✓</strong>}
                   </button>

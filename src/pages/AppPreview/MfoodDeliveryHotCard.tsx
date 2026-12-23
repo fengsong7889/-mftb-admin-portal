@@ -10,7 +10,7 @@
  * MFOOD 外賣 · 人氣商家大圖卡（4 版式；閃蜂 DeliveryHotCard 的 MFOOD 同构独立版）
  *
  * ⚠️ 与閃蜂的同名能力刻意各自独立（同 MfoodDeliveryStoreCard / DeliveryStoreCard 约定）：
- *   接口与实现不共用（门店信息、红包语境 MFOOD 自有：勁爆券胶囊内建 MfoodMemberBlock）；
+ *   接口与实现不共用（门店信息、红包语境 MFOOD 自有：勁會員胶囊内建 MfoodMemberBlock）；
  *   仅复用 apw-hot / apw-hotg-* 基础样式类（两边视觉要求一致的既有惯例），MFOOD 侧分叉时
  *   在本组件作用域内加覆盖类，不回改基础类。
  *

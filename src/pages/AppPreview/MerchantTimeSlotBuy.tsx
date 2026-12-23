@@ -8,7 +8,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
-import { readTextArray } from '@/i18n'
 import { showMerchantPurchaseSuccess, type MobileNavApi, type MerchantScreen } from './nav'
 import { AlgorithmType, RecommendChannel, ServiceStatus } from '@mftb/contracts/recommendConstants'
 import {
@@ -23,7 +22,8 @@ import { MerchantAdChoice } from './AdExampleBanner'
 import MerchantBottomSheet from './MerchantBottomSheet'
 import MerchantPricingSwitcher from './MerchantPricingSwitcher'
 import MerchantTimeSlotCalendar from './MerchantTimeSlotCalendar'
-import MerchantDateRangeSheet from './MerchantDateRangeSheet'
+import MerchantDateRangeSheet, { MerchantPurchaseDates } from './MerchantDateRangeSheet'
+import ExcludedWeekdayPicker from '../_shared/ad-promotion/ExcludedWeekdayPicker'
 import MerchantDiscountBadge, { MerchantDiscountDate } from './MerchantDiscount'
 import { adBusinessChannel, adBusinessChannelCode, adIdSuffix } from './adCatalog'
 import { useMerchantPurchaseText } from './useMerchantPurchaseText'
@@ -45,7 +45,6 @@ const slotPrice = (slot: AdTimeSlotItem) => round2(Number(slot.price ?? 0)
 export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName }: { channel: number; nav: MobileNavApi<MerchantScreen>; algoId?: number; algoName?: string }) {
   const { t } = useTranslation('merchantApp')
   const purchaseText = useMerchantPurchaseText()
-  const weekdays = readTextArray(t, 'purchaseWeekdays', 'merchantApp.purchaseWeekdays')
   const dateText = (date: string) => dayjs(date).format(t('purchaseMonthDayFormat'))
   const pricingName = (pricing: AdPricingTimeSlot) => pricing.adName || pricing.algoName || t('timeSlotUnnamedPlan')
   const { brand, store: contextStore, adCatalog } = useMerchant()
@@ -61,6 +60,7 @@ export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName
   const [pendingId, setPendingId] = useState<number | null>(null)
   const [selectedSlots, setSelectedSlots] = useState<string[]>([])
   const [selectedDates, setSelectedDates] = useState<string[]>([])
+  const [detailOpen, setDetailOpen] = useState(false)
   const [purchased, setPurchased] = useState<Set<string>>(new Set())
   const [purchasedLoading, setPurchasedLoading] = useState(false)
   const [purchasedFailed, setPurchasedFailed] = useState(false)
@@ -216,14 +216,14 @@ export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName
       setSubmitting(false)
     }
   }
-  const handleBatchRange = (rangeStart: string, rangeEnd: string) => {
+  const handleBatchRange = (rangeStart: string, rangeEnd: string, excludedDates: string[] = []) => {
     if (!rangeStart || !rangeEnd || rangeStart > rangeEnd || rangeStart < today || rangeEnd > lastDate) {
       showToast(t('timeSlotSelectRangeWarn')); return
     }
     const dates: string[] = []
     for (let date = dayjs(rangeStart); !date.isAfter(dayjs(rangeEnd), 'day'); date = date.add(1, 'day')) {
       const value = date.format('YYYY-MM-DD')
-      if (!restDays.includes(date.day()) && !unavailableLabel(value)) dates.push(value)
+      if (!restDays.includes(date.day()) && !excludedDates.includes(value) && !unavailableLabel(value)) dates.push(value)
     }
     if (!dates.length) { showToast(t('purchaseNoDatesToAdd')); return }
     setBatchStart(rangeStart)
@@ -296,9 +296,6 @@ export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName
               <button type="button" className="ap-retry" onClick={() => setPurchasedRetry(current => current + 1)}>{t('retry')}</button>
             </div> : <MerchantTimeSlotCalendar key={selectedId} presaleDays={presaleDays} selectedDates={selectedDates}
               unavailableLabel={unavailableLabel} onToggleDate={handleToggleDate} onPresaleClick={handlePresale} />}
-            {selectedDates.length > 0 && <div className="ap-revive-selected-chips ap-ts-selected-dates">
-              {selectedDates.map(date => <button key={date} type="button" onClick={() => handleToggleDate(date)}>{dateText(date)} ×</button>)}
-            </div>}
             {invalidDates && <div className="ap-revive-warn">{t('timeSlotInvalidSelection')}</div>}
           </section>
         </>}
@@ -307,6 +304,7 @@ export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName
             <div className={insufficient ? 'ap-revive-bottom-warn' : 'ap-revive-bottom-sub'}>{insufficient ? t('timeSlotInsufficient')
               : !selectedSlots.length ? t('timeSlotChooseSlots') : !purchaseDays ? t('purchaseReselectDates')
                 : invalidDates ? t('timeSlotReselect') : t('timeSlotSelectionAmount', { count: purchaseDays, slots: selectedSlots.length })}</div></div>
+          <button type="button" className="ap-ad-detail-button" disabled={selectedSlots.length === 0 && selectedDates.length === 0} onClick={() => setDetailOpen(true)}>明細</button>
           <button type="button" className="ap-adcard-btn is-primary" disabled={!selectionReady || insufficient || submitting}
             onClick={handlePreviewOrder}>{purchaseText.confirmOrder}</button>
         </div>
@@ -332,18 +330,31 @@ export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName
       maxDate={lastDate}
       initialFrom={batchStart || undefined}
       initialTo={batchEnd || undefined}
-      title={t('purchaseBatchTitle')}
+      allowExcludedDates excludedWeekdays={restDays}
+      title="批量添加投放日期"
       confirmText={t('purchaseAddCalendar')}
       onClose={() => setBatchOpen(false)}
       onConfirm={handleBatchRange}
-      extra={<div className="ap-ts-rest-block">
-        <div className="ap-sheet-section-title">{t('purchaseRestDays')}</div>
-        <div className="ap-ts-rest-days">{weekdays.map((label, index) => <button key={label} type="button"
-          className={`ap-adcard-btn${restDays.includes(index) ? ' is-primary' : ''}`} aria-pressed={restDays.includes(index)}
-          onClick={() => setRestDays(current => current.includes(index) ? current.filter(day => day !== index) : [...current, index])}>{label}</button>)}</div>
-        <div className="ap-traffic-section-desc ap-ts-calendar-note">{t('timeSlotRestNote')}</div>
-      </div>}
+      extra={<ExcludedWeekdayPicker variant="mobile" value={restDays} onChange={setRestDays} />}
     />}
+    <MerchantBottomSheet open={detailOpen} title="已選明細" onClose={() => setDetailOpen(false)}
+      footer={<div className="ap-sheet-actions">
+        <button type="button" className="ap-adcard-btn" disabled={selectedSlots.length === 0 && selectedDates.length === 0}
+          onClick={() => { setSelectedSlots([]); setSelectedDates([]); setGiftUsed(0) }}>清空</button>
+        <button type="button" className="ap-adcard-btn is-primary" disabled={!selectionReady || insufficient || submitting}
+          onClick={() => { setDetailOpen(false); handlePreviewOrder() }}>{purchaseText.confirmOrder}</button>
+      </div>}>
+      {selectedItems.length > 0 ? <div className="ap-gsb-summary-list">
+        {selectedItems.map(item => <div className="ap-gsb-summary-card" key={item.slotKey}>
+          <div className="ap-gsb-summary-head"><b>{slots.find(slot => slot.slotKey === item.slotKey)?.slotName ?? item.slotKey}</b>
+            <button type="button" onClick={() => setSelectedSlots(current => current.filter(key => key !== item.slotKey))}>移除</button>
+          </div>
+          <MerchantPurchaseDates dates={item.dates} formatDate={dateText} onRemove={handleToggleDate} />
+          <div className="ap-gsb-summary-total"><span>{t('purchaseDays', { count: item.dates.length })}</span>
+            <b>MOP {money(slotPrice(slots.find(slot => slot.slotKey === item.slotKey) ?? { price: 0 } as AdTimeSlotItem) * item.dates.length)}</b></div>
+        </div>)}
+      </div> : <div className="ap-empty-tip">暫無已選時段</div>}
+    </MerchantBottomSheet>
     <MerchantBottomSheet open={sheetOpen} title={purchaseText.confirmOrder} className="ap-ts-order-sheet" closeDisabled={submitting} onClose={() => setSheetOpen(false)}
       footer={<button type="button" className="ap-buy-submit" disabled={submitting || !selectionReady || insufficient}
         onClick={() => void handleSubmitOrder()}>{submitting ? purchaseText.submitting : purchaseText.confirmPurchase}</button>}>

@@ -112,6 +112,7 @@ const AdSales = lazy(() => import('@/pages/AdSales'))
 const PromotionWordLibrary = lazy(() => import('@/pages/PromotionWordLibrary'))
 // 流量沙盤
 const WaterfallSimulation = lazy(() => import('@/pages/TrafficSandbox/WaterfallSimulation'))
+const WaterfallSlotDetail = lazy(() => import('@/pages/TrafficSandbox/waterfall/WaterfallSlotDetail'))
 const AlgorithmSimulation = lazy(() => import('@/pages/TrafficSandbox/AlgorithmSimulation'))
 const MerchantScoreInsight = lazy(() => import('@/pages/TrafficSandbox/MerchantScoreInsight'))
 const MerchantPromotionDiagnose = lazy(() => import('@/pages/TrafficSandbox/MerchantPromotionDiagnose'))
@@ -669,6 +670,7 @@ function AuthenticatedLayout() {
               <Route path="/promotion-word-library" element={<PromotionWordLibrary />} />
               {/* 流量沙盤 */}
               <Route path="/waterfall-simulation" element={<WaterfallSimulation />} />
+              <Route path="/waterfall-simulation/runs/:runId/slots/:slotPosition" element={<WaterfallSlotDetail />} />
               <Route path="/algorithm-simulation" element={<AlgorithmSimulation />} />
               <Route path="/merchant-score-insight" element={<MerchantScoreInsight />} />
               <Route path="/merchant-promotion-diagnose" element={<MerchantPromotionDiagnose />} />

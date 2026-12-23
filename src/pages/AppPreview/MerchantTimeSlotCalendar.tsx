@@ -42,7 +42,7 @@ export default function MerchantTimeSlotCalendar({
       {months.map(month => <button key={month.format('YYYY-MM')} type="button"
         className={`ap-cal-month${currentMonth.isSame(month, 'month') ? ' is-active' : ''}`}
         aria-pressed={currentMonth.isSame(month, 'month')} onClick={() => setCurrentMonth(month)}>
-        <span>{month.format(t(month.year() === dayjs().year() ? 'purchaseMonthFormat' : 'purchaseCrossYearMonthFormat'))}</span>
+        <span>{month.format(t('purchaseYearMonthFormat'))}</span>
         {showPresaleDates && isPresaleDate(month.startOf('month'), presaleDays) && <em>{t('purchasePresale')}</em>}
       </button>)}
     </div>

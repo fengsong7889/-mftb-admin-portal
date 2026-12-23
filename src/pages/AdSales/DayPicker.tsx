@@ -24,6 +24,7 @@ import PaymentSuccessModal from '../_shared/ad-promotion/components/PaymentSucce
 import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
 import { MonthTabBar } from './components/pickerShared'
 import { readWeekdayShort } from '../_shared/ad-promotion/weekdayLabels'
+import BatchDateAddModal from '../_shared/ad-promotion/BatchDateAddModal'
 
 interface DayPickerProps {
   inventoryItem: InventoryItem
@@ -34,6 +35,22 @@ export default function DayPicker({ inventoryItem, storeMode }: DayPickerProps) 
   const common = useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode: true })
   const { t } = common
   const WEEKDAY_LABELS = readWeekdayShort(t)
+
+  // 批量僅讀取真實庫存；未查到庫存、售罄和購物車鎖定日不選入。
+  const isBatchDateAvailable = (date: string) => {
+    const day = dayjs(date)
+    const cell = common.getRealCell(date)
+    return !!cell && cell.status === 'available' && cell.remaining > 0
+      && !day.isBefore(dayjs(), 'day') && !isPresaleDate(day, common.sellableDays)
+      && !common.isDateUnavailable(day) && !common.isDateLocked(date)
+  }
+  const handleBatchAdd = (dates: string[]) => {
+    const added = dates.filter(date => isBatchDateAvailable(date) && !common.selectedDates.includes(date))
+    if (!added.length) { message.info('沒有可新增的日期'); return false }
+    common.setSelectedDates(current => [...new Set([...current, ...added])].sort())
+    common.setCurrentMonth(dayjs(added[0]).startOf('month'))
+    message.success(`已添加 ${added.length} 天`)
+  }
 
   // AdSales 独有：支付成功弹窗展示赠送天数和支付方式
   const [paidGiftDays, setPaidGiftDays] = useState(0)
@@ -167,7 +184,7 @@ export default function DayPicker({ inventoryItem, storeMode }: DayPickerProps) 
               isPresaleMonth={m => isPresaleDate(m.startOf('month'), common.sellableDays)}
               hasSelectedDates={m => common.datesByMonth.some(g => g.month === m.format('YYYY-MM'))}
               onChange={common.handleMonthChange}
-              labelOf={m => (m.year() === dayjs().year() ? m.format(t('monthFormat')) : m.format(t('yearMonthFormat')))}
+              labelOf={m => m.format(t('yearMonthFormat'))}
               presaleTag={t('presaleTag')}
             />
             <Button
@@ -180,6 +197,12 @@ export default function DayPicker({ inventoryItem, storeMode }: DayPickerProps) 
           </div>
         </Card>
 
+        <div style={{ marginBottom: 12 }}>
+          <BatchDateAddModal key={`${common.searchAlgorithm}:${common.searchStoreName}`} minDate={dayjs().format('YYYY-MM-DD')}
+            maxDate={dayjs().add(common.sellableDays - 1, 'day').format('YYYY-MM-DD')}
+            isDateAvailable={isBatchDateAvailable} onConfirm={handleBatchAdd}
+            extra={<span>售罄、庫存未載入及已入購物車的日期自動跳過。</span>} />
+        </div>
         {/* 日历网格 */}
         <div style={{ border: '1px solid #f0f0f0', borderRadius: 8, overflow: 'hidden' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', background: '#FAFAFA', borderBottom: '1px solid #f0f0f0' }}>

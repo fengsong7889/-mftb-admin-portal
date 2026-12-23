@@ -1,0 +1,102 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ * 本文件属专有软件组成部分，完整许可条款见仓库根目录 LICENSE 文件。
+ */
+.wf-insight { color: var(--text-1); }
+/* 页面头部：对齐销售定价 / 广告销售（白色卡片 + 3px 橙色渐变动画条 + 蓝色标题 + 标题下说明） */
+.wf-insight__head { position: relative; background: var(--surface-2); border-radius: 12px; box-shadow: var(--shadow-2); overflow: hidden; margin-bottom: 16px; }
+.wf-insight__head-bar { height: 3px; background: linear-gradient(90deg, var(--brand), var(--brand-hover), var(--brand-hover), var(--brand-hover), var(--brand)); background-size: 200% 100%; animation: headerGradientShift 4s ease infinite; }
+.wf-insight__head-main { padding: 16px 24px; animation: headerFadeSlideIn 0.5s ease; }
+.wf-insight h2 { margin: 0; color: var(--info); font-size: 18px; font-weight: 700; }
+.wf-insight__head-desc { margin: 6px 0 0; color: var(--text-3); font-size: 12px; }
+/* 业务线页签：跟在标题下方，与广告销售同样用白色薄卡片收纳 */
+.wf-insight__biz-tabs { background: var(--surface-2); border-radius: 8px; padding: 6px 24px 0; margin-bottom: 16px; box-shadow: var(--shadow-1); outline: var(--card-outline); }
+.wf-insight__biz-tabs .ant-tabs-nav { margin-bottom: 0; }
+.wf-insight__muted { color: var(--text-3); font-size: 12px; }
+.wf-insight__notice { margin-bottom: 16px; }
+.wf-insight__dirty { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; padding: 8px 12px; border: 1px solid var(--warning-border); border-radius: 6px; background: var(--warning-soft); color: var(--text-2); font-size: 12px; line-height: 1.5; }
+.wf-insight__dirty > .anticon { color: var(--warning); }
+.wf-insight__dirty .ant-btn { margin-left: auto; }
+.wf-insight__filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 12px; }
+.wf-insight__field { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 13px; color: var(--text-2); }
+.wf-insight__field .ant-select, .wf-insight__field .ant-input-number, .wf-insight__field .ant-input { width: 100%; }
+.wf-insight__readonly { min-height: 32px; padding: 6px 11px; background: var(--surface-3); border: 1px solid var(--border-2); border-radius: 6px; color: var(--text-2); }
+.wf-insight__location-trigger { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 11px; background: var(--surface-3); border: 1px solid var(--border-2); border-radius: 6px; color: var(--text-2); font: inherit; text-align: left; cursor: pointer; transition: border-color 0.2s, background 0.2s; }
+.wf-insight__location-trigger > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-insight__location-trigger:hover, .wf-insight__location-trigger:focus-visible { border-color: var(--brand); background: var(--brand-soft); outline: none; }
+.wf-insight__location-action { flex-shrink: 0; color: var(--brand); font-size: 12px; }
+.wf-location__search { margin-bottom: 16px; }
+.wf-location__results { margin-top: 8px; max-height: 180px; overflow-y: auto; border: 1px solid var(--border-2); border-radius: 8px; }
+.wf-location__result { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--border-2); background: var(--surface-2); color: var(--text-2); text-align: left; cursor: pointer; }
+.wf-location__result:last-child { border-bottom: 0; }
+.wf-location__result:hover, .wf-location__result.is-selected { background: var(--brand-soft); }
+.wf-location__result > span { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.wf-location__result strong { color: var(--text-1); font-size: 13px; }
+.wf-location__result small { color: var(--text-3); font-size: 12px; line-height: 1.5; }
+.wf-location__coordinates { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; align-items: end; }
+.wf-location__coordinates .ant-btn { width: 100%; height: 32px; }
+.wf-insight__wide { grid-column: 1 / -1; }
+.wf-insight__query-actions { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; padding-top: 26px; }
+.wf-insight__range { display: flex; align-items: center; gap: 8px; }
+.wf-insight__range .ant-input-number { flex: 1; min-width: 0; }
+.wf-insight__range > span { color: var(--text-3); font-size: 12px; }
+.wf-insight__section { background: var(--surface-2); border-radius: 8px; padding: 20px 24px; margin-bottom: 16px; box-shadow: var(--shadow-1); outline: var(--card-outline); }
+.wf-insight__section-title { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+.wf-insight__section-title h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.wf-insight__section-line { flex: 1; height: 1px; background: var(--border-2); }
+.wf-insight__conclusion { border-left: 3px solid var(--brand); background: var(--brand-soft); border-radius: 6px; padding: 14px 16px; line-height: 1.8; margin: 12px 0; }
+.wf-insight__identity { display: flex; flex-direction: column; gap: 4px; }
+.wf-insight__identity strong { font-size: 13px; }
+.wf-insight__identity code, .wf-insight__code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--text-3); }
+.wf-insight__id-name { display: flex; flex-direction: column; gap: 2px; line-height: 1.4; }
+.wf-insight__id-name code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--text-3); }
+.wf-insight__id-name strong { font-size: 13px; font-weight: 500; color: var(--text-1); }
+.wf-insight__purchases { display: flex; flex-direction: column; gap: 4px; }
+.wf-insight__purchase { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 12px; }
+.wf-insight__purchase code { color: var(--text-3); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+.wf-insight__more { align-self: flex-start; padding-inline: 0; }
+.wf-insight__purchase-panel { min-width: 260px; max-height: 320px; overflow-y: auto; }
+.wf-insight__purchase-row { padding: 8px 0; border-bottom: 1px solid var(--border-2); }
+.wf-insight__purchase-row:last-child { border-bottom: 0; }
+.wf-insight__purchase-row > div { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.wf-insight__purchase-row code { display: block; color: var(--text-3); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.wf-insight__purchase-row > span { color: var(--text-3); font-size: 12px; }
+.wf-insight__reason { min-width: 240px; max-width: 380px; line-height: 1.7; }
+.wf-insight__slot { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: var(--brand-soft); color: var(--brand); font-weight: 700; }
+.wf-insight__summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.wf-insight__metric { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 8px; background: var(--surface-3); }
+.wf-insight__metric strong { font-size: 20px; }
+.wf-insight__stage-nav-card { background: var(--surface-2); border-radius: 8px; padding: 20px 24px; margin-bottom: 16px; box-shadow: var(--shadow-1); outline: var(--card-outline); }
+.wf-insight__stage-nav { display: flex; overflow-x: auto; padding: 4px 0 8px; }
+.wf-insight__stage-nav-item { position: relative; flex: 1 0 150px; display: flex; align-items: center; gap: 10px; padding: 12px 16px; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); text-align: left; cursor: pointer; transition: background 0.2s, color 0.2s; }
+.wf-insight__stage-nav-item:not(:last-child)::after { content: ''; position: absolute; right: -3px; top: 50%; width: 6px; height: 6px; border-top: 1px solid var(--border-3); border-right: 1px solid var(--border-3); transform: translateY(-50%) rotate(45deg); }
+.wf-insight__stage-nav-item:hover { background: var(--surface-3); }
+.wf-insight__stage-nav-item[aria-current='step'] { background: var(--brand-soft); color: var(--brand); }
+.wf-insight__stage-nav-item:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.wf-insight__stage-number { display: inline-grid; place-items: center; flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%; background: var(--surface-3); color: var(--text-3); font-size: 11px; font-weight: 700; }
+.wf-insight__stage-nav-item[aria-current='step'] .wf-insight__stage-number { background: var(--brand); color: var(--on-brand); }
+.wf-insight__stage-copy { min-width: 0; }
+.wf-insight__stage-copy strong { color: inherit; font-size: 13px; white-space: nowrap; }
+.wf-insight__stage-lead { margin: 0 0 16px; color: var(--text-2); font-size: 13px; line-height: 1.7; }
+.wf-insight__footer { display: flex; gap: 20px; justify-content: flex-end; flex-wrap: wrap; background: var(--surface-3); padding: 12px 20px; border-radius: 8px; color: var(--text-3); font-size: 12px; }
+.wf-insight__subheading { margin: 16px 0 8px; font-size: 14px; font-weight: 600; color: var(--text-1); }
+.wf-insight__bullets { margin: 12px 0 0; padding-left: 20px; color: var(--text-2); font-size: 13px; line-height: 2; }
+.wf-insight__explanation { max-width: 780px; margin: 0 auto 16px; padding: 28px; border: 1px solid var(--border-2); border-radius: 12px; background: var(--surface-2); }
+.wf-insight__explanation h3 { font-size: 20px; color: var(--text-brand); }
+.wf-insight__watermark { border-top: 1px dashed var(--border-1); padding-top: 14px; margin-top: 20px; color: var(--text-3); font-size: 12px; }
+.wf-insight__map { height: 260px; border: 1px solid var(--border-2); border-radius: 8px; overflow: hidden; }
+.wf-insight__map .leaflet-container { height: 100%; width: 100%; }
+.wf-insight__map-notice { margin-bottom: 8px; }
+.wf-insight__empty { padding: 40px 0; }
+@media print {
+  body:has(.wf-insight__explanation) * { visibility: hidden; }
+  body:has(.wf-insight__explanation) .wf-insight__explanation,
+  body:has(.wf-insight__explanation) .wf-insight__explanation * { visibility: visible; }
+  body:has(.wf-insight__explanation) .wf-insight__explanation { position: absolute; inset: 0 auto auto 0; width: 100%; margin: 0; }
+  body:has(.wf-insight__explanation) .sidebar,
+  body:has(.wf-insight__explanation) .ant-layout-sider,
+  body:has(.wf-insight__explanation) .ant-layout-header,
+  body:has(.wf-insight__explanation) .menu-tabs,
+  .wf-insight__nonprint { display: none !important; }
+  .wf-insight__explanation { max-width: none; break-inside: avoid; box-shadow: none; }
+}

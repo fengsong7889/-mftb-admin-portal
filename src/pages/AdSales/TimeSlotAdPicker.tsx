@@ -18,7 +18,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import {
-  Button, Card, DatePicker, Empty, Modal, Select, Space, Table, Tag, message,
+  Button, Card, Empty, Modal, Select, Space, Table, Tag, message,
 } from 'antd'
 import {
   CalendarOutlined, ShoppingCartOutlined, SearchOutlined, ReloadOutlined,
@@ -37,9 +37,10 @@ import { fetchFinAccountBalance } from '@/api/finance'
 import {
   buildMonthList, buildCalendarGrid, isPresaleDate, MONTHS_PER_PAGE,
 } from '../_shared/ad-promotion/dayPickerConstants'
-import { DELIVERY_STAR_CHANNELS, PURCHASE_CHANNELS_WITH_GROUP_BUY } from '../_shared/ad-promotion/gridConstants'
+import { RecommendChannel } from '@mftb/contracts/recommendConstants'
 import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
 import { AdPurchaseDiscountBadge, AdPurchaseDiscountDate, MonthTabBar } from './components/pickerShared'
+import BatchDateAddModal from '../_shared/ad-promotion/BatchDateAddModal'
 
 const DATE_FMT = 'YYYY-MM-DD'
 const WEEKDAY_LABELS = ['週日', '週一', '週二', '週三', '週四', '週五', '週六']
@@ -75,9 +76,9 @@ interface CartEntry {
   discount: number | null
 }
 
-export default function TimeSlotAdPicker({ viewOrdersUrl, allowedChannels = DELIVERY_STAR_CHANNELS }: {
+export default function TimeSlotAdPicker({ viewOrdersUrl, allowedChannels = [RecommendChannel.DELIVERY] }: {
   viewOrdersUrl?: string
-  /** 入口 Tab 可售频道（推荐频道码 2/3/4）；默认外卖到家，不给团购到店 */
+  /** 入口频道边界；后台时段推荐只开放美食外卖，与入口取交集。 */
   allowedChannels?: number[]
 }) {
   const navigate = useNavigate()
@@ -85,7 +86,7 @@ export default function TimeSlotAdPicker({ viewOrdersUrl, allowedChannels = DELI
   /* ── 頂部搜索 ── */
   const [pricingList, setPricingList] = useState<AdPricingTimeSlot[]>([])
   const [searchBrand, setSearchBrand] = useState<string | undefined>(undefined)
-  const [searchChannel, setSearchChannel] = useState<number | undefined>(undefined)
+  const [searchChannel, setSearchChannel] = useState<number>(RecommendChannel.DELIVERY)
   const [searchName, setSearchName] = useState<number | undefined>(undefined)
   const [searchStore, setSearchStore] = useState<string | undefined>(undefined)
   const [searchBD, setSearchBD] = useState<string | undefined>(undefined)
@@ -97,8 +98,6 @@ export default function TimeSlotAdPicker({ viewOrdersUrl, allowedChannels = DELI
   /* ── 左側：時段（多選）+ 日曆 ── */
   const [selectedSlotKeys, setSelectedSlotKeys] = useState<string[]>([])
   const [selectedDates, setSelectedDates] = useState<string[]>([])
-  const [restWeekdays, setRestWeekdays] = useState<number[]>([])
-  const [batchRange, setBatchRange] = useState<[Dayjs, Dayjs] | null>(null)
   const [currentMonth, setCurrentMonth] = useState<Dayjs>(dayjs().startOf('month'))
   const [monthPage, setMonthPage] = useState(0)
 
@@ -133,25 +132,18 @@ export default function TimeSlotAdPicker({ viewOrdersUrl, allowedChannels = DELI
     const st = stores.find(s => s.value === v)
     const bds = st?.bdList ?? []
     setBdOptions(bds)
-    setSearchBD(bds[0]?.value)
+    setSearchBD(bds.length === 1 ? bds[0].value : undefined)
   }
 
   /* ── 品牌 → 頻道 → 名稱 級聯選項 ── */
-  /**
-   * 頻道候選 = 時段推薦可配置的全部頻道，不再按定價表收窄（2026-12-15 用戶口徑）。
-   * 品牌沒有配置定價時頻道也必須可選，否則「業務頻道 + 名稱」同時空掉會被誤判成系統故障；
-   * 「該頻道沒有定價」改由名稱下拉的空態文案承擔。
-   */
-  const channelOptions = useMemo(() => {
-    const labelMap: Record<number, string> = { 2: '美食外賣', 3: '超市百貨', 4: '團購到店' }
-    // 品牌未配定价仍保留候选，但必须与入口 Tab 取交集，外卖到家不得选团购到店。
-    return PURCHASE_CHANNELS_WITH_GROUP_BUY.filter(c => allowedChannels.includes(c))
-      .map(c => ({ label: labelMap[c] ?? String(c), value: c }))
-  }, [allowedChannels])
+  // 后台购买仅开放美食外卖；没有定价时由广告名称下拉展示空态。
+  const channelOptions = allowedChannels.includes(RecommendChannel.DELIVERY)
+    ? [{ label: '美食外賣', value: RecommendChannel.DELIVERY }]
+    : []
 
   const nameOptions = useMemo(() => (
     pricingList
-      .filter(p => p.channel != null && allowedChannels.includes(p.channel))
+      .filter(p => p.channel === RecommendChannel.DELIVERY && allowedChannels.includes(p.channel))
       .filter(p => (!searchBrand || p.brand === searchBrand) && (searchChannel == null || p.channel === searchChannel))
       // 存量行無廣告名稱時回落算法名稱
       .map(p => ({ label: p.adName || p.algoName || '未命名', value: p.id as number }))
@@ -168,15 +160,13 @@ export default function TimeSlotAdPicker({ viewOrdersUrl, allowedChannels = DELI
   const calendarGrid = useMemo(() => buildCalendarGrid(currentMonth), [currentMonth])
   const lastSellableDay = dayjs().add(sellableDays - 1, 'day')
 
-  const isRestDay = (d: Dayjs) => restWeekdays.includes(d.day())
   const isPresale = (d: Dayjs) => isPresaleDate(d, sellableDays)
-  const isSellable = (d: Dayjs) => !d.isBefore(dayjs(), 'day') && !isPresale(d) && !isRestDay(d)
+  const isSellable = (d: Dayjs) => !d.isBefore(dayjs(), 'day') && !isPresale(d)
 
   /** 单元格样式（对齐 dayPickerCommon：待开售灰虚线 / 已选绿 / 可选白） */
   const getCellStyle = (d: Dayjs | null): React.CSSProperties => {
     if (!d) return { background: '#fafafa', border: '1px solid #f0f0f0' }
     if (isPresale(d)) return { background: '#fafafa', border: '1px dashed #d9d9d9', color: '#bfbfbf', cursor: 'default' }
-    if (isRestDay(d)) return { background: '#f5f5f5', border: '1px solid #e8e8e8', color: '#bfbfbf', cursor: 'not-allowed' }
     const dateStr = d.format(DATE_FMT)
     if (selectedDates.includes(dateStr)) return { background: '#f6ffed', border: '2px solid #52c41a', color: '#52c41a', cursor: 'pointer', fontWeight: 600 }
     if (d.isBefore(dayjs(), 'day')) return { background: '#f5f5f5', border: '1px solid #e8e8e8', color: '#bfbfbf', cursor: 'not-allowed' }
@@ -191,21 +181,14 @@ export default function TimeSlotAdPicker({ viewOrdersUrl, allowedChannels = DELI
 
   const handleMonthChange = (m: Dayjs) => { setCurrentMonth(m) }
 
-  /* ── 批量添加（範圍內可售且非休息日全部選中） ── */
-  const handleBatchAdd = () => {
-    if (!batchRange || !batchRange[0] || !batchRange[1]) { message.warning('請先選擇批量添加的日期範圍'); return }
-    const added: string[] = []
-    let cur = batchRange[0].startOf('day')
-    const end = batchRange[1].startOf('day')
-    while (!cur.isAfter(end)) {
-      if (isSellable(cur)) {
-        const k = cur.format(DATE_FMT)
-        if (!selectedDates.includes(k)) added.push(k)
-      }
-      cur = cur.add(1, 'day')
-    }
-    if (added.length === 0) { message.info('該範圍內沒有可添加的日期'); return }
-    setSelectedDates(prev => [...prev, ...added].sort())
+  // 不投放星期僅是本次批量篩選，不永久禁用單日編輯。
+  const isBatchDateAvailable = (date: string) => isSellable(dayjs(date)) && selectedSlotKeys.length > 0
+    && selectedSlotKeys.every(slot => !purchasedCells.has(`${date}|${slot}`)
+      && !cart.some(entry => entry.slotKey === slot && entry.dates.includes(date)))
+  const handleBatchAdd = (dates: string[]) => {
+    const added = dates.filter(date => isBatchDateAvailable(date) && !selectedDates.includes(date))
+    if (!added.length) { message.info('該範圍內沒有可添加的日期'); return false }
+    setSelectedDates(prev => [...new Set([...prev, ...added])].sort())
     message.success(`已添加 ${added.length} 天`)
   }
 
@@ -344,10 +327,10 @@ export default function TimeSlotAdPicker({ viewOrdersUrl, allowedChannels = DELI
     else setPurchasedCells(new Set())
   }
   const handleReset = () => {
-    setSearchBrand(undefined); setSearchChannel(undefined); setSearchName(undefined)
+    setSearchBrand(undefined); setSearchChannel(RecommendChannel.DELIVERY); setSearchName(undefined)
     setSearchStore(undefined); setSearchBD(undefined); setBdOptions([])
     setHasSearched(false); setSelectedSlotKeys([]); setSelectedDates([]); setCart([])
-    setRestWeekdays([]); setMonthPage(0); setMerchantBalance(null); setPurchasedCells(new Set())
+    setMonthPage(0); setMerchantBalance(null); setPurchasedCells(new Set())
   }
 
   return (
@@ -358,13 +341,13 @@ export default function TimeSlotAdPicker({ viewOrdersUrl, allowedChannels = DELI
           <div>
             <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>所屬品牌:</div>
             <Select allowClear placeholder="請先選擇所屬品牌" value={searchBrand} style={{ width: '100%' }}
-              onChange={v => { setSearchBrand(v); setSearchChannel(undefined); setSearchName(undefined) }}
+              onChange={v => { setSearchBrand(v); setSearchChannel(RecommendChannel.DELIVERY); setSearchName(undefined) }}
               options={[{ label: '閃蜂', value: 'flashBee' }, { label: 'mFood', value: 'mFood' }]} />
           </div>
           <div>
             <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>業務頻道:</div>
-            <Select allowClear placeholder={searchBrand ? '請選擇業務頻道' : '請先選擇所屬品牌'} value={searchChannel} style={{ width: '100%' }}
-              disabled={!searchBrand} onChange={v => { setSearchChannel(v); setSearchName(undefined) }} options={channelOptions} />
+            <Select value={searchChannel} style={{ width: '100%' }} disabled={!searchBrand}
+              onChange={() => { setSearchChannel(RecommendChannel.DELIVERY); setSearchName(undefined) }} options={channelOptions} />
           </div>
           <div>
             <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>廣告名稱:</div>
@@ -379,7 +362,8 @@ export default function TimeSlotAdPicker({ viewOrdersUrl, allowedChannels = DELI
           </div>
           <div>
             <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>歸屬BD:</div>
-            <Select allowClear placeholder="選擇門店後自動帶出" value={searchBD} style={{ width: '100%' }} disabled options={bdOptions} />
+            <Select allowClear showSearch optionFilterProp="label" placeholder="請選擇歸屬BD" value={searchBD}
+              style={{ width: '100%' }} onChange={setSearchBD} options={bdOptions} />
           </div>
           <div style={{ gridColumn: 'span 3', display: 'flex', alignItems: 'flex-end' }}>
             <div className="search-actions">
@@ -470,32 +454,11 @@ export default function TimeSlotAdPicker({ viewOrdersUrl, allowedChannels = DELI
                   <Button size="small" disabled={monthPage >= monthPageCount - 1} onClick={() => setMonthPage(p => Math.min(monthPageCount - 1, p + 1))}>▶</Button>
                 </div>
 
-                {/* 批量添加 + 每週休息日（樣式對齊人氣商家/盤活復蘇：#FAFAFA 容器 + div 標籤，休息日紅邊紅字刪除線） */}
-                <div style={{ background: '#FAFAFA', borderRadius: 8, padding: '10px 12px', marginBottom: 12 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 13, color: '#595959' }}>批量添加:</span>
-                    <DatePicker.RangePicker size="small" value={batchRange} onChange={v => setBatchRange(v && v[0] && v[1] ? [v[0], v[1]] : null)} />
-                    <Button size="small" type="primary" onClick={handleBatchAdd}>添加至日曆</Button>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-                    <span style={{ fontSize: 12, color: '#8C8C8C' }}>每週休息日（批量添加時自動跳過）:</span>
-                    {WEEKDAY_LABELS.map((label, idx) => {
-                      const isExcluded = restWeekdays.includes(idx)
-                      return (
-                        <div key={idx} onClick={() => setRestWeekdays(prev => isExcluded ? prev.filter(x => x !== idx) : [...prev, idx])}
-                          style={{
-                            padding: '2px 10px', borderRadius: 4, cursor: 'pointer', fontSize: 12,
-                            border: isExcluded ? '1px solid #FF4D4F' : '1px solid #d9d9d9',
-                            background: isExcluded ? '#FFF1F0' : '#fff',
-                            color: isExcluded ? '#FF4D4F' : '#595959',
-                            textDecoration: isExcluded ? 'line-through' : 'none',
-                            transition: 'all 0.2s',
-                          }}>
-                          {label}
-                        </div>
-                      )
-                    })}
-                  </div>
+                <div style={{ marginBottom: 12 }}>
+                  <BatchDateAddModal key={`${searchName}:${searchStore}`} minDate={dayjs().format(DATE_FMT)}
+                    maxDate={lastSellableDay.format(DATE_FMT)} disabled={!selectedSlotKeys.length}
+                    isDateAvailable={isBatchDateAvailable} onConfirm={handleBatchAdd}
+                    extra={<span>已選 {selectedSlotKeys.length} 個時段；任一時段已購或已入車的日期將跳過。</span>} />
                 </div>
 
                 {/* 日曆網格 */}

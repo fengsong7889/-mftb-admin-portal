@@ -4,10 +4,15 @@
  */
 import { fireEvent, render, screen } from '@testing-library/react'
 import dayjs from 'dayjs'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import i18n from '@/i18n'
 import MerchantMonthCalendar from './MerchantMonthCalendar'
 
 describe('MerchantMonthCalendar', () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage('zh-TW')
+  })
+
   it('展示可售日期并支持选择，售罄日期不可点击', () => {
     const today = dayjs().format('YYYY-MM-DD')
     const soldDate = dayjs().date() < 28 ? dayjs().add(1, 'day') : dayjs().subtract(1, 'day')
@@ -27,7 +32,7 @@ describe('MerchantMonthCalendar', () => {
       />,
     )
 
-    const todayCell = screen.getByRole('button', { name: /MOP 100\.00/ })
+    const todayCell = screen.getByRole('button', { name: /100/ })
     expect(todayCell).not.toHaveTextContent('$')
     fireEvent.click(todayCell)
     expect(onToggleDate).toHaveBeenCalledWith(today)

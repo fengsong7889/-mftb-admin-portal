@@ -3,6 +3,7 @@
  */
 
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
+import { SIGNBOARD_SCENARIOS } from '../../Recommend/signboardLabels'
 
 export type RecommendType = AlgorithmType
 export const RecommendType = AlgorithmType
@@ -45,10 +46,9 @@ export const SIGNBOARD_LABEL_CN: Record<string, { label: string; icon: string; c
   customers: { label: '顧客數', icon: '👥', color: '#13C2C2' },
 }
 
-export const SIGNBOARD_SCENARIO_CN: Record<string, string> = {
-  all_macau: '全澳對比',
-  district: '商圈對比',
-}
+export const SIGNBOARD_SCENARIO_CN: Record<string, string> = Object.fromEntries(
+  SIGNBOARD_SCENARIOS.map(scenario => [scenario.apiValue, scenario.label]),
+)
 
 export function formatSignboardLabel(label: string, scenario?: string | null): string {
   const cfg = SIGNBOARD_LABEL_CN[label]

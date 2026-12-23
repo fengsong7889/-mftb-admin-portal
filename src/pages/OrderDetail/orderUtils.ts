@@ -66,7 +66,7 @@ export interface PromoRecord {
   position?: number      // 旧夹具的展示位置
   slot?: string         // 展示时段（无敌星星用）
   labelName?: string    // 标签名称（金字招牌用）
-  scenario?: string | null // 场景（金字招牌用: all_macau/district/null）
+  scenario?: string | null // 场景（金字招牌用: all_macau/all_macau_category/district/district_category/null）
   impressions: number   // 曝光量
   clicks: number        // 点击量
   clickRate: number     // 点击率（百分比）

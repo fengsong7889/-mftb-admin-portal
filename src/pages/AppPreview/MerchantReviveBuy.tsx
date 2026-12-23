@@ -7,7 +7,6 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { message } from 'antd'
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
-import { readTextArray } from '@/i18n'
 import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
 import {
   fetchAdReviveInventory,
@@ -33,7 +32,8 @@ import {
   parseDayTiers,
 } from '../_shared/ad-promotion/dayPickerConstants'
 import MerchantBottomSheet from './MerchantBottomSheet'
-import MerchantDateRangeSheet from './MerchantDateRangeSheet'
+import MerchantDateRangeSheet, { MerchantPurchaseDates } from './MerchantDateRangeSheet'
+import ExcludedWeekdayPicker from '../_shared/ad-promotion/ExcludedWeekdayPicker'
 import { useAppToast } from './useAppToast'
 import { adBusinessChannel, adIdSuffix } from './adCatalog'
 import { useMerchantPurchaseText } from './useMerchantPurchaseText'
@@ -68,7 +68,6 @@ function formatMop(value: number): string {
 export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: MerchantReviveBuyProps) {
   const { t } = useTranslation()
   const purchaseText = useMerchantPurchaseText()
-  const weekdays = readTextArray(t, 'merchantApp.purchaseWeekdays', 'merchantApp.purchaseWeekdays')
   const { showToast, toastNode } = useAppToast()
   const { brand, store: contextStore, adCatalog } = useMerchant()
   const [store] = useState(() => readCurrentStore() ?? contextStore)
@@ -89,6 +88,7 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
   const [inventoryLoading, setInventoryLoading] = useState(false)
   const [inventoryError, setInventoryError] = useState(false)
   const [selectedDates, setSelectedDates] = useState<string[]>([])
+  const [detailOpen, setDetailOpen] = useState(false)
   const [batchOpen, setBatchOpen] = useState(false)
   const [batchStart, setBatchStart] = useState('')
   const [batchEnd, setBatchEnd] = useState('')
@@ -359,7 +359,7 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
   const today = dayjs().format('YYYY-MM-DD')
   const presaleDays = selectedPricing?.presaleDays ?? inventory?.presaleDays ?? 180
   const lastDate = dayjs().add(presaleDays - 1, 'day').format('YYYY-MM-DD')
-  const handleBatchRange = (from: string, to: string) => {
+  const handleBatchRange = (from: string, to: string, excludedDates: string[] = []) => {
     if (!selectedPricing || !inventory || inventoryLoading || inventoryError) return
     if (!from || !to || from > to || from < today || to > lastDate) {
       showToast(t('merchantApp.timeSlotSelectRangeWarn')); return
@@ -368,7 +368,7 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
     for (let date = dayjs(from); !date.isAfter(dayjs(to), 'day'); date = date.add(1, 'day')) {
       const value = date.format('YYYY-MM-DD')
       const cell = cellMap.get(value)
-      if (!restDays.includes(date.day()) && cell && cell.remaining > 0 && cell.status !== 'soldOut'
+      if (!restDays.includes(date.day()) && !excludedDates.includes(value) && cell && cell.remaining > 0 && cell.status !== 'soldOut'
         && !selectedDates.includes(value)) added.push(value)
     }
     if (!added.length) { showToast(t('merchantApp.purchaseNoDatesToAdd')); return }
@@ -474,7 +474,7 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
                     </span>
                   </div>
 
-                  {inventoryLoading ? (
+                  {inventoryLoading || !inventory ? (
                     <div className="ap-empty-tip">載入可售日期…</div>
                   ) : inventoryError ? (
                     <div className="ap-empty">
@@ -491,21 +491,6 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
                         onToggleDate={toggleDate}
                         onPresaleClick={handlePresaleClick}
                       />
-                      {selectedDates.length > 0 && (
-                        <div className="ap-revive-selected">
-                          <div className="ap-revive-selected-head">
-                            <span>已選 {selectedDates.length} 天</span>
-                            <button type="button" onClick={() => setSelectedDates([])}>清空</button>
-                          </div>
-                          <div className="ap-revive-selected-chips">
-                            {selectedDates.map((date) => (
-                              <button key={date} type="button" onClick={() => toggleDate(date)}>
-                                {dayjs(date).format('M月D日')} ×
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
                     </>
                   )}
                 </section>
@@ -524,6 +509,7 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
                       </div>
                     )}
                   </div>
+                  <button type="button" className="ap-ad-detail-button" disabled={selectedDates.length === 0} onClick={() => setDetailOpen(true)}>明細</button>
                   <button
                     type="button"
                     className="ap-adcard-btn is-primary"
@@ -583,15 +569,35 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
 
       {batchOpen && selectedPricing && <MerchantDateRangeSheet mode="paged" minDate={today} maxDate={lastDate}
         initialFrom={batchStart || today} initialTo={batchEnd || undefined}
-        title={t('merchantApp.purchaseBatchTitle')} confirmText={t('merchantApp.purchaseAddCalendar')}
+        allowExcludedDates excludedWeekdays={restDays}
+        title="批量添加投放日期" confirmText={t('merchantApp.purchaseAddCalendar')}
         onClose={() => setBatchOpen(false)} onConfirm={handleBatchRange}
-        extra={<div className="ap-ts-rest-block">
-          <div className="ap-sheet-section-title">{t('merchantApp.purchaseRestDays')}</div>
-          <div className="ap-ts-rest-days">{weekdays.map((label, index) => <button key={label} type="button"
-            className={`ap-adcard-btn${restDays.includes(index) ? ' is-primary' : ''}`} aria-pressed={restDays.includes(index)}
-            onClick={() => setRestDays(current => current.includes(index) ? current.filter(day => day !== index) : [...current, index])}>{label}</button>)}</div>
-          <div className="ap-traffic-section-desc ap-ts-calendar-note">{t('merchantApp.purchaseCalendarSkipNote')}</div>
-        </div>} />}
+        extra={<ExcludedWeekdayPicker variant="mobile" value={restDays} onChange={setRestDays} />} />}
+
+      <MerchantBottomSheet
+        open={detailOpen}
+        title="已選明細"
+        onClose={() => setDetailOpen(false)}
+        footer={(
+          <div className="ap-sheet-actions">
+            <button type="button" className="ap-adcard-btn" disabled={selectedDates.length === 0} onClick={() => setSelectedDates([])}>清空</button>
+            <button type="button" className="ap-adcard-btn is-primary"
+              disabled={selectedDates.length === 0 || inventoryLoading || inventoryError || locking || giftInsufficient || balanceInsufficient}
+              onClick={() => { setDetailOpen(false); void openSettlement() }}>{purchaseText.confirmOrder}</button>
+          </div>
+        )}
+      >
+        {selectedDates.length > 0 ? <>
+          <div className="ap-sheet-section-title">已選 {selectedDates.length} 天</div>
+          <MerchantPurchaseDates dates={selectedDates} formatDate={date => dayjs(date).format('M月D日')} onRemove={toggleDate} />
+          <div className="ap-sheet-section">
+            <div className="ap-buy-sheet-row"><span>原價</span><b>MOP {formatMop(quote.originalTotal)}</b></div>
+            <div className="ap-buy-sheet-row"><span>優惠金額</span><b>- MOP {formatMop(quote.discountAmount)}</b></div>
+            {quote.giftDeduction > 0 && <div className="ap-buy-sheet-row"><span>贈送抵扣</span><b>- MOP {formatMop(quote.giftDeduction)}</b></div>}
+            <div className="ap-buy-sheet-row"><span>應付金額</span><b className="ap-sheet-total">MOP {formatMop(quote.payableAmount)}</b></div>
+          </div>
+        </> : <div className="ap-empty-tip">暫無已選日期</div>}
+      </MerchantBottomSheet>
 
       <MerchantBottomSheet
         open={sheetOpen}

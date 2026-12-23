@@ -57,6 +57,7 @@ import {
 } from '../_shared/ad-promotion/gridConstants'
 import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
 import DateStrip from '../_shared/ad-promotion/DateStrip'
+import BatchDateAddModal from '../_shared/ad-promotion/BatchDateAddModal'
 import { useDateTimeGridCommon, type GridCartItem } from '../_shared/ad-promotion/useDateTimeGridCommon'
 import { readWeekdayFull } from '../_shared/ad-promotion/weekdayLabels'
 import {
@@ -212,6 +213,8 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
   const [bdOptions, setBdOptions] = useState<Array<{ label: string; value: string }>>([])
   // 真实库存（查询后加载：格子售罄状态 + 预售窗口 + 折扣梯度）
   const [inventoryData, setInventoryData] = useState<AdInventoryVO | null>(null)
+  const [batchRegions, setBatchRegions] = useState<string[]>([])
+  const [batchMeals, setBatchMeals] = useState<string[]>([])
 
   // 可售天数（AdSales 使用真实预售天数）
   const sellableDays = inventoryData ? inventoryData.presaleDays : getSellableDays(inventoryItem.algorithmType)
@@ -681,6 +684,41 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
           .catch(() => {})
       }
     }
+  }
+
+  // 批量按日期×商圈×時段逐格追加，不改派已選商品、不降級為演示庫存。
+  const batchTargetRegions = visibleRegionList.filter(region => batchRegions.includes(String(region.key)))
+  const batchTargetMeals = MEAL_TIME_SLOTS.filter(meal => batchMeals.includes(meal.key))
+  const isBatchCellAvailable = (date: string, region: typeof visibleRegionList[number], meal: typeof MEAL_TIME_SLOTS[number]) => {
+    const cell = getRealCell(date, region.key, meal.key)
+    return !!inventoryData && !!cell && cell.status === 'available' && (cell.remaining ?? 0) > 0
+      && !dayjs(date).isBefore(dayjs(), 'day') && !isPresaleDate(dayjs(date), sellableDays)
+      && !cartItems.some(item => item.date === date && Number(item.region) === Number(region.key)
+        && meal.slots.some(slot => item.timeSlots.includes(slot)))
+  }
+  const handleBatchAdd = (dates: string[]) => {
+    if (!inventoryData || (productMode && !searchProduct)) return false
+    const additions: typeof selectedCells = []
+    let skipped = 0
+    for (const date of dates) {
+      for (const region of batchTargetRegions) {
+        for (const meal of batchTargetMeals) {
+          if (!isBatchCellAvailable(date, region, meal)) { skipped++; continue }
+          if (selectedCells.some(cell => cell.date === date && Number(cell.regionKey) === Number(region.key) && cell.mealSlotKey === meal.key)) continue
+          additions.push({ date, regionKey: region.key, mealSlotKey: meal.key,
+            ...(productMode && searchProduct ? { productId: searchProduct.id, productName: searchProduct.name } : {}) })
+        }
+      }
+    }
+    if (!additions.length) { message.info('沒有可新增的日期時段格子'); return false }
+    setSelectedCells(current => [...current, ...additions.filter(addition => !current.some(cell => cell.date === addition.date
+      && Number(cell.regionKey) === Number(addition.regionKey) && cell.mealSlotKey === addition.mealSlotKey))])
+    const firstDate = dayjs(additions[0].date)
+    setActiveDate(firstDate)
+    setSelectedDates([firstDate])
+    const dateIndex = allDates.findIndex(date => date.isSame(firstDate, 'day'))
+    if (dateIndex >= 0) setCurrentPage(Math.floor(dateIndex / pageSize) + 1)
+    message.success(`已添加 ${additions.length} 個格子${skipped ? `，跳過 ${skipped} 個不可選格子` : ''}`)
   }
 
   // 商品模式画笔式投放：点可售格 = 盖上当前商品；同商品再点 = 取消；切换商品后点已选格 = 改派
@@ -1189,6 +1227,35 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
             onPageChange={setCurrentPage}
           />
 
+          <div style={{ marginBottom: 12 }}>
+            <BatchDateAddModal key={`${searchAlgorithm}:${searchStoreName}:${searchGroup}:${activeProductId}`}
+              minDate={(allDates[0] ?? dayjs()).format('YYYY-MM-DD')}
+              maxDate={dayjs().add(sellableDays - 1, 'day').format('YYYY-MM-DD')}
+              disabled={!inventoryData || (productMode && !searchProduct)}
+              confirmDisabled={!batchTargetRegions.length || !batchTargetMeals.length}
+              isDateAvailable={date => batchTargetRegions.some(region => batchTargetMeals.some(meal => isBatchCellAvailable(date, region, meal)))}
+              onConfirm={handleBatchAdd} onClear={() => { setBatchRegions([]); setBatchMeals([]) }}
+              extra={<div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {productMode && <span>當前商品：{searchProduct?.name}</span>}
+                <span>選擇商圈與時段；售罄、庫存未載入及已入車格子將跳過。</span>
+              </div>}
+              scope={<div className="ad-batch-date-scope-controls">
+                <div className="ad-batch-date-scope-row">
+                  <span>商圈</span>
+                  <Select mode="multiple" variant="borderless" allowClear aria-label="投放商圈" placeholder="選擇投放商圈"
+                    value={batchRegions} onChange={setBatchRegions} maxTagCount={0}
+                    maxTagPlaceholder={items => items.map(item => item.label).join(' · ')}
+                    options={visibleRegionList.map(region => ({ value: String(region.key), label: region.name }))} />
+                </div>
+                <div className="ad-batch-date-scope-row">
+                  <span>時段</span>
+                  <Select mode="multiple" variant="borderless" allowClear aria-label="投放時段" placeholder="選擇投放時段"
+                    value={batchMeals} onChange={setBatchMeals} maxTagCount={0}
+                    maxTagPlaceholder={items => items.map(item => item.label).join(' · ')}
+                    options={MEAL_TIME_SLOTS.map(meal => ({ value: meal.key, label: `${meal.label} ${meal.timeRange}` }))} />
+                </div>
+              </div>} />
+          </div>
           {/* 表格 - 仅展示 activeDate */}
         {!activeDate ? (
           <div style={{ padding: '48px 24px', textAlign: 'center' }}>

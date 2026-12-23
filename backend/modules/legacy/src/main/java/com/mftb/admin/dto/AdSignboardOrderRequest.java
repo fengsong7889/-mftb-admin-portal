@@ -56,7 +56,7 @@ public class AdSignboardOrderRequest extends BillingTradeRequest {
         private LocalDate bizDate;
         /** 标签类型（hot/popular/sales/rating/repurchase/favorites/customers） */
         private String labelType;
-        /** 场景（all_macau/district/null，对比类标签必传，统计类不传） */
+        /** 场景（all_macau/all_macau_category/district/district_category/null，对比类标签必传，统计类不传） */
         private String scenario;
     }
 }

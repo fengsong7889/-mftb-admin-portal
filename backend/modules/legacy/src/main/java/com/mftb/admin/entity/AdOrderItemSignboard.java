@@ -33,7 +33,7 @@ public class AdOrderItemSignboard {
     /** 标签类型（hot/popular/sales/rating/repurchase/favorites/customers） */
     private String labelType;
 
-    /** 场景（all_macau/district/null，对比类标签有值，统计类为null） */
+    /** 场景（all_macau/all_macau_category/district/district_category/null，对比类标签有值，统计类为null） */
     private String scenario;
 
     /** 格子原价（标签日单价） */

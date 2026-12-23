@@ -20,6 +20,8 @@ import {
 } from '@/api/adPromotion'
 import type { AdOrderDetail } from '@/api/adPromotion'
 import { REGION_LABEL_KEY } from '@mftb/contracts/recommendConstants'
+import { SIGNBOARD_SCENARIO_CN } from '../_shared/promotion-order/constants'
+import { isDistrictSignboardScenario } from '../Recommend/signboardLabels'
 import { summarizeStoreGroups } from '../AdSales/productStoreGroups'
 import AnimatedNumber from '@/components/AnimatedNumber'
 import { OrderStatus, AppType, RecommendChannel, RecommendType, MEAL_SLOT_LABEL, RECOMMEND_TYPE_ICON, parseCancelFeeTiers, parseDiscountTiers, parseDayDiscountTiers, groupSlotRowsByRegion, groupPromoRowsByRegion, productInfoOf } from './orderUtils'
@@ -377,12 +379,6 @@ export default function OrderDetail() {
     customers: { label: '顧客數', icon: '\uD83D\uDC65', color: '#13C2C2' },
   }
 
-  /** 金字招牌場景 → 中文後綴 */
-  const SIGNBOARD_SCENARIO_CN: Record<string, string> = {
-    all_macau: '全澳對比',
-    district: '商圈對比',
-  }
-
   /** 格式化標籤+場景顯示（如：熱門-全澳對比） */
   const fmtSignboardLabel = (label: string, scenario?: string | null) => {
     const cfg = SIGNBOARD_LABEL_CN[label]
@@ -393,16 +389,11 @@ export default function OrderDetail() {
 
   /** 根據場景獲取推廣商圈顯示文案 */
   const getSignboardRegionDisplay = (scenario?: string | null) => {
-    if (scenario === 'all_macau' || !scenario) {
-      // 全澳對比 或 統計類（無場景）→ 全澳區域
-      return '全澳區域'
-    }
-    if (scenario === 'district') {
-      // 商圈對比 → 門店所在區域
+    if (isDistrictSignboardScenario(scenario)) {
       const regionVal = Array.isArray(order.region) ? order.region[0] : order.region
       return regionVal ? t(REGION_LABEL_KEY[regionVal]) : '—'
     }
-    return '—'
+    return '全澳區域'
   }
 
 

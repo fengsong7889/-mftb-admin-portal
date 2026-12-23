@@ -106,7 +106,7 @@ describe('展示模式行按页面分形与美食外卖页篩選面板', () => {
     }
   })
 
-  it('美食外卖页篩選面板：新增筛选条件逐条说明，蜂蜜兌換閃蜂专属与商家模块回补口径在列', () => {
+  it('美食外卖页篩選面板：新增筛选条件逐条说明，品牌改名与蜂蜜兌換下线口径在列', () => {
     const rows = panel('deliveryFilter').defaults
     const labels = rows.map((s) => s.label)
     for (const label of ['筛选栏', '优惠活动标签', '篩選', '列表大小圖切換', '人均價', '時效範圍', '配送', '商家', '品質', '活动优惠']) {
@@ -116,9 +116,11 @@ describe('展示模式行按页面分形与美食外卖页篩選面板', () => {
       expect(labels, `篩選面板不应再保留顶部旧入口「${label}」`).not.toContain(label)
     }
     expect(labels, '商家模块 2026-11 按用户口径回补').toContain('商家')
-    expect(rows.some((s) => s.desc.includes('蜂蜜兌換仅閃蜂'))).toBe(true)
-    // 活动优惠第二点「蜂蜜兌換仅閃蜂」走 note 突出显示（橙色警示框）；超值換購恢复的行为守卫在 DeliveryFilterBar.test（sheet 渲染断言）
-    expect(panel('deliveryFilter').defaults.find((s) => s.id === 12)!.note).toContain('蜂蜜兌換仅閃蜂')
+    expect(rows.some((s) => s.desc.includes('蜂蜜兌換已下线'))).toBe(true)
+    // 活动优惠 note「蜂蜜兌換仅閃蜂展示」保留原文但标 deprecated（删除线画掉）；蜂蜜兌換下线的行为守卫在 DeliveryFilterBar.test（sheet 渲染断言）
+    const promoRow = panel('deliveryFilter').defaults.find((s) => s.id === 12)!
+    expect(promoRow.note).toContain('蜂蜜兌換仅閃蜂')
+    expect(promoRow.deprecated).toBe(true)
   })
 
   it('特惠团购页篩選面板：sheet 各模块均有独立说明行（含回补的大小图切换）', () => {

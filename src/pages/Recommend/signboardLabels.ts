@@ -4,8 +4,50 @@
  * 售卖侧（定价/订单）与自然流量计分侧共用本清单，禁止在各页面重复内联枚举。
  */
 
-/** 标签分组：对比类（按全澳/商圈场景配置）与统计类（全量数据门槛，不划分场景） */
+/** 标签分组：对比类（按四个场景配置）与统计类（全量数据门槛，不划分场景） */
 export type SignboardLabelGroup = 'comparison' | 'aggregate'
+
+/** 购买与定价契约使用的场景值。 */
+export type SignboardScenario = 'all_macau' | 'all_macau_category' | 'district' | 'district_category'
+
+/** 算法 params.signboardItems[].scenarios 使用的配置键。 */
+export type SignboardScenarioKey = 'allMacau' | 'allMacauCategory' | 'district' | 'districtCategory'
+
+export interface SignboardScenarioMeta {
+  key: SignboardScenarioKey
+  apiValue: SignboardScenario
+  label: string
+  shortLabel: string
+  icon: string
+  color: string
+  bg: string
+  border: string
+  desc: string
+  scope: 'allMerchants' | 'macauCategoryMerchants' | 'districtMerchants' | 'districtCategoryMerchants'
+}
+
+/** 四场景唯一真源：算法库、销售定价、广告售卖、APP 购买与订单展示共同引用。 */
+export const SIGNBOARD_SCENARIOS: SignboardScenarioMeta[] = [
+  { key: 'allMacau', apiValue: 'all_macau', label: '全澳商家對比', shortLabel: '全澳', icon: '🌏', color: '#E8720C', bg: '#FFF7E6', border: '#FFD591', desc: '商家與全澳所有商家對比', scope: 'allMerchants' },
+  { key: 'allMacauCategory', apiValue: 'all_macau_category', label: '全澳品類對比', shortLabel: '全澳品類', icon: '🏷️', color: '#D48806', bg: '#FFFBE6', border: '#FFE58F', desc: '商家與全澳同品類商家對比', scope: 'macauCategoryMerchants' },
+  { key: 'district', apiValue: 'district', label: '商圈商家對比', shortLabel: '商圈', icon: '🏙️', color: '#1890FF', bg: '#E6F7FF', border: '#91D5FF', desc: '商家與所在商圈內商家對比', scope: 'districtMerchants' },
+  { key: 'districtCategory', apiValue: 'district_category', label: '商圈品類對比', shortLabel: '商圈品類', icon: '🏷️', color: '#722ED1', bg: '#F9F0FF', border: '#D3ADF7', desc: '商家與所在商圈內同品類商家對比', scope: 'districtCategoryMerchants' },
+]
+
+/** 定价、售卖与订单统一使用的四场景接口值；页面不得再自行拼场景数组。 */
+export const SIGNBOARD_SCENARIO_API_VALUES = SIGNBOARD_SCENARIOS.map(item => item.apiValue)
+
+export const signboardScenarioMeta = (value?: string | null): SignboardScenarioMeta | undefined =>
+  SIGNBOARD_SCENARIOS.find(item => item.apiValue === value || item.key === value)
+
+export const isDistrictSignboardScenario = (value?: string | null): boolean =>
+  value === 'district' || value === 'district_category' || value === 'districtCategory'
+
+export const isCategorySignboardScenario = (value?: string | null): boolean =>
+  value === 'all_macau_category' || value === 'district_category' || value === 'allMacauCategory' || value === 'districtCategory'
+
+export const signboardScopeForScenario = (value?: string | null): string | undefined =>
+  signboardScenarioMeta(value)?.scope
 
 export interface SignboardLabelMeta {
   /** 后端存储值（biz_ad_order_item_signboard.label_type） */
@@ -66,7 +108,7 @@ export const SIGNBOARD_PLACEHOLDER_COUNT: Record<string, number> = {
 /** 标签文案生成入参 */
 export interface SignboardTagTextInput {
   labelType: string
-  /** 场景：all_macau / district；统计类不传 */
+  /** 场景：all_macau / all_macau_category / district / district_category；统计类不传 */
   scenario?: string | null
   /** 商圈名（district 场景用；缺失时退回「商圈」） */
   regionName?: string | null
@@ -99,9 +141,9 @@ export const signboardTagText = (input: SignboardTagTextInput): string => {
     return `${meta?.label ?? labelType}店鋪`
   }
 
-  const region = scenario === 'all_macau' ? '全澳' : (regionName || '商圈')
-  // 只有对比范围限定到品类时才带品类名；门店未配置品类则降级为不带
-  const withCategory = !!qualificationScope && qualificationScope.includes('Category')
+  const region = isDistrictSignboardScenario(scenario) ? (regionName || '商圈') : '全澳'
+  // 场景已明确表达品类范围；兼容旧数据仍按 qualificationScope 判断。
+  const withCategory = isCategorySignboardScenario(scenario) || !!qualificationScope && qualificationScope.includes('Category')
   const category = withCategory ? (categoryName ?? '') : ''
 
   if (labelType === 'sales') return `${region}${category}銷量${rankText ?? '第1名'}`

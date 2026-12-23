@@ -133,7 +133,7 @@ public class AdOrderDetailVO extends AdOrderVO {
         private String mealSlot;
         /** 皮肤名称（人气商家明细） */
         private String skinName;
-        /** 场景（金字招牌：all_macau/district/null） */
+        /** 场景（金字招牌：all_macau/all_macau_category/district/district_category/null） */
         private String scenario;
         /** 流量包名称（投流广告） */
         private String packageName;

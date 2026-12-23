@@ -25,6 +25,7 @@ export default function MenuPermissionGuard({ children }: { children: React.Reac
   const menuKey = isTransferAsset
     ? 'asset-transfer-list'
     : ROUTE_MENU_KEY_MAP[location.pathname] ?? pathToKey[location.pathname]
+      ?? (location.pathname.startsWith('/waterfall-simulation/runs/') ? 'waterfall-simulation' : undefined)
 
   const waitingForMenu = menuStatus === 'loading' && !menuTree
   const menuUnavailable = menuStatus === 'offline' || menuStatus === 'error'

@@ -756,23 +756,36 @@
 
 .skin-purchase__layout {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 16px;
   align-items: flex-start;
 }
 
 .skin-purchase__main {
-  flex: 2 1 640px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .skin-purchase__sidebar {
-  flex: 1 1 440px;
-  max-width: 100%;
+  flex: 0 0 380px;
+  width: 380px;
+  max-width: 380px;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+@media (max-width: 900px) {
+  .skin-purchase__layout {
+    flex-wrap: wrap;
+  }
+
+  .skin-purchase__sidebar {
+    flex: 1 1 100%;
+    width: auto;
+    max-width: none;
+  }
 }
 
 .skin-purchase .ant-card-head-title {

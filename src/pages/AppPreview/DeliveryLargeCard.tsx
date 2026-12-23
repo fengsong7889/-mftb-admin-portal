@@ -22,7 +22,7 @@
  *   id20 封面图/视频（大图专属）/ id15 门店 logo（新店角标 id2 嵌于 logo 左上，同列表模式口径）/
  *   id3 品牌标签（店名前）/ id1 店名 / id19 打烊倒计时 / id10 营业状态 / id4 评分 / id5 月售 /
  *   id6 準時寶 / id14 配送类型 / id25 自取折扣（距离后）/ id7 起送·減配/免配送費 / id8 配送时间·距离 / id11 广告标签 /
- *   id16 勁爆券·神會員 / id12 券行 / id17 其它。
+ *   id16 勁會員·神會員 / id12 券行 / id17 其它。
  * 信息区样式全部复用列表模式既有类（apw-row-* / apw-info-* / apw-tag / apw-pill /
  * apw-status-* / apw-closing / apw-brand-tag / apw-discount-flag），
  * 本文件与 appPreview.css 大图段只保留版式类（apw-large-），不新增裸色值。
@@ -194,7 +194,7 @@ export default function DeliveryLargeCard({ store, onOpenStore }: {
           </SpecField>
         )}
 
-        {/* 红包区（id16 勁爆券·神會員 / id12 券行 / id17 其它）：与列表模式共用组件（含展開/收起） */}
+        {/* 红包区（id16 勁會員·神會員 / id12 券行 / id17 其它）：与列表模式共用组件（含展開/收起） */}
         <DeliveryMemberBlock store={store} />
       </div>
     </div>

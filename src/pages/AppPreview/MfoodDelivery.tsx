@@ -293,7 +293,7 @@ export default function MfoodDelivery({ onSearch, onOpenStore, layout, onLayoutC
           ))}
         </div>
 
-        {/* 单行筛选栏：优惠活动标签横滑 + 右缘筛选图标（蜂蜜兌換仅閃蜂，MFOOD 不展示） */}
+        {/* 单行筛选栏：优惠活动标签横滑 + 右缘筛选图标（会员/神券文案按品牌分流） */}
         {filters.bar}
 
         {/* 商家瀑布流：直接复用首页【美食外卖】的 MFOOD_STORES；小图/大图双模式 */}

@@ -29,12 +29,12 @@ import { useColumnConfig } from '@/hooks/useColumnConfig'
 import { AppType, RecommendChannel, Region } from '@mftb/contracts/recommendConstants'
 import { fetchAdOrders, fetchAdOrderProductOptions, type AdOrder } from '@/api/adPromotion'
 import { fetchStores } from '@/api/store'
+import { SIGNBOARD_SCENARIOS, signboardScenarioMeta } from '../Recommend/signboardLabels'
 import {
   OrderStatus,
   RecommendType,
   RECOMMEND_TYPE_ICON,
   SIGNBOARD_LABEL_CN,
-  SIGNBOARD_SCENARIO_CN,
   formatSignboardLabel,
   SKIN_TIER_CN,
   type BaseOrderItem,
@@ -55,6 +55,49 @@ const BACKEND_STATUS_MAP: Record<number, OrderStatus> = {
 
 /** 候选商品每页条数（与后端默认一致；后端上限 50） */
 const PRODUCT_OPTION_PAGE_SIZE = 30
+
+/** 金字招牌订单的展示场景集合；旧统计类无场景时不伪造场景。 */
+function signboardScenariosOf(record: OrderRowModel): string[] {
+  if (record.recommendType !== RecommendType.GOLDEN_SIGNBOARD) return []
+  return [...new Set((record.labelDates ?? [])
+    .map(item => item.scenario)
+    .filter((scenario): scenario is string => !!scenario))]
+}
+
+function signboardScenarioText(record: OrderRowModel): string {
+  return signboardScenariosOf(record)
+    .map(scenario => signboardScenarioMeta(scenario)?.label ?? scenario)
+    .join('、')
+}
+
+function signboardContentText(record: OrderRowModel): string {
+  return (record.labelDates ?? [])
+    .map(item => `${formatSignboardLabel(item.label, item.scenario)}：${item.dates.join('、')}`)
+    .join(' | ')
+}
+
+function purchaseContentText(record: OrderRowModel): string {
+  if (record.recommendType === RecommendType.GOLDEN_SIGNBOARD) return signboardContentText(record)
+  if (record.purchaseDays?.length) return `${record.purchaseDays.length} 天：${record.purchaseDays.join('、')}`
+  if (record.dateSlots?.length) {
+    return record.dateSlots
+      .map(group => `${group.date} ${group.region ?? ''} ${group.slots.join('、')}`.trim())
+      .join(' | ')
+  }
+  if (record.mealSlots?.length) return record.mealSlots.join('、')
+  if (record.trafficPackageName || record.trafficImpressions) {
+    return record.trafficMode === 'custom'
+      ? `自定義 · ${record.trafficImpressions ?? 0} 次曝光`
+      : `${record.trafficPackageName ?? '-'} · ${record.trafficImpressions ?? 0} 次曝光`
+  }
+  return ''
+}
+
+function csvText(value: unknown): string {
+  const text = value == null ? '' : String(value)
+  const guarded = /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/u.test(text) ? `'${text}` : text
+  return `"${guarded.replace(/"/g, '""')}"`
+}
 
 /** 下拉滚动续页合并：同编码只保留一份，避免服务端翻页边界处出现重复选项 */
 function mergeProductOptions(
@@ -479,6 +522,7 @@ export default function PromotionOrderManage() {
     refundOperatorKeyword: '', // 退款人搜索关键字
     cancelOperatorKeyword: '', // 取消人搜索关键字
     labelFilter: undefined as string | undefined, // 金字招牌：購買內容標籤篩選
+    scenarioFilter: undefined as string | undefined, // 金字招牌：展示場景篩選
     skinTierFilter: undefined as string | undefined, // 人氣商家：皮膚等級篩選
     trafficPackageFilter: undefined as string | undefined, // 投流廣告：流量包篩選（'custom' = 自定義，其餘為流量包名稱）
     productId: undefined as string | undefined, // 團購到店：按商品下拉選定（商品編號精確匹配）
@@ -673,6 +717,10 @@ export default function PromotionOrderManage() {
         const hasLabel = order.labelDates?.some(ld => ld.label === filters.labelFilter)
         if (!hasLabel) return false
       }
+      if (filters.scenarioFilter) {
+        const hasScenario = order.labelDates?.some(ld => ld.scenario === filters.scenarioFilter)
+        if (!hasScenario) return false
+      }
       if (filters.skinTierFilter) {
         const hasTier = order.skinTiers?.includes(filters.skinTierFilter)
         if (!hasTier) return false
@@ -718,6 +766,7 @@ export default function PromotionOrderManage() {
       { key: 'skinTier', title: t('promotionOrderManage.colSkinTier') },
       { key: 'skinName', title: t('promotionOrderManage.colSkinName') },
     ] : []),
+    ...(orderType === '金字招牌' ? [{ key: 'signboardScenario', title: '展示場景' }] : []),
     { key: 'purchaseContent', title: orderType === '無敵星星' ? t('promotionOrderManage.purchaseSlots') : (orderType === '盤活復蘇' || orderType === '新店廣告') ? t('promotionOrderManage.colPromoDays') : orderType === '人氣商家' ? t('promotionOrderManage.colPromoDays') : t('promotionOrderManage.purchaseContent') },
     ...(orderType !== '新店廣告' ? [
       { key: 'originalPrice', title: t('promotionOrderManage.colOrderAmount') },
@@ -1016,6 +1065,24 @@ export default function PromotionOrderManage() {
       render: (_: unknown, record: BaseOrderItem) => {
         if (!record.skinName) return <span style={{ color: '#8C8C8C' }}>—</span>
         return <Tag color="geekblue" style={{ margin: 0 }}>{record.skinName}</Tag>
+      },
+    }] : []),
+    ...(orderType === '金字招牌' ? [{
+      title: '展示場景',
+      key: 'signboardScenario',
+      width: 180,
+      sorter: (a: OrderRowModel, b: OrderRowModel) => signboardScenarioText(a).localeCompare(signboardScenarioText(b)),
+      render: (_: unknown, record: OrderRowModel) => {
+        const scenarios = signboardScenariosOf(record)
+        if (scenarios.length === 0) return <span style={{ color: 'var(--text-4)' }}>—</span>
+        return (
+          <Space size={4} wrap>
+            {scenarios.map(scenario => {
+              const meta = signboardScenarioMeta(scenario)
+              return <Tag key={scenario} color="orange" style={{ margin: 0 }}>{meta?.icon} {meta?.label ?? scenario}</Tag>
+            })}
+          </Space>
+        )
       },
     }] : []),
     {
@@ -1475,6 +1542,7 @@ export default function PromotionOrderManage() {
       refundOperatorKeyword: '',
       cancelOperatorKeyword: '',
       labelFilter: undefined,
+      scenarioFilter: undefined,
       skinTierFilter: undefined,
       trafficPackageFilter: undefined,
       productId: undefined,
@@ -1492,8 +1560,46 @@ export default function PromotionOrderManage() {
 
   // 导出订单
   const handleExport = () => {
+    const headers = [
+      '訂單號', '集團ID', '集團名稱', '門店ID', '門店名稱', '算法ID', '算法名稱', '廣告ID', '廣告名稱',
+      '品牌', '業務頻道', '展示場景', '購買內容', '原價', '優惠金額', '實付金額', '退款金額',
+      '贈送天數', '贈送抵扣', '訂單狀態', '下單人', '下單時間', '支付時間',
+    ]
+    const rows = filteredOrders.map(record => [
+      record.orderNo,
+      record.groupId,
+      record.groupName,
+      record.storeId,
+      record.storeName,
+      record.algorithmId,
+      record.promotionName,
+      record.pricingNo ?? '',
+      record.adName ?? '',
+      appLabel(record.app),
+      channelLabel(record.channel),
+      signboardScenarioText(record),
+      purchaseContentText(record),
+      record.originalPrice,
+      record.discountPrice,
+      record.actualPrice,
+      record.refundAmount ?? 0,
+      record.giftDays ?? 0,
+      record.giftAmount ?? 0,
+      statusLabel(record.status).label,
+      record.operatorName || record.operatorId || '',
+      record.orderTime,
+      record.payTime ?? '',
+    ])
+    const csv = [headers, ...rows].map(row => row.map(csvText).join(',')).join('\r\n')
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')
+    link.href = url
+    link.download = `推廣訂單_${stamp}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
     message.success(t('common.exportSuccess'))
-    // TODO: 实现导出逻辑
   }
 
   return (
@@ -1741,6 +1847,21 @@ export default function PromotionOrderManage() {
                 />
               </Form.Item>
             )}
+            {orderType === '金字招牌' && (
+              <Form.Item label={'展示場景'}>
+                <Select
+                  placeholder={t('common.all')}
+                  allowClear
+                  value={filters.scenarioFilter}
+                  onChange={value => setFilters({ ...filters, scenarioFilter: value })}
+                  options={SIGNBOARD_SCENARIOS.map(scenario => ({
+                    label: `${scenario.icon} ${scenario.label}`,
+                    value: scenario.apiValue,
+                  }))}
+                  style={{ width: '100%' }}
+                />
+              </Form.Item>
+            )}
             {orderType === '人氣商家' && (
               <Form.Item label={t('promotionOrderManage.colSkinTier')}>
                 <Select
@@ -1861,7 +1982,7 @@ export default function PromotionOrderManage() {
         dataSource={filteredOrders}
         loading={loading}
         // 团购多了推廣對象(112)+推廣商品(300)，門店列 180→240，滚动宽度同步上调，否则列被挤到换行
-        scrollX={isGroupBuyScope ? 3272 : 2800}
+        scrollX={(isGroupBuyScope ? 3272 : 2800) + (orderType === '金字招牌' ? 180 : 0)}
         t={t}
         onExport={handleExport}
         onTableChange={() => setScopeModalRowId(null)}

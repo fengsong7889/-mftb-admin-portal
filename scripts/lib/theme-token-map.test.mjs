@@ -884,51 +884,56 @@ describe('今日會議提示栏（--info-bar-*）', () => {
 })
 
 /**
- * 品牌渐变胶囊前景（--on-brand-pill）。
+ * 品牌胶囊前景（--on-brand-pill / mFood 白字例外）。
  *
- * 为什么必须单独一组：这个缺陷**门禁结构性看不见**——背景在渐变串内部不计数，
+ * 为什么必须单独一组：这个缺陷**门禁结构性看不见**——背景是组件内联样式里的裸值，
  * 前景 #FFFFFF 在 fg 段又无等值映射，所以棘轮与 codemod 两边都碰不到它。
  * 没有断言，它就只会停在“有人看过一次源码”的状态。
  *
+ * 2026-12-22 用户定版（对照品牌视觉图 1）：胶囊改为平涂实色，
+ *   閃蜂 #FEE712 黄底 + 黑字（#141414，实测 14.61:1，达 AAA）；
+ *   mFood #F96C18 橙底 + 白字（实测 2.9223:1）——**登记例外**（用户定版的品牌视觉），
+ *   仅限 13px/600 短标签胶囊，不得推广到其它浅底标签/正文。
+ * 旧版渐变端点（#FFB300/#FB8C00、#FF7A45/#F5680C）已废弃，实测留档：
+ *   白字 1.7949 / 2.3721 / 2.5857 / 3.0577（当年连大字号 3.0 都不达，故改深字），
+ *   深字 10.264 / 7.766 / 7.125 / 6.025。
  * ⚠ 与 §4.6 已登记的「债务④」（#E8720C 上白字 3.07，靠 14px/500 字重成立）不同：
- *   胶囊渐变最差的两个端点连 3.0 都不达，那条理由在这里不适用。
+ *   这里的白字连大字号 3.0 门槛都不达，是纯品牌视觉例外。
  */
-describe('品牌渐变胶囊前景（--on-brand-pill）', () => {
-  // 这四个端点就是 BrandTag.tsx 里写死的渐变（下一条用例跨文件锚定它）
-  const ENDPOINTS = ['#FFB300', '#FB8C00', '#FF7A45', '#F5680C']
+describe('品牌胶囊前景（--on-brand-pill / mFood 白字例外）', () => {
+  // 这两个实色就是 BrandTag.tsx 里写死的胶囊底（下一条用例跨文件锚定它）
+  const PILLS = { bee: '#FEE712', mfood: '#F96C18' }
 
-  it('渐变端点必须与 BrandTag.tsx 源码一致（跨文件锚定，防止改了组件忘了断言依据）', () => {
+  it('实色底必须与 BrandTag.tsx 源码一致（跨文件锚定，防止改了组件忘了断言依据）', () => {
     const src = readFileSync(
       new URL('../../frontend/packages/ui/src/components/BrandTag.tsx', import.meta.url), 'utf8')
-    const found = [...src.matchAll(/linear-gradient\(135deg, (#[0-9A-Fa-f]{6}) 0%, (#[0-9A-Fa-f]{6}) 100%\)/g)]
-      .flatMap((m) => [m[1].toUpperCase(), m[2].toUpperCase()])
-    expect(found.length, 'BrandTag 里应该能找到渐变端点').toBeGreaterThan(0)
-    // 双向相等：组件新增端点时本组必须跟着重新实测，而不是默默少守一个
-    expect([...new Set(found)].sort()).toEqual([...ENDPOINTS].sort())
+    const found = [...src.matchAll(/background: '(#[0-9A-Fa-f]{6})'/g)].map((m) => m[1].toUpperCase())
+    expect(found.length, 'BrandTag 里应该能找到实色胶囊底').toBeGreaterThan(0)
+    // 双向相等：组件新增底色时本组必须跟着重新实测，而不是默默少守一个
+    expect([...new Set(found)].sort()).toEqual([PILLS.bee, PILLS.mfood].sort())
   })
 
-  it('前景深字在每个渐变端点上都达 AA 4.5:1', () => {
-    for (const ep of ENDPOINTS) {
-      for (const theme of ['light', 'dark']) {
-        const c = contrastRatio(TOKEN_VALUES['on-brand-pill'][theme], ep)
-        expect(c, `${TOKEN_VALUES['on-brand-pill'][theme]} on ${ep}（${theme}）`).toBeGreaterThanOrEqual(4.5)
-      }
+  it('閃蜂黑字在黄底上两档主题都达 AA 4.5:1', () => {
+    for (const theme of ['light', 'dark']) {
+      const c = contrastRatio(TOKEN_VALUES['on-brand-pill'][theme], PILLS.bee)
+      expect(c, `${TOKEN_VALUES['on-brand-pill'][theme]} on ${PILLS.bee}（${theme}）`).toBeGreaterThanOrEqual(4.5)
     }
   })
 
-  it('白字必须真的不达标（钉住“为何改深字”，防止被当成审美改动回退）', () => {
-    // 全部 < 4.5；且最差的两个连大字号的 3.0 门槛都不达，
-    // 所以 §4.6「债务④：靠 14px/500 字重勉强成立」那条理由在这里不适用。
-    for (const ep of ENDPOINTS) {
-      expect(contrastRatio('#FFFFFF', ep), `白字 on ${ep} 不该被判为达 AA`).toBeLessThan(4.5)
-    }
-    const worst = Math.min(...ENDPOINTS.map((ep) => contrastRatio('#FFFFFF', ep)))
-    expect(worst, '最差的端点应仍低于大字号 3.0 门槛').toBeLessThan(3.0)
+  it('mFood 白字是登记例外：不达 AA 但守住 2.5 下限，且备用深字方案实测达标', () => {
+    const c = contrastRatio('#FFFFFF', PILLS.mfood)
+    // 上界：钉住「它是例外」——若有人把底色调深到白字达标，本条会红，
+    // 逼作者回来把例外登记改成正式达标依据，而不是让登记继续撒谎。
+    expect(c, `白字 on ${PILLS.mfood} 属登记例外，不该被判为达 AA`).toBeLessThan(4.5)
+    // 下限：低于 2.5 就连「13px/600 粗短标签」的感知兜底都不剩，必须换深字。
+    expect(c, `白字 on ${PILLS.mfood} 低于登记下限，应换深字`).toBeGreaterThanOrEqual(2.5)
+    // 备用方案实测存档：若后续要求达 AA，深字现成可用（#141414 on #F96C18 = 6.30）
+    expect(contrastRatio('#141414', PILLS.mfood), '深字备用方案应达 AA').toBeGreaterThanOrEqual(4.5)
   })
 
-  it('两档必须同值（背景是不翻面的品牌资产，前景翻回去就是白字不达标）', () => {
+  it('两档必须同值（背景是不翻面的品牌资产，前景跟着翻面会破坏定版观感）', () => {
     expect(TOKEN_VALUES['on-brand-pill'].dark).toBe(TOKEN_VALUES['on-brand-pill'].light)
-    // 而且不得复用 --on-brand：它的浅色档是白，正是本组要修的缺陷本身
+    // 而且不得复用 --on-brand：它的浅色档是白，正是浅底白字风险的来源
     expect(TOKEN_VALUES['on-brand'].light).toBe('#FFFFFF')
     expect(TOKEN_VALUES['on-brand-pill'].light).not.toBe(TOKEN_VALUES['on-brand'].light)
   })

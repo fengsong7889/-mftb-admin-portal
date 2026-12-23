@@ -49,4 +49,11 @@ describe('地区币种配置入口', () => {
     expect(await screen.findByText('billing.notFound')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'billing.save' })).toBeDisabled()
   })
+  it('查询与重置作为搜索网格最后一格，与输入框同排而非另起一行右浮动', async () => {
+    show()
+    await screen.findByText('中國-澳門')
+    expect(document.querySelector('.search-grid > .search-item')).toBeInTheDocument()
+    expect(document.querySelector('.search-grid > .search-actions')).toBeInTheDocument()
+    expect(document.querySelector('.search-section > .search-actions')).toBeNull()
+  })
 })

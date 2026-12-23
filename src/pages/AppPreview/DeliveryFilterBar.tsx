@@ -9,9 +9,9 @@
 /**
  * 美食外賣频道页 · 瀑布流上方单行筛选栏（閃蜂 ConsumerDelivery / MFOOD MfoodDelivery 单一真源）
  *
- * 单行仅展示优惠活动标签横滑胶囊 + 右缘篩選图标按钮；蜂蜜兌換仅閃蜂展示。
+ * 单行仅展示优惠活动标签横滑胶囊 + 右缘篩選图标按钮。
  * DELIVERY_PROMO_TAGS 是优惠活动模块标签的唯一真源：筛选栏胶囊与篩選 sheet「活动优惠」模块共用
- * （2026-11 口径：含超值換購等 20 项，蜂蜜兌換閃蜂专属）。
+ * （2026-12 口径：含超值換購等 19 项；蜂蜜兌換已下线，会员/神券文案按品牌分流）。
  * 篩選按钮打开多模块底部 sheet（列表大小圖切換/人均價/時效範圍/配送/商家/品質/活动优惠），
  * 结构与团购「更多篩選」同款（复用 apg-more-* 类），sheet 由页面渲染在滚动容器末尾（sticky bottom:0 不可提前）。
  * 大小图切换即时联动瀑布流（layout/onLayoutChange 经壳层闭环到说明面板 deliveryPageMode，双机同步）；
@@ -23,7 +23,7 @@
 import { useEffect, useState, type Dispatch, type ReactElement, type SetStateAction } from 'react'
 import { SpecField } from './SpecHighlight'
 
-/** 品牌口径：bee=閃蜂 / mfood=MFOOD（蜂蜜兌換等品牌专属标签按此分流） */
+/** 品牌口径：bee=閃蜂 / mfood=MFOOD（会员/神券等品牌文案按此分流） */
 export type DeliveryFilterBrand = 'bee' | 'mfood'
 
 /** 篩選 sheet·时效档（单选；与范围互斥，同一按钮只承载一种口径） */
@@ -35,25 +35,25 @@ const DELIVERY_METHODS = ['平台送', '商家送', '到店自取']
 /** 篩選 sheet·配送保障（准时宝=配送时效赔付承诺；单选） */
 const DELIVERY_GUARANTEES = ['準時寶']
 
-/** 篩選 sheet·品質模块（可多選；命名在用户口径基础上润色：销量较高/五星好评/4星及以上；icon 为占位 emoji） */
+/** 篩選 sheet·品質模块（可多選，纯文字） */
 const SHEET_QUALITY = [
-  { key: 'sales', label: '銷量較高', icon: '📊', tone: 'blue' },
-  { key: 'fiveStar', label: '五星好評', icon: '⭐', tone: 'honey' },
-  { key: 'fourStar', label: '4星及以上', icon: '⭐', tone: 'thumb' },
+  { key: 'sales', label: '銷量較高' },
+  { key: 'fiveStar', label: '五星好評' },
+  { key: 'fourStar', label: '4星及以上' },
 ]
-/** 篩選 sheet·商家模块（可多選；2026-11 按用户口径回补：必試新店/金牌商家/品牌商家/連鎖商家；icon 为占位 emoji/字样） */
+/** 篩選 sheet·商家模块（可多選，纯文字） */
 const SHEET_MERCHANTS = [
-  { key: 'newStore', label: '必試新店', icon: 'NEW', tone: 'chain' },
-  { key: 'gold', label: '金牌商家', icon: '🏅', tone: 'honey' },
-  { key: 'brand', label: '品牌商家', icon: '👑', tone: 'crown' },
-  { key: 'chain', label: '連鎖商家', icon: '🏪', tone: 'healthy' },
+  { key: 'newStore', label: '必試新店' },
+  { key: 'gold', label: '金牌商家' },
+  { key: 'brand', label: '品牌商家' },
+  { key: 'chain', label: '連鎖商家' },
 ]
 /** 篩選 sheet·人均价滑杆区间（图2：$0–$100+，到顶显示 +） */
 const PRICE_MIN = 0
 const PRICE_MAX = 100
 
 export interface UseDeliveryFiltersOptions {
-  /** 品牌口径：bee=閃蜂 / mfood=MFOOD（蜂蜜兌換等品牌专属标签按此分流） */
+  /** 品牌口径：bee=閃蜂 / mfood=MFOOD（会员/神券等品牌文案按此分流） */
   brand: DeliveryFilterBrand
   /** 瀑布流大小图模式（说明面板切换器下发；缺省小图） */
   layout?: 'small' | 'large'
@@ -71,17 +71,15 @@ export interface DeliveryFilters {
 /**
  * 筛选条件·优惠活动模块标签（图3 单一真源；icon 为占位 emoji/字样，待切图后替换）。
  * tone 复用更多篩選·偏好优惠的圆形渐变图标族（apg-pref-ico--*），蜜蜂/蓝/紫/粉四档为本模块新增。
- * beeOnly=true 的标签仅閃蜂壳渲染（蜂蜜兌換为閃蜂品牌权益）。
- * 首项随品牌分流：閃蜂神會員👑 / MFOOD勁爆券🧨（mfoodLabel/mfoodIcon，同门店卡红包胶囊口径）。
+ * 首项/平台券随品牌分流（mfoodLabel，同门店卡红包胶囊口径）：閃蜂神會員👑/津貼神券🎫 · MFOOD勁會員👑/勁爆神券🎫。
  */
-export const DELIVERY_PROMO_TAGS: { key: string; label: string; mfoodLabel?: string; icon: string; mfoodIcon?: string; tone: string; beeOnly?: boolean }[] = [
-  { key: 'vip', label: '神會員', mfoodLabel: '勁爆券', icon: '👑', mfoodIcon: '🧨', tone: 'crown' },
+export const DELIVERY_PROMO_TAGS: { key: string; label: string; mfoodLabel?: string; icon: string; tone: string }[] = [
+  { key: 'vip', label: '神會員', mfoodLabel: '勁會員', icon: '👑', tone: 'crown' },
   { key: 'taste', label: '換口味', icon: '🥗', tone: 'chain' },
   { key: 'boost', label: '商家助力', icon: '🧑‍🍳', tone: 'thumb' },
-  { key: 'official', label: '官方神券', icon: '🎫', tone: 'coupon' },
+  { key: 'official', label: '津貼神券', mfoodLabel: '勁爆神券', icon: '🎫', tone: 'coupon' },
   { key: 'vs', label: '格價至抵', icon: 'VS', tone: 'vs' },
   { key: 'freeShip', label: '減免運費', icon: '🛵', tone: 'service' },
-  { key: 'honey', label: '蜂蜜兌換', icon: '🍯', tone: 'honey', beeOnly: true },
   { key: 'fullCut', label: '滿額立減', icon: '減', tone: 'vs' },
   { key: 'newbie', label: '新客優惠券', icon: '👥', tone: 'chain' },
   { key: 'inStore', label: '進店領券', icon: '券', tone: 'pink' },
@@ -119,13 +117,11 @@ export function useDeliveryFilters({ brand, layout, onLayoutChange }: UseDeliver
     setLocalLayout(mode)
     onLayoutChange?.(mode)
   }
-  /** 优惠活动标签：蜂蜜兌換仅閃蜂；首项文案/图标随品牌分流（閃蜂神會員👑 / MFOOD勁爆券🧨） */
+  /** 优惠活动标签：会员/神券文案随品牌分流（閃蜂神會員/津貼神券 · MFOOD勁會員/勁爆神券） */
   const promoTags = DELIVERY_PROMO_TAGS
-    .filter((p) => !p.beeOnly || brand === 'bee')
     .map((p) => ({
       ...p,
       label: brand === 'mfood' && p.mfoodLabel ? p.mfoodLabel : p.label,
-      icon: brand === 'mfood' && p.mfoodIcon ? p.mfoodIcon : p.icon,
     }))
 
   /** 点筛选图标：展开/收起多模块篩選 sheet */
@@ -284,8 +280,7 @@ export function useDeliveryFilters({ brand, layout, onLayoutChange }: UseDeliver
             <h4 className="apg-more-title">商家 <i>(可多選)</i></h4>
             <div className="apg-more-grid apg-more-grid--pref">
               {SHEET_MERCHANTS.map((p) => (
-                <button key={p.key} type="button" className={`apg-more-pref${sheetMerchants.includes(p.key) ? ' is-on' : ''}`} aria-pressed={sheetMerchants.includes(p.key)} onClick={pickMany(setSheetMerchants)(p.key)}>
-                  <i className={`apg-pref-ico apg-pref-ico--${p.tone}`} aria-hidden="true">{p.icon}</i>
+                <button key={p.key} type="button" className={`apg-more-pref apg-dfilter-pref--text${sheetMerchants.includes(p.key) ? ' is-on' : ''}`} aria-pressed={sheetMerchants.includes(p.key)} onClick={pickMany(setSheetMerchants)(p.key)}>
                   {p.label}
                 </button>
               ))}
@@ -297,15 +292,14 @@ export function useDeliveryFilters({ brand, layout, onLayoutChange }: UseDeliver
             <h4 className="apg-more-title">品質 <i>(可多選)</i></h4>
             <div className="apg-more-grid apg-more-grid--pref">
               {SHEET_QUALITY.map((p) => (
-                <button key={p.key} type="button" className={`apg-more-pref${sheetQuality.includes(p.key) ? ' is-on' : ''}`} aria-pressed={sheetQuality.includes(p.key)} onClick={pickMany(setSheetQuality)(p.key)}>
-                  <i className={`apg-pref-ico apg-pref-ico--${p.tone}`} aria-hidden="true">{p.icon}</i>
+                <button key={p.key} type="button" className={`apg-more-pref apg-dfilter-pref--text${sheetQuality.includes(p.key) ? ' is-on' : ''}`} aria-pressed={sheetQuality.includes(p.key)} onClick={pickMany(setSheetQuality)(p.key)}>
                   {p.label}
                 </button>
               ))}
             </div>
           </section>
           </SpecField>
-          {/* 活动优惠=DELIVERY_PROMO_TAGS 真源（含超值換購，蜂蜜兌換閃蜂专属） */}
+          {/* 活动优惠=DELIVERY_PROMO_TAGS 真源（含超值換購） */}
           <SpecField panel="deliveryFilter" id={12}>
           <section className="apg-more-sec">
             <h4 className="apg-more-title">活动优惠 <i>(可多選)</i></h4>

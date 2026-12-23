@@ -22,7 +22,12 @@ import { TRAFFIC_DEFAULTS, type TrafficAlgorithmValues } from './TrafficAlgorith
 import PopularLayoutPreviewModal from '@/components/PopularLayoutPreviewModal'
 import DetailPageHeader from '@/components/DetailPageHeader'
 import HelpPopover from '@/components/HelpPopover'
-import { formatSignboardPeopleCount } from './signboardLabels'
+import {
+  SIGNBOARD_SCENARIOS,
+  formatSignboardPeopleCount,
+  signboardScenarioMeta,
+  type SignboardScenarioKey,
+} from './signboardLabels'
 import './WeightSlider.css'
 
 const TrafficPanorama = lazy(() => import('./TrafficAlgorithmConfig/TrafficPanorama'))
@@ -196,8 +201,8 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
     period?: number  // 顾客数专用：统计周期（天）
     nextOperator: 'and' | 'or'  // 與下一個條件的關係
   }
-  /** 金字招牌 - 對比場景：全澳對比 / 商圈對比 */
-  type SignboardScenario = 'allMacau' | 'district'
+  /** 金字招牌 - 對比場景：全澳 / 全澳品類 / 商圈 / 商圈品類 */
+  type SignboardScenario = SignboardScenarioKey
   /** 場景配置（啟用開關 + 條件列表） */
   interface ScenarioConfig { enabled: boolean; conditions: QualificationCondition[] }
   let condIdSeed = Date.now() + 10000
@@ -211,14 +216,9 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
     { value: 'favorites', label: '收藏', icon: '❤️' },
     { value: 'customers', label: '顧客數', icon: '👥' },
   ] as const
-  /** 對比類標籤：按全澳/商圈兩個場景配置；統計類標籤：全量數據門檻，不劃分場景 */
+  /** 對比類標籤：按四個場景配置；統計類標籤：全量數據門檻，不劃分場景 */
   const COMPARISON_LABELS = ['hot', 'popular', 'sales', 'rating', 'repurchase']
   const AGGREGATE_LABELS = ['favorites', 'customers']
-  /** 場景定義（展示配色與說明） */
-  const SCENARIO_DEFS: Array<{ key: SignboardScenario; label: string; icon: string; color: string; bg: string; border: string; desc: string }> = [
-    { key: 'allMacau', label: '全澳對比', icon: '🌏', color: '#E8720C', bg: '#FFF7E6', border: '#FFD591', desc: '商家與全澳所有商家對比' },
-    { key: 'district', label: '商圈對比', icon: '🏙️', color: '#1890FF', bg: '#E6F7FF', border: '#91D5FF', desc: '商家與所在商圈內商家對比' },
-  ]
   /** 標籤對應必選指標（新增條件時默認跟隨） */
   const SIGNBOARD_REQUIRED_METRIC: Record<string, string> = {
     sales: 'monthlyOrders',
@@ -241,23 +241,29 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
     { label: '全澳-品類商家', value: 'macauCategoryMerchants' },
     { label: '商圈-品類商家', value: 'districtCategoryMerchants' },
   ]
-  /** 場景限定可選範圍：全澳場景僅全澳系、商圈場景僅商圈系 */
-  const SCOPE_OPTIONS_BY_SCENARIO: Record<SignboardScenario, typeof SCOPE_OPTIONS> = {
-    allMacau: SCOPE_OPTIONS.filter(o => o.value === 'allMerchants' || o.value === 'macauCategoryMerchants'),
-    district: SCOPE_OPTIONS.filter(o => o.value === 'districtMerchants' || o.value === 'districtCategoryMerchants'),
+  /** 場景限定範圍：範圍由場景本身决定，不再作爲條件級下拉項。 */
+  const scenarioScope = (scenario: SignboardScenario): string => signboardScenarioMeta(scenario)?.scope ?? 'allMerchants'
+  const scenarioKeyForScope = (scope?: string): SignboardScenario => {
+    if (scope === 'macauCategoryMerchants') return 'allMacauCategory'
+    if (scope === 'districtCategoryMerchants') return 'districtCategory'
+    if (scope === 'districtMerchants') return 'district'
+    return 'allMacau'
   }
-  /** 場景默認範圍 */
-  const DEFAULT_SCOPE_BY_SCENARIO: Record<SignboardScenario, string> = { allMacau: 'allMerchants', district: 'districtMerchants' }
+  const emptyScenarioConfigs = (): Record<SignboardScenario, ScenarioConfig> => {
+    const init = {} as Record<SignboardScenario, ScenarioConfig>
+    SIGNBOARD_SCENARIOS.forEach(def => { init[def.key] = { enabled: false, conditions: [] } })
+    return init
+  }
   const createCondition = (metric = 'monthlyVisits', scope = 'allMerchants'): QualificationCondition => ({
     id: condIdSeed++, metric, scope,
     comparison: (metric === 'storeFavorites' || metric === 'monthlyCustomers') ? 'threshold' : 'percentage',
     value: undefined, nextOperator: 'and',
   })
-  /** 對比類標籤：每個標籤兩個場景（全澳/商圈），各場景獨立啟用與配置 */
+  /** 對比類標籤：每個標籤四個場景，各場景獨立啟用與配置 */
   const [scenarioConfigs, setScenarioConfigs] = useState<Record<string, Record<SignboardScenario, ScenarioConfig>>>(() => {
     const init: Record<string, Record<SignboardScenario, ScenarioConfig>> = {}
     COMPARISON_LABELS.forEach(label => {
-      init[label] = { allMacau: { enabled: false, conditions: [] }, district: { enabled: false, conditions: [] } }
+      init[label] = emptyScenarioConfigs()
     })
     return init
   })
@@ -267,6 +273,8 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
     customers: [createCondition('monthlyCustomers')],
   }))
   const [activeSignboardTab, setActiveSignboardTab] = useState<string>('hot')
+  /** 金字招牌场景编辑 UI 状态：仅切换地理范围；子场景各自独立配置并同时展示。 */
+  const [activeScenarioGroup, setActiveScenarioGroup] = useState<'allMacau' | 'district'>('allMacau')
   /** 各標籤是否啟用（開關控制，關閉則定價頁不展示該標籤） */
   const [signboardEnabledLabels, setSignboardEnabledLabels] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {}
@@ -306,7 +314,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
       ...prev,
       [label]: {
         ...prev[label],
-        [scenario]: { ...prev[label][scenario], conditions: [...prev[label][scenario].conditions, createCondition(metric, DEFAULT_SCOPE_BY_SCENARIO[scenario])] },
+        [scenario]: { ...prev[label][scenario], conditions: [...prev[label][scenario].conditions, createCondition(metric, scenarioScope(scenario))] },
       },
     }))
   }
@@ -323,7 +331,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
     setScenarioConfigs(prev => {
       const sc = prev[label][scenario]
       const conditions = checked && sc.conditions.length === 0
-        ? [createCondition(SIGNBOARD_REQUIRED_METRIC[label] || 'monthlyVisits', DEFAULT_SCOPE_BY_SCENARIO[scenario])]
+        ? [createCondition(SIGNBOARD_REQUIRED_METRIC[label] || 'monthlyVisits', scenarioScope(scenario))]
         : sc.conditions
       return { ...prev, [label]: { ...prev[label], [scenario]: { enabled: checked, conditions } } }
     })
@@ -332,7 +340,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
       setSignboardEnabledLabels(prev => ({ ...prev, [label]: true }))
     } else {
       setScenarioConfigs(prev2 => {
-        const anyOn = SCENARIO_DEFS.some(d => d.key !== scenario && prev2[label][d.key].enabled)
+        const anyOn = SIGNBOARD_SCENARIOS.some(d => d.key !== scenario && prev2[label][d.key].enabled)
         if (!anyOn) setSignboardEnabledLabels(prev3 => ({ ...prev3, [label]: false }))
         return prev2
       })
@@ -368,9 +376,6 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
   /** 範圍 → 地區（解析後，用於預覽文案） */
   const getRegion = (scope: string): string =>
     scope === 'districtMerchants' || scope === 'districtCategoryMerchants' ? '高仕德' : '全澳'
-  /** 範圍 → 是否屬於商圈系 */
-  const isDistrictScope = (scope: string): boolean =>
-    scope === 'districtMerchants' || scope === 'districtCategoryMerchants'
   /** 範圍 → 品類佔位符 */
   const getCategoryPlaceholder = (scope: string): string =>
     scope === 'macauCategoryMerchants' || scope === 'districtCategoryMerchants' ? '{品類}' : ''
@@ -433,7 +438,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
     if (COMPARISON_LABELS.includes(labelType)) {
       const sc = scenarioConfigs[labelType]
       if (!sc) return false
-      const enabledDefs = SCENARIO_DEFS.filter(d => sc[d.key].enabled)
+      const enabledDefs = SIGNBOARD_SCENARIOS.filter(d => sc[d.key].enabled)
       return enabledDefs.length > 0 && enabledDefs.every(d => allHaveValue(sc[d.key].conditions))
     }
     return allHaveValue(aggregateConditions[labelType] || [])
@@ -564,7 +569,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
               SIGNBOARD_LABEL_OPTIONS.forEach(opt => { restoredEnabled[opt.value] = false })
               const restoredScenarios: Record<string, Record<SignboardScenario, ScenarioConfig>> = {}
               COMPARISON_LABELS.forEach(label => {
-                restoredScenarios[label] = { allMacau: { enabled: false, conditions: [] }, district: { enabled: false, conditions: [] } }
+                restoredScenarios[label] = emptyScenarioConfigs()
               })
               const restoredAggregate: Record<string, QualificationCondition[]> = {}
               const mapRawCond = (c: {
@@ -583,29 +588,47 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                 period: c.qualificationPeriod,
                 nextOperator: (c.nextOperator === 'or' ? 'or' : 'and') as 'and' | 'or',
               })
+              const assignScenarioConditions = (label: string, scenario: SignboardScenario, conditions: QualificationCondition[], enabled: boolean) => {
+                if (conditions.length === 0) return
+                const target = restoredScenarios[label][scenario]
+                target.enabled = target.enabled || enabled
+                target.conditions = conditions.map(cond => ({ ...cond, scope: scenarioScope(scenario) }))
+              }
               for (const item of p.signboardItems) {
                 if (!item.labelType) continue
                 if (COMPARISON_LABELS.includes(item.labelType)) {
                   if (item.scenarios && typeof item.scenarios === 'object') {
-                    (['allMacau', 'district'] as SignboardScenario[]).forEach(skey => {
-                      const raw = item.scenarios[skey]
-                      if (raw && Array.isArray(raw.conditions)) {
-                        restoredScenarios[item.labelType][skey] = { enabled: raw.enabled === true, conditions: raw.conditions.map(mapRawCond) }
+                    SIGNBOARD_SCENARIOS.forEach(def => {
+                      const raw = item.scenarios[def.key]
+                      if (!raw || !Array.isArray(raw.conditions)) return
+                      const conditions = raw.conditions.map(mapRawCond)
+                      if (def.key === 'allMacau' || def.key === 'district') {
+                        // 旧兩場景配置按條件範圍拆分，避免全澳/品類與商圈/品類互相覆蓋。
+                        const grouped = new Map<SignboardScenario, QualificationCondition[]>()
+                        conditions.forEach((cond: QualificationCondition) => {
+                          const key = scenarioKeyForScope(cond.scope)
+                          grouped.set(key, [...(grouped.get(key) ?? []), cond])
+                        })
+                        grouped.forEach((groupConditions, key) => assignScenarioConditions(item.labelType, key, groupConditions, raw.enabled === true))
+                      } else {
+                        assignScenarioConditions(item.labelType, def.key, conditions, raw.enabled === true)
                       }
                     })
                   } else if (Array.isArray(item.conditions)) {
-                    // 舊數據兼容：按條件範圍拆入全澳/商圈兩個場景
-                    const macauConds = item.conditions.filter((c: { qualificationScope?: string }) => !isDistrictScope(c.qualificationScope || ''))
-                    const districtConds = item.conditions.filter((c: { qualificationScope?: string }) => isDistrictScope(c.qualificationScope || ''))
-                    restoredScenarios[item.labelType].allMacau = { enabled: macauConds.length > 0, conditions: macauConds.map(mapRawCond) }
-                    restoredScenarios[item.labelType].district = { enabled: districtConds.length > 0, conditions: districtConds.map(mapRawCond) }
+                    // 更早的 conditions 結構直接按範圍拆入四個場景。
+                    const grouped = new Map<SignboardScenario, QualificationCondition[]>()
+                    item.conditions.map(mapRawCond).forEach((cond: QualificationCondition) => {
+                      const key = scenarioKeyForScope(cond.scope)
+                      grouped.set(key, [...(grouped.get(key) ?? []), cond])
+                    })
+                    grouped.forEach((conditions, key) => assignScenarioConditions(item.labelType, key, conditions, true))
                   }
                 } else if (Array.isArray(item.conditions)) {
                   restoredAggregate[item.labelType] = item.conditions.map(mapRawCond)
                 }
                 // 啟用狀態（兼容舊數據：無 enabled 字段時以已配置條件為依據）
                 const fallbackEnabled = COMPARISON_LABELS.includes(item.labelType)
-                  ? (restoredScenarios[item.labelType].allMacau.enabled || restoredScenarios[item.labelType].district.enabled)
+                  ? SIGNBOARD_SCENARIOS.some(def => restoredScenarios[item.labelType][def.key].enabled)
                   : (restoredAggregate[item.labelType]?.length ?? 0) > 0
                 restoredEnabled[item.labelType] = item.enabled === true || (item.enabled === undefined && fallbackEnabled)
               }
@@ -712,7 +735,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
         for (const opt of SIGNBOARD_LABEL_OPTIONS) {
           if (!COMPARISON_LABELS.includes(opt.value)) continue
           const sc = scenarioConfigs[opt.value]
-          for (const def of SCENARIO_DEFS) {
+          for (const def of SIGNBOARD_SCENARIOS) {
             const cfg = sc[def.key]
             const notConfigured = cfg.conditions.length === 0
               || cfg.conditions.some(c => c.value === undefined || c.value === null)
@@ -752,15 +775,15 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                 nextOperator,
               })
               if (COMPARISON_LABELS.includes(opt.value)) {
-                // 對比類標籤：輸出全澳/商圈兩個場景（商家購買時按場景粒度選購）
+                // 對比類標籤：輸出四個獨立場景，範圍由場景固定。
                 const sc = scenarioConfigs[opt.value]
                 return {
                   labelType: opt.value,
-                  enabled: labelEnabled && (sc.allMacau.enabled || sc.district.enabled),
-                  scenarios: {
-                    allMacau: { enabled: sc.allMacau.enabled, conditions: sc.allMacau.conditions.map(condToPayload) },
-                    district: { enabled: sc.district.enabled, conditions: sc.district.conditions.map(condToPayload) },
-                  },
+                  enabled: labelEnabled && SIGNBOARD_SCENARIOS.some(def => sc[def.key].enabled),
+                  scenarios: Object.fromEntries(SIGNBOARD_SCENARIOS.map(def => [def.key, {
+                    enabled: sc[def.key].enabled,
+                    conditions: sc[def.key].conditions.map(cond => ({ ...condToPayload(cond), qualificationScope: def.scope })),
+                  }])),
                 }
               }
               // 統計類標籤：全量數據門檻條件
@@ -1118,10 +1141,10 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                   <div style={{ fontSize: 12, lineHeight: 1.9, maxHeight: '62vh', overflowY: 'auto', paddingRight: 4 }}>
                     <div style={{ fontWeight: 600, marginBottom: 4, color: 'var(--brand)' }}>🔑 標籤分類與場景：</div>
                     <div style={{ color: 'var(--text-2)', marginBottom: 10 }}>
-                      對比類標籤（熱門/人氣/銷量/好評/復購）：每個標籤可同時配置「全澳對比」與「商圈對比」兩個場景<br />
+                      對比類標籤（熱門/人氣/銷量/好評/復購）：每個標籤可同時配置「全澳對比」「全澳品類對比」「商圈對比」「商圈品類對比」四個場景<br />
                       ・各場景獨立啟用，場景內支持多條件組合（且/或關係）<br />
-                      ・場景決定可選範圍：全澳場景限「全澳商家/全澳-品類商家」，商圈場景限「商圈商家/商圈-品類商家」<br />
-                      ・商家只能購買達到條件的場景標籤；兩個場景都滿足時由商家自行挑選其一購買<br />
+                      ・場景決定對比範圍，同一標籤的不同場景在購買時互斥<br />
+                      ・商家只能購買達到條件的場景標籤<br />
                       統計類標籤（收藏/顧客數）：統計全量數據門檻，不劃分場景
                     </div>
                     <SignboardCopyReference />
@@ -1183,7 +1206,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
               )
             })()}
 
-            {/* 當前標籤的條件編輯區：對比類→全澳/商圈雙場景；統計類→全量門檻 */}
+            {/* 當前標籤的條件編輯區：對比類→四場景；統計類→全量門檻 */}
             {(() => {
               const activeLabelCfg = SIGNBOARD_LABEL_OPTIONS.find(o => o.value === activeSignboardTab)
               const isComparison = COMPARISON_LABELS.includes(activeSignboardTab)
@@ -1196,7 +1219,8 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                 onAdd: () => void
                 showAddButton?: boolean  // 是否顯示「添加條件」按鈕，統計類標籤設為 false
               }) => {
-                const scopeOptions = opts.scenario ? SCOPE_OPTIONS_BY_SCENARIO[opts.scenario] : undefined
+                const scenarioKey = opts.scenario
+                const scopeOptions = scenarioKey ? SCOPE_OPTIONS.find(o => o.value === scenarioScope(scenarioKey)) : undefined
                 const showAdd = opts.showAddButton ?? true
                 return (
                   <>
@@ -1216,8 +1240,9 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                               {isDetailMode ? (
                                 <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-2)' }}>{SCOPE_OPTIONS.find(o => o.value === cond.scope)?.label || cond.scope}</span>
                               ) : (
-                                <Select value={cond.scope} onChange={v => opts.onUpdate(cond.id, { scope: v })}
-                                  style={{ width: 150 }} options={scopeOptions} />
+                                <span style={{ display: 'inline-flex', alignItems: 'center', minWidth: 150, padding: '4px 11px', border: '1px solid var(--border-2)', borderRadius: 6, background: 'var(--surface-1)', color: 'var(--text-2)', fontSize: 13 }}>
+                                  {scopeOptions?.label || scenarioScope(opts.scenario)}
+                                </span>
                               )}
                               {isDetailMode ? (
                                 <>
@@ -1313,69 +1338,122 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
                 )
               }
 
-              /* ===== 對比類標籤：全澳對比 + 商圈對比 雙場景（扁平卡片） ===== */
+              /* ===== 對比類標籤：地理範圍 → 商家/品類子場景 ===== */
               if (isComparison) {
                 const sc = scenarioConfigs[activeSignboardTab]
+                const scenarioGroups = [
+                  { key: 'allMacau', label: '全澳範圍', icon: '🌏', desc: '與全澳商家比較', scenarios: ['allMacau', 'allMacauCategory'] },
+                  { key: 'district', label: '商圈範圍', icon: '🏙️', desc: '與門店所在商圈商家比較', scenarios: ['district', 'districtCategory'] },
+                ] as const
+                const activeGroup = scenarioGroups.find(group => group.key === activeScenarioGroup) ?? scenarioGroups[0]
+                const sceneCopy: Record<SignboardScenario, { title: string; desc: string; level: string }> = {
+                  allMacau: { title: '全澳商家對比', desc: '全澳範圍內不限品類的所有商家排名', level: '基礎場景' },
+                  allMacauCategory: { title: '全澳品類對比', desc: '全澳範圍內限定同一品類的商家排名', level: '品類細分' },
+                  district: { title: '商圈商家對比', desc: '門店所在商圈內不限品類的所有商家排名', level: '基礎場景' },
+                  districtCategory: { title: '商圈品類對比', desc: '門店所在商圈內限定同一品類的商家排名', level: '品類細分' },
+                }
+                const sceneState = (key: SignboardScenario) => {
+                  const cfg = sc[key]
+                  const configured = cfg.conditions.length > 0 && cfg.conditions.every(cond => cond.value !== undefined && cond.value !== null)
+                  return {
+                    cfg,
+                    configured,
+                    statusText: !cfg.enabled ? '未啟用' : configured ? '已配置' : '待配置',
+                    statusColor: !cfg.enabled ? 'var(--text-3)' : configured ? 'var(--success)' : 'var(--danger)',
+                  }
+                }
                 return (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    {SCENARIO_DEFS.map(def => {
-                      const scCfg = sc[def.key]
-                      const scopeOpts = SCOPE_OPTIONS_BY_SCENARIO[def.key]
-                      return (
-                        <div key={def.key} style={{
-                          border: '1px solid var(--border-3)', borderLeft: `3px solid ${def.color}`,
-                          borderRadius: 8, background: 'var(--surface-2)', overflow: 'hidden',
-                        }}>
-                          {/* 場景標題行 */}
-                          <div style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: 14 }}>{def.icon}</span>
-                            <span style={{ fontSize: 13, fontWeight: 600, color: def.color }}>{def.label}場景</span>
-                            <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{def.desc}；可選：{scopeOpts.map(o => o.label).join(' / ')}</span>
-                            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
-                              {scCfg.enabled && (scCfg.conditions.length === 0 || scCfg.conditions.some(c => c.value === undefined || c.value === null)) && (
-                                <span style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 600 }}>待配置</span>
-                              )}
-                              <span style={{ fontSize: 12, color: scCfg.enabled ? 'var(--success)' : 'var(--text-3)' }}>{scCfg.enabled ? '已啟用' : '未啟用'}</span>
-                              {!isDetailMode && (
-                                <Switch size="small" checked={scCfg.enabled}
-                                  onChange={checked => toggleScenarioEnabled(activeSignboardTab, def.key, checked)} />
-                              )}
-                            </div>
-                          </div>
-                          {/* 場景內容 */}
-                          {scCfg.enabled ? (
-                            <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border-2)' }}>
-                              {renderConditionList({
-                                conditions: scCfg.conditions,
-                                scenario: def.key,
-                                onUpdate: (condId, patch) => updateScenarioCondition(activeSignboardTab, def.key, condId, patch),
-                                onRemove: condId => removeScenarioCondition(activeSignboardTab, def.key, condId),
-                                onAdd: () => addScenarioCondition(activeSignboardTab, def.key),
-                              })}
-                              {/* 文案規則 + 預覽文案 */}
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 10, flexWrap: 'wrap' }}>
-                                <span style={{ fontSize: 12, color: 'var(--text-3)', flexShrink: 0 }}>文案規則：</span>
-                                <span style={{ fontSize: 11, color: 'var(--text-2)', background: 'var(--surface-1)', padding: '1px 8px', borderRadius: 4, border: '1px solid var(--border-3)', fontFamily: 'monospace' }}>
-                                  {getLabelRuleTemplate(activeSignboardTab)}
-                                </span>
-                                <span style={{ fontSize: 12, color: 'var(--text-3)', flexShrink: 0 }}>預覽：</span>
-                                <span style={{
-                                  fontSize: 13, fontWeight: 600, color: def.color,
-                                  background: def.bg, padding: '2px 10px', borderRadius: 6,
-                                  border: `1px solid ${def.border}`,
-                                }}>
-                                  {generateScenarioPreview(activeSignboardTab, scCfg.conditions)}
-                                </span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)' }}>對比範圍</div>
+                        <div style={{ marginTop: 3, fontSize: 12, color: 'var(--text-3)' }}>先選擇地理範圍，再配置商家對比或品類對比。</div>
+                      </div>
+                      <span style={{ padding: '2px 8px', borderRadius: 10, background: 'var(--surface-1)', color: 'var(--text-3)', fontSize: 11 }}>同標籤的不同場景在購買時互斥</span>
+                    </div>
+
+                    <div role="tablist" aria-label="選擇地理範圍" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, padding: 4, border: '1px solid var(--border-2)', borderRadius: 10, background: 'var(--surface-1)' }}>
+                      {scenarioGroups.map(group => {
+                        const active = group.key === activeGroup.key
+                        const enabledCount = group.scenarios.filter(key => sc[key].enabled).length
+                        const conditionCount = group.scenarios.reduce((sum, key) => sum + sc[key].conditions.length, 0)
+                        return (
+                          <button key={group.key} type="button" role="tab" aria-selected={active}
+                            onClick={() => setActiveScenarioGroup(group.key)}
+                            style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, padding: '10px 12px', border: `1px solid ${active ? 'var(--brand)' : 'transparent'}`, borderRadius: 8, background: active ? 'var(--surface-2)' : 'transparent', color: 'var(--text-1)', textAlign: 'left', cursor: 'pointer', boxShadow: active ? '0 2px 8px rgba(232, 114, 12, 0.10)' : 'none', transition: 'all 0.2s' }}>
+                            <span style={{ display: 'flex', flex: 'none', alignItems: 'center', justifyContent: 'center', width: 30, height: 30, borderRadius: 7, background: active ? 'var(--warning-soft)' : 'var(--surface-3)', fontSize: 15 }}>{group.icon}</span>
+                            <span style={{ display: 'flex', minWidth: 0, flex: 1, flexDirection: 'column', gap: 2 }}>
+                              <span style={{ fontSize: 13, fontWeight: active ? 700 : 600, color: active ? 'var(--brand)' : 'var(--text-1)' }}>{group.label}</span>
+                              <span style={{ overflow: 'hidden', color: 'var(--text-3)', fontSize: 11, textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{group.desc}</span>
+                            </span>
+                            <span style={{ display: 'flex', flex: 'none', flexDirection: 'column', alignItems: 'flex-end', gap: 2, color: 'var(--text-3)', fontSize: 10 }}>
+                              <span>{enabledCount}/2 已啟用</span>
+                              <span>{conditionCount} 個條件</span>
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)' }}>{activeGroup.label} · 子場景</span>
+                      <span style={{ flex: 1, height: 1, background: 'var(--border-2)' }} />
+                      <span style={{ color: 'var(--text-3)', fontSize: 11 }}>品類對比是商家對比的細分子集</span>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      {activeGroup.scenarios.map(key => {
+                        const def = SIGNBOARD_SCENARIOS.find(item => item.key === key)!
+                        const copy = sceneCopy[key]
+                        const state = sceneState(key)
+                        return (
+                          <div key={key} style={{ overflow: 'hidden', border: '1px solid var(--border-3)', borderLeft: `3px solid ${def.color}`, borderRadius: 10, background: 'var(--surface-2)', boxShadow: '0 2px 8px rgba(0, 0, 0, 0.03)' }}>
+                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '14px 16px' }}>
+                              <span style={{ display: 'flex', flex: 'none', alignItems: 'center', justifyContent: 'center', width: 30, height: 30, borderRadius: 7, background: def.bg, color: def.color, fontSize: 15 }}>{def.icon}</span>
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                  <span style={{ color: 'var(--text-1)', fontSize: 14, fontWeight: 700 }}>{copy.title}</span>
+                                  <span style={{ padding: '1px 6px', borderRadius: 8, background: key.includes('Category') ? 'var(--info-soft)' : 'var(--surface-1)', color: key.includes('Category') ? 'var(--info)' : 'var(--text-3)', fontSize: 10 }}>{copy.level}</span>
+                                  <span style={{ padding: '1px 7px', borderRadius: 10, background: 'var(--surface-1)', color: 'var(--text-2)', fontSize: 11 }}>{state.cfg.conditions.length} 個條件</span>
+                                  <span style={{ color: state.statusColor, fontSize: 11, fontWeight: 600 }}>{state.statusText}</span>
+                                </div>
+                                <div style={{ marginTop: 3, color: 'var(--text-3)', fontSize: 12, lineHeight: 1.6 }}>{copy.desc}</div>
                               </div>
+                              {!isDetailMode && (
+                                <Switch size="small" checked={state.cfg.enabled}
+                                  onChange={checked => toggleScenarioEnabled(activeSignboardTab, key, checked)} />
+                              )}
                             </div>
-                          ) : (
-                            <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border-2)', fontSize: 12, color: 'var(--text-4)' }}>
-                              開啟後可配置「{def.label}」類資格條件
-                            </div>
-                          )}
-                        </div>
-                      )
-                    })}
+
+                            {state.cfg.enabled ? (
+                              <div style={{ padding: '14px 16px 16px', borderTop: '1px solid var(--border-2)' }}>
+                                {renderConditionList({
+                                  conditions: state.cfg.conditions,
+                                  scenario: key,
+                                  onUpdate: (condId, patch) => updateScenarioCondition(activeSignboardTab, key, condId, patch),
+                                  onRemove: condId => removeScenarioCondition(activeSignboardTab, key, condId),
+                                  onAdd: () => addScenarioCondition(activeSignboardTab, key),
+                                })}
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 10, flexWrap: 'wrap' }}>
+                                  <span style={{ fontSize: 12, color: 'var(--text-3)', flexShrink: 0 }}>文案規則：</span>
+                                  <span style={{ fontSize: 11, color: 'var(--text-2)', background: 'var(--surface-1)', padding: '1px 8px', borderRadius: 4, border: '1px solid var(--border-3)', fontFamily: 'monospace' }}>
+                                    {getLabelRuleTemplate(activeSignboardTab)}
+                                  </span>
+                                  <span style={{ fontSize: 12, color: 'var(--text-3)', flexShrink: 0 }}>預覽：</span>
+                                  <span style={{ fontSize: 13, fontWeight: 600, color: def.color, background: def.bg, padding: '2px 10px', borderRadius: 6, border: `1px solid ${def.border}` }}>
+                                    {generateScenarioPreview(activeSignboardTab, state.cfg.conditions)}
+                                  </span>
+                                </div>
+                              </div>
+                            ) : (
+                              <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border-2)', color: 'var(--text-4)', fontSize: 12 }}>
+                                開啟後可配置「{copy.title}」資格條件。
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
                   </div>
                 )
               }

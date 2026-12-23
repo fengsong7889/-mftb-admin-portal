@@ -26,7 +26,7 @@ public class AdPricingSignboardLabel {
     /** 标签类型（hot/popular/sales/rating/repurchase/favorites/customers） */
     private String labelType;
 
-    /** 场景（all_macau=全澳对比, district=商圈对比, NULL=统计类无场景） */
+    /** 场景（all_macau=全澳商家对比, all_macau_category=全澳品类对比, district=商圈商家对比, district_category=商圈品类对比, NULL=统计类无场景） */
     private String scenario;
 
     /** 是否启用: 1=启用 0=禁用 */

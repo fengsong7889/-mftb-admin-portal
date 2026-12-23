@@ -276,7 +276,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
           </span>
           {current.key === 'platformActivities' || current.key === 'platformActivityDetail' ? (
             <button type="button" className="ap-navbar-action" onClick={() => setActivityConsultOpen(true)}>{t('merchantApp.consult')}</button>
-          ) : current.key === 'buy' && (current.algoType === AlgorithmType.HOT_REVIVE_AD || current.algoType === AlgorithmType.TRAFFIC_AD || current.algoType === AlgorithmType.TIME_SLOT_AD || current.algoType === AlgorithmType.NEW_STORE_AD) ? (
+          ) : current.key === 'buy' && (current.algoType === AlgorithmType.HOT_REVIVE_AD || current.algoType === AlgorithmType.TRAFFIC_AD || current.algoType === AlgorithmType.TIME_SLOT_AD || current.algoType === AlgorithmType.NEW_STORE_AD || current.algoType === AlgorithmType.GOLDEN_SIGNBOARD) ? (
             <button
               type="button"
               className="ap-navbar-action"

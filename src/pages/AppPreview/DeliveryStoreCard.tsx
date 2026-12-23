@@ -102,7 +102,7 @@ export interface DeliveryStore {
   punctual?: boolean
   /** No.7 标签栏 — 广告推荐系统 / 算法库 / 金字招牌配置，抽 2 个展示 */
   tags: string[]
-  /** No.8 会员红包标签行（收起态展示；神會員/勁爆券開頭） */
+  /** No.8 会员红包标签行（收起态展示；神會員/勁會員開頭） */
   memberTags: MemberTag[]
   /** No.8 神會員展開區（券包/活动/其它三段）；配置後會員行右側出現展開箭頭，收起態不變 */
   memberSections?: MemberSection[]
@@ -320,7 +320,7 @@ export default function DeliveryStoreCard({
           </SpecField>
         )}
 
-        {/* 红包区（id16 勁爆券·神會員 / id12 券行 / id17 其它）：与列表/大图模式共用组件；未入駐商家無紅包數據，整區不渲染 */}
+        {/* 红包区（id16 勁會員·神會員 / id12 券行 / id17 其它）：与列表/大图模式共用组件；未入駐商家無紅包數據，整區不渲染 */}
         {!store.notJoined && <DeliveryMemberBlock store={store} />}
 
         {/* 搜索结果瀑布流专属：商品横滑行（小图+名截断+红色现价+灰色划线原价）；锚点 id24，仅 showProducts 且配置 products 时渲染 */}
@@ -373,7 +373,7 @@ export function DeliveryMemberBlock({ store }: { store: DeliveryStore }) {
     </span>
   )
 
-  /* 红包区锚点：勁爆券/神會員药丸（shen）=id16；其它类目药丸（point/其它段）=id17；其它券药丸+▾▴按鈕+券包/活动段=id12；懸停 id17 自動展開（点击不触发卡片跳轉） */
+  /* 红包区锚点：勁會員/神會員药丸（shen）=id16；其它类目药丸（point/其它段）=id17；其它券药丸+▾▴按鈕+券包/活动段=id12；懸停 id17 自動展開（点击不触发卡片跳轉） */
   if (hasSections && (memberOpen || autoExpand)) {
     return (
       <div className="apw-member-open">

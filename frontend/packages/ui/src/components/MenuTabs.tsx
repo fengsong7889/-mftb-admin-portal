@@ -180,6 +180,7 @@ const SUB_PAGE_FULL_TITLE: Record<string, SubPageTitle> = {
       '17': '全域相似策略',
     },
   },
+  '/waterfall-simulation': { detailFixed: '瀑布流坑位詳情' },
   '/promotion-slot-config-add': { add: 'i18n:promotionSlotConfig:addSlotConfig', edit: 'i18n:promotionSlotConfig:editSlotConfig' },
   '/promotion-waterfall-add': { add: 'i18n:recommend.addPricingTitle', edit: 'i18n:recommend.editPricingTitle' },
   '/order-detail': { fixed: 'i18n:orderDetail.detailTitle' },
@@ -581,7 +582,7 @@ export default function MenuTabs() {
   /** 判断路由是否为「受控但当前用户无权限」（与 MenuPermissionGuard 同口径） */
   const isDeniedRoute = useCallback((pathname: string, search: string): boolean => {
     const isTransferAsset = pathname === '/asset-detail' && new URLSearchParams(search).get('context') === 'transfer'
-    const menuKey = isTransferAsset ? 'asset-transfer-list' : (ROUTE_MENU_KEY_MAP[pathname] ?? pathToKey[pathname])
+    const menuKey = isTransferAsset ? 'asset-transfer-list' : (ROUTE_MENU_KEY_MAP[pathname] ?? pathToKey[pathname] ?? (pathname.startsWith('/waterfall-simulation/runs/') ? 'waterfall-simulation' : undefined))
     return !!menuKey && !hasMenuPermission(menuKey)
   }, [hasMenuPermission])
 

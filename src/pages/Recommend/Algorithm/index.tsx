@@ -480,7 +480,13 @@ function LegacyAlgorithm() {
         <Space size={0} split={<span className="action-split">|</span>}>
           {/* 自然流量算法的计分结果在商家权重分查看：无论是否已绑定瀑布流都可出榜 */}
           {record.type === AlgorithmType.ORGANIC_TRAFFIC && canViewScoreBoard && (
-            <Button type="link" size="small" onClick={() => navigate(`/merchant-score-insight?algo=${encodeURIComponent(record.code)}`)}>{t('algorithm.btnScoreResult')}</Button>
+            <Button type="link" size="small" onClick={() => {
+              const code = encodeURIComponent(record.code)
+              const query = isGroupBuyOrganic
+                ? targetParam === 'product' ? `business=groupBuy&target=product&gbProductAlgo=${code}` : `business=groupBuy&target=store&gbStoreAlgo=${code}`
+                : `algo=${code}`
+              navigate(`/merchant-score-insight?${query}`)
+            }}>{t('algorithm.btnScoreResult')}</Button>
           )}
           <Button type="link" size="small" onClick={() => handleViewDetail(record)}>{t('common.detail')}</Button>
           <Button type="link" size="small" onClick={() => navigate(`/promotion-algorithm-add?type=${record.type}&id=${record.id}&tab=${businessType}${hasTargetTabs ? `&target=${targetParam === 'product' ? 'product' : 'store'}` : ''}`)}>{t('common.edit')}</Button>

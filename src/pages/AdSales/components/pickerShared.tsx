@@ -121,8 +121,9 @@ interface MonthTabBarProps {
 export function MonthTabBar({
   months, current, isPresaleMonth, hasSelectedDates, onChange, labelOf, presaleTag,
 }: MonthTabBarProps) {
+  const { t } = useTranslation('adSales')
   const [hovered, setHovered] = useState<string | null>(null)
-  const fmt = labelOf ?? ((m: Dayjs) => (m.year() === dayjs().year() ? m.format('M月') : m.format('YYYY年M月')))
+  const fmt = labelOf ?? ((m: Dayjs) => m.format(t('yearMonthFormat')))
   return (
     <div style={{ flex: 1, minWidth: 0, display: 'grid', gridTemplateColumns: `repeat(${MONTHS_PER_PAGE}, 1fr)`, gap: 4 }}>
       {months.map(m => {

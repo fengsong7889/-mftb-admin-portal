@@ -185,7 +185,9 @@ describe('说明表「本轮口径调整」标记', () => {
     expect(document.querySelectorAll('.ap-phone .ap-spec-changed-tag, .ap-phone .ap-spec-changed')).toHaveLength(0)
 
     const lines = Array.from(document.querySelectorAll<HTMLElement>('.ap-spec-changed'))
-    expect(lines).toHaveLength(marked.length)
+    // 调整行 = 本轮 changed 行 + 历史 history 行（渲染端逐条展示，同用 ap-spec-changed 类）
+    const historyCount = marked.reduce((n, s) => n + (s.history?.length ?? 0), 0)
+    expect(lines).toHaveLength(marked.length + historyCount)
     expect(lines[0].textContent).toContain(marked[0].changed!.text)
     expect(lines[0].textContent).toContain(marked[0].changed!.date)
   })

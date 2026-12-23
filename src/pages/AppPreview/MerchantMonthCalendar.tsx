@@ -6,12 +6,19 @@ import { useEffect, useMemo, useState } from 'react'
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
 import type { AdReviveInventoryCell } from '@/api/adPromotion'
-import { formatAdAmount } from '../_shared/ad-promotion/adCurrency'
+import { formatAdNumber } from '../_shared/ad-promotion/adCurrency'
 import {
   buildCalendarGrid,
   buildMonthList,
   isPresaleDate,
 } from '../_shared/ad-promotion/dayPickerConstants'
+
+export interface MerchantMonthCalendarDateCell {
+  bizDate: string
+  price: number
+  available: boolean
+  statusLabel?: string
+}
 
 interface MerchantMonthCalendarProps {
   presaleDays: number
@@ -19,17 +26,24 @@ interface MerchantMonthCalendarProps {
   selectedDates: string[]
   onToggleDate: (date: string) => void
   onPresaleClick: (date: string) => void
+  /** date=非库存型日期格子；不传时保持盘活复苏库存口径。 */
+  variant?: 'inventory' | 'date'
+  dateCells?: MerchantMonthCalendarDateCell[]
+  unavailableLabel?: (date: string) => string | null
 }
 
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
 
-/** 盘活复苏移动月历：只接收当前商圈格子，月份与待开售口径复用后台共享件 */
+/** 盘活复苏移动月历：只接收当前商圈格子，月份与待开售口径复用后台共享件；date 形态供金字招牌等非库存格子复用。 */
 export default function MerchantMonthCalendar({
   presaleDays,
   cells,
   selectedDates,
   onToggleDate,
   onPresaleClick,
+  variant = 'inventory',
+  dateCells = [],
+  unavailableLabel,
 }: MerchantMonthCalendarProps) {
   const { t } = useTranslation('merchantApp')
   const [currentMonth, setCurrentMonth] = useState(() => dayjs().startOf('month'))
@@ -43,10 +57,19 @@ export default function MerchantMonthCalendar({
   }, [presaleDays])
   const grid = useMemo(() => buildCalendarGrid(currentMonth), [currentMonth])
   const cellMap = useMemo(() => {
-    const map = new Map<string, AdReviveInventoryCell>()
-    cells.forEach((cell) => map.set(cell.bizDate, cell))
+    const map = new Map<string, MerchantMonthCalendarDateCell>()
+    if (variant === 'date') {
+      dateCells.forEach((cell) => map.set(cell.bizDate, cell))
+      return map
+    }
+    cells.forEach((cell) => map.set(cell.bizDate, {
+      bizDate: cell.bizDate,
+      price: cell.dailyPrice,
+      available: cell.status === 'available' && cell.remaining > 0,
+      statusLabel: cell.status === 'soldOut' || cell.remaining <= 0 ? '售罄' : `餘${cell.remaining}`,
+    }))
     return map
-  }, [cells])
+  }, [cells, dateCells, variant])
 
   useEffect(() => {
     setCurrentMonth(dayjs().startOf('month'))
@@ -65,7 +88,7 @@ export default function MerchantMonthCalendar({
               className={`ap-cal-month${currentMonth.isSame(month, 'month') ? ' is-active' : ''}`}
               onClick={() => setCurrentMonth(month)}
             >
-              <span>{month.year() === dayjs().year() ? month.format('M月') : month.format('YY年M月')}</span>
+              <span>{month.format(t('purchaseYearMonthFormat'))}</span>
               {presale ? <em>待開售</em> : null}
             </button>
           )
@@ -85,13 +108,13 @@ export default function MerchantMonthCalendar({
           const presale = !past && isPresaleDate(date, presaleDays)
           const cell = cellMap.get(dateStr)
           const selected = !past && selectedDates.includes(dateStr)
-          const soldOut = !past && !presale && !!cell && (cell.remaining <= 0 || cell.status === 'soldOut')
+          const blocked = !past && !presale && !!cell && !cell.available
           const unavailable = past || (!presale && !cell)
           const className = [
             'ap-cal-cell',
             selected ? 'is-selected' : '',
             presale ? 'is-presale' : '',
-            soldOut ? 'is-soldout' : '',
+            blocked ? 'is-soldout' : '',
             unavailable ? 'is-unavailable' : '',
           ].filter(Boolean).join(' ')
           return (
@@ -99,26 +122,26 @@ export default function MerchantMonthCalendar({
               key={dateStr}
               type="button"
               className={className}
-              disabled={soldOut || unavailable}
+              disabled={blocked || unavailable}
               onClick={() => {
                 if (presale) onPresaleClick(dateStr)
-                else if (!soldOut && !unavailable) onToggleDate(dateStr)
+                else if (!blocked && !unavailable) onToggleDate(dateStr)
               }}
             >
               <span className="ap-cal-day">{date.date()}</span>
               {presale ? (
                 <span className="ap-cal-stock">待開售</span>
-              ) : soldOut ? (
-                <span className="ap-cal-stock">售罄</span>
+              ) : blocked ? (
+                <span className="ap-cal-stock">{cell?.statusLabel || '不可選'}</span>
               ) : unavailable ? (
                 <>
-                  <span className="ap-cal-stock">{past ? t('purchaseUnselectable') : '不可售'}</span>
+                  <span className="ap-cal-stock">{unavailableLabel?.(dateStr) || (past ? t('purchaseUnselectable') : '不可售')}</span>
                   <span className="ap-cal-price">—</span>
                 </>
               ) : (
                 <>
-                  <span className="ap-cal-price">{formatAdAmount(cell?.dailyPrice)}</span>
-                  <span className="ap-cal-stock">餘{(cell?.remaining ?? 0)}</span>
+                  <span className="ap-cal-price">{formatAdNumber(cell?.price, 0)}</span>
+                  <span className="ap-cal-stock">{cell?.statusLabel || '可購買'}</span>
                 </>
               )}
             </button>

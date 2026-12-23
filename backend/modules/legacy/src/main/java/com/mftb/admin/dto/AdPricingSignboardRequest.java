@@ -67,7 +67,7 @@ public class AdPricingSignboardRequest {
     public static class LabelPrice {
         /** 标签类型 */
         private String labelType;
-        /** 场景（all_macau/district，统计类不传） */
+        /** 场景（all_macau/all_macau_category/district/district_category，统计类不传） */
         private String scenario;
         /** 是否启用 */
         private Boolean enabled;

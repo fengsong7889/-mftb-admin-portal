@@ -61,6 +61,81 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
     /** 赠送管理中金字招牌的广告类型标识（biz_gift_record.ad_type） */
     public static final String GIFT_AD_TYPE = "golden_signboard";
 
+    private static final List<String> SCENARIO_CONFIG_KEYS = List.of("allMacau", "allMacauCategory", "district", "districtCategory");
+    private static final List<String> SCENARIO_API_VALUES = List.of("all_macau", "all_macau_category", "district", "district_category");
+    private static final Set<String> COMPARISON_LABELS = Set.of(
+            "hot", "popular", "sales", "rating", "repurchase");
+
+    /** 新写入/新请求必须落到四个显式场景；历史 NULL 对比类定价兼容为全澳对比。 */
+    private static String normalizeScenario(String labelType, String scenario) {
+        if (!COMPARISON_LABELS.contains(labelType)) {
+            return null;
+        }
+        String normalized = scenario == null ? "" : scenario.trim();
+        if (normalized.isEmpty()) {
+            return "all_macau";
+        }
+        if (!SCENARIO_API_VALUES.contains(normalized)) {
+            throw new BusinessException("無效場景: " + scenario);
+        }
+        return normalized;
+    }
+
+    /** 读取历史格子时不因为脏数据直接炸列表，未知值仍按原键参与去重。 */
+    private static String normalizeStoredScenario(String labelType, String scenario) {
+        if (!COMPARISON_LABELS.contains(labelType)) {
+            return null;
+        }
+        String normalized = scenario == null ? "" : scenario.trim();
+        return normalized.isEmpty() ? "all_macau" : normalized;
+    }
+
+    private static String scenarioConfigKey(String scenario) {
+        return switch (scenario == null ? "" : scenario) {
+            case "all_macau" -> "allMacau";
+            case "all_macau_category" -> "allMacauCategory";
+            case "district" -> "district";
+            case "district_category" -> "districtCategory";
+            default -> "";
+        };
+    }
+
+    private static String scenarioConfigKeyForScope(String scope) {
+        return switch (scope == null ? "" : scope) {
+            case "macauCategoryMerchants" -> "allMacauCategory";
+            case "districtCategoryMerchants" -> "districtCategory";
+            case "districtMerchants" -> "district";
+            default -> "allMacau";
+        };
+    }
+
+    private static boolean districtScenario(String scenarioKey) {
+        return "district".equals(scenarioKey) || "districtCategory".equals(scenarioKey);
+    }
+
+    private static boolean categoryScenario(String scenarioKey) {
+        return "allMacauCategory".equals(scenarioKey) || "districtCategory".equals(scenarioKey);
+    }
+
+    private static String scenarioLabel(String scenario) {
+        return switch (scenario == null ? "" : scenario) {
+            case "all_macau" -> "全澳對比";
+            case "all_macau_category" -> "全澳品類對比";
+            case "district" -> "商圈對比";
+            case "district_category" -> "商圈品類對比";
+            default -> scenario;
+        };
+    }
+
+    private static String scenarioScope(String scenarioKey) {
+        return switch (scenarioKey) {
+            case "allMacauCategory" -> "macauCategoryMerchants";
+            case "districtCategory" -> "districtCategoryMerchants";
+            case "district" -> "districtMerchants";
+            default -> "allMerchants";
+        };
+    }
+
     private final AdOrderMapper orderMapper;
     private final AdOrderItemSignboardMapper itemMapper;
     private final AdAlgorithmMapper algorithmMapper;
@@ -99,8 +174,9 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
         // 标签计价信息（含场景 + 资格条件 + 实际评估结果）
         for (AdPricingSignboardVO.LabelPriceItem label : pricing.getSignboardItems()) {
             AdSignboardInventoryVO.LabelPrice lp = new AdSignboardInventoryVO.LabelPrice();
+            String scenario = normalizeScenario(label.getLabelType(), label.getScenario());
             lp.setLabelType(label.getLabelType());
-            lp.setScenario(label.getScenario());
+            lp.setScenario(scenario);
             lp.setEnabled(label.getEnabled());
             lp.setPricePerDay(label.getPrice());
             lp.setDiscountTiers(label.getDiscountTiers());
@@ -119,12 +195,13 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
         for (LocalDate date = today; !date.isAfter(endDate); date = date.plusDays(1)) {
             for (AdPricingSignboardVO.LabelPriceItem label : enabledLabels) {
                 AdSignboardInventoryVO.Cell cell = new AdSignboardInventoryVO.Cell();
+                String scenario = normalizeScenario(label.getLabelType(), label.getScenario());
                 cell.setBizDate(date);
                 cell.setLabelType(label.getLabelType());
-                cell.setScenario(label.getScenario());
+                cell.setScenario(scenario);
                 cell.setPricePerDay(label.getPrice());
                 boolean bought = StringUtils.hasText(groupCode)
-                        && purchased.contains(cellKey(date, label.getLabelType(), label.getScenario()));
+                        && purchased.contains(cellKey(date, label.getLabelType(), scenario));
                 cell.setStatus(bought ? "purchased" : "available");
                 vo.getCells().add(cell);
             }
@@ -154,7 +231,8 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
         Map<String, String> labelDiscountTiersMap = new LinkedHashMap<>();
         for (AdPricingSignboardVO.LabelPriceItem label : pricing.getSignboardItems()) {
             if (Boolean.TRUE.equals(label.getEnabled())) {
-                String key = labelKey(label.getLabelType(), label.getScenario());
+                String scenario = normalizeScenario(label.getLabelType(), label.getScenario());
+                String key = labelKey(label.getLabelType(), scenario);
                 labelPriceMap.put(key, label.getPrice());
                 labelDiscountTiersMap.put(key,
                         isGlobalDiscount ? globalTiersJson : label.getDiscountTiers());
@@ -173,12 +251,13 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
             if (cell.getBizDate().isBefore(today) || cell.getBizDate().isAfter(endDate)) {
                 throw new BusinessException("購買日期超出預售窗口(" + today + " ~ " + endDate + ")");
             }
-            String pk = labelKey(cell.getLabelType(), cell.getScenario());
+            String scenario = normalizeScenario(cell.getLabelType(), cell.getScenario());
+            String pk = labelKey(cell.getLabelType(), scenario);
             if (!labelPriceMap.containsKey(pk)) {
                 throw new BusinessException("標籤未啟用或未配置計價: " + cell.getLabelType()
-                        + (cell.getScenario() != null ? "(" + cell.getScenario() + ")" : ""));
+                        + (scenario != null ? "(" + scenario + ")" : ""));
             }
-            if (!requestKeys.add(cellKey(cell.getBizDate(), cell.getLabelType(), cell.getScenario()))) {
+            if (!requestKeys.add(cellKey(cell.getBizDate(), cell.getLabelType(), scenario))) {
                 throw new BusinessException("選購格子重複（同一標籤同一場景同一日期只能購買一次）");
             }
         }
@@ -201,7 +280,8 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
         // 按标签x场景分组统计天数
         Map<String, Long> labelDayCount = new LinkedHashMap<>();
         for (AdSignboardOrderRequest.CellSelection cell : request.getCells()) {
-            String lk = labelKey(cell.getLabelType(), cell.getScenario());
+            String scenario = normalizeScenario(cell.getLabelType(), cell.getScenario());
+            String lk = labelKey(cell.getLabelType(), scenario);
             labelDayCount.merge(lk, 1L, Long::sum);
         }
         // 按标签x场景计算折扣
@@ -215,9 +295,10 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
         // 逐格计价
         BigDecimal discountedTotal = BigDecimal.ZERO;
         for (AdSignboardOrderRequest.CellSelection cell : request.getCells()) {
-            String pk = labelKey(cell.getLabelType(), cell.getScenario());
+            String scenario = normalizeScenario(cell.getLabelType(), cell.getScenario());
+            String pk = labelKey(cell.getLabelType(), scenario);
             BigDecimal price = AdCalcUtils.round2(labelPriceMap.get(pk));
-            String key = cellKey(cell.getBizDate(), cell.getLabelType(), cell.getScenario());
+            String key = cellKey(cell.getBizDate(), cell.getLabelType(), scenario);
             cellPriceMap.put(key, price);
             originalTotal = originalTotal.add(price);
             // 折后价 = 原价 × 折扣百分比 / 100
@@ -305,9 +386,10 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
         List<AdSignboardOrderRequest.CellSelection> cells = request.getCells();
         for (int i = 0; i < cells.size(); i++) {
             AdSignboardOrderRequest.CellSelection cell = cells.get(i);
-            String key = cellKey(cell.getBizDate(), cell.getLabelType(), cell.getScenario());
+            String scenario = normalizeScenario(cell.getLabelType(), cell.getScenario());
+            String key = cellKey(cell.getBizDate(), cell.getLabelType(), scenario);
             BigDecimal cellOrigPrice = cellPriceMap.get(key);
-            String lk = labelKey(cell.getLabelType(), cell.getScenario());
+            String lk = labelKey(cell.getLabelType(), scenario);
             BigDecimal dp = labelDiscountPercent.get(lk);
             BigDecimal cellDiscounted = AdCalcUtils.round2(cellOrigPrice.multiply(dp)
                     .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
@@ -326,7 +408,7 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
             item.setOrderNo(orderNo);
             item.setBizDate(cell.getBizDate());
             item.setLabelType(cell.getLabelType());
-            item.setScenario(cell.getScenario());
+            item.setScenario(scenario);
             item.setOriginalPrice(cellOrigPrice);
             item.setSalePrice(salePrice);
             item.setRefundPrice(BigDecimal.ZERO);
@@ -421,14 +503,15 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
         return purchased;
     }
 
-    /** 格子唯一键: 日期|标签|场景 */
+    /** 格子唯一键: 日期|标签|场景。历史 NULL 对比类格子归入 all_macau。 */
     private static String cellKey(LocalDate date, String labelType, String scenario) {
-        return date + "|" + labelType + "|" + (scenario != null ? scenario : "");
+        return date + "|" + labelType + "|" + normalizeStoredScenario(labelType, scenario);
     }
 
-    /** 标签计价key: labelType:scenario */
+    /** 标签计价key: labelType:scenario。 */
     private static String labelKey(String labelType, String scenario) {
-        return labelType + ":" + (scenario != null ? scenario : "");
+        return labelType + ":" + (normalizeStoredScenario(labelType, scenario) != null
+                ? normalizeStoredScenario(labelType, scenario) : "");
     }
 
     /* ==================== 资格条件解析与评估 ==================== */
@@ -438,6 +521,7 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
         String metric;
         String comparison;
         double value;
+        String scope;
         /** 与下一条条件的关系: and/or */
         String nextOperator;
     }
@@ -463,7 +547,9 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
         BizStore store;
         BizStoreDataConfig current;
         final List<BizStoreDataConfig> allMacauGroup = new ArrayList<>();
+        final List<BizStoreDataConfig> allMacauCategoryGroup = new ArrayList<>();
         final List<BizStoreDataConfig> districtGroup = new ArrayList<>();
+        final List<BizStoreDataConfig> districtCategoryGroup = new ArrayList<>();
         boolean storeMissing = false;
         boolean regionMissing = false;
     }
@@ -471,7 +557,7 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
     /**
      * 从算法配置中加载各标签x场景的资格条件
      * @return Map<labelType, Map<scenarioKey, ScenarioCondition>>
-     *         scenarioKey: allMacau / district
+     *         scenarioKey: allMacau / allMacauCategory / district / districtCategory
      */
     private Map<String, Map<String, ScenarioCondition>> loadAlgoConditions(Long algoId) {
         Map<String, Map<String, ScenarioCondition>> result = new LinkedHashMap<>();
@@ -486,33 +572,27 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
             for (Object itemObj : itemsList) {
                 if (!(itemObj instanceof Map<?, ?> item)) continue;
                 String labelType = String.valueOf(item.get("labelType"));
-                Object scenariosObj = item.get("scenarios");
-                if (!(scenariosObj instanceof Map<?, ?> scenarios)) continue;
                 Map<String, ScenarioCondition> labelConditions = new LinkedHashMap<>();
-                for (String scenarioKey : List.of("allMacau", "district")) {
-                    Object scObj = scenarios.get(scenarioKey);
-                    if (!(scObj instanceof Map<?, ?> scMap)) continue;
-                    ScenarioCondition sc = new ScenarioCondition();
-                    sc.conditionDesc = buildConditionDesc(scMap);
-                    Object condsObj = scMap.get("conditions");
-                    if (condsObj instanceof List<?> conds) {
-                        for (Object cObj : conds) {
-                            if (!(cObj instanceof Map<?, ?> cMap)) continue;
-                            Condition c = new Condition();
-                            c.metric = cMap.get("qualificationMetric") != null
-                                    ? String.valueOf(cMap.get("qualificationMetric")) : "";
-                            c.comparison = cMap.get("qualificationComparison") != null
-                                    ? String.valueOf(cMap.get("qualificationComparison")) : "ranking";
-                            c.value = parseDouble(cMap.get("qualificationValue"));
-                            c.nextOperator = "or".equals(String.valueOf(cMap.get("nextOperator"))) ? "or" : "and";
-                            sc.conditions.add(c);
-                            // 同一场景内范围一致，取首条即可
-                            if (!StringUtils.hasText(sc.qualificationScope) && cMap.get("qualificationScope") != null) {
-                                sc.qualificationScope = String.valueOf(cMap.get("qualificationScope"));
-                            }
+                Object scenariosObj = item.get("scenarios");
+                if (scenariosObj instanceof Map<?, ?> scenarios) {
+                    for (String scenarioKey : SCENARIO_CONFIG_KEYS) {
+                        Object scObj = scenarios.get(scenarioKey);
+                        if (!(scObj instanceof Map<?, ?> scMap)) continue;
+                        List<Condition> conditions = parseConditions(scMap);
+                        if ("allMacau".equals(scenarioKey) || "district".equals(scenarioKey)) {
+                            // 旧两场景配置可能混用品类/非品类条件，按范围拆分到四个独立场景。
+                            Map<String, List<Condition>> grouped = conditions.stream()
+                                    .collect(Collectors.groupingBy(c -> scenarioConfigKeyForScope(c.scope), LinkedHashMap::new, Collectors.toList()));
+                            grouped.forEach((key, groupedConditions) -> putScenarioCondition(labelConditions, key, groupedConditions));
+                        } else {
+                            putScenarioCondition(labelConditions, scenarioKey, conditions);
                         }
                     }
-                    labelConditions.put(scenarioKey, sc);
+                } else if (item.get("conditions") instanceof List<?> conditions) {
+                    // 更早的 conditions 结构同样按范围拆入四场景。
+                    Map<String, List<Condition>> grouped = parseConditionMaps(conditions).stream()
+                            .collect(Collectors.groupingBy(c -> scenarioConfigKeyForScope(c.scope), LinkedHashMap::new, Collectors.toList()));
+                    grouped.forEach((key, groupedConditions) -> putScenarioCondition(labelConditions, key, groupedConditions));
                 }
                 result.put(labelType, labelConditions);
             }
@@ -521,6 +601,55 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
             log.warn("招牌算法场景条件解析失败: algoId={}, msg={}", algo != null ? algo.getId() : null, e.getMessage());
         }
         return result;
+    }
+
+    private static List<Condition> parseConditions(Map<?, ?> scenarioMap) {
+        Object conditionsObj = scenarioMap.get("conditions");
+        return conditionsObj instanceof List<?> conditions ? parseConditionMaps(conditions) : List.of();
+    }
+
+    private static List<Condition> parseConditionMaps(List<?> conditions) {
+        List<Condition> result = new ArrayList<>();
+        for (Object conditionObj : conditions) {
+            if (!(conditionObj instanceof Map<?, ?> conditionMap)) continue;
+            Condition condition = new Condition();
+            condition.metric = conditionMap.get("qualificationMetric") != null
+                    ? String.valueOf(conditionMap.get("qualificationMetric")) : "";
+            condition.comparison = conditionMap.get("qualificationComparison") != null
+                    ? String.valueOf(conditionMap.get("qualificationComparison")) : "ranking";
+            condition.value = parseDouble(conditionMap.get("qualificationValue"));
+            condition.scope = conditionMap.get("qualificationScope") != null
+                    ? String.valueOf(conditionMap.get("qualificationScope")) : "allMerchants";
+            condition.nextOperator = "or".equals(String.valueOf(conditionMap.get("nextOperator"))) ? "or" : "and";
+            result.add(condition);
+        }
+        return result;
+    }
+
+    private static void putScenarioCondition(Map<String, ScenarioCondition> target, String scenarioKey, List<Condition> conditions) {
+        if (conditions.isEmpty()) return;
+        ScenarioCondition scenarioCondition = new ScenarioCondition();
+        scenarioCondition.qualificationScope = scenarioScope(scenarioKey);
+        scenarioCondition.conditionDesc = buildConditionDesc(scenarioKey, conditions);
+        scenarioCondition.conditions.addAll(conditions);
+        target.put(scenarioKey, scenarioCondition);
+    }
+
+    private record ScenarioConditionMatch(String key, ScenarioCondition condition) {}
+
+    private static ScenarioConditionMatch resolveScenarioCondition(Map<String, ScenarioCondition> labelConditions, String apiScenario) {
+        if (labelConditions == null) return null;
+        String scenarioKey = scenarioConfigKey(apiScenario);
+        ScenarioCondition condition = labelConditions.get(scenarioKey);
+        if ((condition == null || condition.conditions.isEmpty()) && "allMacau".equals(scenarioKey)) {
+            scenarioKey = "allMacauCategory";
+            condition = labelConditions.get(scenarioKey);
+        }
+        if ((condition == null || condition.conditions.isEmpty()) && "district".equals(scenarioKey)) {
+            scenarioKey = "districtCategory";
+            condition = labelConditions.get(scenarioKey);
+        }
+        return condition == null ? null : new ScenarioConditionMatch(scenarioKey, condition);
     }
 
     private static double parseDouble(Object obj) {
@@ -575,17 +704,28 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
             BizStoreDataConfig c = cfgByStoreId.get(s.getId());
             if (c == null) continue;
             ctx.allMacauGroup.add(c);
+            boolean sameCategory = StringUtils.hasText(store.getCategory()) && store.getCategory().equals(s.getCategory());
+            if (sameCategory) ctx.allMacauCategoryGroup.add(c);
             if (store.getRegion() != null && store.getRegion().equals(s.getRegion())) {
                 ctx.districtGroup.add(c);
+                if (sameCategory) ctx.districtCategoryGroup.add(c);
             }
         }
         // 确保当前门店参与排名（品牌/频道不匹配或配置刚生成时补入）
         if (ctx.allMacauGroup.stream().noneMatch(c -> c.getStoreId().equals(store.getId()))) {
             ctx.allMacauGroup.add(ctx.current);
         }
+        if (StringUtils.hasText(store.getCategory())
+                && ctx.allMacauCategoryGroup.stream().noneMatch(c -> c.getStoreId().equals(store.getId()))) {
+            ctx.allMacauCategoryGroup.add(ctx.current);
+        }
         if (store.getRegion() != null
                 && ctx.districtGroup.stream().noneMatch(c -> c.getStoreId().equals(store.getId()))) {
             ctx.districtGroup.add(ctx.current);
+        }
+        if (store.getRegion() != null && StringUtils.hasText(store.getCategory())
+                && ctx.districtCategoryGroup.stream().noneMatch(c -> c.getStoreId().equals(store.getId()))) {
+            ctx.districtCategoryGroup.add(ctx.current);
         }
         return ctx;
     }
@@ -620,13 +760,23 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
             r.qualified = true;
             return r;
         }
-        if ("district".equals(scenarioKey) && ctx.regionMissing) {
+        if (districtScenario(scenarioKey) && ctx.regionMissing) {
             r.qualified = false;
             r.actualDesc = "門店未設置所屬商圈，無法參與商圈對比";
             return r;
         }
-        List<BizStoreDataConfig> group = "district".equals(scenarioKey) ? ctx.districtGroup : ctx.allMacauGroup;
-        String scopeLabel = "district".equals(scenarioKey) ? "商圈內" : "全澳";
+        if (categoryScenario(scenarioKey) && !StringUtils.hasText(ctx.store.getCategory())) {
+            r.qualified = false;
+            r.actualDesc = "門店未設置品類，無法參與品類對比";
+            return r;
+        }
+        List<BizStoreDataConfig> group = switch (scenarioKey) {
+            case "allMacauCategory" -> ctx.allMacauCategoryGroup;
+            case "districtCategory" -> ctx.districtCategoryGroup;
+            case "district" -> ctx.districtGroup;
+            default -> ctx.allMacauGroup;
+        };
+        String scopeLabel = districtScenario(scenarioKey) ? "商圈內" : "全澳";
         Boolean overall = null;
         StringBuilder actual = new StringBuilder();
         for (int i = 0; i < sc.conditions.size(); i++) {
@@ -692,11 +842,11 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
         return v == null ? 0 : v;
     }
 
-    /** 下单时校验对比类标签: 资格 + 同一天同一标签仅能展示一种场景（订单内互斥 + 与已购互斥） */
+    /** 下单时校验对比类标签: 资格 + 同标签一次购买仅能选择一种场景 + 与已购日期场景互斥。 */
     private void validateComparisonCells(AdPricingSignboardVO pricing, AdSignboardOrderRequest request,
                                          BizStore store, Set<String> purchased) {
         List<AdSignboardOrderRequest.CellSelection> comparisonCells = request.getCells().stream()
-                .filter(c -> StringUtils.hasText(c.getScenario())).toList();
+                .filter(c -> COMPARISON_LABELS.contains(c.getLabelType())).toList();
         if (comparisonCells.isEmpty()) {
             return;
         }
@@ -706,67 +856,60 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
         Map<String, Map<String, ScenarioCondition>> algoConditions = loadAlgoConditions(pricing.getAlgoId());
         EvalContext ctx = buildEvalContext(pricing.getBrand(), pricing.getChannel(), request.getStoreCode());
         for (AdSignboardOrderRequest.CellSelection cell : comparisonCells) {
-            String scenarioKey = "all_macau".equals(cell.getScenario()) ? "allMacau" : "district";
-            Map<String, ScenarioCondition> labelConds = algoConditions.get(cell.getLabelType());
-            ScenarioCondition sc = labelConds != null ? labelConds.get(scenarioKey) : null;
-            if (sc == null || sc.conditions.isEmpty()) {
+            String scenario = normalizeScenario(cell.getLabelType(), cell.getScenario());
+            ScenarioConditionMatch match = resolveScenarioCondition(algoConditions.get(cell.getLabelType()), scenario);
+            if (match == null || match.condition().conditions.isEmpty()) {
                 continue;
             }
-            QualificationResult r = evaluate(scenarioKey, sc, ctx);
+            QualificationResult r = evaluate(match.key(), match.condition(), ctx);
             if (!r.qualified) {
                 throw new BusinessException("門店不滿足 " + cell.getLabelType() + " 標籤（"
-                        + ("all_macau".equals(cell.getScenario()) ? "全澳對比" : "商圈對比") + "）購買條件："
+                        + scenarioLabel(scenario) + "）購買條件："
                         + (r.actualDesc != null ? r.actualDesc : "資格不符"));
             }
         }
-        // 同一天同一标签只能展示一种场景
-        Map<String, Set<LocalDate>> orderDates = new LinkedHashMap<>();
+        // 一次购买中，同一标签类型只能选择一个场景。
+        Map<String, Set<String>> scenariosByLabel = new LinkedHashMap<>();
         for (AdSignboardOrderRequest.CellSelection cell : comparisonCells) {
-            orderDates.computeIfAbsent(labelKey(cell.getLabelType(), cell.getScenario()), k -> new HashSet<>())
-                    .add(cell.getBizDate());
+            String scenario = normalizeScenario(cell.getLabelType(), cell.getScenario());
+            scenariosByLabel.computeIfAbsent(cell.getLabelType(), key -> new HashSet<>()).add(scenario);
         }
-        for (AdSignboardOrderRequest.CellSelection cell : comparisonCells) {
-            String otherScenario = "all_macau".equals(cell.getScenario()) ? "district" : "all_macau";
-            String otherLabel = "all_macau".equals(otherScenario) ? "全澳對比" : "商圈對比";
-            Set<LocalDate> otherOrderDates = orderDates.getOrDefault(
-                    labelKey(cell.getLabelType(), otherScenario), Set.of());
-            if (otherOrderDates.contains(cell.getBizDate())) {
-                throw new BusinessException(cell.getBizDate() + " 的 " + cell.getLabelType()
-                        + " 標籤同時選擇了兩種場景，同一天同一標籤只能展示一種場景");
+        for (Map.Entry<String, Set<String>> entry : scenariosByLabel.entrySet()) {
+            if (entry.getValue().size() > 1) {
+                throw new BusinessException(entry.getKey() + " 標籤一次購買僅可選擇一種展示場景，如需更換請先取消當前選擇");
             }
-            if (purchased.contains(cellKey(cell.getBizDate(), cell.getLabelType(), otherScenario))) {
-                throw new BusinessException(cell.getBizDate() + " 的 " + cell.getLabelType() + " 標籤已購買"
-                        + otherLabel + "場景，同一天同一標籤只能展示一種場景");
+        }
+        // 与历史已购格子互斥：同一天同一标签不能跨场景重复展示。
+        for (AdSignboardOrderRequest.CellSelection cell : comparisonCells) {
+            String scenario = normalizeScenario(cell.getLabelType(), cell.getScenario());
+            for (String otherScenario : SCENARIO_API_VALUES) {
+                if (otherScenario.equals(scenario)) continue;
+                if (purchased.contains(cellKey(cell.getBizDate(), cell.getLabelType(), otherScenario))) {
+                    throw new BusinessException(cell.getBizDate() + " 的 " + cell.getLabelType() + " 標籤已購買"
+                            + scenarioLabel(otherScenario) + "場景，同一天同一標籤只能展示一種場景");
+                }
             }
         }
     }
 
-    /** 构建单个场景的条件描述文本 */
-    private static String buildConditionDesc(Map<?, ?> scenarioMap) {
-        Object conditionsObj = scenarioMap.get("conditions");
-        if (!(conditionsObj instanceof List<?> conditions) || conditions.isEmpty()) {
-            return "";
-        }
+    /** 构建单个场景的条件描述文本。 */
+    private static String buildConditionDesc(String scenarioKey, List<Condition> conditions) {
+        if (conditions.isEmpty()) return "";
         StringBuilder sb = new StringBuilder();
+        String scopeLabel = districtScenario(scenarioKey) ? "商圈內" : "全澳";
         for (int i = 0; i < conditions.size(); i++) {
-            if (!(conditions.get(i) instanceof Map<?, ?> cond)) continue;
+            Condition cond = conditions.get(i);
             if (i > 0) {
-                Object opObj = cond.get("nextOperator");
-                String op = opObj != null ? String.valueOf(opObj) : "and";
-                sb.append(" ").append("and".equals(op) ? "且" : "或").append(" ");
+                sb.append("or".equals(conditions.get(i - 1).nextOperator) ? " 或 " : " 且 ");
             }
-            Object metricObj = cond.get("qualificationMetric");
-            String metric = metricObj != null ? String.valueOf(metricObj) : "";
-            Object scopeObj = cond.get("qualificationScope");
-            String scope = scopeObj != null ? String.valueOf(scopeObj) : "allMerchants";
-            Object compObj = cond.get("qualificationComparison");
-            String comparison = compObj != null ? String.valueOf(compObj) : "";
-            Object valueObj = cond.get("qualificationValue");
-            String value = valueObj != null ? String.valueOf(valueObj) : "";
-            String scopeLabel = "districtMerchants".equals(scope) ? "商圈內" : "全澳";
-            sb.append(scopeLabel).append(metricLabel(metric)).append(comparisonLabel(comparison, value));
+            sb.append(scopeLabel).append(metricLabel(cond.metric))
+                    .append(comparisonLabel(cond.comparison, formatConditionValue(cond.value)));
         }
         return sb.toString();
+    }
+
+    private static String formatConditionValue(double value) {
+        return value == Math.rint(value) ? String.valueOf((long) value) : String.valueOf(value);
     }
 
     private static String metricLabel(String metric) {
@@ -800,19 +943,18 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
             lp.setConditionDesc(null);
             return;
         }
-        // 对比类标签：查找算法配置中对应的场景条件
-        String scenarioKey = "all_macau".equals(lp.getScenario()) ? "allMacau" : "district";
+        // 对比类标签：查找算法配置中对应的四场景条件；旧基础场景可回落到品类场景。
         Map<String, ScenarioCondition> labelConditions = algoConditions.get(lp.getLabelType());
-        ScenarioCondition sc = labelConditions != null ? labelConditions.get(scenarioKey) : null;
-        if (sc == null || sc.conditions.isEmpty()) {
+        ScenarioConditionMatch match = resolveScenarioCondition(labelConditions, lp.getScenario());
+        if (match == null || match.condition().conditions.isEmpty()) {
             // 算法无此场景条件配置，默认合格
             lp.setQualified(true);
             lp.setConditionDesc(null);
             return;
         }
-        lp.setConditionDesc(sc.conditionDesc.isEmpty() ? null : sc.conditionDesc);
-        lp.setQualificationScope(sc.qualificationScope);
-        QualificationResult r = evaluate(scenarioKey, sc, ctx);
+        lp.setConditionDesc(match.condition().conditionDesc.isEmpty() ? null : match.condition().conditionDesc);
+        lp.setQualificationScope(match.condition().qualificationScope);
+        QualificationResult r = evaluate(match.key(), match.condition(), ctx);
         lp.setQualified(r.qualified);
         lp.setActualDesc(r.actualDesc);
     }

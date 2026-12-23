@@ -35,7 +35,7 @@ import { fetchStores, type StoreItem } from '@/api/store'
 import { fetchFinAccountBalance } from '@/api/finance'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
-import { formatAdAmount } from '../_shared/ad-promotion/adCurrency'
+import { formatAdAmount, formatAdNumber } from '../_shared/ad-promotion/adCurrency'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import {
   BRAND_OPTIONS,
@@ -341,7 +341,7 @@ export function CellsStep({ nav, algorithms = [] }: { nav: Nav; algorithms?: AdA
                           onClick={() => handleToggle(cell)}
                         >
                           <span className="ap-cell-slot">{mealSlotLabel(cell.mealSlot)}</span>
-                          <span className="ap-cell-price">{formatAdAmount(cell.cellPrice)}</span>
+                          <span className="ap-cell-price">{formatAdNumber(cell.cellPrice, 0)}</span>
                           <span className="ap-cell-stock">
                             {cell.status === 'available' ? `剩 ${cell.remaining ?? 1}`
                               : cell.status === 'soldOut' ? '已售罄'

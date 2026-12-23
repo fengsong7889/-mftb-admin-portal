@@ -20,27 +20,25 @@ interface BrandTagProps {
 }
 
 /**
- * 閃蜂 - 金黃漸變；mFood - 橙色漸變。
+ * 閃蜂 - 黄底黑字；mFood - 橙底白字（2026-12-22 用户定版，对照品牌视觉图 1）。
  *
- * 前景一律用 --on-brand-pill（两档都是深字），**不是白字**：
- * 白字在 #FFB300 上实测只有 **1.79**、#FF7A45 上 **2.59**，连大字号的 3.0 门槛都不达；
- * 换 #141414 后是 10.26 / 7.13。以前这里写白字是靠 textShadow 提升感知对比，
- * 但 WCAG 计算不承认 text-shadow，不能当达标理由。详见方案 §33.2 与令牌表注释。
+ * 平面实色胶囊（不再渐变 + 投影）：閃蜂 #FEE712 配 --on-brand-pill 黑字（约 15:1）；
+ * mFood #F96C18 配白字——白字对比约 **2.92**，低于 AA 4.5，是**用户定版的品牌视觉例外**，
+ * 仅限本胶囊 13px/600 短标签场景，不得推广到正文/长文本；若后续要求达 AA，
+ * 把 mFood 底色调深一档（如 #E65100，白字约 3.78）即可。
+ * 旧版「一律深字」的结论（方案 §33.2，实测白字 1.79/2.59 不达标）对 mFood 不再适用，
+ * 但仍是其它浅底标签的选色依据。
  */
 const BRAND_STYLE: Record<'shanfeng' | 'mfood', React.CSSProperties> = {
   shanfeng: {
-    background: 'linear-gradient(135deg, #FFB300 0%, #FB8C00 100%)',
+    background: '#FEE712',
     color: 'var(--on-brand-pill)',
     border: 'none',
-    boxShadow: '0 1px 3px rgba(251, 140, 0, 0.35)',
-    textShadow: '0 1px 1px rgba(0, 0, 0, 0.18)',
   },
   mfood: {
-    background: 'linear-gradient(135deg, #FF7A45 0%, #F5680C 100%)',
-    color: 'var(--on-brand-pill)',
+    background: '#F96C18',
+    color: '#FFFFFF',
     border: 'none',
-    boxShadow: '0 1px 3px rgba(245, 104, 12, 0.35)',
-    textShadow: '0 1px 1px rgba(0, 0, 0, 0.18)',
   },
 }
 

@@ -952,6 +952,7 @@ export default function Sidebar({ collapsed }: SidebarProps) {
   const rdmDetailMenuKey = resolveRdmDetailMenuKey(location.pathname, location.search)
 
   const selectedKey = location.pathname === '/' ? 'home'
+    : location.pathname.startsWith('/waterfall-simulation/runs/') ? 'waterfall-simulation'
     : location.pathname.startsWith('/search-verify-detail') ? 'search-verify'
     // 充值頁面：高亮「賬戶餘額」
     : location.pathname === '/recharge-add' ? 'account-balance'

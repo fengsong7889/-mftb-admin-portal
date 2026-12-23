@@ -143,7 +143,14 @@ export default function TerritoryCurrencyConfig() {
       </Form>}
       <div className="form-footer"><Button disabled={saving} onClick={() => setParams({ tab })}>{t('billing.cancel')}</Button><Button type="primary" icon={<SaveOutlined aria-hidden="true" />} loading={saving} disabled={!canEdit || (!create && !record)} onClick={() => { void handleSave() }}>{t('billing.save')}</Button></div>
     </> : <>
-      <h2>{t('billing.title')} {guidance}</h2>
+      {/* 页头对齐算法库：橙色渐变条 + 图标标题 + 一句范围说明，取代原来的裸 h2 */}
+      <div className="billing-config__header">
+        <div className="billing-config__gradient" />
+        <div className="billing-config__heading billing-config__heading--stack">
+          <div className="billing-config__title"><h2><GlobalOutlined aria-hidden="true" />{t('billing.title')}</h2>{guidance}</div>
+          <p className="billing-config__desc">{t('billing.scopeHint')}</p>
+        </div>
+      </div>
       <Alert type="info" showIcon message={t('billing.safetyHint')} description={`${t('billing.mode')}: ${metadata.moneyMode}`} />
       <Tabs activeKey={tab} onChange={key => { setFilter(''); setKeyword(''); setPage(1); setParams({ tab: key }) }} items={[
         { key: 'territories', label: t('billing.territory') }, { key: 'currencies', label: t('billing.currency') }, { key: 'default', label: t('billing.systemDefault') },
@@ -151,7 +158,7 @@ export default function TerritoryCurrencyConfig() {
       {tab === 'default' ? <div className="billing-config__section"><Form layout="vertical"><Form.Item label={t('billing.systemDefault')}><Select value={defaultCode} options={territories.filter(t => t.enabled && currencies.some(c => c.currencyCode === t.currencyCode && c.enabled)).map(c => ({ value: c.territoryCode, label: `${t(c.nameKey, c.nameZh)} · ${c.currencyCode}` }))} onChange={setDefaultCode} disabled={!canEdit || saving} /></Form.Item></Form>
         <div className="form-footer"><Button type="primary" icon={<SaveOutlined aria-hidden="true" />} onClick={() => { void handleSaveDefault() }} disabled={!canEdit} loading={saving}>{t('billing.save')}</Button></div>
       </div> : <>
-        <div className="search-section"><div className="search-grid"><div className="search-item"><label>{t('billing.search')}</label><Input value={keyword} onChange={e => setKeyword(e.target.value)} /></div></div><div className="search-actions"><Button type="primary" icon={<SearchOutlined aria-hidden="true" />} onClick={() => { setFilter(keyword); setPage(1) }}>{t('billing.search')}</Button><Button icon={<ReloadOutlined aria-hidden="true" />} onClick={() => { setKeyword(''); setFilter(''); setPage(1) }}>{t('billing.reset')}</Button></div></div>
+        <div className="search-section"><div className="search-grid"><div className="search-item"><label>{t('billing.search')}</label><Input value={keyword} onChange={e => setKeyword(e.target.value)} /></div><div className="search-actions"><Button type="primary" icon={<SearchOutlined aria-hidden="true" />} onClick={() => { setFilter(keyword); setPage(1) }}>{t('billing.search')}</Button><Button icon={<ReloadOutlined aria-hidden="true" />} onClick={() => { setKeyword(''); setFilter(''); setPage(1) }}>{t('billing.reset')}</Button></div></div></div>
         <div className="action-section"><Space><Button icon={<ReloadOutlined aria-hidden="true" />} onClick={() => { void load() }}>{t('billing.refresh')}</Button>{canEdit && <Button type="primary" icon={<PlusOutlined aria-hidden="true" />} onClick={() => setParams({ tab, add: '1' })}>{t('billing.add')}</Button>}{configComponent}</Space></div>
         <Table<ConfigRow> rowKey="code" columns={applyConfig(columns) as ColumnsType<ConfigRow>} dataSource={filtered} loading={loading} scroll={{ x: 1000 }} pagination={{ current: page, pageSize, showSizeChanger: true, showQuickJumper: true, showTotal: count => t('billing.total', { count }), onChange: (next, size) => { setPage(size !== pageSize ? 1 : next); setPageSize(size) } }} />
       </>}

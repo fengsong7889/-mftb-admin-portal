@@ -36,7 +36,7 @@ public class AdSignboardInventoryVO {
     public static class LabelPrice {
         /** 标签类型 */
         private String labelType;
-        /** 场景（all_macau/district/null） */
+        /** 场景（all_macau/all_macau_category/district/district_category/null） */
         private String scenario;
         /** 是否启用 */
         private Boolean enabled;
@@ -65,7 +65,7 @@ public class AdSignboardInventoryVO {
         private LocalDate bizDate;
         /** 标签类型 */
         private String labelType;
-        /** 场景（all_macau/district/null） */
+        /** 场景（all_macau/all_macau_category/district/district_category/null） */
         private String scenario;
         /** 标签日单价 */
         private BigDecimal pricePerDay;

@@ -131,7 +131,7 @@ public class AdOrderVO {
     @Data
     public static class LabelDateGroup {
         private String label;
-        /** 场景: all_macau=全澳对比, district=商圈对比, null=统计类 */
+        /** 场景: all_macau=全澳对比, all_macau_category=全澳品类对比, district=商圈对比, district_category=商圈品类对比, null=统计类 */
         private String scenario;
         private List<String> dates;
 

@@ -14,7 +14,7 @@
  *   样式暂时共用 apw-* 基础类（两边视觉要求一致）；分叉时在本文件加 MFOOD 覆盖类。
  *
  * 与閃蜂的差异：
- *   会员胶囊 shen = 🧨勁爆券（紫红渐变块 + 粉底红字权益文案），非閃蜂的 👑神會員。
+ *   会员胶囊 shen = 👑勁會員（紫红渐变块 + 粉底红字权益文案），非閃蜂的 👑神會員。
  *
  * 字段口径与閃蜂一致：门店名称（新店角标在封面图左上角 / 名称前四选一品质标签）、
  * 评分、月售、免配送費与起送·減配互斥、配送时间、距离（自取折扣标签跟在距离后）、
@@ -107,7 +107,7 @@ export interface MfoodStore {
   punctual?: boolean
   /** 标签栏 */
   tags: string[]
-  /** 会员红包行（收起态；勁爆券開頭） */
+  /** 会员红包行（收起态；勁會員開頭） */
   memberTags: MfoodMemberTag[]
   /** 會員展開區（券包/活动/其它三段）；配置後會員行右側出現展開箭頭 */
   memberSections?: MfoodMemberSection[]
@@ -323,7 +323,7 @@ export default function MfoodDeliveryStoreCard({
           </SpecField>
         )}
 
-        {/* 红包区（id16 勁爆券/神會員 / id12 券行 / id17 其它）：与列表/大图模式共用组件；未入駐商家無紅包數據，整區不渲染 */}
+        {/* 红包区（id16 勁會員/神會員 / id12 券行 / id17 其它）：与列表/大图模式共用组件；未入駐商家無紅包數據，整區不渲染 */}
         {!store.notJoined && <MfoodMemberBlock store={store} />}
 
         {/* 搜索结果瀑布流专属：商品横滑行（小图+名截断+红色现价+灰色划线原价）；锚点 id24，仅 showProducts 且配置 products 时渲染 */}
@@ -362,14 +362,14 @@ export function MfoodMemberBlock({ store }: { store: MfoodStore }) {
   const { highlightId, scope } = useContext(HighlightContext)
   const autoExpand = (highlightId === 12 || highlightId === 17) && scope === 'delivery'
 
-  /** 會員紅包膠囊渲染（MFOOD：shen = 🧨勁爆券紫红渐变块 + 粉底红字权益文案，两段一组） */
+  /** 會員紅包膠囊渲染（MFOOD：shen = 👑勁會員紫红渐变块 + 粉底红字权益文案，两段一组） */
   const renderPill = (m: MfoodMemberTag, i: number) => {
     if (m.kind === 'shen') {
       return (
         <span key={`${m.kind}-${m.text}-${i}`} className="apw-pill-group">
           <span className="apw-pill apw-pill-bao">
-            <span className="apw-pill-bao-ico" aria-hidden="true">🧨</span>
-            勁爆券
+            <span className="apw-pill-bao-ico" aria-hidden="true">👑</span>
+            勁會員
           </span>
           <span className="apw-pill apw-pill-bao-text">{m.text}</span>
         </span>
@@ -382,7 +382,7 @@ export function MfoodMemberBlock({ store }: { store: MfoodStore }) {
     )
   }
 
-  /* 红包区锚点：勁爆券/神會員药丸（shen）=id16；其它类目药丸（point/其它段）=id17；其它券药丸+▾▴按鈕+券包/活动段=id12；懸停 id17 自動展開（点击不触发卡片跳轉） */
+  /* 红包区锚点：勁會員/神會員药丸（shen）=id16；其它类目药丸（point/其它段）=id17；其它券药丸+▾▴按鈕+券包/活动段=id12；懸停 id17 自動展開（点击不触发卡片跳轉） */
   if (hasSections && (memberOpen || autoExpand)) {
     return (
       <div className="apw-member-open">

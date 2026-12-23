@@ -2342,6 +2342,7 @@
   transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 .apg-more-pref.is-on { background: #FFF7E6; color: #E8720C; font-weight: 700; box-shadow: inset 0 0 0 1px #FFD591; }
+.apg-dfilter-pref--text { justify-content: center; padding-inline: 4px; }
 .apg-pref-ico {
   flex: none;
   display: inline-flex;
@@ -4929,7 +4930,7 @@ button.apcs-card:hover { border-color: #FFD591; }
   animation: apf-spec-glow 1.5s linear infinite;
 }
 
-/* 红包收起行药丸较小，高亮加粗一档更醒目（勁爆券/神会员行） */
+/* 红包收起行药丸较小，高亮加粗一档更醒目（勁會員/神会员行） */
 .apf-spec-field.is-highlighted > .apw-pill,
 .apf-spec-field.is-highlighted > .apw-pill-group {
   outline-width: 3px;
@@ -5379,7 +5380,7 @@ button.apcs-card:hover { border-color: #FFD591; }
   color: #6B7280;
   padding: 2px 2px;
 }
-/* MFOOD 勁爆券（shen 膠囊的 MFOOD 皮）：紫红渐变块 + 粉底红字权益文案，两段一组 */
+/* MFOOD 勁會員（shen 膠囊的 MFOOD 皮）：紫红渐变块 + 粉底红字权益文案，两段一组 */
 .apw-pill-group {
   display: inline-flex;
   align-items: center;
@@ -6112,7 +6113,7 @@ button.apcs-card:hover { border-color: #FFD591; }
 .apq-rating--none, .apq-rating--none i { color: #8C8C8C; font-weight: 600; }
 .apq-sep { flex: none; width: 1px; height: 10px; background: #E8EAED; }
 .apq-cate { overflow: hidden; text-overflow: ellipsis; }
-/* 标签行：勁爆券紫标 + 膨胀紫软标 + 半年售灰标（文本不换行，胶囊不收缩，超宽裁剪；负 margin+padding 外扩描边空间） */
+/* 标签行：勁會員紫标 + 膨胀紫软标 + 半年售灰标（文本不换行，胶囊不收缩，超宽裁剪；负 margin+padding 外扩描边空间） */
 .apq-tags { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; padding: 6px; margin: -6px; }
 .apq-boom {
   flex: none;
@@ -6909,9 +6910,21 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-ts-add { width: 100%; min-height: 42px; margin-top: 12px; }
 .ap-ts-cart-item { padding: 12px 0; border-top: 1px solid #F0F0F0; }
 .ap-ts-cart-item:last-child { padding-bottom: 0; }
-.ap-ts-rest-block { padding-bottom: 2px; }
-.ap-ts-rest-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-.ap-ts-rest-days .ap-adcard-btn { width: 100%; min-width: 0; min-height: 36px; padding: 0; font-size: 11px; }
+/* 按星期排除与后台统一：灰色星期、浅橙底与橙色描边，保留手机壳固定浅色色板。 */
+.ap-screen .ad-weekday-exclusion[data-variant='mobile'] {
+  --ad-weekday-text: #595959;
+  --ad-weekday-muted: #8C8C8C;
+  --ad-weekday-surface: #FFFFFF;
+  --ad-weekday-border: #F0F0F0;
+  --ad-weekday-filter-text: #AD4E00;
+  --ad-weekday-filter-bg: #FFF7F0;
+  --ad-weekday-filter-border: #FFE7D1;
+  --ad-weekday-filter-outline: #E8720C;
+  padding: 14px;
+  border-radius: 12px;
+  background: #F5F5F5;
+}
+.ap-screen .ad-weekday-exclusion[data-variant='mobile'] .ad-weekday-exclusion__days { gap: 4px; }
 .ap-ts-order-sheet .ap-buy-sheet-row { gap: 12px; }
 .ap-ts-order-sheet .ap-buy-sheet-row > b { max-width: 66%; text-align: right; overflow-wrap: anywhere; }
 
@@ -6989,9 +7002,11 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-revive-discount-list span { padding: 4px 8px; border-radius: 10px; background: #FFFFFF; color: #8C8C8C; font-size: 11px; }
 .ap-revive-discount-list span.is-active { background: #E8720C; color: #FFFFFF; font-weight: 700; }
 .ap-cal-card { overflow: hidden; margin-bottom: 12px; border: 1px solid #F0F0F0; border-radius: 16px; background: #FFFFFF; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04); }
-.ap-cal-monthstrip { display: flex; gap: 6px; overflow-x: auto; padding: 10px 10px 8px; scrollbar-width: none; }
+/* 手机月份条按完整年月的内容宽度横滑，禁止六等分压缩后文字跨按钮重叠。 */
+.ap-cal-monthstrip { display: flex; flex-wrap: nowrap; gap: 6px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; overflow-x: auto; padding: 10px 10px 8px; scrollbar-width: none; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
 .ap-cal-monthstrip::-webkit-scrollbar { display: none; }
-.ap-cal-month { display: flex; align-items: center; gap: 4px; flex: none; height: 30px; padding: 0 10px; border: 1px solid #F0F0F0; border-radius: 15px; background: #FFFFFF; color: #595959; font-size: 12px; cursor: pointer; }
+.ap-cal-month { display: flex; align-items: center; justify-content: center; gap: 4px; flex: 0 0 auto; width: max-content; min-width: 96px; box-sizing: border-box; height: 30px; padding: 0 12px; border: 1px solid #F0F0F0; border-radius: 15px; background: #FFFFFF; color: #595959; font-size: 11px; white-space: nowrap; cursor: pointer; scroll-snap-align: start; }
+.ap-cal-month > span, .ap-cal-month > em { flex: none; white-space: nowrap; }
 .ap-cal-month.is-active { border-color: #E8720C; background: #FFF7E6; color: #E8720C; font-weight: 700; }
 .ap-cal-month em { color: #BFBFBF; font-size: 9px; font-style: normal; }
 .ap-cal-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); padding: 6px 4px; background: #FAFAFA; border-top: 1px solid #F0F0F0; border-bottom: 1px solid #F0F0F0; }
@@ -7348,6 +7363,14 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-range-confirm { flex: none; min-width: 132px; height: 40px; padding: 0 16px; border: none; border-radius: 20px; background: #E8720C; color: #FFFFFF; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 12px color-mix(in srgb, #E8720C 24%, transparent); }
 .ap-range-confirm:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
 .ap-range-extra { flex: none; padding: 10px 12px; border-bottom: 1px solid #F0F0F0; background: #FAFAFA; }
+.ap-range-exclusion-tools { flex: none; display: flex; flex-direction: column; gap: 5px; padding: 8px 12px; border-bottom: 1px solid #F0F0F0; }
+.ap-range-exclusion-tools > div { display: flex; gap: 8px; }
+.ap-range-exclusion-tools .ap-adcard-btn { flex: 1; min-width: 0; min-height: 32px; padding: 0 6px; font-size: 11px; }
+.ap-range-exclusion-tools .is-filtering { color: #595959; background: #F5F5F5; border-color: #8C8C8C; border-style: dashed; }
+.ap-range-exclusion-tools > span { color: #8C8C8C; font-size: 10px; line-height: 1.4; }
+.ap-range-day.is-excluded { background: #F5F5F5; color: #595959; border-radius: 8px; box-shadow: inset 0 0 0 1px #D9D9D9; }
+.ap-range-day.is-excluded.is-today { color: #595959; box-shadow: inset 0 0 0 1px #D9D9D9; }
+.ap-range-day:focus-visible { outline: 2px solid #8C8C8C; outline-offset: -2px; }
 .ap-range-month-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 14px; background: #FAFAFA; border-bottom: 1px solid #F0F0F0; }
 .ap-range-month-nav b { color: #262626; font-size: 13px; }
 .ap-range-month-nav button { width: 32px; height: 32px; padding: 0; border: 1px solid #F0F0F0; border-radius: 16px; background: #FFFFFF; color: #E8720C; font-size: 22px; line-height: 28px; cursor: pointer; }
@@ -7589,7 +7612,9 @@ button.apcs-card:hover { border-color: #FFD591; }
 /*
  * 门店卡片：上层门店身份（店铺图标 / 名称 + 所属品牌 / 门店ID），下层经营信息放进内嵌浅底条。
  * 两层之间靠「留白 + 底色」拉开层次，不再把开通业务紧贴在名称下一行；单选圈移到右侧，左侧留给门店图标。
- * 品牌标签是共享组件 BrandTag（与后台同一套配色），这里不再给它写任何样式。
+ * 品牌标签复用 ap-dmanage-tag 平面色胶囊（mFood 橙 / 閃蜂黄 / 其它粉；2026-12-22 由 BrandTag 渐变+投影改为平面胶囊），
+ * 配色沿用下方外卖管理屏同一组色值，不在本节重复定义。
+ * 2026-12-22 二次定版：卡片模块整体平面化——去投影、去渐变（头像底 / 选中单选圈），层次只靠描边与底色。
  */
 .ap-store-list { display: flex; flex-direction: column; gap: 12px; }
 .ap-store-card {
@@ -7598,19 +7623,18 @@ button.apcs-card:hover { border-color: #FFD591; }
   gap: 12px;
   width: 100%;
   padding: 14px 14px 12px;
-  border: 1px solid #EEF0F3;
+  border: 1px solid #F0F0F0;
   border-radius: 16px;
   background: #FFFFFF;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+  transition: border-color 0.2s ease, transform 0.15s ease;
 }
 .ap-store-card:active { transform: scale(0.985); }
-/* 选中态用外描边加粗而不改 border 宽度，避免切换选中时卡片内容跳动 */
-.ap-store-card.is-active { border-color: #E8720C; box-shadow: 0 0 0 1px #E8720C, 0 8px 20px rgba(232, 114, 12, 0.16); }
+/* 选中态用外描边加粗而不改 border 宽度，避免切换选中时卡片内容跳动；平面化后不加发光投影 */
+.ap-store-card.is-active { border-color: #E8720C; box-shadow: 0 0 0 1px #E8720C; }
 .ap-store-card-top { display: flex; align-items: center; gap: 12px; }
-.ap-store-card-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg, #FFF4EB 0%, #FFE3CC 100%); font-size: 20px; color: #E8720C; }
+.ap-store-card-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 12px; background: #FFF1E6; font-size: 20px; color: #E8720C; }
 .ap-store-card-head { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .ap-store-card-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .ap-store-card-name { font-size: 16px; font-weight: 600; line-height: 22px; color: #1F1F1F; }
@@ -7629,7 +7653,7 @@ button.apcs-card:hover { border-color: #FFD591; }
   color: #FFFFFF;
   transition: background 0.2s ease, border-color 0.2s ease;
 }
-.ap-store-card.is-active .ap-store-card-radio { border-color: transparent; background: linear-gradient(135deg, #FF8A3D 0%, #E8720C 100%); box-shadow: 0 2px 6px rgba(232, 114, 12, 0.35); }
+.ap-store-card.is-active .ap-store-card-radio { border-color: transparent; background: #E8720C; }
 .ap-store-card-biz { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; background: #F7F8FA; transition: background 0.2s ease; }
 .ap-store-card.is-active .ap-store-card-biz { background: #FFF6EE; }
 .ap-store-card-label { flex: none; font-size: 12px; color: #8C8C8C; }
@@ -8022,3 +8046,112 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 100%; padding: 24px; background: #F7F8FA; text-align: center; }
 .ap-placeholder-title { font-size: 15px; font-weight: 600; color: #595959; }
 .ap-placeholder-desc { font-size: 12px; color: #8C8C8C; }
+
+/* ── 金字招牌购买页：标签、场景、资格与逐标签日期摘要 ───────────── */
+.ap-gsb-buy { padding-bottom: 8px; }
+.ap-gsb-date-sync-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px 10px; border-radius: 10px; background: #FFF7E6; }
+.ap-gsb-date-sync-toolbar > span { min-width: 0; flex: 1; color: #595959; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.ap-gsb-sync-source { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; padding: 10px; border: 1px solid #FFD591; border-radius: 10px; background: #FFF7E6; }
+.ap-gsb-sync-source > b { color: #262626; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.ap-gsb-sync-source > span { color: #595959; font-size: 11px; line-height: 1.5; }
+.ap-gsb-sync-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ap-gsb-sync-modes > button { min-width: 0; padding: 6px 8px; font-size: 12px; white-space: normal; }
+.ap-gsb-sync-note { margin: 10px 0; color: #595959; font-size: 11px; line-height: 1.6; }
+.ap-gsb-sync-select-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ap-gsb-sync-select-head > span { flex: 1; min-width: 0; color: #595959; font-size: 11px; line-height: 1.5; }
+.ap-gsb-sync-select-head > button { flex: none; }
+.ap-gsb-sync-targets { display: flex; flex-direction: column; gap: 6px; }
+.ap-gsb-sync-target { display: flex; align-items: flex-start; gap: 8px; padding: 10px; border: 1px solid #F0F0F0; border-radius: 10px; background: #FFFFFF; cursor: pointer; }
+.ap-gsb-sync-target:has(input:checked) { border-color: #E8720C; background: #FFF7E6; }
+.ap-gsb-sync-target > input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: #E8720C; }
+.ap-gsb-sync-target > span { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.ap-gsb-sync-target b { color: #262626; font-size: 12px; line-height: 1.5; }
+.ap-gsb-label-group { margin-top: 14px; }
+.ap-gsb-label-group:first-of-type { margin-top: 4px; }
+.ap-gsb-group-title { margin-bottom: 8px; color: #8C8C8C; font-size: 11px; font-weight: 600; }
+.ap-gsb-label-tabs { display: flex; gap: 7px; margin-bottom: 10px; padding-bottom: 2px; overflow-x: auto; scrollbar-width: none; }
+.ap-gsb-label-tabs::-webkit-scrollbar { display: none; }
+.ap-gsb-label-tab { position: relative; display: inline-flex; flex: none; align-items: center; gap: 6px; min-width: 92px; padding: 7px 10px; border: 1px solid #F0F0F0; border-radius: 12px; background: #FFFFFF; color: #595959; text-align: left; cursor: pointer; transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease; }
+.ap-gsb-label-tab.is-active { border-color: #E8720C; background: #FFF7E6; box-shadow: 0 2px 8px rgba(232, 114, 12, 0.12); }
+.ap-gsb-label-tab-icon { flex: none; font-size: 15px; }
+.ap-gsb-label-tab-copy { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
+.ap-gsb-label-tab-name { color: #262626; font-size: 12px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
+.ap-gsb-label-tab.is-active .ap-gsb-label-tab-name { color: #E8720C; }
+.ap-gsb-label-tab-price { color: #8C8C8C; font-size: 9px; line-height: 1.3; white-space: nowrap; }
+.ap-gsb-label-tab-check { display: flex; flex: none; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 2px; border-radius: 50%; background: #E8720C; color: #FFFFFF; font-size: 9px; font-weight: 700; }
+.ap-gsb-bottom-main { display: flex; min-width: 0; flex: 1; align-items: center; justify-content: space-between; gap: 10px; }
+.ap-gsb-bottom-price { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: 2px; }
+.ap-gsb-bottom-summary-amount { color: #E8720C; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.ap-gsb-bottom-price-line { display: flex; min-width: 0; flex-wrap: wrap; gap: 6px; color: #8C8C8C; font-size: 10px; line-height: 1.3; }
+.ap-gsb-bottom-price-line s { color: #BFBFBF; }
+.ap-gsb-bottom-price-line b { color: #E8720C; font-weight: 600; }
+.ap-gsb-bottom-summary-meta { max-width: 100%; color: #8C8C8C; font-size: 10px; line-height: 1.3; }
+.ap-ad-detail-button, .ap-gsb-detail-button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 3px; min-height: 34px; padding: 0 11px; border: 1px solid #FFB966; border-radius: 17px; background: #FFF7E6; color: #D46B08; font-size: 12px; font-weight: 700; cursor: pointer; box-shadow: 0 2px 6px rgba(232, 114, 12, 0.12); }
+.ap-ad-detail-button:disabled, .ap-gsb-detail-button:disabled { border-color: #F0F0F0; background: #FAFAFA; color: #BFBFBF; box-shadow: none; cursor: default; }
+.ap-gsb-filter-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 10px; color: #8C8C8C; font-size: 11px; }
+.ap-gsb-filter-toggle { display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 4px 0; border: none; background: transparent; color: #595959; font-size: 11px; cursor: pointer; }
+.ap-gsb-filter-toggle i { position: relative; display: inline-block; width: 30px; height: 18px; border-radius: 9px; background: #D9D9D9; transition: background 0.18s ease; }
+.ap-gsb-filter-toggle i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18); transition: transform 0.18s ease; }
+.ap-gsb-filter-toggle.is-active { color: #E8720C; font-weight: 600; }
+.ap-gsb-filter-toggle.is-active i { background: #E8720C; }
+.ap-gsb-filter-toggle.is-active i::after { transform: translateX(12px); }
+.ap-gsb-label-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ap-gsb-label-card { display: flex; min-width: 0; flex-direction: column; align-items: stretch; gap: 5px; padding: 10px; border: 1px solid #F0F0F0; border-radius: 12px; background: #FFFFFF; color: #262626; text-align: left; cursor: pointer; transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease; }
+.ap-gsb-label-card:active { transform: scale(0.98); }
+.ap-gsb-label-card.is-selected { border-color: rgba(232, 114, 12, 0.45); background: #FFF7E6; }
+.ap-gsb-label-card.is-active { border-color: #E8720C; box-shadow: 0 2px 8px rgba(232, 114, 12, 0.16); }
+.ap-gsb-label-card.is-unqualified { border-style: dashed; background: #FAFAFA; color: #8C8C8C; }
+.ap-gsb-label-head { display: flex; min-width: 0; align-items: center; gap: 5px; }
+.ap-gsb-label-icon { flex: none; font-size: 16px; }
+.ap-gsb-label-name { overflow: hidden; color: #262626; font-size: 13px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.ap-gsb-scenario-tag { flex: none; margin-left: auto; padding: 1px 5px; border-radius: 8px; background: #F5F5F5; color: #8C8C8C; font-size: 9px; }
+.ap-gsb-label-card.is-selected .ap-gsb-scenario-tag { background: #FFE7CC; color: #E8720C; }
+.ap-gsb-tag-preview { display: -webkit-box; min-height: 30px; overflow: hidden; color: #595959; font-size: 11px; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
+/* 标签组卡：一个标签一张卡，四个场景各占一行，避免窄屏挤压 */
+.ap-gsb-label-list { display: flex; flex-direction: column; gap: 10px; }
+.ap-gsb-label-group-card { overflow: hidden; border: 1px solid #F0F0F0; border-radius: 14px; background: #FFFFFF; transition: border-color 0.18s ease, box-shadow 0.18s ease; }
+.ap-gsb-label-group-card.is-selected { border-color: #FFD591; box-shadow: 0 3px 12px rgba(232, 114, 12, 0.10); }
+.ap-gsb-label-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 12px 12px 10px; border-bottom: 1px solid #F0F0F0; background: #FAFAFA; }
+.ap-gsb-label-group-icon { display: flex; flex: none; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 9px; background: #FFF7E6; font-size: 16px; }
+.ap-gsb-label-group-copy { min-width: 0; flex: 1; }
+.ap-gsb-label-group-title { color: #262626; font-size: 14px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.ap-gsb-label-discount { margin-top: 2px; color: #8C8C8C; font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+.ap-gsb-scenario-list { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+.ap-gsb-scenario-row { display: grid; grid-template-areas: 'radio name price' 'radio preview status'; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; column-gap: 8px; row-gap: 2px; width: 100%; padding: 10px; border: 1px solid transparent; border-radius: 10px; background: #FFFFFF; color: #262626; text-align: left; cursor: pointer; transition: border-color 0.18s ease, background 0.18s ease, opacity 0.18s ease; }
+.ap-gsb-scenario-row.is-active { background: #FFFBF5; }
+.ap-gsb-scenario-row.is-selected { border-color: #E8720C; background: #FFF7E6; box-shadow: 0 2px 8px rgba(232, 114, 12, 0.14); }
+.ap-gsb-scenario-row.is-unpriced { border-style: dashed; background: #FAFAFA; }
+.ap-gsb-scenario-row.is-unqualified:not(.is-selected) { opacity: 0.55; }
+.ap-gsb-scenario-radio { grid-area: radio; align-self: start; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-top: 2px; border: 1.5px solid #BFBFBF; border-radius: 50%; color: #FFFFFF; font-size: 11px; font-weight: 700; }
+.ap-gsb-scenario-row.is-selected .ap-gsb-scenario-radio { border-color: #E8720C; background: #E8720C; }
+.ap-gsb-scenario-name { grid-area: name; min-width: 0; color: #262626; font-size: 12px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.ap-gsb-scenario-preview { grid-area: preview; min-width: 0; color: #8C8C8C; font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+.ap-gsb-scenario-price { grid-area: price; display: inline-flex; align-items: baseline; justify-self: end; gap: 2px; color: #FF4D4F; font-size: 14px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.ap-gsb-scenario-price b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.ap-gsb-scenario-currency { color: #8C8C8C; font-size: 8px; font-weight: 500; }
+.ap-gsb-scenario-price i { color: #8C8C8C; font-size: 9px; font-style: normal; font-weight: 400; }
+.ap-gsb-scenario-status { grid-area: status; justify-self: end; color: #8C8C8C; font-size: 9px; line-height: 1.3; white-space: nowrap; }
+.ap-gsb-scenario-status.is-ok { color: #52C41A; }
+.ap-gsb-label-price { color: #E8720C; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ap-gsb-label-price i { margin-left: 2px; color: #8C8C8C; font-size: 10px; font-style: normal; font-weight: 400; }
+.ap-gsb-discount { color: #8C8C8C; font-size: 10px; }
+.ap-gsb-qualification { margin-top: 2px; color: #BFBFBF; font-size: 10px; }
+.ap-gsb-qualification.is-ok { color: #52C41A; }
+.ap-gsb-summary-list { display: flex; flex-direction: column; gap: 8px; }
+.ap-gsb-summary-card { padding: 10px; border: 1px solid #F0F0F0; border-radius: 12px; background: #FFFFFF; }
+.ap-gsb-summary-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.ap-gsb-summary-head b { color: #262626; font-size: 13px; }
+.ap-gsb-summary-head button { flex: none; padding: 2px 0; border: none; background: transparent; color: #FF4D4F; font-size: 11px; cursor: pointer; }
+.ap-gsb-summary-total { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #F0F0F0; color: #8C8C8C; font-size: 11px; }
+.ap-gsb-summary-total b { color: #E8720C; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ap-gsb-qualification-detail { padding: 2px 0 6px; }
+.ap-gsb-qualification-title { margin-bottom: 12px; color: #262626; font-size: 15px; font-weight: 700; }
+.ap-gsb-condition-box { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; padding: 10px 12px; border: 1px solid #FFE58F; border-radius: 10px; background: #FFF7E6; }
+.ap-gsb-condition-box span { color: #8C8C8C; font-size: 11px; }
+.ap-gsb-condition-box b { color: #595959; font-size: 13px; line-height: 1.6; }
+.ap-gsb-condition-box.is-actual { border-color: #F0F0F0; background: #FAFAFA; }
+.ap-gsb-order-items { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; }
+.ap-gsb-order-item { padding: 10px; border: 1px solid #F0F0F0; border-radius: 10px; background: #FAFAFA; }
+.ap-gsb-order-item-meta { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; color: #8C8C8C; font-size: 11px; }
+.ap-gsb-order-item-meta b { color: #E8720C; font-size: 13px; font-variant-numeric: tabular-nums; }

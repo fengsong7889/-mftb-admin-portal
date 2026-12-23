@@ -2,11 +2,10 @@
  * Copyright (c) 2026 fengsong7889. All Rights Reserved.
  * 本文件属「MFTB 企业一体化管理平台软件」专有代码，完整许可见根目录 LICENSE。
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Spin, message } from 'antd'
 import { LeftOutlined, CheckOutlined, SearchOutlined, ShopFilled, ApartmentOutlined, InboxOutlined } from '@ant-design/icons'
-import BrandTag from '@/components/BrandTag'
 import { fetchStores, type StoreItem } from '@/api/store'
 import { getSessionType, readMerchantProfile } from '@/api/merchantAuth'
 
@@ -35,15 +34,19 @@ const BIZ_CHANNELS: Record<string, { labelKey: string; tone: 'delivery' | 'marke
 }
 
 /**
- * 所属品牌直接复用后台的 BrandTag（閃蜂金黄渐变 / mFood 橙色渐变 + 深字），两端同一套品牌标识；
- * 这里只把尺寸收到手机端比例（后台 13px 字 / 24px 高 / 64px 最小宽 → 11px / 18px / 52px），不覆盖任何颜色。
+ * 门店品牌标签：mFood 橙、閃蜂黄、其余码值一律归「其它」，复用「外卖管理」「门店基础信息」
+ * 共用的 ap-dmanage-tag 平面色胶囊（2026-12-22 用户定版）：本屏不再用后台 BrandTag 的
+ * 渐变 + 投影标签，改为纯色平面胶囊，弱化视觉层级、不抢门店名。
  */
-const APP_BRAND_TAG_STYLE: CSSProperties = {
-  padding: '0 8px',
-  minWidth: 52,
-  fontSize: 11,
-  lineHeight: '18px',
-  borderRadius: 5,
+function brandTags(brand?: string): { label: string; tone: string }[] {
+  // 品牌可多值：拆开后逐个比对，不能拿整串去比对（否则 "flashBee,mFood" 会被当成一个品牌）
+  const codes = (brand ?? '').split(',').map(v => v.trim()).filter(Boolean)
+  const tags: { label: string; tone: string }[] = []
+  if (codes.includes('mFood')) tags.push({ label: 'mFood', tone: 'mfood' })
+  if (codes.includes('flashBee')) tags.push({ label: '閃蜂', tone: 'flashbee' })
+  // 既有品牌之外的码值不原样吐出，统一显示「其它」
+  if (codes.some(c => c !== 'mFood' && c !== 'flashBee')) tags.push({ label: '其它', tone: 'other' })
+  return tags
 }
 
 /**
@@ -142,8 +145,7 @@ export default function MerchantStorePicker({ onConfirm, onBack, groupId, groupN
           <div className="ap-store-list" role="radiogroup" aria-label={t('merchantApp.storePickerListAria')}>
             {visible.map(store => {
               const biz = (store.bizChannel ?? '').split(',').map(v => BIZ_CHANNELS[v.trim()]).filter(Boolean)
-              // 品牌可多值：拆开后逐个出标签，不能拿整串去查表（否则 "flashBee,mFood" 会被当成一个品牌）
-              const brands = (store.brand ?? '').split(',').map(v => v.trim()).filter(Boolean)
+              const tags = brandTags(store.brand)
               const active = selectedId === store.id
               return (
                 <button
@@ -160,7 +162,9 @@ export default function MerchantStorePicker({ onConfirm, onBack, groupId, groupN
                     <span className="ap-store-card-head">
                       <span className="ap-store-card-title">
                         <span className="ap-store-card-name">{store.storeName}</span>
-                        {brands.map(b => <BrandTag key={b} value={b} style={APP_BRAND_TAG_STYLE} />)}
+                        {tags.map(tag => (
+                          <span key={tag.label} className={`ap-dmanage-tag ap-dmanage-tag--${tag.tone}`}>{tag.label}</span>
+                        ))}
                       </span>
                     </span>
                     <span className="ap-store-card-radio" aria-hidden="true">{active && <CheckOutlined />}</span>

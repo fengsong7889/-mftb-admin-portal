@@ -105,7 +105,7 @@ export default function MfoodApp({ onCategoryChange, syncCategory, syncSeq, deli
               />
             )}
 
-      {/* 搜索覆盖层（压在来源页之上，同閃蜂壳结构）：MFOOD 品牌瀑布流（勁爆券皮门店卡 / 附近好店卡）；
+      {/* 搜索覆盖层（压在来源页之上，同閃蜂壳结构）：MFOOD 品牌瀑布流（勁會員皮门店卡 / 附近好店卡）；
           key 按 scope+关键词重挂载：面板命令携带关键词直达结果页（同閃蜂「火鍋」口径），手动进入落激活页 */}
       {searchScope && (
         <ConsumerSearch

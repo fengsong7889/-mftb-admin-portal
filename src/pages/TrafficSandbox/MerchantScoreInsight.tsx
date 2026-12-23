@@ -5,6 +5,7 @@ import { Alert, Button, Empty, InputNumber, message, Popover, Result, Select, Ta
 import type { TableColumnsType } from 'antd'
 import { ReloadOutlined, ExportOutlined, SearchOutlined, ColumnHeightOutlined } from '@ant-design/icons'
 import { AlgorithmType, REGION_LABEL_KEY, REGION_TREE_DATA, ServiceStatus, type Region } from '@mftb/contracts/recommendConstants'
+import { BUSINESS_TYPE_CODE, BUSINESS_TYPE_LABEL_KEY } from '@mftb/contracts/waterfallTypes'
 import { useAuth } from '@/contexts/AuthContext'
 import BrandTag from '@/components/BrandTag'
 import HelpPopover from '@/components/HelpPopover'
@@ -130,7 +131,7 @@ function DeliveryMerchantScoreInsight({ active }: { active: boolean }) {
     let active = true
     setStrategiesFailed(false)
     setStrategiesLoading(true)
-    fetchWaterfallList({ page: 1, size: 500 })
+    fetchWaterfallList({ page: 1, size: 500, businessType: BUSINESS_TYPE_CODE.delivery })
       .then(res => {
         if (!Array.isArray(res?.records) || res.total > res.records.length) throw new Error('Incomplete waterfall list')
         if (active) setStrategies(res.records.filter(s => s.strategyCode))
@@ -145,13 +146,13 @@ function DeliveryMerchantScoreInsight({ active }: { active: boolean }) {
   useEffect(() => {
     if (!canView) return
     let active = true
-    fetchAdAlgorithms({ page: 1, size: 500 })
+    fetchAdAlgorithms({ page: 1, size: 500, algoType: AlgorithmType.ORGANIC_TRAFFIC, businessType: BUSINESS_TYPE_CODE.delivery, status: ServiceStatus.ENABLED })
       .then(res => {
         if (!active) return
         const organic: AdAlgorithm[] = []
         for (const algo of res.records ?? []) {
           if (!algo.algoCode) continue
-          if (algo.algoType === AlgorithmType.ORGANIC_TRAFFIC && algo.status === ServiceStatus.ENABLED) organic.push(algo)
+          if (algo.algoType === AlgorithmType.ORGANIC_TRAFFIC && algo.status === ServiceStatus.ENABLED && merchantScoreChannel(algo) === 1) organic.push(algo)
         }
         setAlgorithms(organic)
       })
@@ -343,7 +344,7 @@ function DeliveryMerchantScoreInsight({ active }: { active: boolean }) {
     return store ? <StoreScoreDetail key={store.storeId} store={store} snapshot={snapshot} onBack={handleBack} />
       : <Result status="404" title="找不到門店" subTitle="請先選擇算法；門店必須位於當前品牌及授權範圍內。" extra={<Button onClick={handleBack}>返回排名</Button>} />
   }
-  return <div className="content-area organic">
+  return <>
     {(scoreFailed || strategiesFailed) && <Alert type="error" showIcon
       message={scoreFailed ? '真實門店資料載入失敗，未使用演示榜單替代' : '瀑布流綁定資料未同步，未知關係不按「無」展示'}
       action={<Button size="small" onClick={() => { retryScores(); setRelationRevision(value => value + 1) }}>重新載入</Button>} />}
@@ -370,11 +371,12 @@ function DeliveryMerchantScoreInsight({ active }: { active: boolean }) {
       <div className="action-section-right">{configComponent}</div>
     </div>
     <Table<RankedRow> rowKey={r => r.store.storeId} columns={applyConfig(columns)} dataSource={pageRows} loading={scoreLoading} size="small" rowSelection={{ selectedRowKeys: selectedKeys, onChange: keys => setSelectedKeys(keys), columnWidth: 44 }} scroll={{ x: 2034 }} pagination={{ current: page, pageSize: size, total: rows.length, showSizeChanger: true, showQuickJumper: true, pageSizeOptions: PAGE_SIZES, showTotal: count => `共 ${count} 家參排名門店`, onChange: (next, nextSize) => apply({ page: nextSize !== size ? 1 : next, size: nextSize }) }} locale={{ emptyText: <Empty description={emptyHint(filters, algorithms.length, selectedAlgo, wfHasNoAlgo)} /> }} />
-  </div>
+  </>
 }
 
-/** 第一阶段只新增业务线界面壳；外卖接口、计分、筛选和详情链路保持原样。 */
+/** 业务页签与内容共用一个容器，与瀑布流策略保持一致。 */
 export default function MerchantScoreInsight() {
+  const { t } = useTranslation()
   const { hasMenuPermission } = useAuth()
   const [params, setParams] = useSearchParams()
   const business = params.get('business') === 'groupBuy' ? 'groupBuy' : 'delivery'
@@ -385,10 +387,12 @@ export default function MerchantScoreInsight() {
     setParams(query)
   }
   if (!hasMenuPermission('merchant-score-insight')) return <Result status="403" title="沒有查看權限" subTitle="請聯絡管理員授予商家權重分查看權限。" />
-  return <div className="organic organic__business-tabs"><Tabs activeKey={business} onChange={handleBusinessChange} items={[
-    { key: 'delivery', label: '外賣到家', children: <DeliveryMerchantScoreInsight active={business === 'delivery'} /> },
-    { key: 'groupBuy', label: '團購到店', children: <GroupBuyScoreInsight active={business === 'groupBuy'} /> },
-  ]} /></div>
+  return <div className="content-area organic">
+    <Tabs className="organic__business-tabs" activeKey={business} onChange={handleBusinessChange} items={[
+      { key: 'delivery', label: t(BUSINESS_TYPE_LABEL_KEY.delivery), children: <DeliveryMerchantScoreInsight active={business === 'delivery'} /> },
+      { key: 'groupBuy', label: t(BUSINESS_TYPE_LABEL_KEY.groupBuy), children: <GroupBuyScoreInsight active={business === 'groupBuy'} /> },
+    ]} />
+  </div>
 }
 
 /** 空態分檔：未選算法（含瀑布流未綁算法的子檔） / 算法庫不可用 / 算法不存在或未啟用 / 條件過窄 */

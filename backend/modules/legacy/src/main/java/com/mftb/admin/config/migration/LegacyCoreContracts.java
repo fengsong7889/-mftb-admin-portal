@@ -1408,7 +1408,7 @@ public class LegacyCoreContracts implements SchemaContractProvider {
                         + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='金字招牌标签计价明细表'",
                 List.of(
                         new ContractSpec.ColumnSpec("scenario",
-                                "ALTER TABLE biz_ad_pricing_signboard_label ADD COLUMN scenario VARCHAR(32) DEFAULT NULL COMMENT '场景（all_macau/district/NULL）' AFTER label_type")
+                                "ALTER TABLE biz_ad_pricing_signboard_label ADD COLUMN scenario VARCHAR(32) DEFAULT NULL COMMENT '场景（all_macau/all_macau_category/district/district_category/NULL）' AFTER label_type")
                 ));
     }
 

@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Card, DatePicker, Empty, Form, InputNumber, Modal, Select, Space, Switch, message, Radio, Tag } from 'antd'
+import { Button, Card, Checkbox, Empty, Form, InputNumber, Modal, Select, Space, Switch, message, Radio, Tag } from 'antd'
 import {
   SearchOutlined,
   ReloadOutlined,
@@ -17,20 +17,19 @@ import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 import { fetchGiftAvailableDays } from '@/api/gift'
 import { usePaymentRule } from '@/hooks/usePaymentRule'
-import { fetchAdSignboardPricingList, fetchAdSignboardInventory, placeAdSignboardOrder } from '@/api/adPromotion'
+import { fetchAdSignboardPricingList, fetchAdSignboardInventory, placeAdSignboardOrder, type AdSignboardInventoryCell } from '@/api/adPromotion'
 import { fetchStores, type StoreItem } from '@/api/store'
 import { fetchFinAccountBalance } from '@/api/finance'
 import { ServiceStatus, REGION_LABEL_KEY, RecommendChannel } from '@mftb/contracts/recommendConstants'
 import { DELIVERY_STAR_CHANNELS, PURCHASE_CHANNELS_WITH_GROUP_BUY } from '../_shared/ad-promotion/gridConstants'
 import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
-import { signboardTagText } from '../Recommend/signboardLabels'
+import { SIGNBOARD_SCENARIOS, signboardScenarioMeta, signboardTagText } from '../Recommend/signboardLabels'
 import { MAX_BUY_DAYS, PRESALE_OPEN_HOUR, MONTHS_PER_PAGE, parseDayTiers, getPresaleOpenTime, MonthTabBar, PickerPresaleInfoModal, PickerPaymentSuccessModal } from './components/pickerShared'
 import { readWeekdayShort } from '../_shared/ad-promotion/weekdayLabels'
+import BatchDateAddModal from '../_shared/ad-promotion/BatchDateAddModal'
 
 /** 金字招牌廣告類型標識（與後端一致） */
 const GIFT_AD_TYPE_SIGNBOARD = 'golden_signboard'
-
-const { RangePicker } = DatePicker
 
 /**
  * 金字招牌 - 購買廣告（標籤選購）
@@ -51,15 +50,11 @@ const SIGNBOARD_LABELS = [
   { value: 'customers', label: '顧客數', icon: '👥', color: '#13C2C2', bg: '#E6FFFB', border: '#87E8DE' },
 ] as const
 
-/** 對比類標籤：按全澳/商圈兩個場景定價 */
+/** 對比類標籤：按全澳 / 全澳品類 / 商圈 / 商圈品類四個場景定價 */
 const COMPARISON_LABELS = ['hot', 'popular', 'sales', 'rating', 'repurchase']
 /** 統計類標籤：全量數據門檻，無場景 */
 const AGGREGATE_LABELS = ['favorites', 'customers']
-/** 場景定義（與定價頁面保持一致） */
-const SCENARIO_DEFS = [
-  { apiValue: 'all_macau', label: '全澳對比', icon: '🌏', color: '#E8720C', bg: '#FFF7E6', border: '#FFD591' },
-  { apiValue: 'district', label: '商圈對比', icon: '🏙️', color: '#1890FF', bg: '#E6F7FF', border: '#91D5FF' },
-] as const
+/** 場景定義統一取自金字招牌四場景真源。 */
 
 type LabelValue = typeof SIGNBOARD_LABELS[number]['value']
 
@@ -138,15 +133,17 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
 
   // 選購狀態（selectedLabels 存儲複合 key：對比類 = labelType:scenario，統計類 = labelType）
   const [selectedLabels, setSelectedLabels] = useState<string[]>([])
+  const [activeLabelType, setActiveLabelType] = useState<string | null>(null)
   // 每個標籤獨立的日期選擇（key 為複合 key）
   const [labelDates, setLabelDates] = useState<Record<string, string[]>>({})
+  const [dateSyncSource, setDateSyncSource] = useState<{ key: string; dates: string[] } | null>(null)
+  const [dateSyncTargets, setDateSyncTargets] = useState<string[]>([])
+  const [dateSyncMode, setDateSyncMode] = useState<'replace' | 'merge'>('replace')
   // 當前正在編輯日期的標籤（複合 key）
   const [activeDateLabel, setActiveDateLabel] = useState<string | null>(null)
   const [expandedMonths, setExpandedMonths] = useState<Record<string, boolean>>({})
   const [calMonth, setCalMonth] = useState<Dayjs>(dayjs().add(1, 'day').startOf('month'))
   const [monthPage, setMonthPage] = useState(0)
-  const [batchRange, setBatchRange] = useState<[Dayjs | null, Dayjs | null] | null>(null)
-  const [excludedWeekdays, setExcludedWeekdays] = useState<number[]>([])
   // 待開售提醒彈窗
   const [presaleInfo, setPresaleInfo] = useState<{ date: string; weekday: string; openTime: string } | null>(null)
   /** 推廣金餘額：null = 未取到（無權限/無數據權限/後端不可用），展示 '--' 且跳過前端預校驗 */
@@ -178,11 +175,12 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
   const [bdOptions, setBdOptions] = useState<Array<{ label: string; value: string }>>([])
   // 標籤定價信息（查詢後加載）
   const [labelPricings, setLabelPricings] = useState<LabelPricingInfo[]>([])
+  const [inventoryCells, setInventoryCells] = useState<AdSignboardInventoryCell[]>([])
   const [sellableDays, setSellableDays] = useState(MAX_BUY_DAYS)
   const [refundEnabled, setRefundEnabled] = useState(false)
   const [paying, setPaying] = useState(false)
   // 過濾不滿足條件的標籤（開啟後直接隱藏）
-  const [hideUnqualified, setHideUnqualified] = useState(false)
+  const [hideUnqualified, setHideUnqualified] = useState(true)
 
   // 開啟過濾後是否仍有可見標籤（用於空態展示）
   const hasVisibleLabels = useMemo(() => {
@@ -196,8 +194,10 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
   const storeRegionName = useMemo(() => {
     if (!selectedStore?.region) return ''
     const regionKey = REGION_LABEL_KEY[selectedStore.region]
-    return regionKey ? t(regionKey) : ''
-  }, [selectedStore, t])
+    return regionKey ? tr(regionKey) : ''
+  }, [selectedStore, tr])
+  const previewStoreName = selectedStore?.storeName || searchStoreName || '門店'
+  const previewStoreLogoText = Array.from(previewStoreName.replace(/\s/g, '')).slice(0, 2).join('') || '門店'
 
   // 標籤價格映射（key 為複合 key）
   const labelPriceMap = useMemo(() => {
@@ -212,6 +212,50 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
     labelPricings.forEach(lp => { map[itemKey(lp.labelType, lp.scenario)] = lp.discountTiers })
     return map
   }, [labelPricings])
+
+  const comparisonLabelCards = useMemo(() => [...SIGNBOARD_LABELS]
+    .filter(l => COMPARISON_LABELS.includes(l.value))
+    .sort((a, b) => {
+      const pa = labelPricings.filter(lp => lp.labelType === a.value)
+      const pb = labelPricings.filter(lp => lp.labelType === b.value)
+      const ea = pa.some(p => p.enabled === true || p.enabled === 1)
+      const eb = pb.some(p => p.enabled === true || p.enabled === 1)
+      return ea === eb ? 0 : ea ? -1 : 1
+    })
+    .flatMap(l => {
+      const configuredScenarios = SIGNBOARD_SCENARIOS.filter(sd => {
+        const pricing = labelPricings.find(lp => lp.labelType === l.value && lp.scenario === sd.apiValue)
+        return (pricing?.enabled === true || pricing?.enabled === 1) && pricing.pricePerDay > 0
+      })
+      if (configuredScenarios.length === 0) return []
+      const scenarios = configuredScenarios.map(sd => {
+        const pricing = labelPricings.find(lp => lp.labelType === l.value && lp.scenario === sd.apiValue)
+        const key = itemKey(l.value, sd.apiValue)
+        return {
+          sd,
+          key,
+          isSelected: selectedLabels.includes(key),
+          price: labelPriceMap[key] ?? 0,
+          qualified: pricing?.qualified ?? true,
+          conditionDesc: pricing?.conditionDesc ?? null,
+        }
+      })
+      const visibleScenarios = hideUnqualified ? scenarios.filter(s => s.qualified) : scenarios
+      if (visibleScenarios.length === 0) return []
+      const discountTiers = labelDiscountMap[itemKey(l.value, scenarios[0].sd.apiValue)] ?? []
+      return [{ label: l, scenarios, visibleScenarios, discountTiers }]
+    }), [hideUnqualified, labelDiscountMap, labelPriceMap, labelPricings, selectedLabels])
+  const activeComparisonCard = comparisonLabelCards.find(card => card.label.value === activeLabelType) ?? comparisonLabelCards[0] ?? null
+
+  useEffect(() => {
+    if (!comparisonLabelCards.length) {
+      setActiveLabelType(null)
+      return
+    }
+    if (!comparisonLabelCards.some(card => card.label.value === activeLabelType)) {
+      setActiveLabelType(comparisonLabelCards[0].label.value)
+    }
+  }, [activeLabelType, comparisonLabelCards])
 
   // 可售天數範圍
   const customMinDate = dayjs().add(1, 'day').startOf('day')
@@ -334,8 +378,11 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
     const groupCode = store?.groupCode
     const storeCode = store?.storeCode
 
+    setDateSyncSource(null)
+    setInventoryCells([])
     try {
       const inventory = await fetchAdSignboardInventory(algoId, storeCode, groupCode, searchChannel, Number(searchPricingId))
+      setInventoryCells(inventory.cells ?? [])
       // 從後端響應構建標籤定價列表（含場景）
       const pricings: LabelPricingInfo[] = (inventory.labels ?? []).map(lp => ({
         labelType: lp.labelType,
@@ -366,6 +413,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
     setSelectedLabels([])
     setLabelDates({})
     setActiveDateLabel(null)
+    setActiveLabelType(null)
 
     // 推廣金餘額：取不到時保持 null 顯示 '--', 不得降為 0 而誤擋下單
     const balanceBrand = searchBrand === 'shanfeng' ? 'flashBee' : searchBrand === 'mfood' ? 'mFood' : searchBrand
@@ -386,15 +434,30 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
     setSearchStoreName(null); setSearchBD(null)
     setHasSearched(false); setSelectedLabels([])
     setLabelPricings([]); setLabelDates({}); setActiveDateLabel(null)
+    setActiveLabelType(null)
+    setDateSyncSource(null)
+    setInventoryCells([])
     setAllPricingOptions([])
   }
 
-  // 標籤勾選/取消（key 為複合 key；同標籤兩場景可同時選，互斥下沉到日期級校驗）
+  // 標籤勾選/取消（key 為複合 key；同標籤不同場景自動切換並保留日期）
   const handleToggleLabel = (key: string) => {
-    // 新增勾選：自動設為當前編輯標籤
     if (!selectedLabels.includes(key)) {
+      const lt = keyToLabelType(key)
+      setActiveLabelType(lt)
+      const conflict = selectedLabels.find(selectedKey => keyToLabelType(selectedKey) === lt && selectedKey !== key)
+      if (conflict) {
+        setLabelDates(prev => {
+          const next = { ...prev }
+          next[key] = prev[conflict] ?? prev[key] ?? []
+          delete next[conflict]
+          return next
+        })
+        setSelectedLabels(prev => prev.map(selectedKey => selectedKey === conflict ? key : selectedKey))
+      } else {
+        setSelectedLabels(prev => [...prev, key])
+      }
       setActiveDateLabel(key)
-      setSelectedLabels(prev => [...prev, key])
       return
     }
     // 取消勾選：若有已配置日期則彈窗確認
@@ -403,7 +466,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
       const lt = keyToLabelType(key)
       const cfg = labelConfig[lt]
       const sc = keyToScenario(key)
-      const scDef = sc ? SCENARIO_DEFS.find(d => d.apiValue === sc) : null
+      const scDef = sc ? signboardScenarioMeta(sc) : null
       const displayName = scDef ? `${scDef.icon} ${scDef.label}` : cfg?.label ?? lt
       Modal.confirm({
         className: 'custom-confirm-modal',
@@ -439,15 +502,20 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
   // 切換編輯標籤（key 為複合 key）
   const handleSwitchActiveLabel = (key: string) => {
     setActiveDateLabel(key)
+    setActiveLabelType(keyToLabelType(key))
   }
 
-  // 對比類標籤同標籤另一場景的 key（同一天同一標籤僅能展示一種場景）
-  const otherScenarioKeyOf = (key: string): string | null => {
+  const handleLabelTypeClick = (labelType: string) => {
+    setActiveLabelType(labelType)
+    setActiveDateLabel(selectedLabels.find(key => keyToLabelType(key) === labelType) ?? null)
+  }
+
+  // 同標籤已選的其他場景（同一次購買最多一個場景）。
+  const selectedOtherScenarioKeyOf = (key: string): string | null => {
     const lt = keyToLabelType(key)
     const sc = keyToScenario(key)
     if (!sc || !COMPARISON_LABELS.includes(lt)) return null
-    const other = SCENARIO_DEFS.find(d => d.apiValue !== sc)
-    return other ? itemKey(lt, other.apiValue) : null
+    return selectedLabels.find(selectedKey => keyToLabelType(selectedKey) === lt && keyToScenario(selectedKey) !== sc) ?? null
   }
 
   // 自選日期：點擊日曆單日
@@ -467,7 +535,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
     const currentDates = labelDates[activeDateLabel] ?? []
     // 新增時校驗：同標籤另一場景已選該日期 → 拒絕（取消當前選擇不受限）
     if (!currentDates.includes(key)) {
-      const otherKey = otherScenarioKeyOf(activeDateLabel)
+      const otherKey = selectedOtherScenarioKeyOf(activeDateLabel)
       if (otherKey && (labelDates[otherKey] ?? []).includes(key)) {
         message.warning('該日期同標籤已選擇另一場景，同一天同一標籤只能展示一種場景')
         return
@@ -479,39 +547,69 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
     })
   }
 
-  // 每週休息日
-  const handleToggleWeekday = (day: number) => {
-    setExcludedWeekdays(prev => prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day])
+  // 批量只作用於當前標籤；庫存與跨場景互斥不因快捷操作放寬。
+  const isBatchDateAvailable = (date: string) => {
+    if (!activeDateLabel || !selectedLabels.includes(activeDateLabel)) return false
+    const labelType = keyToLabelType(activeDateLabel)
+    const scenario = keyToScenario(activeDateLabel)
+    const otherKey = selectedOtherScenarioKeyOf(activeDateLabel)
+    return !dayjs(date).isBefore(customMinDate, 'day') && !dayjs(date).isAfter(customMaxDate, 'day')
+      && inventoryCells.some(cell => cell.labelType === labelType && (cell.scenario ?? null) === scenario
+        && cell.bizDate === date && cell.status === 'available')
+      && !inventoryCells.some(cell => cell.labelType === labelType && cell.bizDate === date && cell.status === 'purchased')
+      && !(otherKey && labelDates[otherKey]?.includes(date))
   }
-
-  // 批量添加
-  const handleBatchAdd = () => {
-    if (!batchRange || !batchRange[0] || !batchRange[1]) { message.warning(t('selectDateRangeFirst')); return }
-    const merged = new Set(customDates)
-    // 同標籤另一場景已選日期 → 跳過（同一天同一標籤只能展示一種場景）
-    const otherKey = activeDateLabel ? otherScenarioKeyOf(activeDateLabel) : null
-    const conflictDates = otherKey ? new Set(labelDates[otherKey] ?? []) : new Set<string>()
-    let added = 0
-    let conflictSkipped = 0
-    for (let d = batchRange[0].startOf('day'); !d.isAfter(batchRange[1], 'day'); d = d.add(1, 'day')) {
-      if (d.isBefore(customMinDate, 'day') || d.isAfter(customMaxDate, 'day')) continue
-      if (excludedWeekdays.includes(d.day())) continue
-      const key = d.format('YYYY-MM-DD')
-      if (conflictDates.has(key)) { conflictSkipped++; continue }
-      if (!merged.has(key)) { merged.add(key); added++ }
-    }
-    if (conflictSkipped > 0) {
-      message.warning(`已跳過 ${conflictSkipped} 天：同標籤另一場景已選，同一天同一標籤只能展示一種場景`)
-    }
-    if (added === 0) { if (conflictSkipped === 0) message.info(t('noDatesInRange')); return }
-    if (!activeDateLabel) return
-    setLabelDates(prev => ({ ...prev, [activeDateLabel]: [...merged].sort() }))
-    message.success(excludedWeekdays.length > 0 ? t('batchAddSkipRest', { count: added }) : t('batchAddSuccess', { count: added }))
+  const handleBatchAdd = (dates: string[]) => {
+    if (!activeDateLabel) return false
+    const added = dates.filter(date => isBatchDateAvailable(date) && !customDates.includes(date))
+    if (!added.length) { message.info(t('noDatesInRange')); return false }
+    setLabelDates(prev => ({ ...prev, [activeDateLabel]: [...new Set([...(prev[activeDateLabel] ?? []), ...added])].sort() }))
+    message.success(t('batchAddSuccess', { count: added.length }))
   }
 
   const handleClearCustomDates = () => {
     if (!activeDateLabel) return
     setLabelDates(prev => ({ ...prev, [activeDateLabel]: [] }))
+  }
+
+  // 同步僅複製日期草稿，保留各標籤獨立編輯及原有 cells 下單契約。
+  const dateSyncCandidates = selectedLabels.filter(key => dateSyncSource
+    && keyToLabelType(key) !== keyToLabelType(dateSyncSource.key)).flatMap(key => {
+    const labelType = keyToLabelType(key)
+    const scenario = keyToScenario(key)
+    const pricing = labelPricings.find(item => itemKey(item.labelType, item.scenario) === key)
+    if (!pricing || !(pricing.enabled === true || pricing.enabled === 1) || pricing.pricePerDay <= 0 || !pricing.qualified) return []
+    const dates = (dateSyncSource?.dates ?? []).filter(date => !dayjs(date).isBefore(customMinDate, 'day')
+      && !dayjs(date).isAfter(customMaxDate, 'day')
+      && inventoryCells.some(cell => cell.labelType === labelType && (cell.scenario ?? null) === scenario
+        && cell.bizDate === date && cell.status === 'available')
+      && !inventoryCells.some(cell => cell.labelType === labelType && cell.bizDate === date && cell.status === 'purchased')
+      && !selectedLabels.some(other => keyToLabelType(other) === labelType && other !== key && labelDates[other]?.includes(date)))
+    return [{ key, dates, skipped: (dateSyncSource?.dates.length ?? 0) - dates.length }]
+  })
+  const syncableTargetKeys = dateSyncCandidates.filter(item => item.dates.length > 0).map(item => item.key)
+  const selectedSyncCandidates = dateSyncCandidates.filter(item => item.dates.length > 0 && dateSyncTargets.includes(item.key))
+  const canSyncDates = !!activeDateLabel && selectedLabels.includes(activeDateLabel) && customDates.length > 0
+    && selectedLabels.some(key => keyToLabelType(key) !== keyToLabelType(activeDateLabel))
+  const handleOpenDateSync = () => {
+    if (!activeDateLabel || !canSyncDates) return
+    setDateSyncSource({ key: activeDateLabel, dates: [...customDates].sort() })
+    setDateSyncMode('replace')
+    setDateSyncTargets(selectedLabels.filter(key => keyToLabelType(key) !== keyToLabelType(activeDateLabel) && !labelDates[key]?.length))
+  }
+  const handleApplyDateSync = () => {
+    if (!dateSyncSource || !selectedSyncCandidates.length) return
+    setLabelDates(current => {
+      const next = { ...current }
+      selectedSyncCandidates.forEach(({ key, dates }) => {
+        if (!selectedLabels.includes(key)) return
+        next[key] = dateSyncMode === 'merge' ? [...new Set([...(current[key] ?? []), ...dates])].sort() : [...dates]
+      })
+      return next
+    })
+    const skipped = selectedSyncCandidates.reduce((sum, item) => sum + item.skipped, 0)
+    setDateSyncSource(null)
+    message.success(`已同步至 ${selectedSyncCandidates.length} 個標籤${skipped ? `，跳過 ${skipped} 個已購或不可選的日期格子` : ''}；仍可獨立修改`)
   }
 
   // ===== 費用計算 =====
@@ -716,7 +814,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
             {/* ① 選擇招牌標籤 */}
             <Card
               title={
-                <Space><span>🏅</span><span>選擇招牌標籤</span><span style={{ fontSize: 12, color: '#8C8C8C', fontWeight: 400 }}>（可多選・各標籤×場景獨立計價・點擊中間價格按鈕選購）</span></Space>
+                <Space><span>🏅</span><span>選擇招牌標籤</span><span style={{ fontSize: 12, color: '#8C8C8C', fontWeight: 400 }}>（可多選・各標籤×場景獨立計價・點擊場景直接切換）</span></Space>
               }
               style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 20px' }}
               extra={
@@ -731,139 +829,112 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
                 </div>
               }
             >
-              {/* 對比類標籤：卡片結構，每行3列 */}
               {hasVisibleLabels ? (
               <>
-              <div style={{ marginBottom: 12 }}>
+              {/* 對比類標籤：橫向標籤切換，僅展開當前標籤場景 */}
+              {comparisonLabelCards.length > 0 && <div style={{ marginBottom: 12 }}>
                 <div style={{ fontSize: 12, color: '#8C8C8C', marginBottom: 8, fontWeight: 500 }}>📊 對比類標籤（同一天同一標籤僅能展示一種場景）</div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {[...SIGNBOARD_LABELS].filter(l => COMPARISON_LABELS.includes(l.value)).sort((a, b) => {
-                    const pa = labelPricings.filter(lp => lp.labelType === a.value)
-                    const pb = labelPricings.filter(lp => lp.labelType === b.value)
-                    const ea = pa.some(p => p.enabled === true || p.enabled === 1)
-                    const eb = pb.some(p => p.enabled === true || p.enabled === 1)
-                    return ea === eb ? 0 : ea ? -1 : 1
-                  }).map(l => {
-                    const configuredScenarios = SCENARIO_DEFS.filter(sd => {
-                      const pricing = labelPricings.find(lp => lp.labelType === l.value && lp.scenario === sd.apiValue)
-                      return (pricing?.enabled === true || pricing?.enabled === 1) && pricing.pricePerDay > 0
-                    })
-                    if (configuredScenarios.length === 0) return null
-                    const scenarios = configuredScenarios.map(sd => {
-                      const pricing = labelPricings.find(lp => lp.labelType === l.value && lp.scenario === sd.apiValue)
-                      const key = itemKey(l.value, sd.apiValue)
-                      const isSelected = selectedLabels.includes(key)
-                      const price = labelPriceMap[key] ?? 0
-                      const qualified = pricing?.qualified ?? true
-                      const conditionDesc = pricing?.conditionDesc ?? null
-                      const tiers = labelDiscountMap[key] ?? []
-                      return { sd, key, isSelected, price, qualified, conditionDesc, tiers }
-                    })
-                    // 開啟過濾時隱藏不滿足條件的場景；無可見場景則隱藏整個標籤卡
-                    const visibleScenarios = hideUnqualified ? scenarios.filter(s => s.qualified) : scenarios
-                    if (visibleScenarios.length === 0) return null
-                    const anySelected = scenarios.some(s => s.isSelected)
-                    return (
-                      <div key={l.value} title="點擊中間價格按鈕選購" style={{
-                        width: 'calc(33.33% - 6px)', minWidth: 160,
-                        borderRadius: 8,
-                        border: anySelected ? '1.5px solid #E8720C' : '1px solid #E8E8E8',
-                        background: '#fff',
-                        overflow: 'hidden',
-                        transition: 'border-color 0.2s',
-                      }}>
-                        {/* 標籤名標題行 */}
-                        <div style={{
-                          padding: '4px 10px',
-                          background: '#FAFAFA',
-                          borderBottom: '1px solid #F0F0F0',
-                        }}>
-                          <span style={{ fontSize: 11 }}>{l.icon}</span>
-                          <span style={{ fontSize: 11, fontWeight: 600, color: '#262626', marginLeft: 4 }}>{l.label}</span>
-                        </div>
-                        {/* 場景按鈕區 */}
-                        <div style={{ display: 'flex', gap: 6, padding: '10px 10px' }}>
-                          {visibleScenarios.map(({ sd, key, isSelected, price, qualified, conditionDesc }) => (
-                            <div
-                              key={key}
-                              onClick={() => {
-                                if (!qualified) {
-                                  Modal.info({
-                                    title: `${l.icon} ${l.label} — ${sd.label}`,
-                                    content: (
-                                      <div style={{ padding: '8px 0' }}>
-                                        <p style={{ color: '#FF4D4F', fontWeight: 500, marginBottom: 8 }}>暫不滿足購買條件</p>
-                                        {conditionDesc && (
-                                          <div style={{ background: '#FFF7E6', borderRadius: 6, padding: '8px 12px', fontSize: 12, color: '#595959', lineHeight: 1.8 }}>
-                                            <strong>需滿足：</strong>{conditionDesc}
-                                          </div>
-                                        )}
-                                      </div>
-                                    ),
-                                    okButtonProps: { style: { background: '#E8720C', borderColor: '#E8720C' } },
-                                  })
-                                  return
-                                }
-                                handleToggleLabel(key)
-                              }}
-                              style={{
-                                flex: 1,
-                                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5,
-                                height: 40, borderRadius: 6,
-                                cursor: qualified ? 'pointer' : 'not-allowed',
-                                border: isSelected ? '1.5px solid #E8720C' : qualified ? '1px solid #D9D9D9' : '1px dashed #D9D9D9',
-                                background: isSelected ? '#FFF7E6' : qualified ? '#fff' : '#FAFAFA',
-                                boxShadow: isSelected ? '0 2px 6px rgba(232,114,12,0.25)' : 'none',
-                                opacity: qualified ? 1 : 0.55,
-                                transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                              }}
-                              onMouseEnter={e => {
-                                if (isSelected || !qualified) return
-                                e.currentTarget.style.borderColor = '#E8720C'
-                                e.currentTarget.style.transform = 'translateY(-1px)'
-                                e.currentTarget.style.boxShadow = '0 2px 6px rgba(232,114,12,0.15)'
-                              }}
-                              onMouseLeave={e => {
-                                if (isSelected || !qualified) return
-                                e.currentTarget.style.borderColor = '#D9D9D9'
-                                e.currentTarget.style.transform = 'translateY(0)'
-                                e.currentTarget.style.boxShadow = 'none'
-                              }}
-                            >
-                              {/* 選擇指示圈：未選空心圓 → 選中實心勾 */}
-                              {isSelected
-                                ? <CheckCircleFilled style={{ fontSize: 12, color: '#E8720C', flexShrink: 0 }} />
-                                : <span style={{ width: 12, height: 12, borderRadius: '50%', border: '1.5px solid #BFBFBF', flexShrink: 0 }} />}
-                              <span style={{ fontSize: 11, color: isSelected ? '#E8720C' : qualified ? '#595959' : '#BFBFBF', fontWeight: isSelected ? 600 : 400 }}>{sd.icon}{sd.label}</span>
-                              <span style={{ fontSize: 12, fontWeight: 600, color: qualified ? '#FF4D4F' : '#BFBFBF' }}>MOP {price}/天</span>
-                              {!qualified && <span style={{ fontSize: 9, color: '#FF4D4F' }}>ⓘ</span>}
-                            </div>
-                          ))}
-                        </div>
-                        {/* 梯度折扣展示：折扣跟標籤綁定，全澳/商圈共享 */}
-                        {(() => {
-                          const tiers = labelDiscountMap[itemKey(l.value, scenarios[0].sd.apiValue)] ?? labelDiscountMap[itemKey(l.value, scenarios[scenarios.length - 1].sd.apiValue)] ?? []
-                          return tiers.length > 0 ? (
-                            <div style={{
-                              padding: '4px 10px 6px',
-                              borderTop: '1px dashed #F0F0F0',
-                              background: '#FAFAFA',
-                              fontSize: 10, color: '#8C8C8C', textAlign: 'center',
-                            }}>
-                              {[...tiers].sort((a, b) => a.minDays - b.minDays).map((t, i) => (
-                                <span key={t.minDays}>
-                                  {i > 0 && <span style={{ margin: '0 2px', color: '#D9D9D9' }}>|</span>}
-                                  <span>{t.minDays}天{t.discount % 10 === 0 ? `${t.discount / 10}折` : `${t.discount}折`}</span>
-                                </span>
-                              ))}
-                            </div>
-                          ) : null
-                        })()}
-                      </div>
-                    )
+                <div style={{ display: 'flex', gap: 8, marginBottom: 10, paddingBottom: 2, overflowX: 'auto' }}>
+                  {comparisonLabelCards.map(({ label: l, scenarios, visibleScenarios }) => {
+                    const selectedScenario = scenarios.find(item => item.isSelected)
+                    const prices = visibleScenarios.map(item => item.price)
+                    const minPrice = prices.length ? Math.min(...prices) : 0
+                    const maxPrice = prices.length ? Math.max(...prices) : 0
+                    const isActive = activeComparisonCard?.label.value === l.value
+                    return <button
+                      key={l.value}
+                      type="button"
+                      onClick={() => handleLabelTypeClick(l.value)}
+                      style={{
+                        display: 'inline-flex', flex: 'none', alignItems: 'center', gap: 6,
+                        minWidth: 96, padding: '7px 10px', borderRadius: 9, textAlign: 'left', cursor: 'pointer',
+                        border: isActive ? '1.5px solid #E8720C' : '1px solid #E8E8E8',
+                        background: isActive ? '#FFF7E6' : '#FFFFFF',
+                        boxShadow: isActive ? '0 2px 8px rgba(232,114,12,0.12)' : 'none',
+                      }}
+                    >
+                      <span style={{ fontSize: 15 }}>{l.icon}</span>
+                      <span style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                        <span style={{ color: isActive ? '#E8720C' : '#262626', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>{l.label}</span>
+                        <span style={{ color: '#8C8C8C', fontSize: 10, whiteSpace: 'nowrap' }}>MOP {minPrice}{maxPrice !== minPrice ? `–${maxPrice}` : ''}/天</span>
+                      </span>
+                      {selectedScenario && <CheckCircleFilled style={{ marginLeft: 2, color: '#E8720C', fontSize: 13 }} />}
+                    </button>
                   })}
                 </div>
-              </div>
+
+                {activeComparisonCard && (() => {
+                  const { label: l, scenarios, visibleScenarios, discountTiers } = activeComparisonCard
+                  const anySelected = scenarios.some(item => item.isSelected)
+                  return <div style={{
+                    width: '100%', minWidth: 0, borderRadius: 10,
+                    border: anySelected ? '1.5px solid #E8720C' : '1px solid #E8E8E8',
+                    background: '#fff', overflow: 'hidden',
+                    boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)', transition: 'border-color 0.2s',
+                  }}>
+                    <div style={{ padding: '8px 12px', background: '#FAFAFA', borderBottom: '1px solid #F0F0F0', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span style={{ fontSize: 14 }}>{l.icon}</span>
+                      <span style={{ fontSize: 13, fontWeight: 600, color: '#262626' }}>{l.label}</span>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10 }}>
+                      {visibleScenarios.map(({ sd, key, isSelected, price, qualified, conditionDesc }) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => {
+                            if (!qualified) {
+                              Modal.info({
+                                title: `${l.icon} ${l.label} — ${sd.label}`,
+                                content: (
+                                  <div style={{ padding: '8px 0' }}>
+                                    <p style={{ color: '#FF4D4F', fontWeight: 500, marginBottom: 8 }}>暫不滿足購買條件</p>
+                                    {conditionDesc && (
+                                      <div style={{ background: '#FFF7E6', borderRadius: 6, padding: '8px 12px', fontSize: 12, color: '#595959', lineHeight: 1.8 }}>
+                                        <strong>需滿足：</strong>{conditionDesc}
+                                      </div>
+                                    )}
+                                  </div>
+                                ),
+                                okButtonProps: { style: { background: '#E8720C', borderColor: '#E8720C' } },
+                              })
+                              return
+                            }
+                            handleToggleLabel(key)
+                          }}
+                          style={{
+                            display: 'grid', gridTemplateColumns: '16px minmax(0, 1fr) auto', alignItems: 'center', gap: 8,
+                            width: '100%', minWidth: 0, padding: '8px 10px', borderRadius: 7, textAlign: 'left',
+                            cursor: qualified ? 'pointer' : 'not-allowed',
+                            border: isSelected ? '1.5px solid #E8720C' : qualified ? '1px solid #D9D9D9' : '1px dashed #D9D9D9',
+                            background: isSelected ? '#FFF7E6' : qualified ? '#fff' : '#FAFAFA',
+                            boxShadow: isSelected ? '0 2px 6px rgba(232,114,12,0.18)' : 'none',
+                            opacity: qualified ? 1 : 0.55, transition: 'all 0.2s',
+                          }}
+                        >
+                          {isSelected
+                            ? <CheckCircleFilled style={{ fontSize: 14, color: '#E8720C' }} />
+                            : <span style={{ width: 14, height: 14, borderRadius: '50%', border: '1.5px solid #BFBFBF' }} />}
+                          <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <span style={{ color: isSelected ? '#E8720C' : qualified ? '#262626' : '#8C8C8C', fontSize: 12, fontWeight: isSelected ? 600 : 500, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{sd.icon} {sd.label}</span>
+                            {conditionDesc && <span style={{ color: '#8C8C8C', fontSize: 10, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{conditionDesc}</span>}
+                          </span>
+                          <span style={{ color: qualified ? '#FF4D4F' : '#BFBFBF', fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap' }}>MOP {price}/天</span>
+                        </button>
+                      ))}
+                    </div>
+                    {discountTiers.length > 0 && (
+                      <div style={{ padding: '5px 10px', borderTop: '1px dashed #F0F0F0', background: '#FAFAFA', fontSize: 10, color: '#8C8C8C', lineHeight: 1.6 }}>
+                        {[...discountTiers].sort((a, b) => a.minDays - b.minDays).map((tier, index) => (
+                          <span key={tier.minDays}>
+                            {index > 0 && <span style={{ margin: '0 4px', color: '#D9D9D9' }}>|</span>}
+                            <span>{tier.minDays}天{tier.discount % 10 === 0 ? `${tier.discount / 10}折` : `${tier.discount}折`}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                })()}
+              </div>}
               {/* 統計類標籤：單一定價，無場景 */}
               <div>
                 <div style={{ fontSize: 12, color: '#8C8C8C', marginBottom: 8, fontWeight: 500 }}>📈 統計類標籤（全量數據門檻）</div>
@@ -970,6 +1041,9 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
               extra={!refundEnabled && <NoRefundBadge />}
               bodyStyle={{ padding: '16px 20px' }}
             >
+              <div style={{ marginBottom: 10, fontSize: 12, color: 'var(--text-3)' }}>
+                選好日期後，可複製到其他標籤。
+              </div>
               {/* 月份橫向選擇器 */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
                 <Button size="small" disabled={monthPage === 0} onClick={() => setMonthPage(p => Math.max(0, p - 1))}>◀</Button>
@@ -996,30 +1070,13 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
                 <Button size="small" disabled={monthPage >= monthPageCount - 1} onClick={() => setMonthPage(p => Math.min(monthPageCount - 1, p + 1))}>▶</Button>
               </div>
 
-              {/* 批量添加工具欄 */}
-              <div style={{ background: '#FAFAFA', borderRadius: 8, padding: '10px 12px', marginBottom: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 13, color: '#595959' }}>批量添加</span>
-                  <RangePicker size="small" value={batchRange} onChange={v => setBatchRange(v as [Dayjs | null, Dayjs | null] | null)} disabledDate={d => d.isBefore(customMinDate, 'day') || d.isAfter(customMaxDate, 'day')} />
-                  <Button size="small" type="primary" onClick={handleBatchAdd}>添加到日曆</Button>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-                  <span style={{ fontSize: 12, color: '#8C8C8C' }}>休息日跳過：</span>
-                  {['日', '一', '二', '三', '四', '五', '六'].map((d, i) => {
-                    const isExcluded = excludedWeekdays.includes(i)
-                    return (
-                      <div key={i} onClick={() => handleToggleWeekday(i)} style={{
-                        padding: '2px 10px', borderRadius: 4, cursor: 'pointer', fontSize: 12,
-                        border: isExcluded ? '1px solid #FF4D4F' : '1px solid #d9d9d9',
-                        background: isExcluded ? '#FFF1F0' : '#fff',
-                        color: isExcluded ? '#FF4D4F' : '#595959',
-                        textDecoration: isExcluded ? 'line-through' : 'none',
-                        transition: 'all 0.2s',
-                      }}>{d}</div>
-                    )
-                  })}
-                </div>
-              </div>
+              <Space wrap style={{ marginBottom: 12 }}>
+                <BatchDateAddModal key={activeDateLabel ?? 'none'} minDate={customMinDate.format('YYYY-MM-DD')}
+                  maxDate={customMaxDate.format('YYYY-MM-DD')} disabled={!activeDateLabel || !selectedLabels.includes(activeDateLabel)}
+                  extra={<span>當前標籤：{activeDateLabel ? SIGNBOARD_LABELS.find(label => label.value === keyToLabelType(activeDateLabel))?.label : '未選擇'}</span>}
+                  isDateAvailable={isBatchDateAvailable} onConfirm={handleBatchAdd} />
+                <Button disabled={!canSyncDates} onClick={handleOpenDateSync}>複製日期到其他標籤</Button>
+              </Space>
 
               {/* 日曆網格（單月視圖） */}
               <div style={{ border: '1px solid #f0f0f0', borderRadius: 8, overflow: 'hidden' }}>
@@ -1079,36 +1136,49 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
               bodyStyle={{ padding: '12px 16px', background: '#F5F5F5' }}>
               {selectedLabels.length > 0 ? (
                 <div>
-                  {/* 人氣商家小圖模式卡片 */}
+                  {/* 參考商家卡片：上半部展示門店 Logo 與經營信息，下半部保留已選標籤 */}
                   <div style={{
-                    position: 'relative', background: '#fff', borderRadius: 10, padding: '12px 14px',
+                    position: 'relative', background: '#fff', borderRadius: 12, padding: '12px 14px',
                     border: '2px solid #E8720C',
                     boxShadow: '0 2px 8px rgba(232,114,12,0.2)',
                   }}>
-                    {/* 店鋪 Logo + 信息 */}
-                    <div style={{ display: 'flex', gap: 10 }}>
-                      {/* 店鋪 Logo */}
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                      {/* 店鋪 Logo：取當前門店名稱前 2 個字 */}
                       <div style={{
-                        width: 56, height: 56, borderRadius: 8, flexShrink: 0,
-                        background: '#DA291C', overflow: 'hidden',
-                        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2,
+                        position: 'relative', width: 72, height: 72, borderRadius: 12, flexShrink: 0,
+                        background: 'linear-gradient(135deg, #2F80FF 0%, #7B4DFF 100%)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+                        boxShadow: '0 4px 10px rgba(47,128,255,0.22)',
                       }}>
                         <span style={{
-                          fontSize: 28, fontWeight: 900, color: '#FFC72C',
-                          fontFamily: '"Arial Black", "Arial Rounded MT Bold", sans-serif',
-                          lineHeight: 1, letterSpacing: -1, textShadow: '0 1px 1px rgba(0,0,0,0.18)',
-                        }}>M</span>
-                        <span style={{ fontSize: 9, color: '#fff', fontWeight: 600, lineHeight: 1, whiteSpace: 'nowrap' }}>麥當勞</span>
+                          position: 'absolute', top: 5, left: 5, padding: '2px 6px', borderRadius: 6,
+                          background: 'linear-gradient(135deg, #FF4D4F, #FF7A45)', color: '#fff',
+                          fontSize: 9, fontWeight: 700, lineHeight: '14px',
+                        }}>招牌</span>
+                        <span style={{ color: '#fff', fontSize: 24, fontWeight: 800, lineHeight: 1, letterSpacing: 1 }}>
+                          {previewStoreLogoText}
+                        </span>
                       </div>
                       {/* 店鋪信息 */}
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: '#262626', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          McDonald's（氹仔泉福店）
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                          <span style={{ flexShrink: 0, padding: '2px 5px', borderRadius: 5, background: '#2F80FF', color: '#fff', fontSize: 10, fontWeight: 700 }}>門店</span>
+                          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#262626', fontSize: 15, fontWeight: 700 }}>
+                            {previewStoreName}
+                          </span>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: 12, fontWeight: 700, color: '#FA8C16' }}>⭐ 4.6</span>
-                          <span style={{ fontSize: 10, color: '#8C8C8C' }}>月售 1196</span>
-                          <span style={{ fontSize: 10, color: '#8C8C8C' }}>起送MOP 40・減配MOP 0~3・32分鐘・1.9km</span>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 5 }}>
+                          <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, minWidth: 0 }}>
+                            <span style={{ color: '#FA8C16', fontSize: 14, fontWeight: 800 }}>★ 4.6</span>
+                            <span style={{ color: '#8C8C8C', fontSize: 11 }}>月售 2000+</span>
+                          </div>
+                          <span style={{ flexShrink: 0, padding: '2px 6px', border: '1px solid #FFB966', borderRadius: 6, color: '#D46B08', background: '#FFF9F0', fontSize: 10, fontWeight: 700 }}>快送</span>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '0.8fr 0.8fr 1.3fr 0.8fr', gap: 3, marginTop: 6, color: '#8C8C8C', fontSize: 9, lineHeight: 1.35 }}>
+                          <span style={{ minWidth: 0 }}>起送<br /><b style={{ color: '#262626', fontSize: 11, whiteSpace: 'nowrap' }}>MOP 35</b></span>
+                          <span style={{ minWidth: 0 }}>配送<br /><b style={{ color: '#FF4D4F', fontSize: 11, whiteSpace: 'nowrap' }}>MOP 1起</b></span>
+                          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>時間·距離<br /><b style={{ color: '#262626', fontSize: 11, whiteSpace: 'nowrap' }}>26分·1km</b></span>
+                          <span style={{ minWidth: 0 }}>自取<br /><b style={{ color: '#FF4D4F', fontSize: 11, whiteSpace: 'nowrap' }}>8.5折</b></span>
                         </div>
                       </div>
                     </div>
@@ -1168,7 +1238,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
                   {selectedLabels.map(l => {
                     const lt = keyToLabelType(l)
                     const sc = keyToScenario(l)
-                    const scDef = sc ? SCENARIO_DEFS.find(d => d.apiValue === sc) : null
+                    const scDef = sc ? signboardScenarioMeta(sc) : null
                     const cfg = labelConfig[lt as LabelValue]
                     const priceInfo = labelDiscountedPrices[l]
                     const dates = labelDates[l] ?? []
@@ -1383,6 +1453,35 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
         hintContent={`每日 ${PRESALE_OPEN_HOUR}:00 開放購買後 ${sellableDays} 天內的日期`}
       />
 
+      <Modal title="複製日期到其他標籤" open={dateSyncSource != null} onCancel={() => setDateSyncSource(null)}
+        onOk={handleApplyDateSync} okText="確認同步" cancelText="取消" width={520}
+        okButtonProps={{ disabled: !selectedSyncCandidates.length }}>
+        {dateSyncSource && <>
+          <div style={{ background: 'var(--brand-soft)', border: '1px solid var(--brand-border)', padding: 12, borderRadius: 8, marginBottom: 12 }}>
+            <b>{labelConfig[keyToLabelType(dateSyncSource.key)]?.label} · {signboardScenarioMeta(keyToScenario(dateSyncSource.key))?.label ?? '全量門檻'} · {dateSyncSource.dates.length} 天</b>
+            <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-2)', overflowWrap: 'anywhere' }}>{dateSyncSource.dates.join('、')}</div>
+          </div>
+          <Radio.Group value={dateSyncMode} onChange={event => setDateSyncMode(event.target.value)}>
+            <Radio.Button value="replace">替換為相同日期</Radio.Button>
+            <Radio.Button value="merge">合併追加</Radio.Button>
+          </Radio.Group>
+          <p style={{ fontSize: 12, color: 'var(--text-2)', marginTop: 10 }}>{dateSyncMode === 'replace' ? '替換勾選標籤日期' : '保留原日期，追加並去重'}；已購及不可選日期跳過。</p>
+          <Checkbox checked={selectedSyncCandidates.length > 0 && selectedSyncCandidates.length === syncableTargetKeys.length}
+            indeterminate={selectedSyncCandidates.length > 0 && selectedSyncCandidates.length < syncableTargetKeys.length}
+            disabled={!syncableTargetKeys.length}
+            onChange={event => setDateSyncTargets(event.target.checked ? syncableTargetKeys : [])}>全選可同步標籤</Checkbox>
+          <div style={{ maxHeight: '40vh', overflowY: 'auto', marginTop: 8 }}>
+            {dateSyncCandidates.map(({ key, dates }) => <div key={key} style={{ padding: '10px 0', borderBottom: '1px solid var(--border-2)' }}>
+              <Checkbox checked={dates.length > 0 && dateSyncTargets.includes(key)} disabled={!dates.length}
+                onChange={event => setDateSyncTargets(current => event.target.checked ? [...current, key] : current.filter(value => value !== key))}>
+                {labelConfig[keyToLabelType(key)]?.icon} {labelConfig[keyToLabelType(key)]?.label} · {signboardScenarioMeta(keyToScenario(key))?.label ?? '全量門檻'}
+              </Checkbox>
+            </div>)}
+          </div>
+          <div style={{ marginTop: 10, fontSize: 12, color: 'var(--text-3)' }}>僅複製到勾選標籤，之後可獨立修改。</div>
+        </>}
+      </Modal>
+
       {/* 支付確認彈窗（按標籤維度展示明細 + 結算區） */}
       <Modal
         title="確認訂單"
@@ -1401,7 +1500,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
           {selectedLabels.map((l, idx) => {
             const lt = keyToLabelType(l)
             const sc = keyToScenario(l)
-            const scDef = sc ? SCENARIO_DEFS.find(d => d.apiValue === sc) : null
+            const scDef = sc ? signboardScenarioMeta(sc) : null
             const cfg = labelConfig[lt as LabelValue]
             const dates = labelDates[l] ?? []
             const pricePerDay = labelPriceMap[l] ?? 0

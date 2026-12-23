@@ -17,6 +17,9 @@ import { defaultExtension } from '@mftb/contracts/waterfallTypes'
 import type { Coordinate } from './organic/types'
 import { DEFAULT_ORGANIC_SCORE_RULES } from '../Recommend/organicTrafficConfig'
 import { createMerchantScoreSnapshot, loadRealScoreStores, virtualRuleScore } from './organic/display'
+import { GROUP_BUY_SCORE_NOTICE, loadCompleteScorePages, rankGroupBuyObjects } from './organic/groupBuyScoreData'
+import { ServiceStatus } from '@mftb/contracts/recommendConstants'
+import type { GroupBuyScoreAlgorithm, GroupBuyScoreObject } from '@/api/groupBuyMerchantScore'
 
 const permissions = vi.hoisted(() => ({ view: true, export: true }))
 const exportMock = vi.hoisted(() => vi.fn())
@@ -24,6 +27,10 @@ const waterfallsMock = vi.hoisted(() => vi.fn())
 const algorithmsMock = vi.hoisted(() => vi.fn())
 const storesMock = vi.hoisted(() => vi.fn())
 const configMock = vi.hoisted(() => vi.fn())
+const groupBuyPageMock = vi.hoisted(() => vi.fn())
+vi.mock('@/api/groupBuyMerchantScore', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()), fetchGroupBuyScorePage: groupBuyPageMock,
+}))
 vi.mock('@/api/store', () => ({ fetchStores: storesMock }))
 vi.mock('@/api/organicScore', () => ({ fetchOrganicScoreConfig: configMock }))
 const sourceStores = () => getSampleSnapshot().stores.filter(store => store.totalScore != null).map((store, index) => ({
@@ -47,6 +54,11 @@ vi.mock('react-i18next', () => ({
     t: (key: string, options?: Record<string, unknown>) => {
       const text = (({
         'common.back': '返回',
+        'common.refresh': '刷新',
+        'promotionSlotConfig:bizDelivery': '外賣到家',
+        'promotionSlotConfig:bizGroupBuy': '團購到店',
+        'algorithm.organicScoringStore': '門店計分',
+        'algorithm.organicScoringProduct': '商品計分',
         'recommend.channelDelivery': '美食外賣',
         'recommend.channelHome': '大首頁',
         'recommend.channelSupermarket': '超市百貨',
@@ -65,6 +77,15 @@ vi.mock('react-i18next', () => ({
 vi.mock('@ant-design/charts', () => ({ Line: () => <div aria-label="距離曲線" /> }))
 vi.mock('./organic/LocationMap', () => ({ default: ({ onPick }: { onPick: (p: Coordinate) => void }) => <button onClick={() => onPick({ lat: 22.18, lng: 113.56 })}>地圖點選新位置</button> }))
 
+const testStore = { code: 'GB-S1', name: '接口團購店', groupCode: 'GB-G1', groupName: '接口團購集團',
+  region: null, districtId: 8, districtName: '接口團購商圈', businessStatus: 1 }
+const testStoreRow: GroupBuyScoreObject = { code: testStore.code, name: testStore.name, category: '餐飲', stores: [testStore], listed: null, updatedAt: null }
+const testProductRow: GroupBuyScoreObject = { code: 'GB-P1', name: '接口套餐', category: '美食', stores: [testStore], listed: 1, updatedAt: 1797253212000 }
+const testStoreAlgo: GroupBuyScoreAlgorithm = { code: 'GB-AS1', name: '團購門店配置', brand: 'flashBee', revision: 2, updatedAt: 1797564121000,
+  rules: [{ id: 'GB_COM_01', name: '人氣商家', status: ServiceStatus.ENABLED }] }
+const testProductAlgo: GroupBuyScoreAlgorithm = { ...testStoreAlgo, code: 'GB-AP1', name: '團購商品配置',
+  rules: [{ id: 'GB_P_COM_01', name: '活動加分', status: ServiceStatus.ENABLED }] }
+
 function RouteProbe() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -77,6 +98,76 @@ async function mount(page: 'board' | 'simulation' = 'board', search = '') {
     </MemoryRouter></ConfigProvider>)
   })
 }
+
+describe('團購真實主資料與虛擬榜單', () => {
+  beforeEach(() => {
+    groupBuyPageMock.mockReset().mockImplementation(async (resource: string, query: { brand: string; targetType: number }) => {
+      if (query.brand !== 'flashBee') return { records: [], total: 0 }
+      const product = query.targetType === 2
+      const algorithm = product ? testProductAlgo : testStoreAlgo
+      const records = resource === 'algorithms' ? [algorithm] : resource === 'objects' ? [product ? testProductRow : testStoreRow]
+        : [{ code: `WF-${algorithm.code}`, name: product ? '商品瀑布流' : '門店瀑布流', brand: 'flashBee', algorithmCode: algorithm.code, status: 1 }]
+      return { records, total: records.length }
+    })
+  })
+
+  it('顯示翻譯、分開讀取門店與商品，商品詳情顯示授權的核銷門店', async () => {
+    permissions.view = true
+    permissions.export = true
+    await mount('board', '?business=groupBuy&gbStoreAlgo=GB-AS1&gbProductAlgo=GB-AP1')
+    expect(screen.getByRole('tab', { name: '門店計分' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('row', { name: /GB-S1.*接口團購店/ })).toHaveTextContent('接口團購商圈')
+    expect(groupBuyPageMock).not.toHaveBeenCalledWith('objects', expect.objectContaining({ targetType: 2 }), expect.anything())
+    fireEvent.click(screen.getByRole('tab', { name: '商品計分' }))
+    const product = await screen.findByRole('row', { name: /GB-P1.*接口套餐/ })
+    expect(product).toHaveTextContent('商品瀑布流')
+    expect(product).toHaveTextContent('接口團購店')
+    fireEvent.click(within(product).getByRole('button', { name: '詳情' }))
+    expect(await screen.findByRole('heading', { name: '商品計分詳情' })).toBeInTheDocument()
+    expect(screen.getByText('適用核銷門店（授權範圍）')).toBeInTheDocument()
+    // 详情页也不再挂蓝色性质横幅，虚拟口径靠字段本身说明
+    expect(screen.queryByText(GROUP_BUY_SCORE_NOTICE)).not.toBeInTheDocument()
+    expect(document.querySelector('.organic__notice')).toBeNull()
+    // 后端把 LocalDateTime 序列化成 epoch 毫秒，必须格式化展示且不能把页面崩掉
+    // 分隔符容忍 - 与 /：应用启动期注册的 dayjs 插件会把格式串里的 / 归一为 -，单测环境则保留 /
+    const values = Array.from(document.querySelectorAll('.ant-descriptions-item-content')).map(node => node.textContent)
+    expect(values.some(value => /^\d{4}[-/]\d{2}[-/]\d{2} \d{2}:\d{2}:\d{2}$/.test(value ?? ''))).toBe(true)
+    expect(screen.queryByText('1797253212000')).toBeNull()
+    expect(screen.queryByText('頁面出現異常')).toBeNull()
+  })
+
+  it('榜单列名与操作区对齐外卖到家：只叫排名，不再提供刷新与规则说明入口', async () => {
+    permissions.view = true
+    permissions.export = true
+    await mount('board', '?business=groupBuy&gbStoreAlgo=GB-AS1')
+    await screen.findByRole('row', { name: /GB-S1.*接口團購店/ })
+    const headers = Array.from(document.querySelectorAll('.ant-table-thead th')).map(th => th.textContent?.trim())
+    expect(headers[1]).toBe('排名')
+    expect(headers.some(header => header?.includes('虛擬排名'))).toBe(false)
+    // 刷新与规则说明已按用户要求下线：前者靠失败横幅的重新载入兼顾，后者并入行详情的计分规则区块
+    expect(screen.queryByRole('button', { name: /規\s*則說\s*明/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /刷\s*新/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /導出/ })).toBeInTheDocument()
+  })
+
+  it('取數失敗不替換成樣本，且沒有可用規則不補零或排名', async () => {
+    permissions.view = true
+    groupBuyPageMock.mockRejectedValue(new Error('unavailable'))
+    await mount('board', '?business=groupBuy&gbStoreAlgo=GB-AS1')
+    expect(await screen.findByText('真實資料載入失敗，未使用示例替代')).toBeInTheDocument()
+    expect(screen.queryByText('門店、商品、所屬集團、品牌、商圈及綁定資料來自真實接口。分數和排名僅供虛擬展示，不代表實際推薦結果。')).not.toBeInTheDocument()
+    expect(screen.queryByText('規則：三維直接相加')).not.toBeInTheDocument()
+    expect(screen.queryByText(/DEMO-GB/)).not.toBeInTheDocument()
+    expect(rankGroupBuyObjects([testStoreRow], { ...testStoreAlgo, rules: [] }, 'store')[0]).toMatchObject({ total: null, rank: null })
+  })
+
+  it('分頁重疊時拒絕部分榜單', async () => {
+    const signal = new AbortController().signal
+    const page = vi.fn().mockResolvedValue({ records: [{ code: 'P1' }], total: 2 })
+    await expect(loadCompleteScorePages(page, signal)).rejects.toThrow('overlapping')
+    expect(page).toHaveBeenCalledTimes(2)
+  })
+})
 const bodyRows = () => Array.from(document.querySelectorAll<HTMLElement>('.ant-table-tbody tr.ant-table-row'))
 const routeParam = (name: string) => {
   const text = screen.getByLabelText('路由').textContent ?? ''

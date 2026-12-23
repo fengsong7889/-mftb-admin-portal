@@ -498,7 +498,7 @@ export interface DateSlotGroup {
 /** 按标签分组的购买日期（金字招牌） */
 export interface LabelDateGroup {
   label: string
-  /** 場景: all_macau=全澳對比, district=商圈對比, null/undefined=統計類 */
+  /** 場景: all_macau=全澳對比, all_macau_category=全澳品類對比, district=商圈對比, district_category=商圈品類對比, null/undefined=統計類 */
   scenario?: string | null
   dates: string[]
 }
@@ -1446,7 +1446,7 @@ export function deleteWaterfall(id: number) {
 export interface SignboardLabelPrice {
   id?: number
   labelType: string
-  /** 場景：all_macau / district / null（統計類無場景） */
+  /** 場景：all_macau / all_macau_category / district / district_category / null（統計類無場景） */
   scenario?: string | null
   enabled: boolean
   price?: number
@@ -1504,7 +1504,7 @@ export interface AdPricingSignboardRequest {
   remark?: string
   signboardItems: {
     labelType: string
-    /** 場景：all_macau / district / null（統計類不傳） */
+    /** 場景：all_macau / all_macau_category / district / district_category / null（統計類不傳） */
     scenario?: string | null
     enabled: boolean
     price?: number
@@ -1740,7 +1740,7 @@ export function deleteAdTrafficPricing(id: number) {
 export interface AdSignboardInventoryCell {
   bizDate: string
   labelType: string
-  /** 場景（all_macau/district/null） */
+  /** 場景（all_macau/all_macau_category/district/district_category/null） */
   scenario?: string | null
   pricePerDay: number
   status: 'available' | 'purchased'
@@ -1749,7 +1749,7 @@ export interface AdSignboardInventoryCell {
 /** 金字招牌標籤定價 */
 export interface AdSignboardLabelPrice {
   labelType: string
-  /** 場景（all_macau/district/null） */
+  /** 場景（all_macau/all_macau_category/district/district_category/null） */
   scenario?: string | null
   enabled: number | boolean
   pricePerDay: number
@@ -1789,8 +1789,33 @@ export interface AdSignboardOrderRequest {
   bdEmpId?: number | null
   /** 業務頻道：定價按「算法×頻道」配置，不傳则後端退回「取最新一條」的旧口径 */
   channel?: number
+  brand?: string
   giftDays?: number
   cells: Array<{ bizDate: string; labelType: string; scenario?: string | null }>
+}
+
+/** v2 金字招牌交易請求：報價斷言與冪等鍵由服务端二次校验，前端不得据此代替扣款校验。 */
+export interface AdSignboardTradeRequest extends AdSignboardOrderRequest {
+  territoryCode?: string
+  expectedCurrencyCode?: string
+  expectedContextVersion?: string
+  clientRequestId?: string
+  quotedPricingFingerprint?: string
+  expectedAmount?: string
+}
+
+/** v2 報價響應（金額以服务端 money 為準；數值字段僅供舊展示兼容）。 */
+export interface AdBillingQuote {
+  pricingId: number
+  currencyCode: string
+  territoryCode: string
+  contextVersion: string | null
+  quotedPricingFingerprint: string
+  originalAmount: number
+  discountedAmount: number
+  giftAmount: number
+  actualAmount: number
+  money?: Record<string, unknown>
 }
 
 /** 金字招牌 - 庫存查詢（標籤定價 + 可售格子） */
@@ -1801,9 +1826,24 @@ export function fetchAdSignboardInventory(algoId: number, storeCode?: string, gr
   })
 }
 
-/** 金字招牌 - 下單 */
+/** 金字招牌 - v2 只讀報價（服務端生成指紋與權威金額） */
+export function quoteAdSignboardOrder(data: AdSignboardTradeRequest, signal?: AbortSignal) {
+  return request.post<unknown, AdBillingQuote>('/ad/sales/signboard/quote', data, {
+    headers: { [SILENT_HEADER]: '1', 'X-Billing-Contract': '2' },
+    signal,
+  })
+}
+
+/** 金字招牌 - v2 幂等下單（必須帶報價指紋、確認金額與 clientRequestId） */
+export function placeAdSignboardOrderV2(data: AdSignboardTradeRequest) {
+  return request.post<unknown, AdOrder>('/ad/sales/signboard/order', data, {
+    headers: { [SILENT_HEADER]: '1', 'X-Billing-Contract': '2' },
+  })
+}
+
+/** 金字招牌 - legacy 下單（舊調用方兼容；新交易優先使用 v2） */
 export function placeAdSignboardOrder(data: AdSignboardOrderRequest) {
-  return request.post<unknown, { orderNo: string; totalAmount: number }>('/ad/sales/signboard/order', data)
+  return request.post<unknown, AdOrder>('/ad/sales/signboard/order', data, SILENT)
 }
 
 /* ==================== 卡片排序持久化 ==================== */

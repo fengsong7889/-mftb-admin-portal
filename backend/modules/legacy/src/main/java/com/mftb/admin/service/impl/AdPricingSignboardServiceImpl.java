@@ -43,6 +43,11 @@ public class AdPricingSignboardServiceImpl extends
     /** 编号生成规则 key */
     public static final String RULE_PRICING_SIGNBOARD = "config_pricing_signboard";
 
+    private static final Set<String> COMPARISON_LABELS = Set.of(
+            "hot", "popular", "sales", "rating", "repurchase");
+    private static final Set<String> SCENARIO_API_VALUES = Set.of(
+            "all_macau", "all_macau_category", "district", "district_category");
+
     private final AdPricingSignboardLabelMapper labelMapper;
     private final BizSeqService bizSeqService;
     private final AdSalesLifecycleGuard lifecycleGuard;
@@ -182,7 +187,7 @@ public class AdPricingSignboardServiceImpl extends
             AdPricingSignboardVO.LabelPriceItem item = new AdPricingSignboardVO.LabelPriceItem();
             item.setId(label.getId());
             item.setLabelType(label.getLabelType());
-            item.setScenario(label.getScenario());
+            item.setScenario(normalizeStoredScenario(label.getLabelType(), label.getScenario()));
             item.setEnabled(label.getEnabled() != null && label.getEnabled() == 1);
             item.setPrice(label.getPrice());
             item.setDiscountTiers(label.getDiscountTiers());
@@ -256,22 +261,46 @@ public class AdPricingSignboardServiceImpl extends
             if (!StringUtils.hasText(item.getLabelType())) {
                 throw new BusinessException("標籤類型不能為空");
             }
+            String scenario = normalizeScenario(item.getLabelType(), item.getScenario());
             // 按 labelType + scenario 联合唯一校验
-            String scenarioKey = item.getScenario() != null ? item.getScenario() : "";
-            String compositeKey = item.getLabelType() + ":" + scenarioKey;
+            String compositeKey = item.getLabelType() + ":" + (scenario != null ? scenario : "");
             if (!seen.add(compositeKey)) {
                 throw new BusinessException("標籤配置重複: " + item.getLabelType()
-                        + (StringUtils.hasText(item.getScenario()) ? "[" + item.getScenario() + "]" : ""));
+                        + (StringUtils.hasText(scenario) ? "[" + scenario + "]" : ""));
             }
             AdPricingSignboardLabel entity = new AdPricingSignboardLabel();
             entity.setPricingId(pricingId);
             entity.setLabelType(item.getLabelType());
-            entity.setScenario(item.getScenario());
+            entity.setScenario(scenario);
             entity.setEnabled(Boolean.TRUE.equals(item.getEnabled()) ? 1 : 0);
             entity.setPrice(item.getPrice() == null ? BigDecimal.ZERO : item.getPrice());
             entity.setDiscountTiers(item.getDiscountTiers() == null ? null : JsonUtils.toJson(item.getDiscountTiers()));
             entity.setDeleted(0);
             labelMapper.insert(entity);
         }
+    }
+
+    /** 读取历史定价时兼容 NULL 对比类场景，避免旧记录在四场景界面消失。 */
+    static String normalizeStoredScenario(String labelType, String scenario) {
+        if (!COMPARISON_LABELS.contains(labelType)) {
+            return null;
+        }
+        String normalized = scenario == null ? "" : scenario.trim();
+        return normalized.isEmpty() ? "all_macau" : normalized;
+    }
+
+    /** 对比类标签统一落到四个显式场景；历史 NULL 兼容为全澳对比，统计类继续无场景。 */
+    static String normalizeScenario(String labelType, String scenario) {
+        if (!COMPARISON_LABELS.contains(labelType)) {
+            return null;
+        }
+        String normalized = scenario == null ? "" : scenario.trim();
+        if (normalized.isEmpty()) {
+            return "all_macau";
+        }
+        if (!SCENARIO_API_VALUES.contains(normalized)) {
+            throw new BusinessException("無效場景: " + scenario);
+        }
+        return normalized;
     }
 }

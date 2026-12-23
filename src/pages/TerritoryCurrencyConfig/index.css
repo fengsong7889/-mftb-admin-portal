@@ -4,6 +4,11 @@
 .billing-config__gradient { height: 3px; background: linear-gradient(90deg, var(--brand), var(--brand-hover), var(--warning), var(--brand-hover), var(--brand)); background-size: 200% 100%; animation: headerGradientShift 4s ease infinite; }
 .billing-config__heading { padding: 16px 24px; display: flex; align-items: center; gap: 16px; }
 .billing-config__heading h2 { margin: 0; font-size: 18px; font-weight: 700; color: var(--text-brand); }
+/* 列表态页头：标题行与范围说明上下堆叠，图标跟标题同色同字号 */
+.billing-config__heading--stack { flex-direction: column; align-items: flex-start; gap: 0; }
+.billing-config__title { display: flex; align-items: center; gap: 6px; }
+.billing-config__heading h2 .anticon { margin-right: 8px; }
+.billing-config__desc { margin: 6px 0 0; color: var(--text-3); font-size: 12px; }
 .billing-config__section { background: var(--surface-2); border: 1px solid var(--card-outline); border-radius: 8px; padding: 20px 24px; margin-bottom: 16px; box-shadow: var(--shadow-card-soft); }
 .billing-config__section-title { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; font-size: 15px; font-weight: 600; color: var(--text-1); }
 .billing-config__icon { width: 28px; height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center; background: var(--info-soft); color: var(--info); }
@@ -13,4 +18,5 @@
 .billing-config .search-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px 12px; }
 .billing-config .search-item { display: flex; align-items: center; gap: 12px; }
 .billing-config .search-item label { flex-shrink: 0; color: var(--text-2); }
-.billing-config .search-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* 查询/重置作为搜索网格的最后一格，紧跟输入框（§E.1：操作按钮紧跟最后一个查询条件），不另起一行 */
+.billing-config .search-actions { display: flex; justify-content: flex-start; justify-self: start; gap: 8px; }

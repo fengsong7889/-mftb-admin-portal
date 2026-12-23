@@ -78,7 +78,7 @@ public class AdPricingSignboardVO {
         private Long id;
         /** 标签类型 */
         private String labelType;
-        /** 场景（all_macau/district/null） */
+        /** 场景（all_macau/all_macau_category/district/district_category/null） */
         private String scenario;
         /** 是否启用 */
         private Boolean enabled;
