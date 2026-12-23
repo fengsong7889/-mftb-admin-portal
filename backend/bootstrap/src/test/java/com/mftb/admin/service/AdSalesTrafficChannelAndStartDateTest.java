@@ -136,11 +136,11 @@ class AdSalesTrafficChannelAndStartDateTest {
         when(orderSupport.findStore("S001")).thenReturn(store("1"));
 
         AdTrafficOrderRequest yesterday = request();
-        yesterday.setPromoStartDate(LocalDate.now().minusDays(1));
+        yesterday.setPromoStartDate(LocalDate.now(ZoneId.of("Asia/Macau")).minusDays(1));
         assertThrows(BusinessException.class, () -> service.placeOrder(yesterday));
 
         AdTrafficOrderRequest tooFar = request();
-        tooFar.setPromoStartDate(LocalDate.now().plusDays(8));
+        tooFar.setPromoStartDate(LocalDate.now(ZoneId.of("Asia/Macau")).plusDays(8));
         assertThrows(BusinessException.class, () -> service.placeOrder(tooFar));
     }
 
@@ -151,7 +151,7 @@ class AdSalesTrafficChannelAndStartDateTest {
         when(orderSupport.findStore("S001")).thenReturn(store("1"));
 
         AdTrafficOrderRequest scheduled = request();
-        LocalDate target = LocalDate.now().plusDays(7);
+        LocalDate target = LocalDate.now(ZoneId.of("Asia/Macau")).plusDays(7);
         scheduled.setPromoStartDate(target);
         service.placeOrder(scheduled);
 
