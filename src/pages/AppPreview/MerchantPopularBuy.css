@@ -293,3 +293,117 @@
   max-width: 84%;
   margin-inline: auto;
 }
+
+/* 确认订单 · 赠送天数抵扣：与其他广告统一风格，可用 ≥ 1 天时展示抵扣卡片 */
+.ap-popular-gift-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ap-popular-gift-stock {
+  padding: 2px 9px;
+  border: 1px solid #FFE7D1;
+  border-radius: 999px;
+  background: #FFF7E6;
+  color: #C26100;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ap-popular-gift-card {
+  padding: 12px 14px;
+  border: 1px solid #FFE7D1;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #FFF7E6 0%, #FFFFFF 78%);
+  box-shadow: 0 4px 12px rgba(232, 114, 12, 0.07);
+}
+
+.ap-popular-gift-main {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ap-popular-gift-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ap-popular-gift-stat > span {
+  color: #8C6A3B;
+  font-size: 11px;
+}
+
+.ap-popular-gift-stat > b {
+  color: #262626;
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.ap-popular-gift-stat > b small {
+  color: #8C8C8C;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ap-popular-gift-stat.is-deduct {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.ap-popular-gift-stat.is-deduct > b {
+  color: #E8720C;
+}
+
+.ap-popular-gift-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed #FFE7D1;
+  color: #8C6A3B;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ap-popular-gift-note {
+  margin-top: 6px;
+  color: #8C8C8C;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ap-popular-gift-empty > b {
+  color: #BFBFBF;
+  font-weight: 600;
+}
+
+/* 确认订单 · 梯度折扣：已达标 / 加量引导 / 未配置 三态 */
+.ap-buy-sheet-row b.ap-popular-discount-state.is-muted {
+  color: #BFBFBF;
+}
+
+.ap-buy-sheet-row b.ap-popular-discount-state.is-active {
+  color: #389E0D;
+}
+
+.ap-buy-sheet-row b.ap-popular-discount-state.is-guide {
+  padding: 2px 8px;
+  border: 1px solid #FFD591;
+  border-radius: 999px;
+  background: #FFF7E6;
+  color: #C26100;
+  font-size: 11px;
+  font-weight: 700;
+}

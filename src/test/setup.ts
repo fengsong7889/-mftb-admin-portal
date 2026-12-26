@@ -11,8 +11,19 @@ import { afterEach, vi } from 'vitest'
 configure({ asyncUtilTimeout: 8000 })
 
 // 每个测试后自动清理 DOM
-afterEach(() => {
+// antd 的 message / notification 渲染在组件库自建的容器里，RTL 的 cleanup 管不到它们；
+// 通知条的自动关闭定时器会在 jsdom 环境销毁之后才触发，React 此时读不到 window，
+// 于是全量套件明明 0 个失败用例，仍以「Unhandled Errors」把退出码打成 1（归因文件
+// 在 Sidebar / BusinessAiScenePanel 之间轮换，即典型的全局泄漏而非某个用例的问题）。
+// 这里在每个用例结束就销毁静态通知，既防跨用例泄漏，也防环境拆除后回调。
+let antdStatic: Promise<typeof import('antd')> | null = null
+afterEach(async () => {
   cleanup()
+  if (typeof window === 'undefined') return
+  antdStatic ??= import('antd')
+  const { message, notification } = await antdStatic
+  message.destroy()
+  notification.destroy()
 })
 
 // Mock localStorage
