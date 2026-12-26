@@ -20,12 +20,14 @@
  */
 import { useCallback, useEffect, useRef, useState, type UIEvent } from 'react'
 import { Spin, message } from 'antd'
-import { EyeOutlined, EyeInvisibleOutlined, FilterOutlined, CloseOutlined } from '@ant-design/icons'
+import { EyeOutlined, EyeInvisibleOutlined, FilterOutlined, CloseOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
+import { useTranslation } from 'react-i18next'
 import { fetchFinAccountBalance, fetchFinDetails, type FinDetail } from '@/api/finance'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import { useMerchant } from './merchantContext'
 import AppSegmentedControl from './AppSegmentedControl'
+import { getFinDetailDisplay, detailText, CONSUME_DEDUCT_TYPES, CONSUME_DEDUCT_LABEL_KEYS } from './finDetailDisplay'
 
 /** 时间范围：近 7 天 / 近 30 天 / 自定义 */
 type RangeDays = 7 | 30 | 'custom'
@@ -58,17 +60,6 @@ const TRANSFER_OPTIONS: { value: TransferDirection; label: string }[] = [
 /** 单页条数：与后台明细列表默认分页保持同一量级 */
 const PAGE_SIZE = 20
 
-/** 交易类型展示（后端取值：充值 / 扣款 / 消費 / 退款 / 轉入 / 轉出） */
-function tradeTypeLabel(type: string): string {
-  return type || '交易'
-}
-
-function brandLabel(brand: string): string {
-  if (brand === 'flashBee') return '閃蜂'
-  if (brand === 'mFood') return 'MFOOD'
-  return ''
-}
-
 /** 金额展示：带符号 + 千分位；0 显示为 0.00 不带符号 */
 function formatAmount(value: number): string {
   const abs = Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -77,9 +68,72 @@ function formatAmount(value: number): string {
   return abs
 }
 
+/** 推广金卡片右侧钱包金币插画（明亮暖橙金风格，固定壳内色板不跟随平台主题） */
+export function PromoWalletArt() {
+  return (
+    <svg
+      className="ap-promo-hero-art"
+      viewBox="0 0 116 92"
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="apWalletBody" x1="16" y1="28" x2="94" y2="82" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFE8C2" stopOpacity="0.92" />
+          <stop offset="100%" stopColor="#FFCB80" stopOpacity="0.96" />
+        </linearGradient>
+        <linearGradient id="apWalletCard" x1="28" y1="16" x2="78" y2="54" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
+          <stop offset="100%" stopColor="#FFE2B3" stopOpacity="0.9" />
+        </linearGradient>
+        <linearGradient id="apWalletCoin" x1="66" y1="10" x2="98" y2="42" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFE58F" />
+          <stop offset="55%" stopColor="#FFA940" />
+          <stop offset="100%" stopColor="#E8720C" />
+        </linearGradient>
+        <linearGradient id="apWalletClasp" x1="72" y1="48" x2="99" y2="62" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FA8C16" />
+          <stop offset="100%" stopColor="#E8720C" />
+        </linearGradient>
+      </defs>
+      {/* 柔和底光晕 */}
+      <ellipse cx="60" cy="54" rx="44" ry="30" fill="#FFFFFF" fillOpacity="0.45" />
+      {/* 内插卡 */}
+      <rect x="27" y="21" width="54" height="34" rx="7" transform="rotate(-11 27 21)" fill="url(#apWalletCard)" stroke="#E8720C" strokeOpacity="0.55" strokeWidth="1.5" />
+      <line x1="34" y1="27" x2="54" y2="23" stroke="#E8720C" strokeOpacity="0.35" strokeWidth="2.2" strokeLinecap="round" />
+      {/* 钱包外轮廓 */}
+      <rect x="19" y="33" width="76" height="47" rx="11" transform="rotate(-7 19 33)" fill="url(#apWalletBody)" stroke="#E8720C" strokeOpacity="0.72" strokeWidth="1.6" />
+      {/* 钱包内压线与虚线缝线 */}
+      <rect x="23" y="37" width="68" height="39" rx="8" transform="rotate(-7 23 37)" stroke="#FFFFFF" strokeOpacity="0.75" strokeWidth="1.2" />
+      <line x1="29" y1="45" x2="82" y2="38.5" stroke="#E8720C" strokeOpacity="0.45" strokeWidth="1.4" strokeDasharray="3.5 3.5" strokeLinecap="round" />
+      {/* 钱包扣带 */}
+      <rect x="73" y="49" width="25" height="14" rx="7" transform="rotate(-7 73 49)" fill="url(#apWalletClasp)" />
+      <circle cx="80.5" cy="56.5" r="2.6" fill="#FFF7E6" />
+      {/* 右上金币 */}
+      <circle cx="82" cy="26" r="14.5" fill="url(#apWalletCoin)" stroke="#FFFFFF" strokeWidth="1.8" />
+      <circle cx="82" cy="26" r="10.5" stroke="#FFF7E6" strokeOpacity="0.75" strokeWidth="1.2" />
+      <path d="M82 19.5L83.8 24.2L88.5 26L83.8 27.8L82 32.5L80.2 27.8L75.5 26L80.2 24.2L82 19.5Z" fill="#FFFFFF" />
+      {/* 装饰星芒 */}
+      <path d="M12 24L13.5 27.5L17 29L13.5 30.5L12 34L10.5 30.5L7 29L10.5 27.5L12 24Z" fill="#FA8C16" />
+      <path d="M103 69L104.3 72L107.3 73.3L104.3 74.6L103 77.6L101.7 74.6L98.7 73.3L101.7 72L103 69Z" fill="#E8720C" />
+      <circle cx="22" cy="18" r="2" fill="#FFA940" />
+      <circle cx="105" cy="40" r="1.8" fill="#FA8C16" fillOpacity="0.75" />
+    </svg>
+  )
+}
+
 export default function MerchantBalanceDetail({ groupCode }: { groupCode: string | null }) {
   const { brand } = useMerchant()
+  const { i18n } = useTranslation()
   const backendBrand = UI_TO_BACKEND_BRAND[brand ?? 'mfood']
+  const consumeTypes = new Set(CONSUME_DEDUCT_TYPES)
+  const loadedLanguages = new Set([...Object.keys(i18n.options.resources ?? {}), ...i18n.languages])
+  for (const language of loadedLanguages) {
+    for (const key of CONSUME_DEDUCT_LABEL_KEYS) {
+      const label: unknown = i18n.getResource(language, 'translation', `accountBalance.${key}`)
+      if (typeof label === 'string' && label.trim()) consumeTypes.add(label.trim())
+    }
+  }
 
   const [range, setRange] = useState<RangeDays>(30)
   const [tradeFilter, setTradeFilter] = useState<TradeFilter>('all')
@@ -100,6 +154,36 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
   const [draftRange, setDraftRange] = useState<RangeDays>(30)
   const [draftCustomFrom, setDraftCustomFrom] = useState('')
   const [draftCustomTo, setDraftCustomTo] = useState('')
+  const tradeScrollRef = useRef<HTMLDivElement>(null)
+  const [tradeScrollEdges, setTradeScrollEdges] = useState({ left: false, right: false })
+
+  /** 仅在还有隐藏选项的方向提示滑动；尺寸变化时同步，避免假箭头。 */
+  const handleTradeScroll = useCallback(() => {
+    const el = tradeScrollRef.current
+    if (!el) return
+    const left = el.scrollLeft > 1
+    const right = el.scrollWidth - el.clientWidth - el.scrollLeft > 1
+    setTradeScrollEdges((prev) => prev.left === left && prev.right === right ? prev : { left, right })
+  }, [])
+
+  useEffect(() => {
+    const el = tradeScrollRef.current
+    if (!el) return
+    handleTradeScroll()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(handleTradeScroll)
+    observer?.observe(el)
+    window.addEventListener('resize', handleTradeScroll)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', handleTradeScroll)
+    }
+  }, [handleTradeScroll])
+
+  const handleScrollTrades = (direction: -1 | 1) => {
+    const el = tradeScrollRef.current
+    if (!el) return
+    el.scrollBy({ left: direction * el.clientWidth * 0.75, behavior: 'smooth' })
+  }
 
   /** 请求序号：切换时间范围时丢弃迟到的旧响应，避免新旧列表串在一起 */
   const requestSeq = useRef(0)
@@ -145,6 +229,7 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
             tradeFrom: dayjs().subtract(range, 'day').format('YYYY-MM-DD'),
             tradeTo: dayjs().format('YYYY-MM-DD'),
           }
+      // 集团级流水也必须可见：不传门店/频道条件，不按当前门店二次过滤返回记录。
       const baseParams = {
         groupId: groupCode,
         brand: backendBrand,
@@ -252,52 +337,70 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
   return (
     <>
     <div className="ap-body" onScroll={handleScroll}>
-      {/* 钱包式账户余额卡 */}
-      <div className="ap-wallet-card">
-        <div className="ap-wallet-top">
-          <span className="ap-wallet-label">
-            虛擬推廣金總額
-            <span className="ap-wallet-label-em">(含贈送)</span>
-          </span>
-          {brandLabel(backendBrand) && <span className="ap-wallet-brand">{brandLabel(backendBrand)}</span>}
+      {/* 复用首页账户卡的结构、色板和插画；总额下不展示门店或品牌。 */}
+      <div className="ap-promo-account">
+        <div className="ap-promo-hero ap-promo-hero--with-note">
+          <div className="ap-promo-hero-main">
+            <div className="ap-promo-hero-head">
+              <span className="ap-promo-hero-title">虛擬推廣金</span>
+              <span className="ap-promo-hero-tag">含贈送</span>
+              <button
+                type="button"
+                className="ap-promo-hero-eye"
+                aria-label={hideBalance ? '顯示餘額' : '隱藏餘額'}
+                onClick={() => setHideBalance((prev) => !prev)}
+              >
+                {hideBalance ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+              </button>
+            </div>
+            <div className="ap-promo-account-amount">
+              {balance === null ? (
+                <span className="ap-promo-account-empty">--</span>
+              ) : hideBalance ? (
+                '******'
+              ) : (
+                balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+              )}
+            </div>
+          </div>
+          <PromoWalletArt />
+          <div className="ap-fin-wallet-note">充值請聯繫合作業務員；充值完成後不支持退還，不可提現。</div>
         </div>
-        <div className="ap-wallet-amount-row">
-          <span className="ap-wallet-amount">
-            {balance === null ? (
-              <span className="ap-wallet-empty">--</span>
-            ) : hideBalance ? (
-              '******'
-            ) : (
-              balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-            )}
-          </span>
-          <button
-            type="button"
-            className="ap-wallet-eye"
-            aria-label={hideBalance ? '顯示餘額' : '隱藏餘額'}
-            onClick={() => setHideBalance((prev) => !prev)}
-          >
-            {hideBalance ? <EyeOutlined /> : <EyeInvisibleOutlined />}
-          </button>
-        </div>
-        <div className="ap-wallet-foot">充值請聯繫合作業務員；充值完成後不支持退還，不可提現。</div>
       </div>
 
       {/* 顶部快捷筛选：类型横滑，日期摘要与筛选按钮收在右侧 */}
       <div className="ap-fin-quickbar">
-        <div className="ap-fin-quick-scroll" role="tablist" aria-label="交易類型">
-          {TRADE_OPTIONS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              role="tab"
-              aria-selected={tradeFilter === option.value}
-              className={`ap-fin-chip${tradeFilter === option.value ? ' is-active' : ''}`}
-              onClick={() => setTradeFilter(option.value)}
-            >
-              {option.label}
+        <div className="ap-fin-scroll-wrap">
+          <div
+            ref={tradeScrollRef}
+            className="ap-fin-quick-scroll ap-fin-quick-scroll--hinted"
+            role="tablist"
+            aria-label="交易類型，可左右滑動"
+            onScroll={handleTradeScroll}
+          >
+            {TRADE_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                role="tab"
+                aria-selected={tradeFilter === option.value}
+                className={`ap-fin-chip${tradeFilter === option.value ? ' is-active' : ''}`}
+                onClick={() => setTradeFilter(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          {tradeScrollEdges.left && (
+            <button type="button" className="ap-fin-scroll-cue is-left" aria-label="向左滑動交易類型" onClick={() => handleScrollTrades(-1)}>
+              <LeftOutlined />
             </button>
-          ))}
+          )}
+          {tradeScrollEdges.right && (
+            <button type="button" className="ap-fin-scroll-cue is-right" aria-label="向右滑動交易類型" onClick={() => handleScrollTrades(1)}>
+              <RightOutlined />
+            </button>
+          )}
         </div>
         <button type="button" className="ap-fin-date-chip" onClick={openFilter}>
           {rangeLabel}<span aria-hidden="true">▾</span>
@@ -368,24 +471,29 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
             {rows.map((row) => {
               const amount = Number(row.virtualChange ?? 0)
               const positive = amount > 0
+              const display = getFinDetailDisplay(row, consumeTypes)
               return (
-                <div key={row.id ?? row.detailId ?? `${row.flowNo}-${row.batchNo}`} className="ap-bd-row">
-                  <div className="ap-bd-row-main">
-                    <div className="ap-bd-row-head">
-                      <span className={`ap-bd-tag${positive ? ' is-in' : ' is-out'}`}>
-                        {tradeTypeLabel(row.tradeType)}
+                <details key={row.id ?? row.detailId ?? `${row.flowNo}-${row.batchNo}`} className="ap-bd-row">
+                  <summary className="ap-bd-summary">
+                    <span className="ap-bd-summary-top">
+                      <span className="ap-bd-row-head">
+                        {display.title && <span className="ap-bd-title">{display.title}</span>}
+                        <span className={`ap-bd-tag${positive ? ' is-in' : ' is-out'}`}>【{display.tag}】</span>
                       </span>
-                      <span className="ap-bd-store">{row.storeName || row.groupName || '-'}</span>
-                    </div>
-                    {!['充值', '轉入', '轉出', '轉帳'].includes(row.tradeType) && (
-                      <div className="ap-bd-remark">{row.remark || '—'}</div>
-                    )}
-                    <div className="ap-bd-time">{row.tradeTime || '-'}</div>
-                  </div>
-                  <span className={`ap-bd-amount${positive ? ' is-in' : ' is-out'}`}>
-                    {formatAmount(amount)}
-                  </span>
-                </div>
+                      <span className={`ap-bd-amount${positive ? ' is-in' : ' is-out'}`}>{formatAmount(amount)}</span>
+                    </span>
+                    <span className="ap-bd-summary-bottom">
+                      <span className="ap-bd-toggle">明細 <RightOutlined /></span>
+                      <span className="ap-bd-time">{display.timeLabel}：{detailText(row.tradeTime)}</span>
+                    </span>
+                  </summary>
+                  {/* 各类型只显示规定字段；明细ID只取 detailId，不用流程号、批次号或主键替代。 */}
+                  <dl className="ap-bd-detail">
+                    {display.fields.map((field) => (
+                      <div key={field.label}><dt>{field.label}</dt><dd>{field.value}</dd></div>
+                    ))}
+                  </dl>
+                </details>
               )
             })}
           </div>

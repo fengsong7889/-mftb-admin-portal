@@ -7,7 +7,7 @@ import { addApprovalRecord, generateFlowNo, formatNow } from '@/utils/approvalSt
  * 與後端 FinApprovalService / FinWriteChainService 行為保持一致。
  */
 
-/** 申請類型 → 審批記錄類型（推廣贈送 gift 暫為前端流程，提交直接寫入本地審批記錄） */
+/** 申請類型 → 審批記錄類型（推廣贈送已改走後端 POST /gifts/approvals，不再在本機生成流程） */
 type ApprovalType = 'recharge' | 'transfer' | 'deduct' | 'merge' | 'gift'
 
 /** 當前登錄人（姓名(工號)）：申請人歸屬判斷依賴此格式（撤銷按鈕僅申請人可見） */

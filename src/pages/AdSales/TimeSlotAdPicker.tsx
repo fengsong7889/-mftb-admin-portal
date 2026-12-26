@@ -28,6 +28,8 @@ import type { Dayjs } from 'dayjs'
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
 import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
+import AdRefundEntry from '../_shared/ad-promotion/AdRefundEntry'
+import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import {
   fetchAdTimeSlotPricingList, placeAdTimeSlotOrder, fetchAdTimeSlotPurchasedCells,
   type AdPricingTimeSlot, type AdTimeSlotItem,
@@ -439,7 +441,7 @@ export default function TimeSlotAdPicker({ viewOrdersUrl, allowedChannels = [Rec
               </Card>
 
               <Card size="small" title={<Space><CalendarOutlined />選擇購買天數</Space>}
-                extra={config.refundEnabled === 2 && <Tag color="red">不允許退款</Tag>}>
+                extra={<AdRefundEntry refundEnabled={config.refundEnabled} cancelFeeTiers={config.cancelFeeTiers} />}>
                 {/* 月分頁（復用共享件：補齊整頁 + 上下頁切換，待開售月灰顯） */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
                   <Button size="small" disabled={monthPage === 0} onClick={() => setMonthPage(p => Math.max(0, p - 1))}>◀</Button>
@@ -634,6 +636,7 @@ export default function TimeSlotAdPicker({ viewOrdersUrl, allowedChannels = [Rec
             <span style={{ fontWeight: 700 }}>MOP {cartTotal.toFixed(2)}</span>
           </div>
         </div>
+        <AdRefundNotice refundEnabled={config?.refundEnabled} cancelFeeTiers={config?.cancelFeeTiers} />
       </Modal>
 
       {/* ── 支付成功 ── */}

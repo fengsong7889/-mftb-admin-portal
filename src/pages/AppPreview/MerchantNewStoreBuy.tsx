@@ -17,6 +17,7 @@ import { AlgorithmType, RecommendChannel } from '@mftb/contracts/recommendConsta
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import { MerchantAdChoice, MerchantAdPreview, MerchantAlgorithmId } from './AdExampleBanner'
 import MerchantBottomSheet from './MerchantBottomSheet'
+import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import MerchantDateRangeSheet, { MerchantPurchaseDates } from './MerchantDateRangeSheet'
 import ExcludedWeekdayPicker from '../_shared/ad-promotion/ExcludedWeekdayPicker'
 import { formatMerchantBusinessId } from './adCatalog'
@@ -298,6 +299,7 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
         <div className="ap-buy-sheet-row"><span>{t('adSales:remainingGiftDays')}</span><b>{t('purchaseDays', { count: remainingDays })}</b></div>
         <div className="ap-buy-sheet-row"><span>{t('adSales:afterSubmitRemaining')}</span><b>{t('purchaseDays', { count: Math.max(0, remainingDays - selectedDates.length) })}</b></div>
       </div>
+      <AdRefundNotice variant="mobile" mode="newStore" />
     </MerchantBottomSheet>
     {toastNode}
   </Fragment>

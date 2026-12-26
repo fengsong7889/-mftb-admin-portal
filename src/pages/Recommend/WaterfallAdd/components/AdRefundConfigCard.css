@@ -1,0 +1,403 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+
+.ad-refund-card {
+  border: 1px solid var(--border-3);
+  border-radius: 8px;
+  background: var(--surface-2);
+  padding: 20px 24px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-1);
+  outline: var(--card-outline);
+}
+
+.ad-refund-card__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.ad-refund-card__icon-box {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--warning-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ad-refund-card__icon {
+  font-size: 14px;
+  color: var(--warning);
+}
+
+.ad-refund-card__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+
+.ad-refund-card__subtitle {
+  font-size: 12px;
+  color: var(--text-3);
+  margin-left: 4px;
+  line-height: 20px;
+}
+
+.ad-refund-card__divider {
+  flex: 1;
+  height: 1px;
+  background: var(--border-2);
+  margin-left: 8px;
+  min-width: 16px;
+}
+
+.ad-refund-card__switch-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.ad-refund-card__switch-label {
+  font-size: 13px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.ad-refund-card__switch-label--on {
+  color: var(--success);
+  font-weight: 500;
+}
+
+.ad-refund-card__disabled-box {
+  padding: 24px;
+  text-align: center;
+  background: var(--surface-3);
+  border-radius: 8px;
+  border: 1px dashed var(--border-1);
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.ad-refund-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ad-refund-card__section {
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  background: var(--surface-3);
+  padding: 16px 18px;
+}
+
+.ad-refund-card__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.ad-refund-card__section-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ad-refund-card__step-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 4px;
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-border);
+  color: var(--brand-deep);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ad-refund-card__section-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.ad-refund-card__section-desc {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.ad-refund-card__tier-table {
+  background: var(--surface-2);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.ad-refund-card__tier-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ad-refund-card__tier-prefix {
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.ad-refund-card__actual-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  background: var(--success-soft);
+  border: 1px solid var(--success-border);
+  color: var(--success-deep);
+}
+
+.ad-refund-card__actual-badge--zero {
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: var(--danger);
+}
+
+.ad-refund-card__tier-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ad-refund-card__info-banner {
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: var(--info-soft);
+  border: 1px solid var(--info-border);
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 20px;
+}
+
+.ad-refund-card__form-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ad-refund-card__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ad-refund-card__row-label {
+  font-size: 13px;
+  color: var(--text-2);
+  min-width: 128px;
+  text-align: right;
+  flex-shrink: 0;
+  line-height: 30px;
+  font-weight: 500;
+}
+
+.ad-refund-card__row-control {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ad-refund-card__row-control .ant-radio-wrapper {
+  align-items: flex-start;
+  white-space: normal;
+}
+
+.ad-refund-card__row-control .ant-radio {
+  margin-top: 3px;
+}
+
+.ad-refund-card__row-control .ant-space-vertical {
+  width: 100%;
+}
+
+.ad-refund-card__inline-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ad-refund-card__radio-title {
+  font-size: 13px;
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.ad-refund-card__radio-desc {
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 18px;
+}
+
+.ad-refund-card__split-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ad-refund-card__subpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-2);
+}
+
+.ad-refund-card__subpanel-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+/* 退款试算沿用算法库双栏分块外观；输入使用标准高度，不影响配置页尺寸。 */
+.ad-refund-trial {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.8;
+  overscroll-behavior: contain;
+}
+
+.ad-refund-trial__notice {
+  padding: 10px 14px;
+  background: var(--info-soft);
+  border: 1px solid var(--info-border);
+  border-radius: 8px;
+  color: var(--info-deep);
+}
+
+.ad-refund-trial__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.ad-refund-trial__column {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ad-refund-trial__module {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-3);
+  border-radius: 8px;
+}
+
+.ad-refund-trial__module h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.ad-refund-trial__module p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.ad-refund-trial__formula {
+  padding: 8px 12px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-3);
+  border-radius: 6px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-family: monospace;
+  overflow-wrap: anywhere;
+}
+
+.ad-refund-trial__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 14px;
+}
+
+.ad-refund-trial__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ad-refund-trial__field > span {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.ad-refund-trial__field .ant-input-number-group-wrapper {
+  width: 100%;
+}
+
+.ad-refund-trial__actions,
+.ad-refund-trial__result {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.ad-refund-trial__result {
+  padding: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--success-border);
+  background: var(--success-soft);
+}
+
+.ad-refund-trial__result strong {
+  color: var(--success-deep);
+  font-size: 20px;
+}
+
+.ad-refund-trial__tiers {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  background: var(--surface-3);
+}

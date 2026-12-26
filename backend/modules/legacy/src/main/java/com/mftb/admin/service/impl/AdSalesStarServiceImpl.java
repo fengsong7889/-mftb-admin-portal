@@ -122,6 +122,15 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         // 屏蔽商家拦截（规则6）
         requireNotBlocked(pricing, storeCode, groupCode);
 
+        // 区域限制（规则8）：开启后按門店主档大区过滤商圈库存，跨区不可见；
+        // 归属只认门店 region 字段，不用集团/配送范围推断；门店未维护区域时不隐藏（下单服务端仍拦截）
+        Integer storeAreaGroup = null;
+        if (Integer.valueOf(1).equals(pricing.getAreaRestrictionEnabled()) && StringUtils.hasText(storeCode)) {
+            BizStore restricted = orderSupport.findStore(storeCode);
+            storeAreaGroup = restricted == null ? null : areaGroupOfRegion(restricted.getRegion());
+        }
+        final int buyerAreaGroup = storeAreaGroup == null ? 0 : storeAreaGroup;
+
         LocalDate today = LocalDate.now();
         LocalDateTime now = LocalDateTime.now();
         // 规则1: 仅预售期内可售；规则2: 仅遍历定价已配置商圈
@@ -138,6 +147,10 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         vo.setDiscountTiers(pricing.getDiscountTiers());
         vo.setSlotDiscounts(pricing.getSlotDiscounts());
         for (AdPricingStarVO.RegionPriceItem regionPrice : pricing.getRegionPrices()) {
+            // 跨区商圈直接跳过：不进入格子列表，商家端无从展示与加购
+            if (buyerAreaGroup != 0 && areaGroupOfRegion(regionPrice.getRegion()) != buyerAreaGroup) {
+                continue;
+            }
             BigDecimal cellPrice = AdCalcUtils.round2(regionPrice.getDailyPrice()
                     .divide(cellDivisor, RoundingMode.HALF_UP));
             int salesLimit = regionPrice.getDailySalesLimit() == null || regionPrice.getDailySalesLimit() < 1
@@ -231,6 +244,12 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
                     ? 1 : item.getDailySalesLimit());
         }
         Set<String> requestKeys = new HashSet<>();
+        // 规则8预解析：区域限制只查一次門店主档，避免逐格重复查库
+        Integer buyerAreaGroup = null;
+        if (Integer.valueOf(1).equals(pricing.getAreaRestrictionEnabled()) && !product) {
+            BizStore areaStore = orderSupport.findStore(request.getStoreCode());
+            buyerAreaGroup = areaStore == null ? null : areaGroupOfRegion(areaStore.getRegion());
+        }
         for (AdStarOrderRequest.CellSelection cell : allCells) {
             if (cell.getBizDate() == null || cell.getRegion() == null || !StringUtils.hasText(cell.getMealSlot())) {
                 throw new BusinessException("格子信息不完整");
@@ -243,6 +262,10 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
             }
             if (!regionDailyPrice.containsKey(cell.getRegion())) {
                 throw new BusinessException("商圈未配置計價");
+            }
+            // 规则8: 区域限制开启后，門店主档大区与商圈大区必须一致（商品维度不绑定门店，不适用）
+            if (buyerAreaGroup != null && buyerAreaGroup != 0 && areaGroupOfRegion(cell.getRegion()) != buyerAreaGroup) {
+                throw new BusinessException("已開啟區域限制：門店與該商圈不屬同一區域（澳門/氹仔），跨區不可購買");
             }
             // 规则7: 定价可售时段限制
             if (!sellSlots.contains(cell.getMealSlot())) {
@@ -855,6 +878,20 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
             return new HashSet<>(MEAL_SLOTS);
         }
         return new HashSet<>(slots);
+    }
+
+    /** 商圈→大区分组（与前端 AREA_TO_REGIONS 同源）：1=澳門 2=氹仔 0=其他/未维护（不参与限制） */
+    static int areaGroupOfRegion(Integer region) {
+        if (region == null) {
+            return 0;
+        }
+        if (region >= 1 && region <= 5) {
+            return 1;
+        }
+        if (region >= 6 && region <= 11) {
+            return 2;
+        }
+        return 0;
     }
 
     /** 格子唯一键: 日期|商圈|餐段 */

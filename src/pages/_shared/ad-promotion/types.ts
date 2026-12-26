@@ -377,6 +377,10 @@ export interface TrafficChannelPricing {
   customValidityDays?: number // 自定義購買有效期 — 已停用（消耗完畢即退出）
   status?: 'enabled' | 'disabled'   // 頻道級啟停（停用後該頻道流量包停止售賣）
   allowRefund?: boolean             // 是否允許訂單退款
+  /** 退款範圍:1=僅推廣前 2=推廣前與推廣中;缺省=2(舊語義) */
+  refundScope?: 1 | 2 | null
+  /** 推廣中退款剩餘未消耗曝光門檻;缺省沿用舊行為 */
+  minRemainUnits?: number | null
   refundFeePercent?: number         // 退款手續費比例（%）：手續費 = 退款金額 × 比例，0 = 免費退
 }
 

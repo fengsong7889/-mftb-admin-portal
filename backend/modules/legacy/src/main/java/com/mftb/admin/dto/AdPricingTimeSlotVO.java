@@ -52,6 +52,12 @@ public class AdPricingTimeSlotVO {
     private String daysDiscountTiers;
 
     private Integer refundEnabled;
+    /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;NULL=舊語義(全程逐日梯度) */
+    private Integer refundScope;
+    /** 推廣中退款剩餘量門檻(天/時段/曝光);NULL=1 */
+    private Integer minRemainUnits;
+    /** 推廣中未消耗付費本金扣費比例0-100;NULL=0 */
+    private Integer inProgressFeePercent;
     /** 取消扣費梯度 JSON 字符串 */
     private String cancelFeeTiers;
 
@@ -83,6 +89,9 @@ public class AdPricingTimeSlotVO {
         vo.setDaysDiscountEnabled(entity.getDaysDiscountEnabled());
         vo.setDaysDiscountTiers(entity.getDaysDiscountTiers());
         vo.setRefundEnabled(entity.getRefundEnabled());
+        vo.setRefundScope(entity.getRefundScope());
+        vo.setMinRemainUnits(entity.getMinRemainUnits());
+        vo.setInProgressFeePercent(entity.getInProgressFeePercent());
         vo.setCancelFeeTiers(entity.getCancelFeeTiers());
         vo.setStatus(entity.getStatus());
         vo.setRemark(entity.getRemark());

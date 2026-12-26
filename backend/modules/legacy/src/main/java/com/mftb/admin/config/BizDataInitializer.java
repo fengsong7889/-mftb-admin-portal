@@ -13,6 +13,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StreamUtils;
+import org.springframework.util.StringUtils;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,6 +22,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -111,6 +113,9 @@ public class BizDataInitializer implements CommandLineRunner {
 
     /** 待分配集團占位（商家端 APP 免登入驻申请的集团挂靠点） */
     private static final String V_PENDING_ASSIGN_GROUP = "biz:merchant-pending-group-v1.0";
+
+    /** 存量贈送審批流程的 group_code 歸一（數字主鍵 → 集團業務編碼） */
+    private static final String V_GIFT_APPROVAL_GROUP_CODE = "biz:gift-approval-group-code-v1";
 
     /** 演示数据时间字面量格式 */
     private static final DateTimeFormatter DEMO_TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -241,6 +246,9 @@ public class BizDataInitializer implements CommandLineRunner {
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce(V_PENDING_ASSIGN_GROUP, this::seedPendingAssignGroup,
                         this::verifyPendingAssignGroup));
+        // 存量贈送流程 group_code 歸一：數據類一次性遷移 + 後置校驗（不改結構，不持鎖）。
+        versionTracker.applyOnce(V_GIFT_APPROVAL_GROUP_CODE, this::normalizeGiftApprovalGroupCodes,
+                this::verifyGiftApprovalGroupCodes);
         versionTracker.applyOnce(V_LEGACY, () -> {
             migrateLegacyGroupCodes();
             migrateLegacyStoreCodes();
@@ -1972,6 +1980,86 @@ public class BizDataInitializer implements CommandLineRunner {
         }
         jdbcTemplate.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
         log.info("已為 {} 補列 {}", table, column);
+    }
+
+    /**
+     * 存量贈送審批流程的 group_code 歸一：把历史写入的集團主鍵换成集團業務編碼。
+     * <p>为什么必须改：审批中心列表与详情都按数据范围过滤 group_code
+     * （sys_data_authorization.group_code 存的是 JT 编码），而赠送服务早先写的是 biz_merchant_group.id。
+     * 结果是除超管外没有任何节点审批人看得到赠送流程（生产事件 ZS202612250000）。
+     * <p>只碰 approval_type='gift' 的行，且只改「值是纯数字且能命中现有集團」的行；
+     * 命中不到的原样保留并记日志——宁可留一条看不见的旧流程，也不能猜一个编码把额度挂到别人家。
+     * <p>不读列名 Map（H2 回列名大写、MySQL 小写），全程用单列强类型查询。
+     */
+    private void normalizeGiftApprovalGroupCodes() {
+        if (!tableExistsByProbe("biz_fin_approval")) {
+            log.info("biz_fin_approval 表不存在，跳過贈送流程 group_code 歸一");
+            return;
+        }
+        List<String> codes = jdbcTemplate.queryForList(
+                "SELECT DISTINCT group_code FROM biz_fin_approval WHERE approval_type = 'gift'", String.class);
+        int fixed = 0;
+        int unmapped = 0;
+        List<String> normalized = new ArrayList<>();
+        for (String raw : codes) {
+            Long groupId = digitalGroupId(raw);
+            if (groupId == null) {
+                continue;
+            }
+            List<String> groupCodes = jdbcTemplate.query(
+                    "SELECT group_code FROM biz_merchant_group WHERE id = ?", (rs, i) -> rs.getString(1), groupId);
+            if (groupCodes.isEmpty() || !StringUtils.hasText(groupCodes.get(0))) {
+                log.warn("贈送流程 group_code={} 命中不到集團，保留原值待人查", raw);
+                unmapped++;
+                continue;
+            }
+            fixed += jdbcTemplate.update(
+                    "UPDATE biz_fin_approval SET group_code = ? WHERE approval_type = 'gift' AND group_code = ?",
+                    groupCodes.get(0), raw);
+            normalized.add(raw + "→" + groupCodes.get(0));
+        }
+        // 把旧值（即集團主鍵）逐条打出来：回滚时要按这份清单反查 flow_no 回填，只报条数等于没法回
+        log.info("贈送流程 group_code 歸一：修正 {} 條 {}，無法匹配集團 {} 條", fixed, normalized, unmapped);
+    }
+
+    /** 后置校验：仍能用主鍵查到集團的纯数字 group_code 必须已清零（查不到集團的旧值不算残余） */
+    private void verifyGiftApprovalGroupCodes() {
+        if (!tableExistsByProbe("biz_fin_approval")) {
+            return;
+        }
+        List<String> codes = jdbcTemplate.queryForList(
+                "SELECT DISTINCT group_code FROM biz_fin_approval WHERE approval_type = 'gift'", String.class);
+        long residual = 0;
+        for (String raw : codes) {
+            Long groupId = digitalGroupId(raw);
+            if (groupId == null) {
+                continue;
+            }
+            List<String> groupCodes = jdbcTemplate.query(
+                    "SELECT group_code FROM biz_merchant_group WHERE id = ?", (rs, i) -> rs.getString(1), groupId);
+            if (!groupCodes.isEmpty()) {
+                residual++;
+            }
+        }
+        if (residual > 0) {
+            throw new IllegalStateException("仍有 " + residual + " 條贈送流程的 group_code 是集團主鍵，節點審批人看不到這些流程");
+        }
+    }
+
+    /** 纯数字且能当作集團主键的值才需要归一；已是 JT 编码或非法值返回 null。 */
+    private static Long digitalGroupId(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (!trimmed.chars().allMatch(Character::isDigit)) {
+            return null;
+        }
+        try {
+            return Long.valueOf(trimmed);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /** 語法探測表是否存在（同樣不用 INFORMATION_SCHEMA + DATABASE()，H2 下該寫法恆判不存在）。 */

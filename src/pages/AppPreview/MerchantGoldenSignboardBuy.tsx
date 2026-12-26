@@ -57,6 +57,7 @@ import { adBusinessChannel, adIdSuffix } from './adCatalog'
 import { MerchantAdChoice } from './AdExampleBanner'
 import MerchantPricingSwitcher from './MerchantPricingSwitcher'
 import MerchantBottomSheet from './MerchantBottomSheet'
+import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import MerchantDateRangeSheet, { MerchantPurchaseDates } from './MerchantDateRangeSheet'
 import ExcludedWeekdayPicker from '../_shared/ad-promotion/ExcludedWeekdayPicker'
 import MerchantMonthCalendar from './MerchantMonthCalendar'
@@ -1046,11 +1047,8 @@ export default function MerchantGoldenSignboardBuy({ algoId, algoName, channel, 
         <div className="ap-buy-sheet-row"><span><AdPromotionBalanceLabel /></span><b>{balance === null ? '--' : formatAdAmount(balance)}</b></div>
       </div>
 
-      <div className="ap-sheet-section">
-        <div className="ap-sheet-section-title">退款規則</div>
-        <div className="ap-sheet-rule-line">{refundEnabled ? '允許退款，取消扣費按以下梯度計算' : '本方案不允許退款'}</div>
-        {cancelFeeRules.map(rule => <div className="ap-sheet-rule-line" key={`${rule.maxDays}-${rule.feePercent}`}>距投放 {rule.maxDays} 天內取消，扣費 {rule.feePercent}%</div>)}
-      </div>
+      <AdRefundNotice variant="mobile" refundEnabled={refundEnabled}
+        rules={cancelFeeRules.map(rule => ({ remainDays: rule.maxDays, ratio: rule.feePercent }))} />
       {(balanceInsufficient || giftInsufficient) && <div className="ap-revive-warn">{balanceInsufficient ? '推廣金餘額不足，請先充值' : '贈送天數不足，無法全額抵扣'}</div>}
     </MerchantBottomSheet>
 

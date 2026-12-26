@@ -26,4 +26,20 @@ public interface BizGiftRecordMapper extends BaseMapper<BizGiftRecord> {
     int deductAtomic(@Param("id") Long id,
                      @Param("days") int days,
                      @Param("operator") String operator);
+
+    /**
+     * 原子回补赠送天数（广告退款未消耗部分）: 仅当已用天数足够时生效，防并发双重回补。
+     * <p>SET 按顺序求值: status 判断时两列均已是新值——回补后有余额即恢复可用(1)。
+     *
+     * @return 影响行数, 0 表示该记录已用不足(并发回补或数据漂移)
+     */
+    @Update("UPDATE biz_gift_record " +
+            "SET used_days = used_days - #{days}, " +
+            "    remaining_days = remaining_days + #{days}, " +
+            "    status = CASE WHEN remaining_days > 0 THEN 1 ELSE status END, " +
+            "    updated_by = #{operator} " +
+            "WHERE id = #{id} AND used_days >= #{days}")
+    int restoreAtomic(@Param("id") Long id,
+                      @Param("days") int days,
+                      @Param("operator") String operator);
 }

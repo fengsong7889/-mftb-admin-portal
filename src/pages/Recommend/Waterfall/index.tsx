@@ -93,6 +93,12 @@ const ALGORITHM_TYPE_COLOR: Record<AlgorithmType, string> = {
   [AlgorithmType.TIME_SLOT_AD]: 'gold',
 }
 
+/** 人氣商家與時段推薦不在算法庫配置算法，定價列表不展示算法查詢條件和字段 */
+const HIDE_ALGORITHM_NAME_TYPES = new Set<AlgorithmType>([
+  AlgorithmType.POPULAR_MERCHANT_KA,
+  AlgorithmType.TIME_SLOT_AD,
+])
+
 /** 投流廣告計價配置 → 定價列表行（業務頻道來自 bizChannel 而非展示頁面 channel） */
 const toTrafficPricingRow = (vo: AdPricingTraffic): WaterfallSlotConfig => {
   const code = vo.bizChannel ?? 1
@@ -177,6 +183,7 @@ export default function Waterfall() {
   const urlType = searchParams.get('type') ? Number(searchParams.get('type')) as AlgorithmType : null
   const selectedAlgorithmType = urlType != null && urlType !== AlgorithmType.NEW_STORE_AD && TAB_ALGORITHM_MAP[bizTypeTab].includes(urlType) ? urlType : null
   const isGroupBuyStar = bizTypeTab === 'groupBuy' && selectedAlgorithmType === AlgorithmType.INVINCIBLE_STAR
+  const hideAlgorithmName = selectedAlgorithmType != null && HIDE_ALGORITHM_NAME_TYPES.has(selectedAlgorithmType)
   const targetTab = isGroupBuyStar && searchParams.get('target') === 'product' ? 'product' : 'store'
   const [searchForm] = Form.useForm()
   const [dataList, setDataList] = useState<WaterfallSlotConfig[]>([])
@@ -409,7 +416,7 @@ export default function Waterfall() {
     }
 
     // 瀑布流名称搜索
-    if (values.promotionName) {
+    if (!hideAlgorithmName && values.promotionName) {
       result = result.filter(item => item.promotionName?.includes(String(values.promotionName)))
     }
     
@@ -429,7 +436,7 @@ export default function Waterfall() {
     }
     
     return result
-  }, [scopedData, searchValues])
+  }, [scopedData, searchValues, hideAlgorithmName])
 
   const handleSearch = (values: Record<string, unknown>) => {
     setSearchValues(values)
@@ -458,7 +465,7 @@ export default function Waterfall() {
       [
         { title: t('waterfall.colConfigId'), dataIndex: 'pricingNo' },
         { title: t('waterfall.colAdName'), dataIndex: 'adName' },
-        { title: t('waterfall.colAlgorithmName'), dataIndex: 'algorithmName' },
+        ...(hideAlgorithmName ? [] : [{ title: t('waterfall.colAlgorithmName'), dataIndex: 'algorithmName' }]),
         { title: t('recommend.targetObjectLabel'), dataIndex: 'starTargetType', render: (v: unknown) => (v === StarTarget.PRODUCT ? t('recommend.starPricingProductTab') : t('recommend.starPricingStoreTab')) },
         { title: t('common.colBrand'), dataIndex: 'app', render: (v: AppType) => appLabel.get(v) ?? String(v) },
         { title: t('waterfall.colBizChannel'), dataIndex: 'bizChannel', render: (v: string) => BIZ_CHANNEL_LABEL[v] ?? v },
@@ -594,14 +601,14 @@ export default function Waterfall() {
   const columnMeta = useMemo(() => [
     { key: 'pricingNo', title: t('waterfall.colConfigId') },
     { key: 'adName', title: t('waterfall.colAdName') },
-    { key: 'promotionName', title: t('waterfall.colAlgorithmName') },
+    ...(hideAlgorithmName ? [] : [{ key: 'promotionName', title: t('waterfall.colAlgorithmName') }]),
     { key: 'app', title: t('common.colBrand') },
     { key: 'bizChannel', title: t('waterfall.colBizChannel') },
     { key: 'status', title: t('common.colStatus') },
     { key: 'updatedBy', title: t('waterfall.colLastUpdater') },
     { key: 'updatedAt', title: t('waterfall.colLastUpdateTime') },
     { key: 'action', title: t('common.colAction') },
-  ], [t])
+  ], [t, hideAlgorithmName])
 
   const { configComponent, applyConfig } = useColumnConfig('waterfall', columnMeta, [
     { key: 'action', visible: true, locked: 'tail' as const },
@@ -623,12 +630,12 @@ export default function Waterfall() {
       width: 180,
       render: (text: string) => (text ? <strong>{text}</strong> : <span style={{ color: 'var(--text-3)' }}>—</span>),
     },
-    {
+    ...(hideAlgorithmName ? [] : [{
       title: t('waterfall.colAlgorithmName'),
       dataIndex: 'promotionName',
       key: 'promotionName',
       width: 220,
-      render: (text: string, record) => {
+      render: (text: string, record: WaterfallSlotConfig) => {
         const code = record.algoCode || algoCodeMap.get(record.algorithmId)
         // 算法ID 在上、名称在下：并排时名称被编码挤成几个字，且两段信息主次不分
         return (
@@ -643,7 +650,7 @@ export default function Waterfall() {
           </div>
         )
       },
-    },
+    }]),
     { 
       title: t('common.colBrand'), 
       dataIndex: 'app', 
@@ -936,17 +943,19 @@ export default function Waterfall() {
           <Form.Item label={t('waterfall.colAdName')} name="adName">
             <Input placeholder={t('waterfall.placeholderAdName')} allowClear />
           </Form.Item>
-          <Form.Item label={t('waterfall.colAlgorithmName')} name="promotionName">
-            <Select 
-              placeholder={t('waterfall.placeholderSearch')} 
-              allowClear
-              showSearch
-              optionFilterProp="label"
-              options={isGroupBuyStar
-                ? [...new Set(scopedData.map(item => item.algorithmName).filter(Boolean))].map(name => ({ label: name, value: name }))
-                : allAlgorithms.map(a => ({ label: a.algoName, value: a.algoName }))}
-            />
-          </Form.Item>
+          {!hideAlgorithmName && (
+            <Form.Item label={t('waterfall.colAlgorithmName')} name="promotionName">
+              <Select
+                placeholder={t('waterfall.placeholderSearch')}
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                options={isGroupBuyStar
+                  ? [...new Set(scopedData.map(item => item.algorithmName).filter(Boolean))].map(name => ({ label: name, value: name }))
+                  : allAlgorithms.map(a => ({ label: a.algoName, value: a.algoName }))}
+              />
+            </Form.Item>
+          )}
           <Form.Item label={t('waterfall.colBizChannel')} name="bizChannel">
             <Select placeholder={t('common.all')} options={bizChannelOptions} allowClear />
           </Form.Item>

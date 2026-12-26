@@ -285,6 +285,14 @@ export interface AdPricingStar {
   presaleDays: number
   /** 退款開關: 1=允許退款 2=不允許 */
   refundEnabled?: number
+  /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;缺省=舊語義(全程逐日梯度) */
+  refundScope?: 1 | 2 | null
+  /** 推廣中退款剩餘量門檻(天/時段/曝光);缺省=1 */
+  minRemainUnits?: number | null
+  /** 推廣中未消耗付費本金扣費比例 0-100;缺省=0 */
+  inProgressFeePercent?: number | null
+  /** 區域限制:1=澳門與氹仔跨區不可見不可購 2=不限制;缺省=不限制 */
+  areaRestrictionEnabled?: 1 | 2 | null
   /** 多時段梯度折扣 JSON 字符串，如 [{"minSlots":3,"discount":95}] */
   discountTiers?: string
   /** 取消扣費梯度 JSON 字符串，如 [{"remainDays":0,"ratio":100}] */
@@ -323,6 +331,14 @@ export interface AdPricingStarRequest {
   channel?: number
   presaleDays: number
   refundEnabled?: number
+  /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;缺省=舊語義(全程逐日梯度) */
+  refundScope?: 1 | 2 | null
+  /** 推廣中退款剩餘量門檻(天/時段/曝光);缺省=1 */
+  minRemainUnits?: number | null
+  /** 推廣中未消耗付費本金扣費比例 0-100;缺省=0 */
+  inProgressFeePercent?: number | null
+  /** 區域限制:1=澳門與氹仔跨區不可見不可購 2=不限制;缺省=不限制 */
+  areaRestrictionEnabled?: 1 | 2 | null
   /** 多時段梯度折扣: [{"minSlots":3,"discount":95},{"minSlots":5,"discount":90}] */
   discountTiers?: Record<string, unknown>[]
   /** 取消扣費梯度: [{"remainDays":0,"ratio":100},{"remainDays":3,"ratio":80}] */
@@ -620,8 +636,31 @@ export interface AdOrderItem {
   trafficStartAt?: number | null
 }
 
+/** 服务端按成交定价快照与真实明细计算的只读退款预估，不回查当前定价。 */
+export interface AdRefundPreview {
+  mode: 'scheduled' | 'traffic' | 'newStore'
+  currencyCode?: string | null
+  refundEnabled?: number | null
+  rulesAvailable: boolean
+  canSubmit: boolean
+  reason?: string | null
+  cancelFeeTiers?: string | null
+  refundFeePercent?: number | null
+  paidAmount: number
+  baseAmount: number
+  discountAdjustmentAmount: number
+  feeAmount: number
+  refundAmount: number
+  /** 多档订单为空，必须展示逐日各档说明。 */
+  feePercent?: number | null
+  remainDays?: number | null
+  lines: Array<{ bizDate: string; remainDays: number; feePercent: number; itemCount: number; baseAmount: number; refundAmount: number }>
+  generatedAt?: string | number
+}
+
 /** 訂單詳情（含明細） */
 export interface AdOrderDetail extends AdOrder {
+  refundPreview?: AdRefundPreview
   /** 服务端按真实消费明细裁决的退款预估；不采用推广效果 Mock。 */
   trafficRefundPreview?: {
     purchased: number; consumed: number; remaining: number; unitPrice: number
@@ -668,6 +707,8 @@ export interface AdOrderProductLine {
   amount?: number | null
   /** 仍在投放的格子數（已退款行不計） */
   activeCount: number
+  /** 仅此商品行的退款预估（包含移除商品后折扣跌档差额）。 */
+  refundPreview?: AdRefundPreview
   /** 可售（核銷）門店全量，與購買頁同口徑；跨集團商品的門店分屬多個集團 */
   stores?: AdOrderStoreRef[]
 }
@@ -866,6 +907,12 @@ export interface AdPricingRevive {
   presaleDays: number
   /** 退款開關: 1=允許退款 2=不允許 */
   refundEnabled?: number
+  /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;缺省=舊語義(全程逐日梯度) */
+  refundScope?: 1 | 2 | null
+  /** 推廣中退款剩餘量門檻(天/時段/曝光);缺省=1 */
+  minRemainUnits?: number | null
+  /** 推廣中未消耗付費本金扣費比例 0-100;缺省=0 */
+  inProgressFeePercent?: number | null
   /** 多天梯度折扣 JSON 字符串，如 [{"minDays":3,"discount":95}] */
   discountTiers?: string
   /** 取消扣費梯度 JSON 字符串 */
@@ -897,6 +944,12 @@ export interface AdPricingReviveRequest {
   channel?: number
   presaleDays: number
   refundEnabled?: number
+  /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;缺省=舊語義(全程逐日梯度) */
+  refundScope?: 1 | 2 | null
+  /** 推廣中退款剩餘量門檻(天/時段/曝光);缺省=1 */
+  minRemainUnits?: number | null
+  /** 推廣中未消耗付費本金扣費比例 0-100;缺省=0 */
+  inProgressFeePercent?: number | null
   /** 多天梯度折扣: [{"minDays":3,"discount":95}] */
   discountTiers?: Record<string, unknown>[]
   /** 取消扣費梯度: [{"remainDays":0,"ratio":100}] */
@@ -1111,6 +1164,12 @@ export interface AdPricingHot extends HotDiscountFields {
   giftCashValue?: number
   /** 退款開關: 1=允許退款 2=不允許 */
   refundEnabled?: number
+  /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;缺省=舊語義(全程逐日梯度) */
+  refundScope?: 1 | 2 | null
+  /** 推廣中退款剩餘量門檻(天/時段/曝光);缺省=1 */
+  minRemainUnits?: number | null
+  /** 推廣中未消耗付費本金扣費比例 0-100;缺省=0 */
+  inProgressFeePercent?: number | null
   /** 多格梯度折扣 JSON 字符串，如 [{"minDays":3,"discount":95}] */
   discountTiers?: string
   /** 取消扣費梯度 JSON 字符串 */
@@ -1143,6 +1202,12 @@ export interface AdPricingHotRequest {
   /** 贈送天數每日現金價值（MOP） */
   giftCashValue?: number
   refundEnabled?: number
+  /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;缺省=舊語義(全程逐日梯度) */
+  refundScope?: 1 | 2 | null
+  /** 推廣中退款剩餘量門檻(天/時段/曝光);缺省=1 */
+  minRemainUnits?: number | null
+  /** 推廣中未消耗付費本金扣費比例 0-100;缺省=0 */
+  inProgressFeePercent?: number | null
   /** 多格梯度折扣: [{"minDays":3,"discount":95}] */
   discountTiers?: AdDiscountTier[]
   discountEnabled?: boolean
@@ -1295,6 +1360,35 @@ export function fetchAdHotQuote(data: AdHotOrderRequest, signal?: AbortSignal) {
 /** 提交人氣商家訂單並從推廣金賬戶扣款 */
 export function placeAdHotOrder(data: AdHotOrderRequest) {
   return request.post<unknown, AdOrder>('/ad/sales/hot/order', data, SILENT)
+}
+
+/**
+ * v2 人氣商家交易請求：報價斷言與冪等鍵由服務端二次校驗，前端不得據此代替扣款校驗。
+ * 人氣商家的 algoId 即定價配置ID，故 pricingId 必須與其一致（服務端 PRICING_ID_MISMATCH 攔截）。
+ */
+export interface AdHotTradeRequest extends Omit<AdHotOrderRequest, 'expectedAmount'> {
+  brand?: string
+  territoryCode?: string
+  expectedCurrencyCode?: string
+  expectedContextVersion?: string
+  clientRequestId?: string
+  quotedPricingFingerprint?: string
+  expectedAmount?: string
+}
+
+/** 人氣商家 - v2 只讀報價（服務端生成指紋與權威金額） */
+export function quoteAdHotOrder(data: AdHotTradeRequest, signal?: AbortSignal) {
+  return request.post<unknown, AdBillingQuote>('/ad/sales/hot/quote', data, {
+    headers: { [SILENT_HEADER]: '1', 'X-Billing-Contract': '2' },
+    signal,
+  })
+}
+
+/** 人氣商家 - v2 冪等下單（必須帶報價指紋、確認金額與 clientRequestId） */
+export function placeAdHotOrderV2(data: AdHotTradeRequest) {
+  return request.post<unknown, AdOrder>('/ad/sales/hot/order', data, {
+    headers: { [SILENT_HEADER]: '1', 'X-Billing-Contract': '2' },
+  })
 }
 
 /* ==================== 瀑布流策略 ==================== */
@@ -1469,6 +1563,12 @@ export interface AdPricingSignboard {
   channel?: number
   presaleDays?: number
   refundEnabled?: number
+  /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;缺省=舊語義(全程逐日梯度) */
+  refundScope?: 1 | 2 | null
+  /** 推廣中退款剩餘量門檻(天/時段/曝光);缺省=1 */
+  minRemainUnits?: number | null
+  /** 推廣中未消耗付費本金扣費比例 0-100;缺省=0 */
+  inProgressFeePercent?: number | null
   cancelFeeTiers?: string | null
   /** 折扣模式: global/local */
   discountMode?: string | null
@@ -1495,6 +1595,12 @@ export interface AdPricingSignboardRequest {
   channel?: number
   presaleDays: number
   refundEnabled?: number
+  /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;缺省=舊語義(全程逐日梯度) */
+  refundScope?: 1 | 2 | null
+  /** 推廣中退款剩餘量門檻(天/時段/曝光);缺省=1 */
+  minRemainUnits?: number | null
+  /** 推廣中未消耗付費本金扣費比例 0-100;缺省=0 */
+  inProgressFeePercent?: number | null
   cancelFeeTiers?: { remainDays: number; ratio: number }[]
   /** 折扣模式: global=全局折扣 local=局部折扣 */
   discountMode?: string
@@ -1612,6 +1718,12 @@ export interface AdPricingTraffic {
   customStep?: number
   /** 退款開關: 1=允許退款 2=不允許 */
   refundEnabled?: number
+  /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;缺省=舊語義(全程逐日梯度) */
+  refundScope?: 1 | 2 | null
+  /** 推廣中退款剩餘量門檻(天/時段/曝光);缺省=1 */
+  minRemainUnits?: number | null
+  /** 推廣中未消耗付費本金扣費比例 0-100;缺省=0 */
+  inProgressFeePercent?: number | null
   /** 退款手續費比例（%） */
   refundFeePercent?: number
   /** 服務狀態: 1=啟用 2=停用（停用後該頻道流量包停止售賣） */
@@ -1639,6 +1751,12 @@ export interface AdPricingTrafficRequest {
   customMinQty?: number
   customStep?: number
   refundEnabled?: number
+  /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;缺省=舊語義(全程逐日梯度) */
+  refundScope?: 1 | 2 | null
+  /** 推廣中退款剩餘量門檻(天/時段/曝光);缺省=1 */
+  minRemainUnits?: number | null
+  /** 推廣中未消耗付費本金扣費比例 0-100;缺省=0 */
+  inProgressFeePercent?: number | null
   refundFeePercent?: number
   status?: number
   remark?: string
@@ -1952,6 +2070,12 @@ export interface AdPricingTimeSlot {
   daysDiscountEnabled?: number
   daysDiscountTiers?: string | null
   refundEnabled?: number
+  /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;缺省=舊語義(全程逐日梯度) */
+  refundScope?: 1 | 2 | null
+  /** 推廣中退款剩餘量門檻(天/時段/曝光);缺省=1 */
+  minRemainUnits?: number | null
+  /** 推廣中未消耗付費本金扣費比例 0-100;缺省=0 */
+  inProgressFeePercent?: number | null
   cancelFeeTiers?: string | null
   status?: number
   remark?: string
@@ -1981,6 +2105,12 @@ export interface AdPricingTimeSlotRequest {
   daysDiscountEnabled?: boolean
   daysDiscountTiers?: { minDays: number; discount: number }[]
   refundEnabled?: number
+  /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;缺省=舊語義(全程逐日梯度) */
+  refundScope?: 1 | 2 | null
+  /** 推廣中退款剩餘量門檻(天/時段/曝光);缺省=1 */
+  minRemainUnits?: number | null
+  /** 推廣中未消耗付費本金扣費比例 0-100;缺省=0 */
+  inProgressFeePercent?: number | null
   cancelFeeTiers?: { remainDays: number; ratio: number }[]
   status?: number
   remark?: string

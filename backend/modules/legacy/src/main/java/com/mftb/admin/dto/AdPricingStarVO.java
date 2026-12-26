@@ -29,6 +29,14 @@ public class AdPricingStarVO {
     private Integer targetType;
     private Integer presaleDays;
     private Integer refundEnabled;
+    /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;NULL=舊語義(全程逐日梯度) */
+    private Integer refundScope;
+    /** 推廣中退款剩餘量門檻(天/時段/曝光);NULL=1 */
+    private Integer minRemainUnits;
+    /** 推廣中未消耗付費本金扣費比例0-100;NULL=0 */
+    private Integer inProgressFeePercent;
+    /** 區域限制:1=澳門與氹仔商家跨區不可見不可購 2=不限制;NULL=不限制 */
+    private Integer areaRestrictionEnabled;
     /** 多时段梯度折扣 JSON 字符串 */
     private String discountTiers;
     /** 取消扣费梯度 JSON 字符串 */
@@ -68,6 +76,10 @@ public class AdPricingStarVO {
         vo.setTargetType(entity.getTargetType() == null ? 1 : entity.getTargetType());
         vo.setPresaleDays(entity.getPresaleDays());
         vo.setRefundEnabled(entity.getRefundEnabled());
+        vo.setRefundScope(entity.getRefundScope());
+        vo.setMinRemainUnits(entity.getMinRemainUnits());
+        vo.setInProgressFeePercent(entity.getInProgressFeePercent());
+        vo.setAreaRestrictionEnabled(entity.getAreaRestrictionEnabled());
         vo.setDiscountTiers(entity.getDiscountTiers());
         vo.setCancelFeeTiers(entity.getCancelFeeTiers());
         vo.setBlockMerchant(entity.getBlockMerchant());

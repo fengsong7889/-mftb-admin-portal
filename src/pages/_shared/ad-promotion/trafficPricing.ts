@@ -86,6 +86,8 @@ export function trafficVoToChannelPricing(vo: AdPricingTraffic): TrafficChannelP
     customStep: vo.customStep ?? 100,
     status: (vo.status ?? 1) === 2 ? 'disabled' : 'enabled',
     allowRefund: (vo.refundEnabled ?? 1) !== 2,
+    refundScope: vo.refundScope ?? undefined,
+    minRemainUnits: vo.minRemainUnits ?? undefined,
     refundFeePercent: vo.refundFeePercent ?? 0,
   }
 }
@@ -126,6 +128,8 @@ export function channelPricingToRequest(
     customMinQty: cp.customMinQty,
     customStep: cp.customStep,
     refundEnabled: cp.allowRefund === false ? 2 : 1,
+    refundScope: cp.refundScope ?? undefined,
+    minRemainUnits: cp.minRemainUnits ?? undefined,
     refundFeePercent: cp.refundFeePercent ?? 0,
     status: cp.status === 'disabled' ? 2 : 1,
     tiers,

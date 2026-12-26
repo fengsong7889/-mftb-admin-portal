@@ -2,6 +2,7 @@ package com.mftb.admin.controller;
 
 import com.mftb.admin.annotation.RequirePermission;
 import com.mftb.admin.common.Result;
+import com.mftb.admin.dto.GiftApplyVO;
 import com.mftb.admin.dto.GiftConsumeVO;
 import com.mftb.admin.dto.GiftDeductRequest;
 import com.mftb.admin.dto.GiftRecordRequest;
@@ -45,11 +46,26 @@ public class GiftController {
         return Result.success(giftService.listRecords(page, size, groupId, storeId, brand, adType));
     }
 
-    /** 新增赠送申请 */
+    /**
+     * 提交赠送申请（需审批时只建流程，额度在末节点通过后自动入账）。
+     * <p>这是「新增赠送」界面的唯一提交入口；历史上的审批记录只写提交人浏览器
+     * localStorage，其他审批人在生产环境永远看不到那条流程。
+     */
+    @PostMapping("/approvals")
+    @RequirePermission(menu = "gift-detail", action = "create")
+    public Result<GiftApplyVO> apply(@Valid @RequestBody GiftRecordRequest request) {
+        GiftApplyVO result = giftService.apply(request);
+        String message = result.isNeedApproval()
+                ? "贈送申請已提交，流程編號：" + result.getFlowNo()
+                : "贈送額度已入賬";
+        return Result.success(message, result);
+    }
+
+    /** 直接入账赠送额度（仅审批停用；审批启用中的广告类型会被拒绝） */
     @PostMapping
     @RequirePermission(menu = "gift-detail", action = "create")
     public Result<GiftRecordVO> createRecord(@Valid @RequestBody GiftRecordRequest request) {
-        return Result.success("贈送申請已提交", giftService.createRecord(request));
+        return Result.success("贈送額度已入賬", giftService.createRecord(request));
     }
 
     /** 指定门店+广告类型的逐笔赠送记录（赠送明细页） */

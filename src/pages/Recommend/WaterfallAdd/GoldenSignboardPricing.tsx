@@ -9,16 +9,14 @@
  * 標籤定價展示所有標籤類型，算法庫未配置的標籤置灰禁用並提示用戶先去算法庫配置。
  */
 import { useMemo, useState, useEffect } from 'react'
-import { Button, Form, Input, InputNumber, Select, Space, Switch, Table, Tag, message } from 'antd'
+import { Button, Form, Input, InputNumber, Select, Switch, Tag, message } from 'antd'
 import {
   ArrowLeftOutlined,
   SaveOutlined,
-  PlusOutlined,
   DeleteOutlined,
   ShopOutlined,
   TrophyOutlined,
   PercentageOutlined,
-  SettingOutlined,
   CheckCircleOutlined,
   CalendarOutlined,
 } from '@ant-design/icons'
@@ -40,6 +38,8 @@ import {
   updateAdSignboardPricing,
 } from '@/api/adPromotion'
 import { cardShellStyle, cardTitle, type CancelFeeRule } from './components/shared'
+import AdRefundConfigCard, { createDefaultRefundPolicy } from './components/AdRefundConfigCard'
+import TierAddButton from './TierAddButton'
 import PricingExampleImageUpload from '../../_shared/ad-promotion/PricingExampleImageUpload'
 import { SIGNBOARD_SCENARIOS, SIGNBOARD_SCENARIO_API_VALUES, signboardScenarioMeta } from '../signboardLabels'
 
@@ -126,6 +126,8 @@ export default function GoldenSignboardPricing() {
   const [cancelFeeRules, setCancelFeeRules] = useState<CancelFeeRule[]>([
     { id: 1, maxDays: 3, feePercent: 50 },
   ])
+  // 推广中新配置仅为界面草稿，第二阶段接入保存与成交快照。
+  const [refundPolicyDraft, setRefundPolicyDraft] = useState(() => createDefaultRefundPolicy('signboard'))
 
   /* ── 多語言選項 ── */
   const tAppOptions = useMemo(() => APP_OPTIONS.map(o => ({ label: t(o.labelKey), value: o.value })), [t])
@@ -213,6 +215,10 @@ export default function GoldenSignboardPricing() {
         }
         if (data.presaleDays) setPresaleDays(data.presaleDays)
         if (data.refundEnabled === 1) setRefundEnabled(true)
+        setRefundPolicyDraft(prev => ({ ...prev,
+          inProgressRefundEnabled: data.refundScope == null ? true : data.refundScope === 2,
+          minRemainUnits: data.minRemainUnits ?? prev.minRemainUnits,
+          inProgressFeePercent: data.inProgressFeePercent ?? prev.inProgressFeePercent }))
         if (data.cancelFeeTiers) {
           try {
             const tiers = JSON.parse(data.cancelFeeTiers as string)
@@ -532,6 +538,9 @@ export default function GoldenSignboardPricing() {
         channel: form.getFieldValue('channel'),
         presaleDays,
         refundEnabled: refundEnabled ? 1 : 2,
+        refundScope: (refundPolicyDraft.inProgressRefundEnabled ? 2 : 1) as 1 | 2,
+        minRemainUnits: refundPolicyDraft.minRemainUnits,
+        inProgressFeePercent: refundPolicyDraft.inProgressFeePercent,
         cancelFeeTiers: refundEnabled && cancelFeeRules.length
           ? cancelFeeRules.map(r => ({ remainDays: r.maxDays, ratio: r.feePercent }))
           : undefined,
@@ -592,7 +601,7 @@ export default function GoldenSignboardPricing() {
             padding: '20px 24px', textAlign: 'center', background: 'var(--surface-3)',
             borderRadius: 8, border: '1px dashed var(--border-1)',
           }}>
-            <span style={{ fontSize: 13, color: 'var(--text-3)' }}>暫無折扣梯度，點擊右上角「添加梯度」添加</span>
+            <span style={{ fontSize: 13, color: 'var(--text-3)' }}>{t('recommend.noGradientConfig')}</span>
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -634,6 +643,9 @@ export default function GoldenSignboardPricing() {
               </div>
             ))}
           </div>
+        )}
+        {!isDetailMode && (
+          <TierAddButton onClick={onAdd}>{t('recommend.addGradient')}</TierAddButton>
         )}
       </div>
     )
@@ -943,12 +955,6 @@ export default function GoldenSignboardPricing() {
                         ))}
                       </div>
                     </div>
-                    {(discountMode === 'global' ? globalDiscountEnabled : (labelGradientEnabled[activeTab] ?? false)) && !isDetailMode && (
-                      <Button type="primary" size="small" icon={<PlusOutlined />}
-                        onClick={discountMode === 'global' ? handleAddGlobalDiscountTier : () => addDiscountTier(activeTab)}
-                        style={{ borderRadius: 6 }}
-                      >添加梯度</Button>
-                    )}
                   </div>
                   {/* 模式說明 + 梯度開關 */}
                   <div style={{ padding: '10px 20px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -993,114 +999,18 @@ export default function GoldenSignboardPricing() {
           )}
         </div>
 
-        {/* ── 4. 訂單退款退費比例配置 ── */}
-        <div style={cardShellStyle}>
-          {cardTitle(
-            <SettingOutlined style={{ fontSize: 14, color: '#f5222d' }} />, '#FFF1F0', t('recommend.popularSkin.refundConfigTitle'),
-            <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 4 }}>{t('recommend.popularSkin.refundConfigHint')}</span>,
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 13, color: refundEnabled ? 'var(--success)' : 'var(--text-3)' }}>
-                {refundEnabled ? t('recommend.popularSkin.allowRefund') : t('recommend.popularSkin.notAllowRefund')}
-              </span>
-              <Switch
-                size="small"
-                checked={refundEnabled}
-                disabled={isDetailMode}
-                onChange={checked => setRefundEnabled(checked)}
-                style={{ background: refundEnabled ? '#52C41A' : '#D9D9D9' }}
-              />
-            </div>,
-          )}
-          {refundEnabled ? (
-            <Table
-              rowKey="id"
-              dataSource={cancelFeeRules}
-              pagination={false}
-              bordered
-              size="small"
-              columns={[
-                {
-                  title: t('recommend.popularSkin.adPromotionCol'),
-                  dataIndex: 'maxDays',
-                  width: 220,
-                  render: (_, record: CancelFeeRule) => (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontSize: 13, color: 'var(--text-2)', whiteSpace: 'nowrap' }}>{t('recommend.popularSkin.remainingDaysLe')}</span>
-                      <InputNumber
-                        disabled={isDetailMode}
-                        min={0} max={999}
-                        value={record.maxDays === 999 ? undefined : record.maxDays}
-                        onChange={val => {
-                          setCancelFeeRules(prev => prev.map(r => r.id === record.id ? { ...r, maxDays: val ?? 0 } : r))
-                        }}
-                        addonAfter={record.maxDays === 999 ? '' : t('recommend.popularSkin.dayAddon')}
-                        placeholder={record.maxDays === 999 ? t('recommend.popularSkin.unlimitedPh') : ''}
-                        style={{ flex: 1 }}
-                      />
-                    </div>
-                  ),
-                },
-                {
-                  title: t('recommend.popularSkin.ratioConfigCol'),
-                  dataIndex: 'feePercent',
-                  width: 160,
-                  render: (_, record: CancelFeeRule) => (
-                    <InputNumber
-                      disabled={isDetailMode}
-                      min={0} max={100}
-                      value={record.feePercent}
-                      onChange={val => {
-                        setCancelFeeRules(prev => prev.map(r => r.id === record.id ? { ...r, feePercent: val ?? 0 } : r))
-                      }}
-                      addonAfter="%"
-                      style={{ width: '100%' }}
-                    />
-                  ),
-                },
-                {
-                  title: t('recommend.popularSkin.opCol'),
-                  width: 120,
-                  align: 'center',
-                  render: (_: unknown, record: CancelFeeRule) => {
-                    if (isDetailMode) return <span style={{ color: 'var(--text-4)' }}>—</span>
-                    const isLastRow = cancelFeeRules[cancelFeeRules.length - 1]?.id === record.id
-                    return (
-                      <Space size={4}>
-                        {isLastRow && (
-                          <Button
-                            type="link" size="small"
-                            onClick={() => {
-                              const nextId = cancelFeeRules.length > 0 ? Math.max(...cancelFeeRules.map(r => r.id)) + 1 : 1
-                              setCancelFeeRules(prev => [...prev, { id: nextId, maxDays: 0, feePercent: 50 }])
-                            }}
-                          >{t('recommend.popularSkin.addTier')}</Button>
-                        )}
-                        <Button
-                          type="link" size="small" danger
-                          onClick={() => {
-                            if (cancelFeeRules.length <= 1) {
-                              message.warning(t('recommend.atLeastOneRule'))
-                              return
-                            }
-                            setCancelFeeRules(prev => prev.filter(r => r.id !== record.id))
-                          }}
-                        >{t('recommend.popularSkin.skinDelete')}</Button>
-                      </Space>
-                    )
-                  },
-                },
-              ]}
-            />
-          ) : (
-            <div style={{
-              padding: '24px', textAlign: 'center',
-              background: 'var(--surface-3)', borderRadius: 8,
-              border: '1px dashed var(--border-1)',
-            }}>
-              <span style={{ fontSize: 13, color: 'var(--text-3)' }}>{t('recommend.popularSkin.notAllowRefundHint')}</span>
-            </div>
-          )}
-        </div>
+        {/* 退款配置：保留旧字段绑定，新策略仅作界面交互。 */}
+        <AdRefundConfigCard
+          preset="signboard"
+          refundEnabled={refundEnabled}
+          onRefundEnabledChange={setRefundEnabled}
+          preStartRules={cancelFeeRules}
+          onPreStartRulesChange={setCancelFeeRules}
+          policy={refundPolicyDraft}
+          onPolicyChange={setRefundPolicyDraft}
+          hasDiscount={globalDiscountEnabled || Object.values(labelGradientEnabled).some(Boolean)}
+          disabled={isDetailMode}
+        />
 
         {/* ── 5. 狀態設置 ── */}
         <div style={cardShellStyle}>

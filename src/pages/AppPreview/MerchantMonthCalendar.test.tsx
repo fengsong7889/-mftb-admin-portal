@@ -13,6 +13,21 @@ describe('MerchantMonthCalendar', () => {
     await i18n.changeLanguage('zh-TW')
   })
 
+  it('可隐藏可购买日期的冗余文案', () => {
+    const today = dayjs().format('YYYY-MM-DD')
+    render(<MerchantMonthCalendar
+      variant="date"
+      presaleDays={7}
+      cells={[]}
+      dateCells={[{ bizDate: today, price: 100, available: true, statusLabel: '' }]}
+      selectedDates={[]}
+      availableLabel=""
+      onToggleDate={vi.fn()}
+      onPresaleClick={vi.fn()}
+    />)
+    expect(screen.getByRole('button', { name: /100/ })).not.toHaveTextContent('可購買')
+  })
+
   it('展示可售日期并支持选择，售罄日期不可点击', () => {
     const today = dayjs().format('YYYY-MM-DD')
     const soldDate = dayjs().date() < 28 ? dayjs().add(1, 'day') : dayjs().subtract(1, 'day')

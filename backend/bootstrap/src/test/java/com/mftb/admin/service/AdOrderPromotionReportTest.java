@@ -126,10 +126,10 @@ class AdOrderPromotionReportTest {
         var item = new AdOrderItemTraffic(); item.setImpressions(1000); item.setConsumedImpressions(120);
         item.setUnitPrice(new BigDecimal("0.2")); item.setRefundFeePercent(10); item.setDeliveryStatus(1);
         var before = (AdOrderDetailVO.TrafficRefundPreview) ReflectionTestUtils.invokeMethod(AdOrderServiceImpl.class,
-                "trafficRefundPreview", entity, List.of(item), 2);
+                "trafficRefundPreview", entity, List.of(item), 2, (Object) null);
         AdPromotionReportBuilder.appendMock(order(15), List.of(), NOW);
         var after = (AdOrderDetailVO.TrafficRefundPreview) ReflectionTestUtils.invokeMethod(AdOrderServiceImpl.class,
-                "trafficRefundPreview", entity, List.of(item), 2);
+                "trafficRefundPreview", entity, List.of(item), 2, (Object) null);
         assertNotNull(before); assertNotNull(after);
         assertEquals(new BigDecimal("158.40"), before.getRefundAmount());
         assertEquals(before.getRefundAmount(), after.getRefundAmount());

@@ -12,7 +12,8 @@ import {
   DeleteOutlined,
 } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
-import NoRefundBadge from './NoRefundBadge'
+import AdRefundEntry from '../_shared/ad-promotion/AdRefundEntry'
+import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 import { fetchGiftAvailableDays } from '@/api/gift'
@@ -178,6 +179,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
   const [inventoryCells, setInventoryCells] = useState<AdSignboardInventoryCell[]>([])
   const [sellableDays, setSellableDays] = useState(MAX_BUY_DAYS)
   const [refundEnabled, setRefundEnabled] = useState(false)
+  const [cancelFeeTiers, setCancelFeeTiers] = useState<string | null>(null)
   const [paying, setPaying] = useState(false)
   // 過濾不滿足條件的標籤（開啟後直接隱藏）
   const [hideUnqualified, setHideUnqualified] = useState(true)
@@ -400,11 +402,13 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
       setLabelPricings(pricings)
       setSellableDays(inventory.presaleDays ?? MAX_BUY_DAYS)
       setRefundEnabled(inventory.refundEnabled === 1 || inventory.refundEnabled === true)
+      setCancelFeeTiers(inventory.cancelFeeTiers)
     } catch {
       message.error('獲取庫存信息失敗，請稍後重試')
       setLabelPricings([])
       setSellableDays(MAX_BUY_DAYS)
       setRefundEnabled(false)
+      setCancelFeeTiers(null)
       setHasSearched(false)
       return
     }
@@ -1038,7 +1042,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
             {/* ② 選擇購買日期 */}
             <Card
               title={<Space><CalendarOutlined style={{ color: '#1890FF' }} /><span>選擇購買日期</span></Space>}
-              extra={!refundEnabled && <NoRefundBadge />}
+              extra={<AdRefundEntry refundEnabled={refundEnabled} cancelFeeTiers={cancelFeeTiers} />}
               bodyStyle={{ padding: '16px 20px' }}
             >
               <div style={{ marginBottom: 10, fontSize: 12, color: 'var(--text-3)' }}>
@@ -1559,9 +1563,7 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
               <span style={{ fontWeight: 700 }}>MOP {payableAmount}</span>
             </div>
           </div>
-          {refundEnabled && (
-            <div style={{ fontSize: 12, color: '#52C41A', marginTop: 8 }}>✅ 支持退款</div>
-          )}
+          <AdRefundNotice refundEnabled={refundEnabled} cancelFeeTiers={cancelFeeTiers} />
         </div>
       </Modal>
 

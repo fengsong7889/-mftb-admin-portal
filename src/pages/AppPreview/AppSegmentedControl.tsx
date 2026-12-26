@@ -19,6 +19,8 @@ interface AppSegmentedControlProps<T extends string | number> {
   ariaLabel: string
   className?: string
   size?: 'small' | 'medium'
+  /** 视觉形态：pill=填充滑块（默认，品牌/时段等切换）；underline=下划线页签（订单详情等信息分区切换）。 */
+  variant?: 'pill' | 'underline'
   /**
    * 传入后禁用项改为可点击（保留禁用视觉），点击时回调；
    * 用于「点击未开通项给出提示」。不传则维持原生 disabled（点击无任何反应）的既有行为。
@@ -34,6 +36,7 @@ export default function AppSegmentedControl<T extends string | number>({
   ariaLabel,
   className,
   size = 'medium',
+  variant = 'pill',
   onDisabledClick,
 }: AppSegmentedControlProps<T>) {
   const activeIndex = items.findIndex((item) => item.value === value)
@@ -41,14 +44,15 @@ export default function AppSegmentedControl<T extends string | number>({
   const count = Math.max(1, items.length)
   // 只有显式提供 onDisabledClick 时，禁用项才改为可点击以触发提示；否则维持原生 disabled。
   const disabledClickable = !!onDisabledClick
+  const underline = variant === 'underline'
 
   return (
     <div
-      className={`ap-segmented${size === 'small' ? ' ap-segmented--small' : ''}${className ? ` ${className}` : ''}`}
+      className={`ap-segmented${size === 'small' ? ' ap-segmented--small' : ''}${underline ? ' ap-segmented--underline' : ''}${className ? ` ${className}` : ''}`}
       role="tablist"
       aria-label={ariaLabel}
     >
-      {activeIndex >= 0 && (
+      {!underline && activeIndex >= 0 && (
         <span
           className="ap-segmented__thumb"
           style={{

@@ -1,0 +1,295 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+
+/* 人气商家购买页：保留 APP 固定浅色体系，用局部样式强化层次与可读性。 */
+.ap-popular-skin-section {
+  position: relative;
+  overflow: hidden;
+  padding: 18px 16px 16px;
+  border: 1px solid #FFE7D1;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #FFFFFF 0%, #FFFCF8 100%);
+  box-shadow: 0 6px 20px rgba(232, 114, 12, 0.06);
+}
+
+.ap-popular-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.ap-popular-section-head > div {
+  min-width: 0;
+}
+
+.ap-popular-section-title {
+  margin: 0 0 4px;
+  color: #262626;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+}
+
+.ap-popular-section-subtitle {
+  color: #8C8C8C;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ap-popular-count {
+  flex: none;
+  padding: 4px 9px;
+  border: 1px solid #FFE7D1;
+  border-radius: 999px;
+  background: #FFF7E6;
+  color: #C26100;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ap-popular-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 2px 0 18px;
+}
+
+.ap-popular-mode-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 66px;
+  padding: 12px;
+  border: 1px solid #F0F0F0;
+  border-radius: 16px;
+  background: #FFFFFF;
+  color: #595959;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease;
+}
+
+.ap-popular-mode-card:active {
+  transform: scale(0.98);
+}
+
+.ap-popular-mode-card.is-active {
+  border-color: #E8720C;
+  background: linear-gradient(135deg, #FFF7E6 0%, #FFFFFF 70%);
+  box-shadow: 0 5px 14px rgba(232, 114, 12, 0.12);
+}
+
+.ap-popular-mode-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: #FAFAFA;
+  color: #8C8C8C;
+  font-size: 18px;
+}
+
+.ap-popular-mode-card.is-active .ap-popular-mode-icon {
+  background: linear-gradient(135deg, #E8720C, #F59432);
+  color: #FFFFFF;
+  box-shadow: 0 4px 9px rgba(232, 114, 12, 0.22);
+}
+
+.ap-popular-mode-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ap-popular-mode-copy b {
+  color: #262626;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.ap-popular-mode-copy small {
+  color: #8C8C8C;
+  font-size: 11px;
+}
+
+.ap-popular-mode-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #E8720C;
+  color: #FFFFFF;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.ap-popular-tabs {
+  margin: 0 -2px 16px;
+  padding: 2px 2px 6px;
+  gap: 8px;
+  scroll-padding-inline: 2px;
+}
+
+.ap-popular-tab {
+  height: 38px;
+  padding: 0 14px;
+  border-color: #F0F0F0;
+  background: #FFFFFF;
+  color: #595959;
+  font-size: 13px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+}
+
+.ap-popular-tab.is-active {
+  border-color: #E8720C;
+  background: linear-gradient(135deg, #E8720C, #F59432);
+  color: #FFFFFF;
+  box-shadow: 0 5px 12px rgba(232, 114, 12, 0.24);
+}
+
+.ap-popular-date-head .ap-ad-purchase-section-actions {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.ap-popular-preview {
+  overflow: hidden;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid #FFE7D1;
+  border-radius: 18px;
+  background: #FFFFFF;
+  box-shadow: 0 8px 24px rgba(232, 114, 12, 0.08);
+}
+
+.ap-popular-preview-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.ap-popular-preview-head > div {
+  min-width: 0;
+}
+
+.ap-popular-preview-title {
+  margin: 0;
+  color: #262626;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.ap-popular-expand {
+  flex: none;
+  padding: 5px 9px;
+  border: 1px solid #FFE7D1;
+  border-radius: 999px;
+  background: #FFF7E6;
+  color: #C26100;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.ap-popular-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid #F5F5F5;
+  color: #8C8C8C;
+  font-size: 12px;
+}
+
+.ap-popular-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.ap-popular-tier[data-tier='classic'] {
+  border-color: #87E8DE;
+  background: #E6FFFB;
+  color: #087F8C;
+}
+
+.ap-popular-tier[data-tier='premium'] {
+  border-color: #ADC6FF;
+  background: #F0F5FF;
+  color: #1D39C4;
+}
+
+.ap-popular-tier[data-tier='flagship'] {
+  border-color: #D6BBFB;
+  background: #F9F0FF;
+  color: #5B21B6;
+}
+
+.ap-popular-tier[data-tier='ultimate'] {
+  border-color: #FFD591;
+  background: #FFF7E6;
+  color: #8A4B00;
+}
+
+.ap-popular-price {
+  margin-left: auto;
+  color: #E8720C;
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.ap-popular-sales {
+  color: #8C8C8C;
+  font-size: 12px;
+}
+
+.ap-popular-preview-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 148px;
+  padding: 22px 6px;
+  border: 1px solid #F5F5F5;
+  border-radius: 16px;
+  background:
+    radial-gradient(circle at 18% 18%, rgba(255, 183, 107, 0.18), transparent 42%),
+    linear-gradient(135deg, #FFF9F2 0%, #FFFFFF 58%, #F7F2FF 100%);
+}
+
+.ap-popular-preview-stage .skin-preview {
+  width: 100%;
+}
+
+.ap-popular-preview-stage.is-large .skin-preview {
+  max-width: 84%;
+  margin-inline: auto;
+}

@@ -275,8 +275,29 @@ public class AdSalesHotServiceImpl implements AdSalesHotService {
         BigDecimal discounted = original.multiply(percent).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
         int giftDays = request.getGiftDays() == null ? 0 : request.getGiftDays();
         if (giftDays < 0 || giftDays > dates.size()) throw new BusinessException("贈送抵扣天數無效");
-        BigDecimal gift = request.getResolvedContext()==null?orderSupport.calcGiftDeduction(GIFT_AD_TYPE,store,giftDays,dates.size(),discounted)
-            :orderSupport.calcBillingGift(request,GIFT_AD_TYPE,store,giftDays,dates.size(),discounted,request.getResolvedContext().brand());
+        // 407 二期：配置了正的赠送现金价值时按「每份赠送对应一个推广日、单日抵扣=min(折后日价,上限)」
+        // 与选购页展示口径同源；未配置(0/NULL)沿用历史等比抵扣，不改存量定价行为。赠送余额仍先校验。
+        Integer cashValue = pricing.getGiftCashValue();
+        BigDecimal gift;
+        if (giftDays > 0) {
+            if (store == null) throw new BusinessException("請選擇門店後再使用贈送天數抵扣");
+            int available = request.getResolvedContext() == null
+                    ? orderSupport.availableGiftDays(store, GIFT_AD_TYPE)
+                    : orderSupport.availableGiftDays(store, GIFT_AD_TYPE, request.billingCurrency(),
+                            request.getResolvedContext().brand());
+            if (available < giftDays) throw new BusinessException("贈送天數餘額不足，當前可用 " + available + " 天");
+            if (cashValue != null && cashValue > 0) {
+                BigDecimal dailyDiscounted = AdCalcUtils.round2(discounted.divide(BigDecimal.valueOf(dates.size()), 2, RoundingMode.HALF_UP));
+                BigDecimal cover = dailyDiscounted.min(BigDecimal.valueOf(cashValue));
+                gift = AdCalcUtils.round2(cover.multiply(BigDecimal.valueOf(giftDays))).min(discounted);
+            } else {
+                gift = request.getResolvedContext() == null
+                        ? orderSupport.calcGiftDeduction(GIFT_AD_TYPE, store, giftDays, dates.size(), discounted)
+                        : orderSupport.calcBillingGift(request, GIFT_AD_TYPE, store, giftDays, dates.size(), discounted, request.getResolvedContext().brand());
+            }
+        } else {
+            gift = BigDecimal.ZERO;
+        }
         AdHotQuoteVO quote = new AdHotQuoteVO(pricing.getId(), skinName, skin.getDisplayMode(), dates.size(),
                 effective.source(), matched == null ? null : matched.minDays().intValueExact(), percent,
                 unitPrice, original, discounted, giftDays, gift, discounted.subtract(gift));

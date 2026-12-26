@@ -8,7 +8,6 @@ import {
   PlusOutlined,
   DeleteFilled,
   FileTextOutlined,
-  SettingOutlined,
   DownOutlined,
   ShopOutlined,
   PictureOutlined,
@@ -39,6 +38,8 @@ import PopularSkinPricingGb from './PopularSkinPricingGb'
 import GoldenSignboardPricing from './GoldenSignboardPricing'
 import TrafficPackagePricing from './TrafficPackagePricing'
 import TimeSlotAdPricing from './TimeSlotAdPricing'
+import TierAddButton from './TierAddButton'
+import AdRefundConfigCard, { createDefaultRefundPolicy, type RefundPolicyDraft } from './components/AdRefundConfigCard'
 import PricingExampleImageUpload from '../../_shared/ad-promotion/PricingExampleImageUpload'
 import { fetchAdAlgorithms, fetchAdPricingDetail, createAdPricing, updateAdPricing, fetchAdRevivePricingDetail, createAdRevivePricing, updateAdRevivePricing, appTypeToBrand, brandToAppType, type AdPricingStarRequest, type AdPricingReviveRequest } from '@/api/adPromotion'
 import { fetchStores } from '@/api/store'
@@ -233,12 +234,17 @@ function WaterfallAddGeneral() {
 
   // 取消扣费规则配置
   const [cancelFeeRules, setCancelFeeRules] = useState<{ id: number; maxDays: number; feePercent: number }[]>([
-    { id: 1, maxDays: 0, feePercent: 100 },
+    { id: 1, maxDays: 1, feePercent: 100 },
     { id: 2, maxDays: 3, feePercent: 80 },
   ])
 
   // 退款开关
   const [refundEnabled, setRefundEnabled] = useState(false)
+  // 新规则仅保留为界面草稿；按广告类型隔离，不改变当前保存请求与历史订单规则。
+  const [refundPolicyDrafts, setRefundPolicyDrafts] = useState<Record<'star' | 'revive', RefundPolicyDraft>>(() => ({
+    star: createDefaultRefundPolicy('star'),
+    revive: createDefaultRefundPolicy('revive'),
+  }))
   
   // 广告位选择（已移除展示位置）
   const [selectedAlgorithmInfo, setSelectedAlgorithmInfo] = useState<{ id: number; name: string } | null>(null)
@@ -278,6 +284,8 @@ function WaterfallAddGeneral() {
   // 商品推广的屏蔽主体是集团：订单归属「集团+商品」且不选门店，按门店屏蔽永远命中不了服务端校验
   const [blockedGroups, setBlockedGroups] = useState<{ groupId: string; groupName: string }[]>([])
   const [onlySellTimeSlots, setOnlySellTimeSlots] = useState<string[]>(['fullDay']) // 只销售时段
+  // 第一阶段仅新增配置交互，默认不限制；不写入旧保存请求或改变真实购前过滤。
+  const [restrictCrossAreaPurchase, setRestrictCrossAreaPurchase] = useState(false)
   
   // 商家选择弹窗
   const [merchantModalVisible, setMerchantModalVisible] = useState(false)
@@ -406,6 +414,10 @@ function WaterfallAddGeneral() {
           setSelectedAlgorithmInfo({ id: detail.algoId, name: detail.algoName || '' })
           setPresaleDays(detail.presaleDays ?? 180)
           setRefundEnabled(detail.refundEnabled === 1)
+          setRefundPolicyDrafts(prev => ({ ...prev, revive: { ...prev.revive,
+            inProgressRefundEnabled: detail.refundScope == null ? true : detail.refundScope === 2,
+            minRemainUnits: detail.minRemainUnits ?? prev.revive.minRemainUnits,
+            inProgressFeePercent: detail.inProgressFeePercent ?? prev.revive.inProgressFeePercent } }))
           setStatus((detail.status ?? ServiceStatus.ENABLED) as ServiceStatus)
           // 多天梯度折扣（后端百分比记法 → 前端「折」记法: 90=9折）
           const tiers = parseJsonList(detail.discountTiers)
@@ -469,6 +481,11 @@ function WaterfallAddGeneral() {
         setStarTarget(detail.targetType === StarTarget.PRODUCT ? StarTarget.PRODUCT : StarTarget.STORE)
         setPresaleDays(detail.presaleDays ?? 7)
         setRefundEnabled(detail.refundEnabled === 1)
+        setRefundPolicyDrafts(prev => ({ ...prev, star: { ...prev.star,
+          inProgressRefundEnabled: detail.refundScope == null ? true : detail.refundScope === 2,
+          minRemainUnits: detail.minRemainUnits ?? prev.star.minRemainUnits,
+          inProgressFeePercent: detail.inProgressFeePercent ?? prev.star.inProgressFeePercent } }))
+        setRestrictCrossAreaPurchase(detail.areaRestrictionEnabled === 1)
         setStatus((detail.status ?? ServiceStatus.ENABLED) as ServiceStatus)
         // 多时段梯度折扣（后端百分比记法 → 前端「折」记法: 90=9折）
         const tiers = parseJsonList(detail.discountTiers)
@@ -841,6 +858,10 @@ function WaterfallAddGeneral() {
           channel: selectedChannel,
           presaleDays,
           refundEnabled: refundEnabled ? 1 : 2,
+          refundScope: (refundPolicyDrafts.star.inProgressRefundEnabled ? 2 : 1) as 1 | 2,
+          minRemainUnits: refundPolicyDrafts.star.minRemainUnits,
+          inProgressFeePercent: refundPolicyDrafts.star.inProgressFeePercent,
+          areaRestrictionEnabled: (restrictCrossAreaPurchase ? 1 : 2) as 1 | 2,
           // 「折」记法 → 后端百分比记法（6折 = 60，支持2位小数）；商品与门店同口径支持多时段梯度
           discountTiers: gradientEnabled
             ? gradients.filter(g => g.count && g.discount).map(g => ({ minSlots: g.count!, discount: Math.round(g.discount! * 100) / 10 }))
@@ -908,6 +929,9 @@ function WaterfallAddGeneral() {
           channel: selectedChannel,
           presaleDays,
           refundEnabled: refundEnabled ? 1 : 2,
+          refundScope: (refundPolicyDrafts.revive.inProgressRefundEnabled ? 2 : 1) as 1 | 2,
+          minRemainUnits: refundPolicyDrafts.revive.minRemainUnits,
+          inProgressFeePercent: refundPolicyDrafts.revive.inProgressFeePercent,
           // 多天梯度折扣：「折」记法 → 后端百分比记法（95折 = 95，支持2位小数）
           discountTiers: gradientEnabled
             ? gradients.filter(g => g.count && g.discount).map(g => ({ minDays: g.count!, discount: Math.round(g.discount! * 100) / 10 }))
@@ -1419,6 +1443,28 @@ function WaterfallAddGeneral() {
                 </span>
               </div>
 
+              {/* 按门店所属大区限制，仅门店维度可配置；商品推广不绑定单一门店，待二期确认。 */}
+              {supportsSlotInventory && (
+                <div style={{ display: 'flex', gap: 16, marginBottom: 16, alignItems: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 200 }}>
+                    <span style={{ fontSize: 13, color: 'var(--text-2)', minWidth: 80 }}>區域限制:</span>
+                    <Switch
+                      checked={!isProductStarPricing && restrictCrossAreaPurchase}
+                      disabled={isDetailMode || isProductStarPricing}
+                      checkedChildren="開啟"
+                      unCheckedChildren="關閉"
+                      aria-label="區域限制"
+                      onChange={setRestrictCrossAreaPurchase}
+                    />
+                  </div>
+                  <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
+                    {isProductStarPricing
+                      ? '商品推廣未綁定單一門店，本項暫不可配置。'
+                      : '開啟後，澳門區域商家不可購買氹仔區域廣告，反之亦然；關閉後不限制。'}
+                  </span>
+                </div>
+              )}
+
               {/* 可售时段（无敌星星门店与商品维度均可配；商品已开放分时段售卖） */}
               {!isReviveAlgorithm && (
               <div style={{ display: 'flex', gap: 16 }}>
@@ -1771,17 +1817,6 @@ function WaterfallAddGeneral() {
                   size="small"
                 />
                 <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('recommend.matchDiscountTip')}</span>
-                {gradientEnabled && (
-                  <Button 
-                    type="primary" 
-                    size="small" 
-                    icon={<PlusOutlined />}
-                    onClick={handleAddGradient}
-                    style={{ borderRadius: 6, marginLeft: 'auto' }}
-                  >
-                    {t('recommend.addGradient')}
-                  </Button>
-                )}
               </div>
               {gradientEnabled && (
                 gradients.length === 0 ? (
@@ -1824,6 +1859,11 @@ function WaterfallAddGeneral() {
                 </Space>
                 )
               )}
+              {gradientEnabled && !isDetailMode && (
+                <TierAddButton onClick={handleAddGradient}>
+                  {t('recommend.addGradient')}
+                </TierAddButton>
+              )}
             </div>
           )}
 
@@ -1851,17 +1891,6 @@ function WaterfallAddGeneral() {
                 <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
                   {t('recommend.slotCountDiscountHint')}
                 </span>
-                {gradientEnabled && (
-                  <Button 
-                    type="primary" 
-                    size="small" 
-                    icon={<PlusOutlined />}
-                    onClick={handleAddGradient}
-                    style={{ borderRadius: 6 }}
-                  >
-                    {t('recommend.addGradient')}
-                  </Button>
-                )}
               </div>
               {gradientEnabled ? (
                 gradients.length === 0 ? (
@@ -1904,6 +1933,11 @@ function WaterfallAddGeneral() {
                 </Space>
                 )
               ) : null}
+              {gradientEnabled && !isDetailMode && (
+                <TierAddButton onClick={handleAddGradient}>
+                  {t('recommend.addGradient')}
+                </TierAddButton>
+              )}
             </div>
           )}
 
@@ -2014,125 +2048,20 @@ function WaterfallAddGeneral() {
         </Form>
       </div>
 
-      {/* 訂單退款，退費比例配置 */}
-      <div style={{ border: '1px solid var(--border-3)', borderRadius: 8, background: 'var(--surface-2)', padding: '20px 24px', marginBottom: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 }}>
-          <div style={{ width: 28, height: 28, borderRadius: 6, background: 'var(--danger-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <SettingOutlined style={{ fontSize: 14, color: '#f5222d' }} />
-          </div>
-          <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-1)' }}>{t('recommend.refundConfig')}</span>
-          <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 4 }}>{t('recommend.refundConfigDesc')}</span>
-          <div style={{ flex: 1, height: 1, background: '#f0f0f0', marginLeft: 8 }} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: 13, color: refundEnabled ? 'var(--success)' : 'var(--text-3)' }}>{refundEnabled ? t('recommend.allowRefund') : t('recommend.denyRefund')}</span>
-            <Switch
-              size="small"
-              checked={refundEnabled}
-              onChange={(checked) => setRefundEnabled(checked)}
-              style={{ background: refundEnabled ? '#52c41a' : '#d9d9d9' }}
-            />
-          </div>
-        </div>
-        {refundEnabled ? (
-        <Table
-          rowKey="id"
-          dataSource={cancelFeeRules}
-          pagination={false}
-          bordered
-          size="small"
-          columns={[
-            {
-              title: t('recommend.adPromotionCol'),
-              dataIndex: 'maxDays',
-              width: 220,
-              render: (_, record: { id: number; maxDays: number; feePercent: number }) => (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 13, color: 'var(--text-2)', whiteSpace: 'nowrap' }}>{t('recommend.remainingDaysLE')}</span>
-                  <InputNumber
-                    disabled={isDetailMode}
-                    min={0}
-                    max={999}
-                    value={record.maxDays === 999 ? undefined : record.maxDays}
-                    onChange={(val) => {
-                      setCancelFeeRules(prev => prev.map(r => r.id === record.id ? { ...r, maxDays: val ?? 0 } : r))
-                    }}
-                    addonAfter={record.maxDays === 999 ? '' : t('recommend.dayUnit')}
-                    placeholder={record.maxDays === 999 ? t('common:all') : ''}
-                    style={{ flex: 1 }}
-                  />
-                </div>
-              ),
-            },
-            {
-              title: t('recommend.ratioConfigCol'),
-              dataIndex: 'feePercent',
-              width: 160,
-              render: (_, record: { id: number; maxDays: number; feePercent: number }) => (
-                <InputNumber
-                  disabled={isDetailMode}
-                  min={0}
-                  max={100}
-                  value={record.feePercent}
-                  onChange={(val) => {
-                    setCancelFeeRules(prev => prev.map(r => r.id === record.id ? { ...r, feePercent: val ?? 0 } : r))
-                  }}
-                  addonAfter="%"
-                  style={{ width: '100%' }}
-                />
-              ),
-            },
-            {
-              title: t('common:action'),
-              width: 120,
-              align: 'center',
-              render: (_: unknown, record: { id: number; maxDays: number; feePercent: number }) => {
-                if (isDetailMode) return <span style={{ color: 'var(--text-4)' }}>—</span>
-                const isLastRow = cancelFeeRules[cancelFeeRules.length - 1]?.id === record.id
-                return (
-                  <Space size={0} split={<span className="action-split">|</span>}>
-                    {isLastRow && (
-                      <Button
-                        type="link"
-                        size="small"
-                        
-                        onClick={() => {
-                          const nextId = cancelFeeRules.length > 0 ? Math.max(...cancelFeeRules.map(r => r.id)) + 1 : 1
-                          setCancelFeeRules(prev => [...prev, { id: nextId, maxDays: 0, feePercent: 50 }])
-                        }}
-                      >
-                        {t('recommend.addTier')}
-                      </Button>
-                    )}
-                    <Button
-                      type="link"
-                      size="small"
-                      danger
-                      onClick={() => {
-                        if (cancelFeeRules.length <= 1) {
-                          message.warning(t('recommend.atLeastOneRule'))
-                          return
-                        }
-                        setCancelFeeRules(prev => prev.filter(r => r.id !== record.id))
-                      }}
-                    >
-                      {t('common:delete')}
-                    </Button>
-                  </Space>
-                )
-              },
-            },
-          ]}
-        />
-        ) : (
-          <div style={{
-            padding: '24px', textAlign: 'center',
-            background: 'var(--surface-3)', borderRadius: 8,
-            border: '1px dashed var(--border-1)',
-          }}>
-            <span style={{ fontSize: 13, color: 'var(--text-3)' }}>{t('recommend.denyRefundTip')}</span>
-          </div>
-        )}
-      </div>
+      {/* 退款规则：推广前逐格扣费，推广中新参数为独立界面草稿。 */}
+      <AdRefundConfigCard
+        preset={isReviveAlgorithm ? 'revive' : 'star'}
+        refundEnabled={refundEnabled}
+        onRefundEnabledChange={setRefundEnabled}
+        preStartRules={cancelFeeRules}
+        onPreStartRulesChange={setCancelFeeRules}
+        policy={refundPolicyDrafts[isReviveAlgorithm ? 'revive' : 'star']}
+        onPolicyChange={next => setRefundPolicyDrafts(prev => ({
+          ...prev, [isReviveAlgorithm ? 'revive' : 'star']: next,
+        }))}
+        hasDiscount={gradientEnabled || regionPricingConfigs.some(config => config.discountEnabled)}
+        disabled={isDetailMode}
+      />
 
       {/* 狀態設置 */}
       <div style={{ border: '1px solid var(--border-3)', borderRadius: 8, background: 'var(--surface-2)', padding: '20px 24px', marginBottom: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>

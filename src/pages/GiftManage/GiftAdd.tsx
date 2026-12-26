@@ -7,8 +7,7 @@ import type { MerchantGroupItem } from '@/api/merchantGroup'
 import { fetchAllMerchantGroups } from '@/api/merchantGroup'
 import type { StoreItem } from '@/api/store'
 import { fetchStoresByGroup } from '@/api/store'
-import { mockSubmitApproval } from '@/api/mock/financeMock'
-import { createGiftRecord } from '@/api/gift'
+import { applyGiftRecord } from '@/api/gift'
 import { getSystemRuleValue } from '@/hooks/useSystemRules'
 import { getBrandLabel } from '@/constants/brand'
 import BrandTag from '@/components/BrandTag'
@@ -213,48 +212,26 @@ export default function GiftAdd() {
         ),
         onOk: async () => {
           try {
-            if (needApproval) {
-              // 需要审批：提交審批記錄（TG 流程號），審批全部通過後才寫入贈送記錄/剩餘天數
-              const flowNo = mockSubmitApproval({
-                approvalType: 'gift',
-                groupId: group?.groupCode || String(values.groupId),
-                groupName: group?.groupName || '',
-                brand: values.brand,
-                extra: {
-                  groupId: values.groupId,
-                  groupCode: group?.groupCode,
-                  groupName: group?.groupName,
-                  storeId: values.storeId,
-                  storeCode: store?.storeCode,
-                  storeName: store?.storeName,
-                  adType: values.adType,
-                  giftDays: values.giftDays,
-                  validDays: values.validDays,
-                  reason: values.reason,
-                  remark: values.reason,
-                  credentials,
-                },
-              })
-              setSubmittedFlowNo(flowNo)
-            } else {
-              // 无需审批：直接创建赠送记录，立即生效
-              await createGiftRecord({
-                groupId: values.groupId,
-                storeId: values.storeId,
-                brand: values.brand,
-                adType: values.adType,
-                giftDays: values.giftDays,
-                validDays: values.validDays,
-                reason: values.reason,
-                credentials,
-              })
-              setSubmittedFlowNo('') // 无流程号
-            }
+            // 统一提交到后端：是否需审批、额度何时入账均由服务端裁决。
+            // 不再写 localStorage：那只会在提交人自己浏览器里生成一个生产库根本不存在的流程号，
+            // 被指定的节点审批人在审批中心永远看不到（生产事件 ZS202612250000）。
+            const result = await applyGiftRecord({
+              groupId: values.groupId,
+              storeId: values.storeId,
+              brand: values.brand,
+              adType: values.adType,
+              giftDays: values.giftDays,
+              validDays: values.validDays,
+              reason: values.reason,
+              credentials,
+            })
+            // 后端判定无需审批时没有流程号，成功弹窗自动切到「直接入賬」文案
+            setSubmittedFlowNo(result.needApproval ? result.flowNo || '' : '')
             setCountdown(5)
             // 等待確認彈窗完全關閉後再顯示成功彈窗
             setTimeout(() => setSuccessVisible(true), 350)
-          } catch {
-            message.error(t('submitFailed'))
+          } catch (err: unknown) {
+            message.error(err instanceof Error && err.message ? err.message : t('submitFailed'))
           }
         },
       })

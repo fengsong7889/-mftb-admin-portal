@@ -114,6 +114,25 @@ export function merchantScoreChannel(algo?: AdAlgorithm): number {
   return algo && (groupBuyScoring(algo) || algo.channel === RecommendChannel.GROUP_BUY) ? 2 : 1
 }
 
+/** 将外卖全局计分配置转换为展示目录；非法或重复项不进入榜单。 */
+export function normalizeOrganicScoreConfig(config: { rules: Array<{
+  ruleCode: string; name: string; dimension: number; mode: number; status: number; description?: string; builtin?: number
+}> }): OrganicScoreRule[] {
+  const seen = new Set<string>()
+  const rules = config.rules.flatMap<OrganicScoreRule>(rule => {
+    const id = normalizeOrganicRuleId(rule?.ruleCode)
+    if (!id || seen.has(id) || typeof rule.name !== 'string' || !rule.name.trim()
+      || !SCORE_DIMENSIONS.some(dimension => dimension.value === rule.dimension)
+      || typeof rule.mode !== 'number' || !Object.values(ScoreMode).includes(rule.mode)
+      || ![ServiceStatus.ENABLED, ServiceStatus.DISABLED].includes(rule.status)) return []
+    seen.add(id)
+    return [{ id, name: rule.name, dimension: rule.dimension as ScoreDimension,
+      mode: rule.mode as ScoreMode, status: rule.status as ServiceStatus,
+      description: rule.description ?? '', score: 0, builtin: rule.builtin === 1 }]
+  })
+  return rules
+}
+
 interface MerchantScoreQuery { brand?: string; channel: number; storeCode?: string; algorithm?: AdAlgorithm; enabled?: boolean }
 
 async function loadScoreCatalog(query: MerchantScoreQuery, sessionType: string): Promise<OrganicScoreRule[]> {
@@ -137,18 +156,7 @@ async function loadScoreCatalog(query: MerchantScoreQuery, sessionType: string):
   if (sessionType === 'merchant') throw new Error('Configuration unavailable to merchant sessions')
   const config = await fetchOrganicScoreConfig()
   if (!Array.isArray(config?.rules) || config.rules.length === 0) throw new Error('Unavailable configuration')
-  const seen = new Set<string>()
-  const rules = config.rules.flatMap<OrganicScoreRule>(rule => {
-    const id = normalizeOrganicRuleId(rule?.ruleCode)
-    if (!id || seen.has(id) || typeof rule.name !== 'string' || !rule.name.trim()
-      || !SCORE_DIMENSIONS.some(dimension => dimension.value === rule.dimension)
-      || typeof rule.mode !== 'number' || !Object.values(ScoreMode).includes(rule.mode)
-      || ![ServiceStatus.ENABLED, ServiceStatus.DISABLED].includes(rule.status)) return []
-    seen.add(id)
-    return [{ id, name: rule.name, dimension: rule.dimension as ScoreDimension,
-      mode: rule.mode as ScoreMode, status: rule.status as ServiceStatus,
-      description: rule.description ?? '', score: 0, builtin: rule.builtin === 1 }]
-  })
+  const rules = normalizeOrganicScoreConfig(config)
   if (rules.length === 0) throw new Error('Unavailable configuration')
   return rules
 }

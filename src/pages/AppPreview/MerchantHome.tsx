@@ -31,19 +31,23 @@
  */
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { Spin, message } from 'antd'
-import { ArrowDownOutlined, ArrowUpOutlined, FilterOutlined, RightOutlined } from '@ant-design/icons'
+import { ArrowDownOutlined, ArrowUpOutlined, EyeInvisibleOutlined, EyeOutlined, FilterOutlined, RightOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import {
   fetchAdAlgorithms,
+  fetchAdHotPricingList,
   fetchAdOrderSummary,
   fetchAdTimeSlotPricingList,
+  setAdSalesListContext,
   type AdAlgorithm,
+  type AdPricingHot,
 } from '@/api/adPromotion'
 import { fetchFinAccountBalance } from '@/api/finance'
 import { fetchStores } from '@/api/store'
 import { useCardOrder } from '@/hooks/useCardOrder'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
+import { putSoldOutLast } from '../_shared/ad-promotion/soldOutOrdering'
 import { BRAND_OPTIONS, type MobileBrand } from './constants'
 import { useAppToast } from './useAppToast'
 import { useMerchant } from './merchantContext'
@@ -61,8 +65,10 @@ import { useAdDisplayConfigs } from './adDisplay'
 import MerchantBottomSheet from './MerchantBottomSheet'
 import AppSegmentedControl from './AppSegmentedControl'
 import MerchantAdCard from './MerchantAdCard'
+import { PromoWalletArt } from './MerchantBalanceDetail'
 import { readCurrentStore } from './MerchantStorePicker'
-import { merchantRankTrendText, useMerchantRankTrend, useMerchantScoreData } from '../TrafficSandbox/organic/display'
+import { merchantRankTrendText, useMerchantRankTrend } from '../TrafficSandbox/organic/display'
+import { useMerchantAppScoreData } from './useMerchantAppScoreData'
 
 /** 金额展示：千分位 + 两位小数，与财务报表口径一致；无数据时由调用方显示 `--` */
 function formatMop(value: number): string {
@@ -109,11 +115,22 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
     ? brand
     : allowedBrands[0]?.value ?? null
   const backendBrand = activeBrand ? UI_TO_BACKEND_BRAND[activeBrand] : undefined
-  const { snapshot: scoreSnapshot } = useMerchantScoreData({ brand: backendBrand, channel,
+  const { snapshot: scoreSnapshot } = useMerchantAppScoreData({ brand: backendBrand, channel,
     storeCode: currentStore?.storeCode, enabled: !!currentStore?.storeCode && !!backendBrand })
   const currentScore = scoreSnapshot.stores.find(item => item.storeCode === currentStore?.storeCode)
   const rankTrend = useMerchantRankTrend(`${backendBrand ?? ''}:${channel}:${currentStore?.storeCode ?? ''}:${currentScore?.regionId ?? ''}`, currentScore?.regionRank)
   const { configs: displayConfigs, loading: displayLoading } = useAdDisplayConfigs(channel, backendBrand)
+
+  // 與後台 AdSales 一致：商家端定價列表統一走「可售」口徑，離開頁面時清除上下文
+  useEffect(() => {
+    setAdSalesListContext({ salesChannel: channel })
+    return () => setAdSalesListContext(null)
+  }, [channel])
+
+  const isTypeSoldOut = useCallback(
+    (type: number) => displayConfigs.some((item) => item.algoType === type && item.salesEnabled === false),
+    [displayConfigs],
+  )
 
   /** 团购频道的推广对象：门店推广 / 商品推广（对应后台 groupBuyStarTarget） */
   const target = adTarget ?? 'store'
@@ -121,6 +138,7 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
   const [adTypeFilter, setAdTypeFilter] = useState<number | 0>(0)
   const [filterOpen, setFilterOpen] = useState(false)
   const [algos, setAlgos] = useState<AdAlgorithm[]>([])
+  const [hotPricings, setHotPricings] = useState<AdPricingHot[]>([])
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
 
@@ -128,6 +146,7 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
   const [groupCode, setGroupCode] = useState<string | null>(currentStore?.groupCode ?? null)
   const [balance, setBalance] = useState<number | null>(null)
   const [balanceLoading, setBalanceLoading] = useState(false)
+  const [hideBalance, setHideBalance] = useState(false)
   const [activeOrderCount, setActiveOrderCount] = useState<number | null>(null)
 
   /* 品牌与购买动线共享同一份 brand；门店品牌变化时自动收敛到首个允许品牌 */
@@ -176,6 +195,7 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
   const loadAlgos = useCallback(async () => {
     if (!backendBrand) {
       setAlgos([])
+      setHotPricings([])
       setLoading(false)
       setLoadFailed(false)
       return
@@ -192,16 +212,20 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
       targetType: channel === 2 ? (target === 'product' ? 2 : 1) : undefined,
       usage: 'sales' as const,
     }
-    const [pricedResult, newStoreResult, timeSlotResult] = await Promise.allSettled([
+    const [pricedResult, newStoreResult, timeSlotResult, hotPricingResult] = await Promise.allSettled([
       // 有独立定价的类型：算法停用/删除不应影响仍启用的定价售卖，因此不传 status
       fetchAdAlgorithms({ ...baseQuery, hasPricing: true }),
       // 新店广告没有定价表，沿用「启用中的算法」口径
       fetchAdAlgorithms({ ...baseQuery, algoType: AlgorithmType.NEW_STORE_AD, status: 1 }),
       // 时段推荐没有算法记录，必须从定价表补出可售类型
       fetchAdTimeSlotPricingList({ page: 1, size: 200, brand: backendBrand, status: 1 }),
+      // 人气商家已与算法解耦，新定价的 algo_id 为空，必须直接读定价表生成入口
+      fetchAdHotPricingList({ page: 1, size: 200, brand: backendBrand, status: 1 }),
     ])
-    if (pricedResult.status === 'rejected' && newStoreResult.status === 'rejected' && timeSlotResult.status === 'rejected') {
+    if (pricedResult.status === 'rejected' && newStoreResult.status === 'rejected'
+      && timeSlotResult.status === 'rejected' && hotPricingResult.status === 'rejected') {
       setAlgos([])
+      setHotPricings([])
       setLoadFailed(true)
       setLoading(false)
       return
@@ -211,14 +235,26 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
       : []
     const newStoreAlgos = newStoreResult.status === 'fulfilled' ? (newStoreResult.value.records ?? []) : []
     const timeSlotPricings = timeSlotResult.status === 'fulfilled' ? (timeSlotResult.value.records ?? []) : []
-    const timeSlotChannels = channel === 2 ? [4] : [2, 3]
+    const pricingChannels = channel === 2 ? [4] : [2, 3]
     const hasTimeSlotPricing = timeSlotPricings.some((pricing) => pricing.brand === backendBrand
       && pricing.channel != null
-      && timeSlotChannels.includes(pricing.channel))
+      && pricingChannels.includes(pricing.channel))
     const timeSlotAlgo: AdAlgorithm[] = hasTimeSlotPricing
       ? [{ id: 0, algoCode: '', algoName: adTypeName(AlgorithmType.TIME_SLOT_AD), algoType: AlgorithmType.TIME_SLOT_AD, brand: backendBrand, status: 1 }]
       : []
-    setAlgos([...pricedAlgos, ...newStoreAlgos, ...timeSlotAlgo])
+    const eligibleHotPricings = hotPricingResult.status === 'fulfilled'
+      ? (hotPricingResult.value.records ?? []).filter((pricing) => pricing.brand === backendBrand
+        && pricing.status === 1
+        && pricing.channel != null
+        && pricingChannels.includes(pricing.channel))
+      : []
+    const legacyHotAlgos = pricedAlgos.filter((algo) => algo.algoType === AlgorithmType.POPULAR_MERCHANT_KA)
+    const hotAlgos: AdAlgorithm[] = eligibleHotPricings.length > 0
+      ? [{ id: eligibleHotPricings[0].algoId ?? 0, algoCode: '', algoName: adTypeName(AlgorithmType.POPULAR_MERCHANT_KA), algoType: AlgorithmType.POPULAR_MERCHANT_KA, brand: backendBrand, status: 1 }]
+      : legacyHotAlgos
+    const nonHotPricedAlgos = pricedAlgos.filter((algo) => algo.algoType !== AlgorithmType.POPULAR_MERCHANT_KA)
+    setHotPricings(eligibleHotPricings)
+    setAlgos([...nonHotPricedAlgos, ...newStoreAlgos, ...timeSlotAlgo, ...hotAlgos])
     setLoading(false)
   }, [backendBrand, channel, currentStore?.storeCode, target])
 
@@ -248,13 +284,16 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
 
   const visibleGroups = useMemo(() => {
     const filtered = adTypeFilter ? groups.filter((group) => group.type === adTypeFilter) : groups
-    return sortAdCards(filtered, (group) => group.type)
-  }, [adTypeFilter, groups, sortAdCards])
+    const ordered = sortAdCards(filtered, (group) => group.type)
+    return putSoldOutLast(ordered, (group) => isTypeSoldOut(group.type))
+  }, [adTypeFilter, groups, isTypeSoldOut, sortAdCards])
 
-  const catalogItems = useMemo(() => sortAdCards(groups, group => group.type).map(group => {
-    const display = displayConfigs.find(item => item.algoType === group.type)
-    return { type: group.type, algorithms: group.list, coverImg: display?.coverImg, slogan: display?.slogan }
-  }), [groups, sortAdCards, displayConfigs])
+  const catalogItems = useMemo(() => sortAdCards(groups, group => group.type)
+    .filter((group) => !isTypeSoldOut(group.type))
+    .map(group => {
+      const display = displayConfigs.find(item => item.algoType === group.type)
+      return { type: group.type, algorithms: group.list, coverImg: display?.coverImg, slogan: display?.slogan }
+    }), [groups, sortAdCards, displayConfigs, isTypeSoldOut])
   const catalogStoreCode = currentStore?.storeCode
   useEffect(() => {
     if (!setAdCatalog) return
@@ -283,89 +322,164 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
       else if (storeBrands.includes('mFood')) setBrand('mfood')
     }
     const display = displayConfigs.find((item) => item.algoType === type)
+    if (display?.salesEnabled === false) {
+      showToast('該廣告暫停售賣', 'fail')
+      return
+    }
+    const pricingId = type === AlgorithmType.POPULAR_MERCHANT_KA ? hotPricings[0]?.id : undefined
+    const purchaseName = type === AlgorithmType.POPULAR_MERCHANT_KA ? hotPricings[0]?.adName || adName : adName
     if (display?.introImg) {
-      nav.push({ key: 'intro', algoType: type, algoId: list[0]?.id ?? 0, algoName: adName, channel, algorithms: list })
+      nav.push({ key: 'intro', algoType: type, algoId: list[0]?.id ?? 0, algoName: purchaseName, channel, algorithms: list, pricingId })
       return
     }
     if (type === AlgorithmType.INVINCIBLE_STAR) {
       nav.push({ key: 'algo' })
       return
     }
-    nav.push({ key: 'buy', algoType: type, algoId: list[0]?.id ?? 0, algoName: adName, channel: channel === 2 ? 4 : 2, algorithms: list })
+    nav.push({ key: 'buy', algoType: type, algoId: list[0]?.id ?? 0, algoName: purchaseName, channel: channel === 2 ? 4 : 2, algorithms: list, pricingId })
   }
+
+  const activeBrandIndex = BRAND_TABS.findIndex((tab) => tab.value === activeBrand)
 
   return (
     <Fragment>
+      {/* 顶部通栏品牌 Tab：与导航栏无缝衔接，底部品牌橙短指示条滑动切换 */}
+      <div className="ap-home-tabs" role="tablist" aria-label="品牌">
+        {activeBrandIndex >= 0 && (
+          <span
+            className="ap-home-tabs__indicator"
+            style={{
+              width: `calc(100% / ${BRAND_TABS.length})`,
+              transform: `translateX(${activeBrandIndex * 100}%)`,
+            }}
+            aria-hidden="true"
+          />
+        )}
+        {BRAND_TABS.map((tab) => {
+          const disabled = tab.value === 'other' || !allowedBrands.some((option) => option.value === tab.value)
+          const selected = tab.value === activeBrand
+          return (
+            <button
+              key={tab.value}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              aria-disabled={disabled ? true : undefined}
+              className={`ap-home-tabs__item${selected ? ' is-active' : ''}${disabled ? ' is-disabled' : ''}`}
+              onClick={() => {
+                if (disabled) {
+                  showToast(t('merchantApp.brandNotEnabledTip', { defaultValue: '尚未開通此品牌，如有疑問請聯繫業務助理' }), 'fail')
+                  return
+                }
+                if (tab.value !== 'other') setBrand(tab.value)
+              }}
+            >
+              {tab.label}
+            </button>
+          )
+        })}
+      </div>
+
     <div className="ap-body">
       {allowedBrands.length === 0 && (
         <div className="ap-promo-warning">門店未配置可購買品牌，請先完善門店資料</div>
       )}
 
-      {/* 品牌切换统一使用全局滑块分段控件；不可购买品牌保留展示但禁用 */}
-      <AppSegmentedControl
-        ariaLabel="品牌"
-        value={activeBrand}
-        onChange={(value) => {
-          if (value !== 'other' && allowedBrands.some((option) => option.value === value)) setBrand(value)
-        }}
-        onDisabledClick={() => showToast(t('merchantApp.brandNotEnabledTip', { defaultValue: '尚未開通此品牌，如有疑問請聯繫業務助理' }), 'fail')}
-        items={BRAND_TABS.map((tab) => ({
-          value: tab.value,
-          label: tab.label,
-          disabled: tab.value === 'other' || !allowedBrands.some((option) => option.value === tab.value),
-        }))}
-      />
-
       {/* 业务频道不在本页切换：由「外卖管理 · 到家商户通」与「团购核销 · 到店商户通」两个入口决定 */}
 
-      {/* 商户账户模块：推广金 + 推广记录 + 权重分 三合一 */}
+      {/* 商户账户模块：上方明亮暖橙金虚拟推广金 Hero + 下方三列核心指标 */}
       <div className="ap-promo-account">
-        <div className="ap-promo-account-balance">
-          <span className="ap-promo-account-label">
-            {t('merchantApp.virtualBalance')}
-          </span>
-          <div className="ap-promo-account-value-row">
-            <span className="ap-promo-account-amount">
+        <div className="ap-promo-hero">
+          <div className="ap-promo-hero-main">
+            <div className="ap-promo-hero-head">
+              <span className="ap-promo-hero-title">{t('merchantApp.virtualPromo')}</span>
+              <span className="ap-promo-hero-tag">{t('merchantApp.giftIncluded')}</span>
+              <button
+                type="button"
+                className="ap-promo-hero-eye"
+                aria-label={hideBalance ? '顯示餘額' : '隱藏餘額'}
+                onClick={() => setHideBalance((prev) => !prev)}
+              >
+                {hideBalance ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+              </button>
+            </div>
+            <div className="ap-promo-account-amount">
               {balanceLoading ? (
                 <Spin size="small" />
               ) : balance === null ? (
                 <span className="ap-promo-account-empty">--</span>
+              ) : hideBalance ? (
+                '******'
               ) : (
                 formatMop(balance)
               )}
-            </span>
+            </div>
             <button
               type="button"
-              className="ap-promo-account-link"
+              className="ap-promo-hero-link"
               onClick={() => nav.push({ key: 'balanceDetail', groupCode })}
             >
-              {t('merchantApp.virtualAccount')} <span aria-hidden="true">›</span>
+              <span>{t('merchantApp.viewAccountDetail')}</span>
+              <RightOutlined className="ap-promo-hero-link-caret" />
             </button>
           </div>
+          <PromoWalletArt />
         </div>
-        {/* 两个商户通共享入口，详情按当前频道展示对应自然流量计分项 */}
-        <button type="button" className="ap-promo-record-entry ap-ws-row" onClick={() => nav.push({ key: 'weightScore' })}>
-          <span className="ap-promo-account-label">{t('merchantApp.weightAndRank')}</span>
-          <div className="ap-promo-account-value-row">
-            {/* 展示分数独立虚拟生成，门店及参排数量来自当前会话的真实门店数据。 */}
-            <span className="ap-ws-score-big">{currentScore?.totalScore?.toFixed(2) ?? '--'}</span>
-            <span className="ap-ws-inline-right">
-              <span className="ap-ws-inline-rank">排名 <b>{currentScore?.regionRank ?? '--'}</b></span>
-              {rankTrend != null && <span className={`ap-ws-inline-trend${rankTrend < 0 ? ' is-down' : ''}`}>
-                {rankTrend > 0 ? <ArrowUpOutlined /> : rankTrend < 0 ? <ArrowDownOutlined /> : null}
-                {merchantRankTrendText(rankTrend)}
-              </span>}
-              <RightOutlined className="ap-promo-record-caret" />
+
+        {/* 两个商户通共享三列指标入口：权重分、区域排名、推广中 */}
+        <div className="ap-promo-metrics">
+          <button
+            type="button"
+            className="ap-promo-metric"
+            onClick={() => nav.push({ key: 'weightScore' })}
+          >
+            <span className="ap-promo-metric-label">
+              {t('merchantApp.metricWeightScore')} <RightOutlined className="ap-promo-metric-caret" />
             </span>
-          </div>
-        </button>
-        <button type="button" className="ap-promo-record-entry ap-ws-row" onClick={() => nav.push({ key: 'orders' })}>
-          <span className="ap-promo-account-label">{t('merchantApp.promotingOrders')}</span>
-          <div className="ap-promo-account-value-row">
-            <span className="ap-ws-count-big">{activeOrderCount === null ? '--' : activeOrderCount}</span>
-            <RightOutlined className="ap-promo-record-caret" />
-          </div>
-        </button>
+            <span className="ap-promo-metric-value">
+              <span className={`ap-promo-metric-num${currentScore?.totalScore == null ? ' is-empty' : ''}`}>
+                {currentScore?.totalScore?.toFixed(2) ?? '--'}
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="ap-promo-metric"
+            onClick={() => nav.push({ key: 'weightScore' })}
+          >
+            <span className="ap-promo-metric-label">
+              {t('merchantApp.metricRegionRank')} <RightOutlined className="ap-promo-metric-caret" />
+            </span>
+            <span className="ap-promo-metric-value">
+              <span className={`ap-promo-metric-num${currentScore?.regionRank == null ? ' is-empty' : ''}`}>
+                {currentScore?.regionRank ?? '--'}
+              </span>
+              {rankTrend != null && (
+                <span className={`ap-promo-metric-trend${rankTrend < 0 ? ' is-down' : ''}`}>
+                  {rankTrend > 0 ? <ArrowUpOutlined /> : rankTrend < 0 ? <ArrowDownOutlined /> : null}
+                  {merchantRankTrendText(rankTrend)}
+                </span>
+              )}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="ap-promo-metric"
+            onClick={() => nav.push({ key: 'orders' })}
+          >
+            <span className="ap-promo-metric-label">
+              {t('merchantApp.metricPromoting')} <RightOutlined className="ap-promo-metric-caret" />
+            </span>
+            <span className="ap-promo-metric-value">
+              <span className={`ap-promo-metric-num${activeOrderCount === null ? ' is-empty' : ''}`}>
+                {activeOrderCount === null ? '--' : activeOrderCount}
+              </span>
+              {activeOrderCount !== null && <span className="ap-promo-metric-unit">筆</span>}
+            </span>
+          </button>
+        </div>
       </div>
 
       <div className="ap-sec-head ap-ad-list-head">
@@ -438,11 +552,12 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
         visibleGroups.map((g) => {
           const pending = isPendingBackend(g.type)
           const display = displayConfigs.find((item) => item.algoType === g.type)
+          const soldOut = display?.salesEnabled === false
           // 卡片只表达广告类型；具体广告名称/定价方案在购买页选择
           const displayName = adTypeName(g.type)
           return (
             <MerchantAdCard key={g.type} type={g.type} coverImg={display?.coverImg} slogan={display?.slogan}
-              pending={pending} disabled={displayLoading} onPurchase={() => openPurchase(g.type, g.list, displayName)} />
+              pending={pending} soldOut={soldOut} disabled={displayLoading} onPurchase={() => openPurchase(g.type, g.list, displayName)} />
           )
         })
       )}

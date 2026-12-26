@@ -34,6 +34,9 @@ const detail: AdOrderDetail = {
   brand: 'flashBee', channel: 2, groupCode: 'G1', groupName: '集團', storeCode: 'S1', storeName: '門店',
   status: 2, originalAmount: 200, actualAmount: 200, discountAmount: 0, refundAmount: 0, refundEnabled: 1,
   orderTime: '2026-12-18 10:00:00', trafficImpressions: 1000, trafficMode: 'tier', trafficPackageName: '體驗包',
+  refundPreview: { mode: 'traffic', currencyCode: 'MOP', refundEnabled: 1, rulesAvailable: true, canSubmit: true,
+    paidAmount: 200, baseAmount: 200, discountAdjustmentAmount: 0, feeAmount: 17.6, refundAmount: 158.4,
+    feePercent: 10, lines: [] },
   trafficRefundPreview: { purchased: 1000, consumed: 120, remaining: 880, unitPrice: 0.2, feePercent: 10,
     grossRefund: 176, feeAmount: 17.6, refundAmount: 158.4, allowRefund: true },
   items: [{ id: 10, bizDate: '', region: 0, originalPrice: 200, salePrice: 200, deliveryStatus: 1,
@@ -47,6 +50,7 @@ const report: AdOrderPromotionReport = {
     paths: { totalImpressions: 400, totalClicks: 32, unattributedImpressions: 0, unattributedClicks: 0,
       rows: [{ waterfallId: 'REAL-SNAPSHOT-ID', strategyCode: 'PATH1', strategyName: '已保存路徑', impressions: 400, clicks: 32 }] } }],
 }
+// 後台推廣數據頁仍用共享 promotionMetrics 的四項投流指標；商家端新版式改為 1 主 + 3 次級。
 const metricLabels = ['購買曝光量', '已消耗曝光量', '剩餘曝光量', '平均點擊率']
 
 function mountBackend() {
@@ -65,7 +69,9 @@ beforeEach(() => {
 describe('后台与 APP 共用推广快照', () => {
   it('共同指标逐项相同，且使用快照消耗而非真实退款明细消耗', async () => {
     const backend = mountBackend()
-    fireEvent.click(await screen.findByRole('tab', { name: /推廣數據$/ }))
+    // 推广数据页签异步渲染，用 findByRole 等待挂载完成（避免 jsdom 下 fireEvent 假阴性）
+    const promoTab = await screen.findByRole('tab', { name: /推廣數據$/ })
+    fireEvent.click(promoTab)
     // 後台與 APP 端一致隱藏來源/版本標籤（OrderDetail 已移除該 Space 塊）；改用加載完成後的曝光路徑按鈕作為同步點
     await screen.findByRole('button', { name: '全部曝光路徑' })
     const backendCards = metricLabels.map(label => {
@@ -80,15 +86,17 @@ describe('后台与 APP 共用推广快照', () => {
     expect(within(backend.container).getByRole('button', { name: '全部曝光路徑' })).toBeInTheDocument()
     expect(within(backend.container).getByRole('button', { name: '曝光路徑明細' })).toBeInTheDocument()
     backend.unmount()
-    render(<MerchantPromoData orderNo="DDMOCK1" algoType={15} />)
+    const merchant = render(<MerchantPromoData orderNo="DDMOCK1" algoType={15} />)
     await screen.findByText('冬季推廣')
-    for (const [index, label] of metricLabels.entries()) {
-      const card = screen.getByRole('group', { name: label })
-      expect(backendCards[index]).toContain(within(card).getByText(/^(1,000|400|600|8\.0%)$/).textContent)
-    }
-    expect(screen.getByRole('button', { name: '全部曝光路徑' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('tab', { name: '明細列表' }))
-    expect(screen.getByRole('button', { name: '曝光路徑明細' })).toBeInTheDocument()
+    // 商家端新版式：主卡總曝光量 + 3 次級（總點擊量/整體點擊率/累計消耗），與後台讀同一快照
+    expect(screen.getByRole('group', { name: '總曝光量' })).toHaveTextContent('400')
+    expect(screen.getByRole('group', { name: '總點擊量' })).toHaveTextContent('32')
+    expect(screen.getByRole('group', { name: '整體點擊率' })).toHaveTextContent('8.0%')
+    expect(screen.getByRole('group', { name: '累計消耗 (MOP)' })).toHaveTextContent('80.00')
+    // 商家端主卡總曝光量(400) == 後台已消耗曝光量(400)，證明雙端共用同一快照
+    expect(backendCards[1]).toContain('400')
+    fireEvent.click(screen.getByRole('tab', { name: '明細' }))
+    expect(merchant.container.querySelectorAll('.ap-pd-table-row')).toHaveLength(1)
     expect(screen.queryByText('成交單數')).not.toBeInTheDocument()
     expect(screen.queryByText('數據版本 4')).not.toBeInTheDocument()
     expect(screen.queryByText('模擬數據')).not.toBeInTheDocument()
@@ -123,7 +131,7 @@ describe('后台与 APP 共用推广快照', () => {
     await screen.findByText('冬季推廣')
     expect(screen.queryByText('真實數據')).not.toBeInTheDocument()
     expect(screen.queryByText('模擬數據')).not.toBeInTheDocument()
-    expect(screen.getByRole('group', { name: '已消耗曝光量' })).toHaveTextContent('400')
+    expect(screen.getByRole('group', { name: '總曝光量' })).toHaveTextContent('400')
   })
 
   it('切换订单后迟到请求不覆盖新订单', async () => {

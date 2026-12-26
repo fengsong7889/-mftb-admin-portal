@@ -33,6 +33,7 @@ import com.mftb.admin.mapper.BizStoreMapper;
 import com.mftb.admin.mapper.FinDetailMapper;
 import com.mftb.admin.service.SysConfigService;
 import com.mftb.admin.service.impl.AdOrderServiceImpl;
+import com.mftb.admin.service.GiftService;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -99,7 +100,7 @@ class AdOrderQueryScopeTest {
             mock(AdOrderItemTimeSlotMapper.class), mock(AdOrderItemTrafficMapper.class),
             mock(AdAlgorithmMapper.class), mock(AdPricingHotMapper.class), mock(AdPricingHotSkinMapper.class),
             mock(AdPricingSignboardMapper.class), mock(AdPricingTrafficMapper.class), mock(FinDetailMapper.class),
-            mock(FinAccountService.class), mock(FinWriteChainService.class), mock(BizSeqService.class),
+            mock(FinAccountService.class), mock(FinWriteChainService.class), mock(GiftService.class), mock(BizSeqService.class),
             mock(OperatorResolver.class), dataScopeService, mock(BizStoreMapper.class), catalogService,
             mock(SysConfigService.class));
 

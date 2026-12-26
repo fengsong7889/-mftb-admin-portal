@@ -1,0 +1,6 @@
+/* Copyright (c) 2026 fengsong7889. All Rights Reserved. 完整许可见根目录 LICENSE。 */
+.ad-refund-notice { margin-top: 16px; padding: 14px 18px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--surface-3); }
+.ad-refund-notice-title { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--text-1); font-size: 13px; font-weight: 600; }
+.ad-refund-notice-title::before { content: ''; flex: none; width: 4px; height: 14px; border-radius: 2px; background: var(--danger); }
+.ad-refund-notice-body, .ad-refund-notice-pending { color: var(--text-3); font-size: 12px; line-height: 1.8; }
+.ad-refund-notice-denied { margin-top: 16px; padding: 12px 16px; border: 1px solid var(--danger-border); border-radius: 8px; background: var(--danger-soft); color: var(--danger); font-size: 13px; font-weight: 600; text-align: center; }

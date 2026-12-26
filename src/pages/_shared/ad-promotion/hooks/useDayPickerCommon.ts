@@ -112,7 +112,7 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
   const activeMode: 'promo' | 'gift' = mode === 'promo_only' ? 'promo' : mode === 'gift_only' ? 'gift' : paymentMode
 
   // ===== 真实接口数据 =====
-  const [algorithmOptions, setAlgorithmOptions] = useState<Array<{ label: string; value: string }>>([])
+  const [algorithmOptions, setAlgorithmOptions] = useState<Array<{ label: string; value: string; refundEnabled?: number; cancelFeeTiers?: string }>>([])
   /** 方案ID（定價ID）→ 算法ID：下拉值是定價ID，庫存/加鎖仍按算法維度 */
   const [pricingAlgoMap, setPricingAlgoMap] = useState<Record<string, number>>({})
   const [_algorithmBrandOverrides, setAlgorithmBrandOverrides] = useState<Record<string, string>>({})
@@ -269,7 +269,7 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
             if (uiBrand) brandOverrides[value] = uiBrand
             // 廣告名稱後追加定價編號；存量行無廣告名稱時回落算法名稱
             const name = p.adName || p.algoName || '-'
-            return { label: p.pricingNo ? `${name}(${p.pricingNo})` : name, value }
+            return { label: p.pricingNo ? `${name}(${p.pricingNo})` : name, value, refundEnabled: p.refundEnabled, cancelFeeTiers: p.cancelFeeTiers }
           })
         setAlgorithmOptions(options)
         setPricingAlgoMap(algoMap)
@@ -647,6 +647,7 @@ export function useDayPickerCommon({ inventoryItem, storeMode, showAlgoCode }: U
     sellableDays,
     dayTiers,
     currentAlgorithmRefundEnabled,
+    refundPricing: algorithmOptions.find(option => option.value === searchAlgorithm),
     storeRegion,
     regionLabel,
     regionNotConfigured,

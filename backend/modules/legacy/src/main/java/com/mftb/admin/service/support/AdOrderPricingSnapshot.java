@@ -52,10 +52,14 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
                                      String discountTiers,
                                      String slotDiscounts,
                                      Integer refundFeePercent,
-                                     String adName) {
+                                     String adName,
+                                     Integer refundScope,
+                                     Integer minRemainUnits,
+                                     Integer inProgressFeePercent,
+                                     Integer giftCashValue) {
 
-    /** 快照结构版本：新增字段递增，读取侧按版本兼容（v1 无 adName，解析为 null） */
-    public static final int SCHEMA_VERSION = 2;
+    /** 快照结构版本：v1 无 adName；v2 加 adName；v3 加退款策略双标准四字段（旧版本按旧语义回放） */
+    public static final int SCHEMA_VERSION = 3;
 
     /** 快照来源: 1=成交时写入 */
     public static final int SOURCE_ORDER = 1;
@@ -63,6 +67,15 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
     public static final int SOURCE_BACKFILL = 2;
     /** 快照来源: 3=定价已不可查，快照缺失，退款/取消必须转人工 */
     public static final int SOURCE_UNVERIFIED = 3;
+
+    /** v2 及以前的 13 参形态：测试/回填工具构造旧快照专用，v3 新字段置 NULL=旧语义 */
+    public AdOrderPricingSnapshot(Integer schemaVersion, Integer pricingType, Long pricingId, String pricingNo,
+                                  Long algoId, Integer channel, Integer targetType, Integer refundEnabled,
+                                  String cancelFeeTiers, String discountTiers, String slotDiscounts,
+                                  Integer refundFeePercent, String adName) {
+        this(schemaVersion, pricingType, pricingId, pricingNo, algoId, channel, targetType, refundEnabled,
+                cancelFeeTiers, discountTiers, slotDiscounts, refundFeePercent, adName, null, null, null, null);
+    }
 
     /**
      * 判定快照可用所需的必需键。
@@ -88,7 +101,8 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
         return new AdOrderPricingSnapshot(SCHEMA_VERSION, PRICING_TYPE_STAR,
                 pricing.getId(), pricing.getPricingNo(), pricing.getAlgoId(), pricing.getChannel(),
                 pricing.getTargetType(), pricing.getRefundEnabled(), pricing.getCancelFeeTiers(),
-                pricing.getDiscountTiers(), pricing.getSlotDiscounts(), null, pricing.getAdName());
+                pricing.getDiscountTiers(), pricing.getSlotDiscounts(), null, pricing.getAdName(),
+                pricing.getRefundScope(), pricing.getMinRemainUnits(), pricing.getInProgressFeePercent(), null);
     }
 
     /** 盘活复苏：退款按明细实付分摊价 × 扣费梯度，单价已固化在明细，公共项即够 */
@@ -96,15 +110,18 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
         return new AdOrderPricingSnapshot(SCHEMA_VERSION, PRICING_TYPE_REVIVE,
                 pricing.getId(), pricing.getPricingNo(), pricing.getAlgoId(), pricing.getChannel(),
                 null, pricing.getRefundEnabled(), pricing.getCancelFeeTiers(),
-                pricing.getDiscountTiers(), null, null, pricing.getAdName());
+                pricing.getDiscountTiers(), null, null, pricing.getAdName(),
+                pricing.getRefundScope(), pricing.getMinRemainUnits(), pricing.getInProgressFeePercent(), null);
     }
 
-    /** 人气商家：独立定价，退款同样只依赖扣费梯度与明细实付 */
+    /** 人气商家：独立定价，退款同样只依赖扣费梯度与明细实付；giftCashValue 固化供审计对账 */
     public static AdOrderPricingSnapshot ofHot(AdPricingHotVO pricing) {
         return new AdOrderPricingSnapshot(SCHEMA_VERSION, PRICING_TYPE_HOT,
                 pricing.getId(), pricing.getPricingNo(), pricing.getAlgoId(), pricing.getChannel(),
                 null, pricing.getRefundEnabled(), pricing.getCancelFeeTiers(),
-                pricing.getDiscountTiers(), null, null, pricing.getAdName());
+                pricing.getDiscountTiers(), null, null, pricing.getAdName(),
+                pricing.getRefundScope(), pricing.getMinRemainUnits(), pricing.getInProgressFeePercent(),
+                pricing.getGiftCashValue());
     }
 
     /** 金字招牌：标签单价已固化进明细 original_price/sale_price */
@@ -112,7 +129,8 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
         return new AdOrderPricingSnapshot(SCHEMA_VERSION, PRICING_TYPE_SIGNBOARD,
                 pricing.getId(), pricing.getPricingNo(), pricing.getAlgoId(), pricing.getChannel(),
                 null, pricing.getRefundEnabled(), pricing.getCancelFeeTiers(), null, null, null,
-                pricing.getAdName());
+                pricing.getAdName(), pricing.getRefundScope(), pricing.getMinRemainUnits(),
+                pricing.getInProgressFeePercent(), null);
     }
 
     /** 投流广告：手续费比例入快照（明细另有同值快照，主表冗余便于审计对账） */
@@ -120,7 +138,8 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
         return new AdOrderPricingSnapshot(SCHEMA_VERSION, PRICING_TYPE_TRAFFIC,
                 pricing.getId(), pricing.getPricingNo(), pricing.getAlgoId(), pricing.getBizChannel(),
                 null, pricing.getRefundEnabled(), null, null, null, pricing.getRefundFeePercent(),
-                pricing.getAdName());
+                pricing.getAdName(), pricing.getRefundScope(), pricing.getMinRemainUnits(),
+                pricing.getInProgressFeePercent(), null);
     }
 
     /** 时段推荐：独立定价、无算法，时段单价已固化进明细 */
@@ -128,7 +147,18 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
         return new AdOrderPricingSnapshot(SCHEMA_VERSION, PRICING_TYPE_TIME_SLOT,
                 pricing.getId(), pricing.getPricingNo(), pricing.getAlgoId(), pricing.getChannel(),
                 null, pricing.getRefundEnabled(), pricing.getCancelFeeTiers(), null, null, null,
-                pricing.getAdName());
+                pricing.getAdName(), pricing.getRefundScope(), pricing.getMinRemainUnits(),
+                pricing.getInProgressFeePercent(), null);
+    }
+
+    /**
+     * v3 投流推广中手续费：新单读 inProgressFeePercent，缺失回退旧 refundFeePercent；
+     * 旧版本快照保持读 refundFeePercent，不改存量语义。
+     */
+    public int effectiveTrafficFeePercent() {
+        Integer primary = schemaVersion != null && schemaVersion >= 3 ? inProgressFeePercent : null;
+        int value = primary != null ? primary : (refundFeePercent != null ? refundFeePercent : 0);
+        return Math.max(0, Math.min(100, value));
     }
 
     /**
@@ -151,6 +181,10 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
         node.put("slotDiscounts", slotDiscounts);
         node.put("refundFeePercent", refundFeePercent);
         node.put("adName", adName);
+        node.put("refundScope", refundScope);
+        node.put("minRemainUnits", minRemainUnits);
+        node.put("inProgressFeePercent", inProgressFeePercent);
+        node.put("giftCashValue", giftCashValue);
         String json = JsonUtils.toJson(node);
         if (!StringUtils.hasText(json)) {
             throw new IllegalStateException("成交定價快照序列化失敗, pricingNo=" + pricingNo);
@@ -213,7 +247,12 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
                 stringOf(node.get("discountTiers")),
                 stringOf(node.get("slotDiscounts")),
                 intOf(node.get("refundFeePercent")),
-                stringOf(node.get("adName"))));
+                stringOf(node.get("adName")),
+                // v3 新增键：旧版本快照缺失属正常，解析为 null 走旧语义
+                version >= 3 ? intOf(node.get("refundScope")) : null,
+                version >= 3 ? intOf(node.get("minRemainUnits")) : null,
+                version >= 3 ? intOf(node.get("inProgressFeePercent")) : null,
+                version >= 3 ? intOf(node.get("giftCashValue")) : null));
     }
 
     private static Integer intOf(Object value) {

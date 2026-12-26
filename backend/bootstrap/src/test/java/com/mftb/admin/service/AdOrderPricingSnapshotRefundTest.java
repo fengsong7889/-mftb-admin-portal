@@ -7,9 +7,16 @@
  */
 package com.mftb.admin.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mftb.admin.common.BusinessException;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import com.mftb.admin.dto.AdOrderDetailVO;
+import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.entity.AdOrder;
 import com.mftb.admin.entity.AdOrderItemStar;
+import com.mftb.admin.entity.AdOrderItemTraffic;
+import com.mftb.admin.entity.BizStore;
 import com.mftb.admin.entity.FinAccount;
 import com.mftb.admin.mapper.AdAlgorithmMapper;
 import com.mftb.admin.mapper.AdOrderItemHotMapper;
@@ -28,11 +35,16 @@ import com.mftb.admin.mapper.BizStoreMapper;
 import com.mftb.admin.mapper.FinDetailMapper;
 import com.mftb.admin.service.SysConfigService;
 import com.mftb.admin.service.impl.AdOrderServiceImpl;
+import com.mftb.admin.service.GiftService;
 import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
@@ -71,6 +83,13 @@ class AdOrderPricingSnapshotRefundTest {
 
     private static final String ORDER_NO = "DDWD202612030001";
 
+    /** 退款尾步 detail() 的 fillSummaries 会对 BizStore 构建 lambda 列名，纯 Mockito 环境需预热表信息缓存 */
+    @BeforeAll
+    static void initTableInfo() {
+        TableInfoHelper.initTableInfo(
+                new MapperBuilderAssistant(new MybatisConfiguration(), ""), BizStore.class);
+    }
+
     private final AdOrderMapper orderMapper = mock(AdOrderMapper.class);
     private final AdOrderItemStarMapper itemMapper = mock(AdOrderItemStarMapper.class);
     private final AdCellQuotaService cellQuotaService = mock(AdCellQuotaService.class);
@@ -80,6 +99,10 @@ class AdOrderPricingSnapshotRefundTest {
     private final AdOrderItemTrafficMapper trafficItemMapper = mock(AdOrderItemTrafficMapper.class);
     private final FinAccountService accountService = mock(FinAccountService.class);
     private final FinWriteChainService finWriteChainService = mock(FinWriteChainService.class);
+    /** v3 退款回补赠送权益的账本服务：验证回补数量与幂等入口 */
+    private final GiftService giftService = mock(GiftService.class);
+    private final BizStoreMapper storeMapper = mock(BizStoreMapper.class);
+    private final com.mftb.admin.mapper.AdOrderItemReviveMapper reviveItemMapper = mock(com.mftb.admin.mapper.AdOrderItemReviveMapper.class);
     private final OperatorResolver operatorResolver = mock(OperatorResolver.class);
     /** 餐段時間窗配置源：未 stub 时返回 null，MealSlotWindow 按内置默認值處理 */
     private final SysConfigService sysConfigService = mock(SysConfigService.class);
@@ -94,13 +117,13 @@ class AdOrderPricingSnapshotRefundTest {
 
     private final AdOrderServiceImpl service = new AdOrderServiceImpl(
             orderMapper, itemMapper, cellQuotaService,
-            mock(AdOrderItemReviveMapper.class), mock(AdOrderItemNewStoreMapper.class),
+            reviveItemMapper, mock(AdOrderItemNewStoreMapper.class),
             mock(AdOrderItemHotMapper.class), mock(AdOrderItemSignboardMapper.class),
             mock(AdOrderItemTimeSlotMapper.class), trafficItemMapper,
             mock(AdAlgorithmMapper.class), hotPricingMapper, mock(AdPricingHotSkinMapper.class),
             signboardPricingMapper, trafficPricingMapper, mock(FinDetailMapper.class),
-            accountService, finWriteChainService, mock(BizSeqService.class), operatorResolver,
-            dataScopeService, mock(BizStoreMapper.class), mock(GroupbuyCatalogService.class),
+            accountService, finWriteChainService, giftService, mock(BizSeqService.class), operatorResolver,
+            dataScopeService, storeMapper, mock(GroupbuyCatalogService.class),
             sysConfigService);
 
     /** 构造一笔星星门店订单：明细实付 100，投放日在 2 天后 */
@@ -121,13 +144,26 @@ class AdOrderPricingSnapshotRefundTest {
         order.setActualAmount(new BigDecimal("100.00"));
         order.setRefundAmount(BigDecimal.ZERO);
         order.setRefundEnabled(refundEnabled);
+        // 显式 v2 构造：旧语义逐日梯度回放，验证升级 v3 后存量订单应退金额不变
         AdOrderPricingSnapshot snapshot = new AdOrderPricingSnapshot(
-                AdOrderPricingSnapshot.SCHEMA_VERSION, AdOrderPricingSnapshot.PRICING_TYPE_STAR,
+                2, AdOrderPricingSnapshot.PRICING_TYPE_STAR,
                 11L, "DJWD20261201000", 101L, 4, 1, 1, cancelFeeTiers, null, null, null, null);
         snapshot.applyTo(order);
         // applyTo 固定写 source=1，回填/待核验场景按被测语义覆盖
         order.setSnapshotSource(snapshotSource);
         return order;
+    }
+
+    private com.mftb.admin.entity.AdOrderItemRevive reviveItem(BigDecimal salePrice, LocalDate bizDate) {
+        com.mftb.admin.entity.AdOrderItemRevive item = new com.mftb.admin.entity.AdOrderItemRevive();
+        item.setOrderId(501L);
+        item.setOrderNo(ORDER_NO);
+        item.setBizDate(bizDate);
+        item.setRegion(1);
+        item.setOriginalPrice(new BigDecimal("100.00"));
+        item.setSalePrice(salePrice);
+        item.setDeliveryStatus(2);
+        return item;
     }
 
     private AdOrderItemStar item(BigDecimal salePrice) {
@@ -166,9 +202,14 @@ class AdOrderPricingSnapshotRefundTest {
         stubHappyRefund(starOrder("[{\"remainDays\":3,\"ratio\":20}]", 1,
                 AdOrderPricingSnapshot.SOURCE_ORDER));
 
+        AdOrder order = orderMapper.selectOne(null);
+        var preview = previewFor(order, List.of(item(new BigDecimal("100.00"))), null);
+        assertTrue(preview.isCanSubmit());
+        verifyNoInteractions(finWriteChainService);
         service.refund(ORDER_NO);
 
         assertEquals(new BigDecimal("80.00"), capturedRefundTotal());
+        assertEquals(preview.getRefundAmount(), capturedRefundTotal());
         // 定价表一行都不许碰：这是"改定价不得改写历史订单金额"的可执行边界
         verifyNoInteractions(hotPricingMapper, signboardPricingMapper, trafficPricingMapper);
         verify(itemMapper).updateById(any(AdOrderItemStar.class));
@@ -263,6 +304,11 @@ class AdOrderPricingSnapshotRefundTest {
         account.setVirtualBalance(new BigDecimal("1000.00"));
         when(accountService.find(anyString(), anyString())).thenReturn(account);
 
+        // 预估必须和随后真正退款同一份跌档基数，不能拿商品实付180冒充可退170。
+        var preview = previewFor(order, items, "GD9001");
+        assertEquals(new BigDecimal("170.00"), preview.getRefundAmount());
+        assertEquals(new BigDecimal("10.00"), preview.getDiscountAdjustmentAmount());
+        verifyNoInteractions(finWriteChainService);
         // 退 P1 两格：剩 1 格不满足 minSlots=3 → 跌回不打折，退款基数 = 270 − 100 = 170（跌档损失由退款方承担）
         service.refundProduct(ORDER_NO, "GD9001");
         // 再退 P2：剩余基数 100 全额退出，两行合计恰等于快照应付 270
@@ -273,6 +319,119 @@ class AdOrderPricingSnapshotRefundTest {
         assertEquals(new BigDecimal("100.00"), totals.get(1), totals.toString());
         assertEquals(order.getActualAmount(), totals.get(0).add(totals.get(1)));
         verifyNoInteractions(hotPricingMapper, signboardPricingMapper, trafficPricingMapper);
+    }
+
+    private AdOrderDetailVO.RefundPreview previewFor(AdOrder order, List<AdOrderItemStar> items, String productId) {
+        AdOrderDetailVO detail = AdOrderDetailVO.from(AdOrderVO.from(order));
+        detail.setItems(items.stream().map(AdOrderDetailVO.Item::from).toList());
+        return ReflectionTestUtils.invokeMethod(service, "buildRefundPreview", order, detail, productId, items);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 3, 5, 13, 16})
+    @DisplayName("全部排期型订单按成交快照逐日预估，保留分位且不触发资金写入")
+    void scheduledPreviewUsesSnapshotForEveryType(int type) {
+        AdOrder order = starOrder("[{\"remainDays\":3,\"ratio\":20}]", 1, AdOrderPricingSnapshot.SOURCE_ORDER);
+        order.setAlgoType(type);
+        var preview = previewFor(order, List.of(item(new BigDecimal("0.12"))), null);
+        assertTrue(preview.isRulesAvailable());
+        assertTrue(preview.isCanSubmit());
+        assertEquals(new BigDecimal("0.10"), preview.getRefundAmount());
+        assertEquals(new BigDecimal("0.02"), preview.getFeeAmount());
+        assertEquals(new BigDecimal("20"), preview.getFeePercent());
+        verifyNoInteractions(finWriteChainService, accountService, hotPricingMapper, signboardPricingMapper, trafficPricingMapper);
+    }
+
+    @Test
+    @DisplayName("样例零天100%扣费：实付0.12、扣费0.12、到账0，但仍允许确认退款")
+    void zeroRefundPreviewIsNotPaidAmount() {
+        AdOrder order = starOrder("[{\"remainDays\":0,\"ratio\":100},{\"remainDays\":3,\"ratio\":80}]", 1,
+                AdOrderPricingSnapshot.SOURCE_ORDER);
+        order.setActualAmount(new BigDecimal("0.12"));
+        AdOrderItemStar item = item(new BigDecimal("0.12"));
+        item.setBizDate(LocalDate.now());
+        var preview = previewFor(order, List.of(item), null);
+        assertEquals(0L, preview.getRemainDays());
+        assertEquals(new BigDecimal("100"), preview.getFeePercent());
+        assertEquals(new BigDecimal("0.12"), preview.getFeeAmount());
+        assertEquals(new BigDecimal("0.00"), preview.getRefundAmount());
+        assertTrue(preview.isCanSubmit());
+        verifyNoInteractions(finWriteChainService);
+    }
+
+    @Test
+    @DisplayName("0 元退款（扣费100%）仍执行：明细与订单置已退款，但不写 0 额财务流水")
+    void zeroAmountRefundMarksOrderRefundedWithoutFinWrite() {
+        AdOrder order = starOrder("[{\"remainDays\":0,\"ratio\":100}]", 1, AdOrderPricingSnapshot.SOURCE_ORDER);
+        order.setActualAmount(new BigDecimal("0.12"));
+        AdOrderItemStar item = item(new BigDecimal("0.12"));
+        item.setBizDate(LocalDate.now());
+        when(orderMapper.selectOne(any())).thenReturn(order);
+        when(itemMapper.selectList(any())).thenReturn(List.of(item));
+        FinAccount account = new FinAccount();
+        account.setVirtualBalance(new BigDecimal("1000.00"));
+        when(accountService.find(anyString(), anyString())).thenReturn(account);
+
+        service.refund(ORDER_NO);
+
+        verifyNoInteractions(finWriteChainService);
+        ArgumentCaptor<AdOrderItemStar> savedItem = ArgumentCaptor.forClass(AdOrderItemStar.class);
+        verify(itemMapper).updateById(savedItem.capture());
+        assertEquals(Integer.valueOf(3), savedItem.getValue().getDeliveryStatus());
+        ArgumentCaptor<AdOrder> savedOrder = ArgumentCaptor.forClass(AdOrder.class);
+        verify(orderMapper).updateById(savedOrder.capture());
+        assertEquals(Integer.valueOf(4), savedOrder.getValue().getStatus());
+        assertEquals(BigDecimal.ZERO, savedOrder.getValue().getRefundAmount());
+    }
+
+    @Test
+    @DisplayName("跨日多档分别计算，不用最早投放日冒充整单退款费率")
+    void multiDayPreviewUsesMultipleRates() {
+        AdOrder order = starOrder("[{\"remainDays\":0,\"ratio\":100},{\"remainDays\":3,\"ratio\":20}]", 1,
+                AdOrderPricingSnapshot.SOURCE_ORDER);
+        order.setActualAmount(new BigDecimal("200.00"));
+        AdOrderItemStar today = item(new BigDecimal("100.00"));
+        today.setBizDate(LocalDate.now());
+        var preview = previewFor(order, List.of(today, item(new BigDecimal("100.00"))), null);
+        assertEquals(2, preview.getLines().size());
+        assertEquals(null, preview.getFeePercent());
+        assertEquals(new BigDecimal("80.00"), preview.getRefundAmount());
+        assertEquals(new BigDecimal("120.00"), preview.getFeeAmount());
+    }
+
+    @Test
+    @DisplayName("待核验、缺失快照与禁退方案不给可确认预估，绝不查询当前定价")
+    void unavailableSnapshotPreviewBlocksConfirmation() {
+        AdOrder order = starOrder(null, 1, AdOrderPricingSnapshot.SOURCE_UNVERIFIED);
+        var preview = previewFor(order, List.of(item(new BigDecimal("100.00"))), null);
+        assertTrue(!preview.isRulesAvailable());
+        assertTrue(!preview.isCanSubmit());
+        assertTrue(preview.getReason().contains("核驗"));
+        order.setSnapshotSource(AdOrderPricingSnapshot.SOURCE_ORDER);
+        order.setPricingSnapshot("{\"schemaVersion\":1,\"refundEnabled\":1}");
+        assertTrue(!previewFor(order, List.of(item(new BigDecimal("100.00"))), null).isRulesAvailable());
+        order = starOrder(null, 2, AdOrderPricingSnapshot.SOURCE_ORDER);
+        preview = previewFor(order, List.of(item(new BigDecimal("100.00"))), null);
+        assertTrue(!preview.isCanSubmit());
+        assertEquals("不允許退款", preview.getReason());
+        verifyNoInteractions(finWriteChainService, hotPricingMapper, signboardPricingMapper, trafficPricingMapper);
+    }
+
+    @Test
+    @DisplayName("已退金额封顶与新店无资金退款预估正确")
+    void previewCapsHistoricalRefundAndHandlesNewStore() {
+        AdOrder order = starOrder(null, 1, AdOrderPricingSnapshot.SOURCE_ORDER);
+        order.setRefundAmount(new BigDecimal("75.00"));
+        var preview = previewFor(order, List.of(item(new BigDecimal("100.00"))), null);
+        assertEquals(new BigDecimal("25.00"), preview.getRefundAmount());
+        order.setAlgoType(2);
+        order.setPricingSnapshot(null);
+        order.setActualAmount(BigDecimal.ZERO);
+        preview = previewFor(order, List.of(item(BigDecimal.ZERO)), null);
+        assertEquals("newStore", preview.getMode());
+        assertTrue(preview.isCanSubmit());
+        assertTrue(preview.getReason().contains("無推廣金"));
+        assertEquals(BigDecimal.ZERO, preview.getRefundAmount());
     }
 
     /** 捕获多笔退款写入财务链的金额（按调用顺序） */
@@ -315,6 +474,12 @@ class AdOrderPricingSnapshotRefundTest {
         when(accountService.find(anyString(), anyString())).thenReturn(account);
         when(orderMapper.updateById(any(AdOrder.class))).thenReturn(1);
 
+        AdOrderDetailVO detail = AdOrderDetailVO.from(AdOrderVO.from(order));
+        detail.setItems(List.of(AdOrderDetailVO.Item.from(item)));
+        detail.setTrafficRefundPreview(ReflectionTestUtils.invokeMethod(service, "trafficRefundPreview", order, List.of(item), 2, (Object) null));
+        AdOrderDetailVO.RefundPreview preview = ReflectionTestUtils.invokeMethod(service, "buildRefundPreview", order, detail, null, List.of());
+        assertEquals(new BigDecimal("57.00"), preview.getRefundAmount());
+        assertEquals(new BigDecimal("3.00"), preview.getFeeAmount());
         service.refund(ORDER_NO);
 
         // 剩余 600 次 × 0.10 × (100-5)% = 57.00：手续费取明细成交快照，不读当前定价配置
@@ -323,5 +488,138 @@ class AdOrderPricingSnapshotRefundTest {
         // 订单详情会按定价ID回填业务频道（纯展示），但永远不得按定价配置重算手续费
         verify(trafficPricingMapper, never()).selectById(any());
         verify(trafficPricingMapper, never()).selectOne(any());
+    }
+
+    /** v3 快照订单构造：退款范围/门槛/推广中费率显式入快照；algoType 决定赠送账本 adType */
+    private AdOrder starOrderV3(String cancelFeeTiers, Integer refundScope, Integer minRemain, Integer inProgressFee) {
+        return orderV3(1, AdOrderPricingSnapshot.PRICING_TYPE_STAR, cancelFeeTiers, refundScope, minRemain, inProgressFee);
+    }
+
+    private AdOrder orderV3(int algoType, int pricingType, String cancelFeeTiers,
+                            Integer refundScope, Integer minRemain, Integer inProgressFee) {
+        AdOrder order = new AdOrder();
+        order.setId(501L);
+        order.setOrderNo(ORDER_NO);
+        order.setAlgoType(algoType);
+        order.setAlgoId(101L);
+        order.setAlgoName("團購星星門店");
+        order.setBrand("flashBee");
+        order.setCurrencyCode("MOP");
+        order.setBillingTerritoryCode("MO");
+        order.setChannel(4);
+        order.setGroupCode("GRP0001");
+        order.setGroupName("閃蜂餐飲集團");
+        order.setStatus(2);
+        order.setActualAmount(new BigDecimal("200.00"));
+        order.setRefundAmount(BigDecimal.ZERO);
+        order.setRefundEnabled(1);
+        new AdOrderPricingSnapshot(AdOrderPricingSnapshot.SCHEMA_VERSION, pricingType,
+                11L, "DJWD20261201000", 101L, 4, 1, 1, cancelFeeTiers, null, null, null, null,
+                refundScope, minRemain, inProgressFee, null).applyTo(order);
+        return order;
+    }
+
+    @Test
+    @DisplayName("v3 快照未起投：整单按首次投放日匹配梯度，与旧语义一致")
+    void v3PreStartUsesSingleTierForWholeOrder() {
+        AdOrder order = starOrderV3("[{\"remainDays\":3,\"ratio\":20}]", 2, 1, 15);
+        AdOrderItemStar near = item(new BigDecimal("100.00"));
+        near.setBizDate(LocalDate.now().plusDays(2));
+        AdOrderItemStar far = item(new BigDecimal("100.00"));
+        far.setBizDate(LocalDate.now().plusDays(9));
+        when(orderMapper.selectOne(any())).thenReturn(order);
+        when(itemMapper.selectList(any())).thenReturn(List.of(near, far));
+        FinAccount account = new FinAccount();
+        account.setVirtualBalance(new BigDecimal("1000.00"));
+        when(accountService.find(anyString(), anyString())).thenReturn(account);
+
+        service.refund(ORDER_NO);
+
+        // 首格在 2 天后 → 命中 remainDays<=3 档扣 20%（整单同率，远期格不逐日分档），退 200×80%=160
+        assertEquals(new BigDecimal("160.00"), capturedRefundTotal());
+    }
+
+    @Test
+    @DisplayName("v3 快照已起投：只退 bizDate>today 的未来格并按推广中费率扣费，梯度不再逐日匹配")
+    void v3InProgressRefundsFutureCellsOnly() {
+        AdOrder order = starOrderV3("[{\"remainDays\":0,\"ratio\":100}]", 2, 1, 15);
+        AdOrderItemStar todayCell = item(new BigDecimal("100.00"));
+        todayCell.setBizDate(LocalDate.now());
+        AdOrderItemStar futureCell = item(new BigDecimal("100.00"));
+        futureCell.setBizDate(LocalDate.now().plusDays(3));
+        when(orderMapper.selectOne(any())).thenReturn(order);
+        when(itemMapper.selectList(any())).thenReturn(List.of(todayCell, futureCell));
+        FinAccount account = new FinAccount();
+        account.setVirtualBalance(new BigDecimal("1000.00"));
+        when(accountService.find(anyString(), anyString())).thenReturn(account);
+
+        service.refund(ORDER_NO);
+
+        // 当日格已消耗不退；未来格 100 × (100-15)% = 85：杜绝「剩余0天扣100%」与推广中费率打架
+        assertEquals(new BigDecimal("85.00"), capturedRefundTotal());
+    }
+
+    @Test
+    @DisplayName("v3 退款范围=仅推广前：已起投订单拒绝推广中退款")
+    void v3PreStartOnlyScopeBlocksInProgress() {
+        AdOrder order = starOrderV3(null, 1, 1, 15);
+        AdOrderItemStar todayCell = item(new BigDecimal("100.00"));
+        todayCell.setBizDate(LocalDate.now());
+        AdOrderItemStar futureCell = item(new BigDecimal("100.00"));
+        futureCell.setBizDate(LocalDate.now().plusDays(3));
+        when(orderMapper.selectOne(any())).thenReturn(order);
+        when(itemMapper.selectList(any())).thenReturn(List.of(todayCell, futureCell));
+        FinAccount account = new FinAccount();
+        account.setVirtualBalance(new BigDecimal("1000.00"));
+        when(accountService.find(anyString(), anyString())).thenReturn(account);
+
+        assertThrows(BusinessException.class, () -> service.refund(ORDER_NO));
+        verifyNoInteractions(finWriteChainService);
+    }
+
+    @Test
+    @DisplayName("v3 剩余量门槛：未来格不足门槛时拒绝退款，不产生资金写入")
+    void v3MinRemainCutoffBlocksRefund() {
+        AdOrder order = starOrderV3(null, 2, 3, 15);
+        AdOrderItemStar todayCell = item(new BigDecimal("100.00"));
+        todayCell.setBizDate(LocalDate.now());
+        AdOrderItemStar futureCell = item(new BigDecimal("100.00"));
+        futureCell.setBizDate(LocalDate.now().plusDays(2));
+        when(orderMapper.selectOne(any())).thenReturn(order);
+        when(itemMapper.selectList(any())).thenReturn(List.of(todayCell, futureCell));
+        FinAccount account = new FinAccount();
+        account.setVirtualBalance(new BigDecimal("1000.00"));
+        when(accountService.find(anyString(), anyString())).thenReturn(account);
+
+        assertThrows(BusinessException.class, () -> service.refund(ORDER_NO));
+        verifyNoInteractions(finWriteChainService);
+    }
+
+    @Test
+    @DisplayName("v3 新单退款回补未消耗赠送：已耗天数先吃付费日，赠送未动则全额回补")
+    void v3InProgressRestoresUnusedGiftDays() {
+        // 盘活复苏（algoType=3）支持赠送抵扣：星星无赠送账本 adType，回补会被正确跳过
+        AdOrder order = orderV3(3, AdOrderPricingSnapshot.PRICING_TYPE_REVIVE, null, 2, 1, 15);
+        // 4 格=2 付费日+2 赠送日；昨日已耗 1 天按付费优先吃付费日 → 2 份赠送均未动
+        order.setGiftDays(2);
+        order.setStoreCode("MF0001");
+        com.mftb.admin.entity.AdOrderItemRevive pastCell = reviveItem(new BigDecimal("50.00"), LocalDate.now().minusDays(1));
+        com.mftb.admin.entity.AdOrderItemRevive futureA = reviveItem(new BigDecimal("50.00"), LocalDate.now().plusDays(2));
+        com.mftb.admin.entity.AdOrderItemRevive futureB = reviveItem(new BigDecimal("50.00"), LocalDate.now().plusDays(4));
+        com.mftb.admin.entity.AdOrderItemRevive futureC = reviveItem(new BigDecimal("50.00"), LocalDate.now().plusDays(6));
+        when(orderMapper.selectOne(any())).thenReturn(order);
+        when(reviveItemMapper.selectList(any())).thenReturn(List.of(pastCell, futureA, futureB, futureC));
+        FinAccount account = new FinAccount();
+        account.setVirtualBalance(new BigDecimal("1000.00"));
+        when(accountService.find(anyString(), anyString())).thenReturn(account);
+        BizStore store = new BizStore();
+        store.setId(77L);
+        when(storeMapper.selectOne(any())).thenReturn(store);
+
+        service.refund(ORDER_NO);
+        // 未投放 3 格 ≥ 赠送 2 份 → 回补 min(giftDays=2, 未来格=3) = 2
+        verify(giftService).restoreForOrder(eq(77L), any(), eq(2), eq(ORDER_NO), any(), any());
+        // 未来三格实付分摊 150 × (100-15)% = 127.50
+        assertEquals(new BigDecimal("127.50"), capturedRefundTotal());
     }
 }

@@ -1,5 +1,7 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import AdRefundEntry from '../_shared/ad-promotion/AdRefundEntry'
+import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import { Tag, Button, Space, message, Empty, Modal, Select, Card, Form, Spin } from 'antd'
 import {
   CalendarOutlined,
@@ -339,7 +341,7 @@ export default function NewStoreDayPicker({ storeMode, viewOrdersUrl }: { storeM
             <div style={{ display: 'flex', gap: 16 }}>
               {/* 左侧：月份选择 + 日历 */}
               <div style={{ flex: 1 }}>
-                <Card title={<Space><CalendarOutlined /><span>{t('selectPromoDate')}</span><span style={{ fontSize: 12, fontWeight: 400, color: '#8c8c8c' }}>{t('dateRangeHint', { date: giftInfo.expireDate })}</span></Space>} style={{ marginBottom: 16 }} bodyStyle={{ padding: '12px 20px' }}>
+                <Card title={<Space><CalendarOutlined /><span>{t('selectPromoDate')}</span><span style={{ fontSize: 12, fontWeight: 400, color: '#8c8c8c' }}>{t('dateRangeHint', { date: giftInfo.expireDate })}</span></Space>} extra={<AdRefundEntry mode="newStore" />} style={{ marginBottom: 16 }} bodyStyle={{ padding: '12px 20px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <Button size="small" disabled={monthPage === 0} onClick={() => setMonthPage(p => Math.max(0, p - 1))}>◀</Button>
                     <MonthTabBar
@@ -501,6 +503,7 @@ export default function NewStoreDayPicker({ storeMode, viewOrdersUrl }: { storeM
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#fa8c16' }}><span>{t('giftDaysDeduction')}</span><span style={{ fontWeight: 600 }}>-{selectedDates.length} {t('dayUnitCount')}</span></div>
 
         </div>
+        <AdRefundNotice mode="newStore" />
       </Modal>
 
       {/* 支付成功弹窗 */}

@@ -151,6 +151,10 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
         // 活动示例图下沉到定价：6 张定价表补列，并用广告级历史示例图回填
         runVerified("定價活動示例圖補列與回填", "adpromo:pricing-example-img:v1.0",
                 this::ensurePricingExampleImgColumns, this::verifyPricingExampleImgColumns);
+        // 退款策略二期（参考 SQL: 407_pricing_refund_policy.sql）：6 张定价表补退款范围/门槛/推广中扣费列。
+        // NULL=旧语义，存量订单只读成交快照不受影响；新单下单时把三字段固化进 v3 快照。
+        runVerified("定價退款策略補列", "adpromo:pricing-refund-policy:v1.0",
+                this::ensurePricingRefundPolicyColumns, this::verifyPricingRefundPolicyColumns);
         String schema = jdbcTemplate.queryForObject("SELECT DATABASE()", String.class);
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce("adpromo:hot-skin-discount-v1.0",
@@ -762,6 +766,15 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
             "biz_ad_pricing_star", "biz_ad_pricing_revive", "biz_ad_pricing_hot",
             "biz_ad_pricing_signboard", "biz_ad_pricing_traffic", "biz_ad_pricing_timeslot");
 
+    /** 407: 退款策略二期三列（参考 SQL: sql/407_pricing_refund_policy.sql），表清单与广告名称补列同源。 */
+    private record RefundPolicyColumn(String column, String ddl) {
+    }
+
+    private static final List<RefundPolicyColumn> PRICING_REFUND_POLICY_COLUMNS = List.of(
+            new RefundPolicyColumn("refund_scope", "ALTER TABLE %s ADD COLUMN refund_scope TINYINT NULL COMMENT '退款範圍:1=僅推廣前 2=推廣前與推廣中;NULL=舊語義'"),
+            new RefundPolicyColumn("min_remain_units", "ALTER TABLE %s ADD COLUMN min_remain_units INT NULL COMMENT '推廣中退款剩餘量門檻;NULL=1'"),
+            new RefundPolicyColumn("in_progress_fee_percent", "ALTER TABLE %s ADD COLUMN in_progress_fee_percent INT NULL COMMENT '推廣中未消耗付費本金扣費比例0-100;NULL=0'"));
+
     /** 定价示例图迁移目标：表名、广告类型、定价表频道列名（投流为 biz_channel，其余为 channel） */
     private static final List<PricingExampleImgTarget> PRICING_EXAMPLE_IMG_TABLES = List.of(
             new PricingExampleImgTarget("biz_ad_pricing_star", 1, "channel"),
@@ -793,6 +806,32 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
             if (!columnExists(table, "ad_name")) {
                 throw new IllegalStateException("定价广告名称列未就绪: " + table + ".ad_name");
             }
+        }
+    }
+
+    /** 407: 退款策略二期三列补列（参考 SQL: sql/407_pricing_refund_policy.sql）；NULL=旧语义，不改存量行为。 */
+    private void ensurePricingRefundPolicyColumns() {
+        for (String table : PRICING_AD_NAME_TABLES) {
+            for (var spec : PRICING_REFUND_POLICY_COLUMNS) {
+                addColumnIfAbsent(table, spec.column(), String.format(spec.ddl(), table));
+            }
+        }
+        // 星星专属：区域限制开关（仅 biz_ad_pricing_star，商品维度服务端不生效）
+        addColumnIfAbsent("biz_ad_pricing_star", "area_restriction_enabled",
+                "ALTER TABLE biz_ad_pricing_star ADD COLUMN area_restriction_enabled TINYINT NULL COMMENT '區域限制:1=澳門與氹仔跨區不可見不可購 2=不限制;NULL=不限制'");
+    }
+
+    /** 后置校验：任一表任一列缺失即抛异常，applyOnce 不记版本、下次启动重试。 */
+    private void verifyPricingRefundPolicyColumns() {
+        for (String table : PRICING_AD_NAME_TABLES) {
+            for (var spec : PRICING_REFUND_POLICY_COLUMNS) {
+                if (!columnExists(table, spec.column())) {
+                    throw new IllegalStateException("定價退款策略列未就緒: " + table + "." + spec.column());
+                }
+            }
+        }
+        if (!columnExists("biz_ad_pricing_star", "area_restriction_enabled")) {
+            throw new IllegalStateException("定價退款策略列未就緒: biz_ad_pricing_star.area_restriction_enabled");
         }
     }
 
@@ -1151,7 +1190,9 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
                 asText(row.get("discount_tiers")), asText(row.get("slot_discounts")),
                 asInt(row.get("refund_fee_percent")),
                 // 存量回填不取当前定价的广告名称：那等于用今天的名称描述历史订单，界面展示「—」更诚实
-                null);
+                null,
+                // v3 退款策略四字段：存量冻结单按旧语义回放，NULL 使引擎走逐日梯度分支
+                null, null, null, null);
     }
 
     /** 取查询结果首行；无行返回 null。表名与列名均为方法内字面量，参数走 ? 绑定。 */

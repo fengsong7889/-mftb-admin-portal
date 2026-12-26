@@ -76,6 +76,12 @@ public class AdPricingTimeSlotRequest {
 
     /** 退款開關: 1=允許退款 2=不允許 */
     private Integer refundEnabled;
+    /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;NULL=舊語義(全程逐日梯度) */
+    private Integer refundScope;
+    /** 推廣中退款剩餘量門檻(天/時段/曝光);NULL=1 */
+    private Integer minRemainUnits;
+    /** 推廣中未消耗付費本金扣費比例0-100;NULL=0 */
+    private Integer inProgressFeePercent;
 
     /** 取消扣費梯度: [{"remainDays":n,"ratio":pct}] */
     private List<Map<String, Object>> cancelFeeTiers;

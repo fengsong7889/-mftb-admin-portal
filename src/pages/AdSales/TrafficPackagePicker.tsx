@@ -15,6 +15,8 @@ import {
   calcCustomAmount,
 } from './types'
 import { loadTrafficChannelPricing } from '../_shared/ad-promotion/trafficPricing'
+import AdRefundEntry from '../_shared/ad-promotion/AdRefundEntry'
+import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import { fetchStores, type StoreItem } from '@/api/store'
 import { fetchGiftAvailableDays } from '@/api/gift'
 import { fetchFinAccountBalance } from '@/api/finance'
@@ -663,6 +665,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
                   <span style={{ fontSize: 12, color: '#8C8C8C', fontWeight: 400 }}>{t('trafficPackageSelectHint')}</span>
                 </Space>
               }
+              extra={<AdRefundEntry mode="traffic" refundEnabled={current?.allowRefund} refundFeePercent={current?.refundFeePercent} />}
               bodyStyle={{ padding: '16px 20px' }}
             >
               {/* ── ① 預設檔位：卡片網格 ── */}
@@ -993,6 +996,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
             </div>
           </div>
         )}
+        <AdRefundNotice mode="traffic" refundEnabled={current?.allowRefund} refundFeePercent={current?.refundFeePercent} />
       </Modal>
     </div>
   )

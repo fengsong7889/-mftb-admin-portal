@@ -13,7 +13,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { Button, DatePicker, Form, Input, InputNumber, Radio, Select, Switch, Tag, message } from 'antd'
-import { ArrowLeftOutlined, SaveOutlined, PlusOutlined, ShopOutlined, AppstoreOutlined, DeleteOutlined, BarChartOutlined, SettingOutlined, CheckCircleOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined, SaveOutlined, PlusOutlined, ShopOutlined, AppstoreOutlined, DeleteOutlined, BarChartOutlined, CheckCircleOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -37,6 +37,8 @@ import {
 } from '../../PromotionSalesConfig/types'
 import { channelPricingToRequest, trafficVoToChannelPricing } from '../../_shared/ad-promotion/trafficPricing'
 import PricingExampleImageUpload from '../../_shared/ad-promotion/PricingExampleImageUpload'
+import AdRefundConfigCard, { createDefaultRefundPolicy, type RefundPolicyDraft } from './components/AdRefundConfigCard'
+import TierAddButton from './TierAddButton'
 
 /** 新增時的默認業務頻道（外賣到家 tab 預設美食外賣，團購到店 tab 預設團購到店） */
 const defaultChannelOf = (module: string): BizChannelValue =>
@@ -67,6 +69,8 @@ export default function TrafficPackagePricing() {
   )
   const [algorithmOptions, setAlgorithmOptions] = useState<AdAlgorithm[]>([])
   const [saving, setSaving] = useState(false)
+  // 各频道的新策略草稿独立保留，不扩展现有套餐保存契约。
+  const [refundPolicyDrafts, setRefundPolicyDrafts] = useState<Partial<Record<BizChannelValue, RefundPolicyDraft>>>({})
   const [tAppOptions] = useState(() => APP_OPTIONS.map(o => ({ label: t(o.labelKey), value: o.value })))
   const tChannelOptions = useMemo(() => channelOptionsOf(urlModule), [urlModule])
 
@@ -462,11 +466,6 @@ export default function TrafficPackagePricing() {
           {cardTitle(
             <BarChartOutlined style={{ fontSize: 14, color: 'var(--purple)' }} />, '#F9F0FF', tAd('trafficLadderConfig'),
             <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 4 }}>{tAd('trafficLadderHint')}</span>,
-            !isDetailMode && (
-              <Button type="primary" size="small" icon={<PlusOutlined />} onClick={addLadderRow} style={{ borderRadius: 6 }}>
-                {tAd('trafficLadderAddRow')}
-              </Button>
-            ),
           )}
 
           {current.ladder.length === 0 ? (
@@ -509,6 +508,9 @@ export default function TrafficPackagePricing() {
               ))}
             </div>
           )}
+          {!isDetailMode && (
+            <TierAddButton onClick={addLadderRow}>{tAd('trafficLadderAddRow')}</TierAddButton>
+          )}
 
           {/* 規則說明：最低起購 = 第一梯度起始值 */}
           <div style={{ marginTop: 14, padding: '10px 12px', background: 'var(--purple-soft)', border: '1px solid var(--purple-border)', borderRadius: 6, fontSize: 12, color: 'var(--text-2)', lineHeight: '22px' }}>
@@ -533,58 +535,28 @@ export default function TrafficPackagePricing() {
           )}
         </div>
 
-        {/* ── 5. 訂單退款配置（行業慣例：退還剩餘未消耗價值） ── */}
-        <div style={cardShellStyle}>
-          {cardTitle(
-            <SettingOutlined style={{ fontSize: 14, color: '#f5222d' }} />, '#FFF1F0', t('recommend.popularSkin.refundConfigTitle'),
-            <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 4 }}>{tAd('trafficRefundConfigHint')}</span>,
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 13, color: allowRefund ? 'var(--success)' : 'var(--text-3)' }}>
-                {allowRefund ? t('recommend.popularSkin.allowRefund') : t('recommend.popularSkin.notAllowRefund')}
-              </span>
-              <Switch
-                size="small"
-                checked={allowRefund}
-                disabled={isDetailMode}
-                onChange={checked => updateCurrent({ allowRefund: checked })}
-                style={{ background: allowRefund ? '#52C41A' : '#D9D9D9' }}
-              />
-            </div>,
-          )}
-          {allowRefund ? (
-            <div>
-              {/* 退款公式 */}
-              <div style={{ padding: '10px 12px', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)', borderRadius: 6, fontSize: 12, color: 'var(--text-2)', lineHeight: '22px', marginBottom: 12 }}>
-                <div style={{ fontFamily: 'monospace' }}>{tAd('trafficRefundFormula')}</div>
-              </div>
-              {/* 退款手續費比例 */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 13, color: 'var(--text-2)' }}>{tAd('trafficRefundFeeLabel')}</span>
-                <InputNumber
-                  min={0} max={100} step={1} precision={0}
-                  value={current.refundFeePercent ?? 0}
-                  disabled={isDetailMode}
-                  style={{ width: 120 }} addonAfter="%"
-                  onChange={val => updateCurrent({ refundFeePercent: val ?? 0 })}
-                />
-                <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{tAd('trafficRefundFeeHint')}</span>
-              </div>
-              {/* 退款細則（行業慣例） */}
-              <div style={{ marginTop: 10, fontSize: 12, color: 'var(--text-3)', lineHeight: '20px' }}>
-                <div>· {tAd('trafficRefundRule1')}</div>
-                <div>· {tAd('trafficRefundRule2')}</div>
-              </div>
-            </div>
-          ) : (
-            <div style={{
-              padding: '24px', textAlign: 'center',
-              background: 'var(--surface-3)', borderRadius: 8,
-              border: '1px dashed var(--border-1)',
-            }}>
-              <span style={{ fontSize: 13, color: 'var(--text-3)' }}>{tAd('trafficNotAllowRefundHint')}</span>
-            </div>
-          )}
-        </div>
+        {/* 投流退款配置：保留原有开关与百分比绑定，其余新规则仅为界面草稿。 */}
+        <AdRefundConfigCard
+          preset="traffic"
+          refundEnabled={allowRefund}
+          onRefundEnabledChange={checked => updateCurrent({ allowRefund: checked })}
+          policy={{
+            ...(refundPolicyDrafts[bizChannel] ?? createDefaultRefundPolicy('traffic')),
+            inProgressFeePercent: current.refundFeePercent ?? 0,
+            minRemainUnits: current.minRemainUnits ?? (refundPolicyDrafts[bizChannel] ?? createDefaultRefundPolicy('traffic')).minRemainUnits,
+            inProgressRefundEnabled: current.refundScope == null ? (refundPolicyDrafts[bizChannel] ?? createDefaultRefundPolicy('traffic')).inProgressRefundEnabled : current.refundScope === 2,
+          }}
+          onPolicyChange={next => {
+            setRefundPolicyDrafts(prev => ({ ...prev, [bizChannel]: next }))
+            const patchObj: Partial<typeof current> = {}
+            if (next.inProgressFeePercent !== (current.refundFeePercent ?? 0)) patchObj.refundFeePercent = next.inProgressFeePercent
+            if (next.minRemainUnits !== current.minRemainUnits) patchObj.minRemainUnits = next.minRemainUnits
+            if ((next.inProgressRefundEnabled ? 2 : 1) !== (current.refundScope ?? 2)) patchObj.refundScope = next.inProgressRefundEnabled ? 2 : 1
+            if (Object.keys(patchObj).length) updateCurrent(patchObj)
+          }}
+          hasDiscount={current.tiers.some(tier => tier.discountEnabled)}
+          disabled={isDetailMode}
+        />
 
         {/* ── 6. 狀態設置 ── */}
         <div style={cardShellStyle}>

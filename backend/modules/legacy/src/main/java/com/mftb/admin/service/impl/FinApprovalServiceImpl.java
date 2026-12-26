@@ -36,6 +36,7 @@ import com.mftb.admin.service.FinApprovalService;
 import com.mftb.admin.service.FinRiskService;
 import com.mftb.admin.service.FinWriteChainService;
 import com.mftb.admin.service.WorkflowConfigService;
+import com.mftb.admin.service.support.GiftApprovalSupport;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.FinExtras;
 import com.mftb.admin.util.JsonUtils;
@@ -81,6 +82,11 @@ public class FinApprovalServiceImpl implements FinApprovalService {
     private static final String ROLE_OPS = "FIN_OPS_APPROVER";
     private static final String ROLE_FIN = "FIN_FIN_APPROVER";
 
+    /** 动态节点在 approval_nodes 数组中的位置（与建流程时 biz/ops/fin 三列的映射口径一致） */
+    private static final int NODE_POS_BIZ = 0;
+    private static final int NODE_POS_OPS = 1;
+    private static final int NODE_POS_FIN = 2;
+
     private final FinApprovalMapper approvalMapper;
     private final DataScopeService dataScopeService;
     private final PermissionService permissionService;
@@ -95,6 +101,7 @@ public class FinApprovalServiceImpl implements FinApprovalService {
     private final OperatorResolver operatorResolver;
     private final WorkflowConfigService workflowConfigService;
     private final ApproverResolverService approverResolverService;
+    private final GiftApprovalSupport giftApprovalSupport;
 
     /* ==================== 查询 ==================== */
 
@@ -405,6 +412,18 @@ public class FinApprovalServiceImpl implements FinApprovalService {
         return flowNo;
     }
 
+    /**
+     * 开放给非财务业务域的流程提交入口（当前调用方：赠送管理）。
+     * <p>与财务四类同走一份状态机：动态节点解析、节点审批人回填、biz_oa_request 双写都在这里完成，
+     * 不允许业务服务自己 insert 一条 biz_fin_approval 绕过它。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public String submitApprovalFlow(String approvalType, String groupCode, String groupName, String brand,
+                                     Map<String, Object> extra) {
+        return createApproval(approvalType, groupCode, groupName, brand, extra);
+    }
+
     /** 写入审批流程主记录，返回流程编号 */
     private String createApproval(String approvalType, String groupCode, String groupName,
                                   String brand, Map<String, Object> extra) {
@@ -583,7 +602,7 @@ public class FinApprovalServiceImpl implements FinApprovalService {
         String approver = operatorResolver.operatorSignature(current);
 
         if (FLOW_PENDING.equals(approval.getBizApproveStatus())) {
-            requireNodeRole(current, ROLE_BIZ, NODE_BIZ);
+            requireNodeRole(approval, NODE_POS_BIZ, current, ROLE_BIZ, NODE_BIZ);
             approval.setBizApprover(approver);
             approval.setBizApproveTime(now);
             approval.setBizApproveStatus(FLOW_APPROVED);
@@ -591,7 +610,7 @@ public class FinApprovalServiceImpl implements FinApprovalService {
             return ApproveResultVO.of(NODE_BIZ, false, NODE_OPS);
         }
         if (FLOW_PENDING.equals(approval.getOpsApproveStatus())) {
-            requireNodeRole(current, ROLE_OPS, NODE_OPS);
+            requireNodeRole(approval, NODE_POS_OPS, current, ROLE_OPS, NODE_OPS);
             approval.setOpsApprover(approver);
             approval.setOpsApproveTime(now);
             approval.setOpsApproveStatus(FLOW_APPROVED);
@@ -599,15 +618,15 @@ public class FinApprovalServiceImpl implements FinApprovalService {
             return ApproveResultVO.of(NODE_OPS, false, NODE_FIN);
         }
         if (FLOW_PENDING.equals(approval.getFinApproveStatus())) {
-            requireNodeRole(current, ROLE_FIN, NODE_FIN);
+            requireNodeRole(approval, NODE_POS_FIN, current, ROLE_FIN, NODE_FIN);
             approval.setFinApprover(approver);
             approval.setFinApproveTime(now);
             approval.setFinApproveStatus(FLOW_APPROVED);
             approval.setFlowStatus(FLOW_APPROVED);
             saveNode(approval);
             if ("gift".equals(approval.getApprovalType())) {
-                // 赠送审批通过：更新赠送记录审批状态为已审批
-                activateGiftRecord(approval.getFlowNo());
+                // 赠送审批通过：按流程快照入账赠送额度（或改判存量待审批记录）
+                activateGiftRecord(approval);
             } else {
                 // 财务审批通过 → 同事务写入批次/明细/欠款单/账户余额
                 writeChainService.writeApprovedRecords(approval, now);
@@ -630,19 +649,19 @@ public class FinApprovalServiceImpl implements FinApprovalService {
         String nodeName;
 
         if (FLOW_PENDING.equals(approval.getBizApproveStatus())) {
-            requireNodeRole(current, ROLE_BIZ, NODE_BIZ);
+            requireNodeRole(approval, NODE_POS_BIZ, current, ROLE_BIZ, NODE_BIZ);
             approval.setBizApprover(approver);
             approval.setBizApproveTime(now);
             approval.setBizApproveStatus(FLOW_REJECTED);
             nodeName = NODE_BIZ;
         } else if (FLOW_PENDING.equals(approval.getOpsApproveStatus())) {
-            requireNodeRole(current, ROLE_OPS, NODE_OPS);
+            requireNodeRole(approval, NODE_POS_OPS, current, ROLE_OPS, NODE_OPS);
             approval.setOpsApprover(approver);
             approval.setOpsApproveTime(now);
             approval.setOpsApproveStatus(FLOW_REJECTED);
             nodeName = NODE_OPS;
         } else if (FLOW_PENDING.equals(approval.getFinApproveStatus())) {
-            requireNodeRole(current, ROLE_FIN, NODE_FIN);
+            requireNodeRole(approval, NODE_POS_FIN, current, ROLE_FIN, NODE_FIN);
             approval.setFinApprover(approver);
             approval.setFinApproveTime(now);
             approval.setFinApproveStatus(FLOW_REJECTED);
@@ -682,17 +701,32 @@ public class FinApprovalServiceImpl implements FinApprovalService {
         restoreAccount(FinExtras.text(extra,"targetGroupId"),approval.getBrand(),approval.getCurrencyCode());
     }
 
-    /** 赠送审批通过后：将赠送记录审批状态更新为已审批(2) */
-    private void activateGiftRecord(String flowNo) {
-        BizGiftRecord record = giftRecordMapper.selectOne(
+    /**
+     * 赠送审批全部通过后落实额度。
+     * <p>两条路径：存量流程提交时已预写一条「未审批」记录 → 只改状态；
+     * 新链路（POST /gifts/approvals）只建流程不预写记录 → 按 extra 快照新建。
+     * <p>入账失败（门店/集团已删、快照缺字段）直接抛出：本方法在审批事务内，
+     * 抛出会让整次通过回滚、流程停在 pending，远好于“已通过但额度没到账”。
+     */
+    private void activateGiftRecord(FinApproval approval) {
+        String flowNo = approval.getFlowNo();
+        BizGiftRecord pending = giftRecordMapper.selectOne(
                 new LambdaQueryWrapper<BizGiftRecord>()
                         .eq(BizGiftRecord::getApprovalNo, flowNo)
-                        .eq(BizGiftRecord::getApprovalStatus, 1));
-        if (record != null) {
-            record.setApprovalStatus(2); // 已审批
-            record.setUpdatedBy(operatorResolver.currentOperatorName());
-            giftRecordMapper.updateById(record);
+                        .eq(BizGiftRecord::getApprovalStatus, 1)
+                        .last("LIMIT 1"));
+        if (pending != null) {
+            pending.setApprovalStatus(2); // 已审批
+            pending.setUpdatedBy(operatorResolver.currentOperatorName());
+            giftRecordMapper.updateById(pending);
+            return;
         }
+        if (giftApprovalSupport.existsByApprovalNo(flowNo)) {
+            // 已有入账记录但状态不是「未审批」：重复推进靠行锁+流程状态拦，这里只兑并发漂移
+            log.warn("赠送流程 {} 已存在赠送记录，跳过重复入账", flowNo);
+            return;
+        }
+        giftApprovalSupport.insertApproved(giftApprovalSupport.commandFromApproval(approval));
     }
 
     /** 赠送审批驳回后：将赠送记录审批状态更新为驳回(3) */
@@ -719,12 +753,20 @@ public class FinApprovalServiceImpl implements FinApprovalService {
         }
     }
 
-    /** 节点审批权限校验：绑定对应审批角色或超管 */
-    private void requireNodeRole(SysUser current, String roleCode, String nodeName) {
+    /**
+     * 节点审批权限校验：动态节点命中当前登录人、或绑定对应审批角色、或超管。
+     * <p>为什么要加动态节点这一路：流程配置可以把审批人解析为具体员工/部门主管，
+     * 界面把他们显示为「节点审批人」，但仅按 FIN_* 角色码判定会将他们全部拦在审批外。
+     * 只新加一条放行路径，不删角色码判定（财务链路的存量行为不变）。
+     */
+    private void requireNodeRole(FinApproval approval, int nodePos, SysUser current, String roleCode, String nodeName) {
         if (current == null) {
             throw new BusinessException(ResultCode.UNAUTHORIZED.getCode(), "登录状态已失效，请重新登录");
         }
         if (operatorResolver.isAdmin(current)) {
+            return;
+        }
+        if (isNodeApprover(approval, nodePos, current.getId())) {
             return;
         }
         Set<String> roleCodes = operatorResolver.functionRoleCodes(current);
@@ -732,6 +774,26 @@ public class FinApprovalServiceImpl implements FinApprovalService {
             throw new BusinessException(ResultCode.FORBIDDEN.getCode(),
                     "您没有「" + nodeName + "」节点的审批权限");
         }
+    }
+
+    /**
+     * 当前登录人是否被解析到了指定待审节点的审批人里。
+     * <p>按 userId 精确匹配，不用姓名签名比对：同名员工或改名会把另一个人误判为有权。
+     * 只认当前节点（nodePos），避免被配在第 3 节点的人提前审批第 1 节点。
+     */
+    private static boolean isNodeApprover(FinApproval approval, int nodePos, Long userId) {
+        if (approval == null || userId == null || !StringUtils.hasText(approval.getApprovalNodes())) {
+            return false;
+        }
+        List<ApprovalNodeInstance> nodes = JsonUtils.parseList(approval.getApprovalNodes(), ApprovalNodeInstance.class);
+        if (nodes.size() <= nodePos) {
+            return false;
+        }
+        List<ApproverInstance> approvers = nodes.get(nodePos).getApprovers();
+        if (approvers == null) {
+            return false;
+        }
+        return approvers.stream().anyMatch(a -> userId.equals(a.getUserId()));
     }
 
     private void saveNode(FinApproval approval) {

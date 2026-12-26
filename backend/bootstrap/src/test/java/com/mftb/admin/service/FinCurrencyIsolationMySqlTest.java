@@ -253,7 +253,8 @@ class FinCurrencyIsolationMySqlTest {
         var service = new FinApprovalServiceImpl(sessions.getMapper(FinApprovalMapper.class), scope, mock(PermissionService.class),
                 sessions.getMapper(FinDebtBillMapper.class), mock(BizGiftRecordMapper.class), mock(WorkflowConfigMapper.class),
                 mock(OaRequestMapper.class), accounts, writer, mock(FinRiskService.class), sequence, operator,
-                mock(WorkflowConfigService.class), mock(ApproverResolverService.class));
+                mock(WorkflowConfigService.class), mock(ApproverResolverService.class),
+                mock(com.mftb.admin.service.support.GiftApprovalSupport.class));
         var results = concurrent(() -> {
             try {
                 return tx.execute(status -> { service.approve(group, 0L, "biz"); return true; });

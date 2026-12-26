@@ -33,6 +33,12 @@ public class AdPricingTrafficVO {
     private Integer customStep;
     /** 退款开关: 1=允许退款 2=不允许 */
     private Integer refundEnabled;
+    /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;NULL=舊語義(全程逐日梯度) */
+    private Integer refundScope;
+    /** 推廣中退款剩餘量門檻(天/時段/曝光);NULL=1 */
+    private Integer minRemainUnits;
+    /** 推廣中未消耗付費本金扣費比例0-100;NULL=0 */
+    private Integer inProgressFeePercent;
     /** 退款手续费比例（%） */
     private Integer refundFeePercent;
     /** 服务状态: 1=启用 2=停用 */
@@ -66,6 +72,9 @@ public class AdPricingTrafficVO {
         vo.setCustomMinQty(entity.getCustomMinQty());
         vo.setCustomStep(entity.getCustomStep());
         vo.setRefundEnabled(entity.getRefundEnabled());
+        vo.setRefundScope(entity.getRefundScope());
+        vo.setMinRemainUnits(entity.getMinRemainUnits());
+        vo.setInProgressFeePercent(entity.getInProgressFeePercent());
         vo.setRefundFeePercent(entity.getRefundFeePercent());
         vo.setStatus(entity.getStatus());
         vo.setRemark(entity.getRemark());

@@ -42,7 +42,6 @@ import {
   placeAdSignboardOrder,
   setAdSalesListContext,
   type AdAlgorithm,
-  type AdPricingHot,
   type AdReviveInventoryCell,
   type AdHotInventoryCell,
   type AdSignboardLabelPrice,
@@ -51,16 +50,18 @@ import {
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
-import { formatAdAmount, formatAdNumber } from '../_shared/ad-promotion/adCurrency'
+import { formatAdNumber } from '../_shared/ad-promotion/adCurrency'
 import { useMerchant } from './merchantContext'
 import { adBusinessChannel, adIdSuffix, adTypeName } from './adCatalog'
 import { MerchantAdChoice, MerchantAdPreview } from './AdExampleBanner'
 import MerchantBottomSheet from './MerchantBottomSheet'
+import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import MerchantReviveBuy from './MerchantReviveBuy'
 import MerchantTrafficBuy from './MerchantTrafficBuy'
 import MerchantTimeSlotBuy from './MerchantTimeSlotBuy'
 import MerchantNewStoreBuy from './MerchantNewStoreBuy'
 import MerchantGoldenSignboardBuy from './MerchantGoldenSignboardBuy'
+import MerchantPopularBuy from './MerchantPopularBuy'
 import { readCurrentStore } from './MerchantStorePicker'
 import { showMerchantPurchaseSuccess, type MerchantPurchaseOrder, type MobileNavApi, type MerchantScreen } from './nav'
 
@@ -105,6 +106,8 @@ interface MerchantBuyProps {
   algorithms?: AdAlgorithm[]
   /** 后端展示频道（RecommendChannel）：外卖到家=2、团购到店=4 */
   channel: number
+  /** 人气商家等独立定价类型使用，避免把定价 ID 与算法 ID 混用 */
+  pricingId?: number
   nav: MobileNavApi<MerchantScreen>
 }
 
@@ -115,6 +118,7 @@ export default function MerchantBuy(props: MerchantBuyProps) {
   if (props.algoType === AlgorithmType.TIME_SLOT_AD) return <MerchantTimeSlotBuy {...props} />
   if (props.algoType === AlgorithmType.NEW_STORE_AD) return <MerchantNewStoreBuy key={`${props.channel}:${props.algoId}`} {...props} />
   if (props.algoType === AlgorithmType.GOLDEN_SIGNBOARD) return <MerchantGoldenSignboardBuy key={`${props.channel}:${props.algoId}`} {...props} />
+  if (props.algoType === AlgorithmType.POPULAR_MERCHANT_KA) return <MerchantPopularBuy key={`${props.channel}:${props.pricingId ?? props.algoId}`} {...props} />
   return <MerchantGenericBuy key={`${props.algoType}:${props.channel}:${props.algoId}`} {...props} />
 }
 
@@ -141,7 +145,8 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
   const [failed, setFailed] = useState(false)
   const [pricingExampleImg, setPricingExampleImg] = useState<string | null | undefined>(undefined)
   const [pricingReady, setPricingReady] = useState(false)
-  const [pricingDisplay, setPricingDisplay] = useState<Pick<AdPricingHot, 'id' | 'pricingNo' | 'channel' | 'adName'> | null>(null)
+  // 兼容人氣（AdPricingHot）與金字招牌（AdPricingSignboard）兩類定價：cancelFeeTiers 允許 null。
+  const [pricingDisplay, setPricingDisplay] = useState<{ id?: number; pricingNo?: string | null; channel?: number; adName?: string; refundEnabled?: number; cancelFeeTiers?: string | null } | null>(null)
   const [chosen, setChosen] = useState<Chosen[]>([])
   const [balance, setBalance] = useState<number | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -562,6 +567,7 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
             <span><AdPromotionBalanceLabel /></span>
             <b>{balance === null ? '--' : `MOP ${formatMop(balance)}`}</b>
           </div>
+          <AdRefundNotice variant="mobile" refundEnabled={pricingDisplay?.refundEnabled} cancelFeeTiers={pricingDisplay?.cancelFeeTiers} />
           <button
             type="button"
             className="ap-buy-submit"

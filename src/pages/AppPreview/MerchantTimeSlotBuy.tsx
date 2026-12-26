@@ -31,7 +31,7 @@ import { channelClosedMessage, closedStoreChannelLabel, readableRequestError } f
 import { readCurrentStore } from './MerchantStorePicker'
 import { useMerchant } from './merchantContext'
 import { useAppToast } from './useAppToast'
-import { parseReviveCancelFeeTiers } from './revivePurchaseRules'
+import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 
 interface SelectedItem { slotKey: string; dates: string[] }
 const GIFT_AD_TYPE = 'time_slot'
@@ -147,7 +147,6 @@ export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName
   const cellCount = selectedItems.reduce((sum, item) => sum + item.dates.length, 0)
   const tiers = useMemo(() => selected?.daysDiscountEnabled === 1
     ? parseDayTiers(selected.daysDiscountTiers ?? undefined) : [], [selected])
-  const cancelFeeTiers = useMemo(() => parseReviveCancelFeeTiers(selected?.cancelFeeTiers), [selected?.cancelFeeTiers])
   const tier = [...tiers].reverse().find(item => item.minDays <= purchaseDays)
   const original = round2(selectedItems.reduce((sum, item) => sum + Number(slots.find(s => s.slotKey === item.slotKey)?.price ?? 0) * item.dates.length, 0))
   const slotTotal = round2(selectedItems.reduce((sum, item) => {
@@ -381,11 +380,7 @@ export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName
         <div className="ap-buy-sheet-row"><span>{t('timeSlotEstimatedPayable')}</span><b className="ap-sheet-total">MOP {money(payable)}</b></div>
         <div className="ap-buy-sheet-row"><span>{t('timeSlotPromoBalance')}</span><b>{balance == null ? '--' : `MOP ${money(balance)}`}</b></div>
       </div>
-      {selected?.refundEnabled === 2 && <div className="ap-revive-no-refund">{t('timeSlotNoRefund')}</div>}
-      {selected?.refundEnabled !== 2 && cancelFeeTiers.length > 0 && <div className="ap-sheet-section">
-        <div className="ap-sheet-section-title">{t('timeSlotCancelRules')}</div>
-        {cancelFeeTiers.map(item => <div key={item.remainDays} className="ap-sheet-rule-line">{t('timeSlotCancelRule', { days: item.remainDays, ratio: item.ratio })}</div>)}
-      </div>}
+      <AdRefundNotice variant="mobile" refundEnabled={selected?.refundEnabled} cancelFeeTiers={selected?.cancelFeeTiers} />
       {insufficient && <div className="ap-revive-warn">{t('timeSlotInsufficient')}</div>}
     </MerchantBottomSheet>
     {toastNode}

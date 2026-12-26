@@ -136,6 +136,16 @@ public class AdOrderSupport {
         return giftDeduction.compareTo(discountedTotal) > 0 ? discountedTotal : giftDeduction;
     }
 
+    /** 赠送余额查询（与下单扣减同源账本），供定价侧按现金价值抵扣时先行校验 */
+    public int availableGiftDays(BizStore store, String adType) {
+        return giftService.availableDays(store.getId(), adType);
+    }
+
+    /** v2 计费链路口径：本币+品牌维度的赠送可用余额 */
+    public int availableGiftDays(BizStore store, String adType, String currencyCode, String brand) {
+        return giftService.availableDays(store.getId(), adType, currencyCode, brand);
+    }
+
     /** 推广金余额校验（仅实际需要推广金时才检查账户状态与余额） */
     public void requireSufficientBalance(String groupCode, String brand, BigDecimal actualTotal) {
         if (actualTotal.signum() <= 0) {

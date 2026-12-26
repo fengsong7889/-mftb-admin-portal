@@ -30,6 +30,7 @@ import {
 import { MerchantAdChoice, MerchantAdPreview } from './AdExampleBanner'
 import AppSegmentedControl from './AppSegmentedControl'
 import MerchantBottomSheet from './MerchantBottomSheet'
+import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import MerchantDiscountBadge, { MerchantDiscountDate } from './MerchantDiscount'
 import { adBusinessChannel, adBusinessChannelCode, adIdSuffix, adTypeName } from './adCatalog'
 import { useMerchantPurchaseText } from './useMerchantPurchaseText'
@@ -817,9 +818,7 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
           <div className="ap-buy-sheet-row"><span><AdPromotionBalanceLabel /></span><b>{balance == null ? '--' : `MOP ${formatMop(balance)}`}</b></div>
           <div className="ap-buy-sheet-row"><span>贈送曝光餘額</span><b>{giftBalance.toLocaleString()} 次</b></div>
         </div>
-        {pricingDetail?.refundEnabled === 2 && (
-          <div className="ap-buy-sheet-row"><span>退款手續費</span><b>不支持退款</b></div>
-        )}
+        <AdRefundNotice variant="mobile" mode="traffic" refundEnabled={pricingDetail?.refundEnabled} refundFeePercent={pricingDetail?.refundFeePercent} />
         {(giftInsufficient || balanceInsufficient) && (
           <div className="ap-revive-warn">
             {giftInsufficient ? '贈送曝光次數不足，無法全額抵扣' : '推廣金餘額不足，請先充值'}

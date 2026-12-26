@@ -228,6 +228,8 @@ public class AdPricingStarServiceImpl extends
                 : request.getChannel() != null ? request.getChannel() : algorithm.getChannel());
         entity.setPresaleDays(request.getPresaleDays());
         entity.setRefundEnabled(request.getRefundEnabled() == null ? 1 : request.getRefundEnabled());
+        Integer areaRestrict = request.getAreaRestrictionEnabled();
+        entity.setAreaRestrictionEnabled(areaRestrict != null && (areaRestrict == 1 || areaRestrict == 2) ? areaRestrict : null);
         entity.setDiscountTiers(request.getDiscountTiers() == null ? null : JsonUtils.toJson(request.getDiscountTiers()));
         entity.setCancelFeeTiers(request.getCancelFeeTiers() == null ? null : JsonUtils.toJson(request.getCancelFeeTiers()));
         entity.setBlockMerchant(request.getBlockMerchant() == null ? 2 : request.getBlockMerchant());

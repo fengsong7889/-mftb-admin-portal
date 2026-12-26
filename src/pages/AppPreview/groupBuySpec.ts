@@ -159,7 +159,7 @@ const DELIVERY_PAGE_SPECS: SpecEntry[] = DELIVERY_SPECS.map((s) => {
    筛选栏与 sheet 的 SpecField 锚点均挂在 DeliveryFilterBar；顶部排序/距離/配送说明已随入口下线。 */
 export const DELIVERY_FILTER_SPECS: SpecEntry[] = [
   { id: 14, label: '筛选栏', desc: '筛选栏，只展示活动优惠的标签（支持左右滑动）+篩選按钮（进入筛选面板）；', source: '待补充', changed: { date: '2026-11-24', text: '美食外卖筛选栏由两排改为单行，移除综合排序/距离/配送，仅保留活动优惠标签与筛选按钮。' } },
-  { id: 4, label: '优惠活动标签', desc: '1、取所有优惠活动标签：神會員（閃蜂）或勁會員（MFOOD）/換口味/商家助力/津貼神券（閃蜂）或勁爆神券（MFOOD）/格價至抵/減免運費/滿額立減/新客優惠券/進店領券/滿返贈券/買滿贈品/買贈活動/商品折扣/收藏送券/組合優惠/半價優惠/自取折扣/集點返券/超值換購（蜂蜜兌換已下线）；\n2、支持左右滑动查看。', source: '待补充', changed: { date: '2026-12-22', text: '品牌文案更名（勁爆券→勁會員、官方神券→津貼神券/勁爆神券）；蜂蜜兌換标签整体下线。' } },
+  { id: 4, label: '优惠活动标签', desc: '1、取所有优惠活动标签：神會員（閃蜂）或勁會員（MFOOD）/換口味/商家助力/津貼神券（閃蜂）或勁爆神券（MFOOD）/格價至抵/減免運費/滿額立減/新客優惠券/進店領券/滿返贈券/買滿贈品/買贈活動/商品折扣/收藏送券/組合優惠/半價優惠/自取折扣/集點返券/蜂蜜抵現（閃蜂）或積分抵現（MFOOD）/超值換購（蜂蜜兌換已下线）；\n2、支持左右滑动查看。', source: '待补充', changed: { date: '2026-12-25', text: '新增抵现标签：閃蜂「蜂蜜抵現」/MFOOD「積分抵現」（同一标签按品牌分流文案）。' } },
   { id: 5, label: '篩選', desc: '1、点击右缘「篩選」图标按钮打开多模块底部 sheet：白底圆角面板 + 底部黑色「重置」/黄色「完成 (可多選)」+ 面板下方圆形 × 收起；\n2、模块自上而下：列表大小圖切換/人均價/時效範圍/配送/商家/品質/活动优惠，七模块可滚动；\n3、重置清空全部模块（含时效范围/配送），面板保持展开；完成收起。\n4、除大小图筛选，点击即执行外，其它筛选条件都要点击完成按钮才执行；\n5、界面刷新后，不影响大小图所选条件，其它筛选项会被重置；', source: '待补充', changed: { date: '2026-11-27', text: '补充筛选执行时机与刷新重置规则:仅大小图点击即执行,其余条件点击完成后生效,刷新界面,大小图条件不变,其它条件重置' } },
   { id: 6, label: '列表大小圖切換', desc: '1、篩選 sheet 内「大圖模式/小圖模式」单选卡；\n2、切换即时联动瀑布流，与右侧说明面板「展示模式」切换器同源联动，双机同步；\n3、系统默认小图模式；\n4、当用户切换大图模式后，刷新界面不会改变筛选条件，恢复小图模式；\n5、大小图点击即执行，关闭筛选面板，瀑布流根据所选大小图改变。', source: '待补充', changed: { date: '2026-11-27', text: '补充大小图默认小图、点击后关闭筛选面板执行查询，刷新界面不影响大小图筛选项' } },
   { id: 7, label: '人均價', desc: '1、双滑杆区间 $0–$100+，到顶显示 $100+；\n2、基于商家客单价进行筛选；\n3、默认左右区间拉满，用户可自行调整区间。', source: '待补充', changed: { date: '2026-11-27', text: '补充人均价筛选器默认区间拉满、用户可自行调整的说明。' } },
@@ -243,7 +243,7 @@ export const SPEC_PANELS: SpecPanel[] = [
   { key: 'searchGroupPage', group: '特惠团购页', label: '搜索结果瀑布流', defaults: [...SEARCH_PREFERRED_SPECS, ...SEARCH_GROUP_SPECS], version: 13, anchor: 'preferred' },
   { key: 'deliveryPage', group: '美食外卖页', label: '美食外卖瀑布流', defaults: DELIVERY_PAGE_SPECS, version: 40, anchor: 'delivery', title: '美食外卖瀑布流·展示字段及标签说明' },
   { key: 'searchDeliveryPage', group: '美食外卖页', label: '搜索结果瀑布流', defaults: [...DELIVERY_PAGE_SPECS.filter((s) => s.id !== 27 && s.id !== 28), ...SEARCH_DELIVERY_SPECS], version: 24, anchor: 'delivery' },
-  { key: 'deliveryFilter', group: '美食外卖页', label: '篩選', defaults: DELIVERY_FILTER_SPECS, version: 20 },
+  { key: 'deliveryFilter', group: '美食外卖页', label: '篩選', defaults: DELIVERY_FILTER_SPECS, version: 21 },
 ]
 
 /** 旧导出名兼容（团购默认规范，历史消费方） */

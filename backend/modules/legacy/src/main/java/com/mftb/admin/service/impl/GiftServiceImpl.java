@@ -3,6 +3,7 @@ package com.mftb.admin.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.dto.GiftApplyVO;
 import com.mftb.admin.dto.GiftConsumeVO;
 import com.mftb.admin.dto.GiftDeductRequest;
 import com.mftb.admin.dto.GiftRecordRequest;
@@ -12,24 +13,26 @@ import com.mftb.admin.entity.BizGiftConsume;
 import com.mftb.admin.entity.BizGiftRecord;
 import com.mftb.admin.entity.BizMerchantGroup;
 import com.mftb.admin.entity.BizStore;
-import com.mftb.admin.entity.FinApproval;
 import com.mftb.admin.mapper.BizGiftConsumeMapper;
 import com.mftb.admin.mapper.BizGiftRecordMapper;
 import com.mftb.admin.mapper.BizMerchantGroupMapper;
 import com.mftb.admin.mapper.BizStoreMapper;
-import com.mftb.admin.mapper.FinApprovalMapper;
+import com.mftb.admin.security.StoreScopeGuard;
+import com.mftb.admin.service.FinApprovalService;
 import com.mftb.admin.service.GiftService;
+import com.mftb.admin.service.SysConfigService;
 import com.mftb.admin.service.WorkflowConfigService;
+import com.mftb.admin.service.support.GiftApprovalSupport;
 import com.mftb.admin.util.BizSeqService;
-import com.mftb.admin.util.JsonUtils;
 import com.mftb.admin.util.OperatorResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.util.Comparator;
+
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -47,14 +50,25 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class GiftServiceImpl implements GiftService {
 
+    /** 流程配置中的赠送审批全局开关标识（biz_workflow_config.flow_type） */
+    private static final String FLOW_TYPE_GIFT = "gift";
+    /** 审批类型（biz_fin_approval.approval_type），前端据此路由赠送详情与通过后入账 */
+    private static final String APPROVAL_TYPE_GIFT = "gift";
+    /** 规则配置 key 前缀：按广告类型决定是否审批（gift_approval_new_store 等） */
+    private static final String APPROVAL_RULE_PREFIX = "gift_approval_";
+    /** 规则配置 key 前缀：按广告类型限制单次赠送上限，0=不限 */
+    private static final String LIMIT_RULE_PREFIX = "gift_limit_";
+
     private final BizGiftRecordMapper giftRecordMapper;
     private final BizGiftConsumeMapper giftConsumeMapper;
     private final BizMerchantGroupMapper groupMapper;
     private final BizStoreMapper storeMapper;
-    private final FinApprovalMapper finApprovalMapper;
     private final OperatorResolver operatorResolver;
-    private final BizSeqService bizSeqService;
     private final WorkflowConfigService workflowConfigService;
+    private final SysConfigService sysConfigService;
+    private final StoreScopeGuard storeScopeGuard;
+    private final GiftApprovalSupport giftApprovalSupport;
+    private final FinApprovalService finApprovalService;
 
     @Override
     public PageResult<GiftRecordVO> listRecords(long page, long size, Long groupId, Long storeId, String brand, String adType) {
@@ -120,77 +134,109 @@ public class GiftServiceImpl implements GiftService {
         }).toList();
     }
 
+    /**
+     * 提交赠送申请（唯一正当入口）。
+     * <p>审批启用时只建流程、不写额度记录：usableRecords 只看 status/remaining/expire 而不看
+     * 审批状态，所以下单能扣到的额度必须已经是「通过」的。
+     * <p>流程的 group_code 写集团业务编码而非主键：审批中心按数据范围过滤 group_code，
+     * 写数字主键会让除超管以外的节点审批人永远看不到这条流程（生产事故 ZS202612250000 根因之一）。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public GiftApplyVO apply(GiftRecordRequest request) {
+        BizMerchantGroup group = requireGroup(request.getGroupId());
+        BizStore store = requireStore(request.getStoreId(), group);
+        // 编号规则与上限先校验：不能等流程建好、审批走完了才发现生成不了赠送ID或额度超限
+        requireGiftRule(request);
+        requireWithinLimit(request);
+        if (!requireGiftApproval(request.getAdType())) {
+            BizGiftRecord record = giftApprovalSupport.insertApproved(
+                    giftApprovalSupport.commandFromRequest(request, null));
+            return GiftApplyVO.ofDirect(record.getId(), record.getGiftId());
+        }
+        String flowNo = finApprovalService.submitApprovalFlow(APPROVAL_TYPE_GIFT, group.getGroupCode(),
+                group.getGroupName(), request.getBrand(), giftApprovalSupport.buildExtra(request, group, store));
+        return GiftApplyVO.ofFlow(flowNo);
+    }
+
+    /**
+     * 直接入账赠送额度（审批停用时的写入点）。
+     * <p>审批启用中的广告类型一律拒绝：历史上这个端点在审批开启时也会自己建一条流程装饰一下，
+     * 但记录当场就以可用状态落库，绕开审批拿额度并不需要突破任何校验。
+     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public GiftRecordVO createRecord(GiftRecordRequest request) {
-        BizMerchantGroup group = groupMapper.selectById(request.getGroupId());
-        if (group == null) throw new BusinessException("集團不存在");
-        BizStore store = storeMapper.selectById(request.getStoreId());
-        if (store == null) throw new BusinessException("門店不存在");
-
-        boolean needApproval = workflowConfigService.isApprovalEnabled("gift");
-        String approvalNo = null;
-
-        if (needApproval) {
-            // 审批启用：创建审批流程记录，赠送记录关联审批编号
-            String flowNo = bizSeqService.next(BizSeqService.flowRuleKey("gift"));
-            Map<String, Object> extra = new LinkedHashMap<>();
-            extra.put("adType", request.getAdType());
-            extra.put("giftDays", request.getGiftDays());
-            extra.put("validDays", request.getValidDays());
-            extra.put("reason", request.getReason());
-
-            FinApproval approval = new FinApproval();
-            approval.setFlowNo(flowNo);
-            approval.setApprovalType("gift");
-            approval.setGroupCode(String.valueOf(request.getGroupId()));
-            approval.setGroupName(group.getGroupName());
-            approval.setBrand(request.getBrand());
-            approval.setApplicant(operatorResolver.operatorSignature(operatorResolver.currentUser()));
-            approval.setApplyTime(LocalDateTime.now());
-            approval.setBizApproveStatus("pending");
-            approval.setOpsApproveStatus("pending");
-            approval.setFinApproveStatus("pending");
-            approval.setFlowStatus("pending");
-            approval.setExtra(JsonUtils.toJson(extra));
-            approval.setUpdatedBy(operatorResolver.currentOperatorName());
-            finApprovalMapper.insert(approval);
-            approvalNo = flowNo;
+        if (requireGiftApproval(request.getAdType())) {
+            throw new BusinessException("該廣告類型的贈送需經審批，請從「新增贈送」提交申請");
         }
-
-        BizGiftRecord record = new BizGiftRecord();
-        // 赠送ID按广告类型取对应编号规则（如 XDZS/RQZS/PHZS + 年月日 + 4位序号）
-        String giftRuleKey = BizSeqService.giftRuleKey(request.getAdType());
-        if (giftRuleKey == null) {
-            throw new BusinessException("未知廣告類型，無法生成贈送ID: " + request.getAdType());
-        }
-        record.setGiftId(bizSeqService.next(giftRuleKey));
-        record.setGroupId(request.getGroupId());
-        record.setGroupName(group.getGroupName());
-        record.setStoreId(request.getStoreId());
-        record.setStoreName(store.getStoreName());
-        record.setBrand(request.getBrand());
-        record.setAdType(request.getAdType());
-        record.setTotalDays(request.getGiftDays());
-        record.setValidDays(request.getValidDays());
-        record.setUsedDays(0);
-        record.setRemainingDays(request.getGiftDays());
-        record.setGiftDate(LocalDate.now());
-        record.setExpireDate(LocalDate.now().plusDays(request.getValidDays()));
-        record.setStatus(1); // 可用
-        record.setReason(request.getReason());
-        record.setCredentials(JsonUtils.toJson(request.getCredentials()));
-        record.setApprovalNo(approvalNo);
-        record.setApplicant(operatorResolver.currentOperatorName());
-        record.setApplyTime(LocalDateTime.now());
-        // 审批启用=未审批(1)，审批停用=已审批(2)直接生效
-        record.setApprovalStatus(needApproval ? 1 : 2);
-        record.setUpdatedBy(operatorResolver.currentOperatorName());
-        record.setDeleted(0);
-        giftRecordMapper.insert(record);
+        BizMerchantGroup group = requireGroup(request.getGroupId());
+        BizStore store = requireStore(request.getStoreId(), group);
+        requireGiftRule(request);
+        requireWithinLimit(request);
+        BizGiftRecord record = giftApprovalSupport.insertApproved(
+                giftApprovalSupport.commandFromRequest(request, request.getApprovalNo()));
         GiftRecordVO vo = GiftRecordVO.from(record);
         enrichRecordGroupStore(List.of(vo));
         return vo;
+    }
+
+    /** 集团存在 + 在当前账号数据范围内；返回实体供取集团业务编码 */
+    private BizMerchantGroup requireGroup(Long groupId) {
+        BizMerchantGroup group = groupId == null ? null : groupMapper.selectById(groupId);
+        if (group == null) throw new BusinessException("集團不存在");
+        storeScopeGuard.assertGroupAllowed(group.getGroupCode());
+        return group;
+    }
+
+    /** 门店存在 + 归属所选集团 + 门店级数据范围（防跨集团/跨门店赠送） */
+    private BizStore requireStore(Long storeId, BizMerchantGroup group) {
+        BizStore store = storeId == null ? null : storeMapper.selectById(storeId);
+        if (store == null) throw new BusinessException("門店不存在");
+        if (!group.getId().equals(store.getGroupId())) throw new BusinessException("門店不屬於所選集團");
+        storeScopeGuard.assertStoreIdAllowed(store.getId());
+        return store;
+    }
+
+    /** 广告类型必须有赠送ID编号规则，否则入账阶段必然失败 */
+    private void requireGiftRule(GiftRecordRequest request) {
+        if (BizSeqService.giftRuleKey(request.getAdType()) == null) {
+            throw new BusinessException("未知廣告類型，無法生成贈送ID: " + request.getAdType());
+        }
+    }
+
+    /** 规则配置「限制天數/次數」后端重验（0=不限）：前端 max 校验只是 UX，不能当安全边界 */
+    private void requireWithinLimit(GiftRecordRequest request) {
+        int limit = intRule(LIMIT_RULE_PREFIX + request.getAdType(), 0);
+        Integer giftDays = request.getGiftDays();
+        if (limit > 0 && giftDays != null && giftDays > limit) {
+            throw new BusinessException("單次贈送數量超出限制：上限 " + limit + "，當前申請 " + giftDays);
+        }
+    }
+
+    /** 是否必须审批：规则配置按广告类型覆盖全局开关；未落库或值非法时回落流程配置的 gift 开关 */
+    private boolean requireGiftApproval(String adType) {
+        Boolean rule = boolRule(sysConfigService.getConfigValueCached(APPROVAL_RULE_PREFIX + adType));
+        return rule == null ? workflowConfigService.isApprovalEnabled(FLOW_TYPE_GIFT) : rule;
+    }
+
+    /** sys_config 布尔值解析：只认 true/false/1/0，其它值不猜 */
+    private static Boolean boolRule(String raw) {
+        if (raw == null) return null;
+        String value = raw.trim();
+        if ("true".equalsIgnoreCase(value) || "1".equals(value)) return Boolean.TRUE;
+        if ("false".equalsIgnoreCase(value) || "0".equals(value)) return Boolean.FALSE;
+        return null;
+    }
+
+    private int intRule(String key, int fallback) {
+        String raw = sysConfigService.getConfigValueCached(key);
+        if (raw == null) return fallback;
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
     }
 
     @Override
@@ -338,6 +384,81 @@ public class GiftServiceImpl implements GiftService {
             giftConsumeMapper.insert(consume);
             remaining -= deduct;
         }
+    }
+
+    /**
+     * 广告退款回补赠送权益：按本单 ad_purchase 消费流水对应批次逆序（到期日晚的先回）回补，
+     * 仅回补未过期批次且不触碰其效期；已回补流水（ad_refund_restore）计入防重，重复调用幂等。
+     * <p>调用方须在同一事务内持有广告订单行锁；返回实际回补数量，过期部分由调用方在文案中披露。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int restoreForOrder(Long storeId, String adType, int days, String orderNo,
+                               String algorithmId, String algorithmName) {
+        if (storeId == null || !StringUtils.hasText(adType) || days <= 0 || !StringUtils.hasText(orderNo)) {
+            return 0;
+        }
+        List<BizGiftConsume> purchases = giftConsumeMapper.selectList(new LambdaQueryWrapper<BizGiftConsume>()
+                .eq(BizGiftConsume::getOrderNo, orderNo)
+                .eq(BizGiftConsume::getTradeType, "ad_purchase")
+                .orderByDesc(BizGiftConsume::getId));
+        int alreadyRestored = giftConsumeMapper.selectList(new LambdaQueryWrapper<BizGiftConsume>()
+                .eq(BizGiftConsume::getOrderNo, orderNo)
+                .eq(BizGiftConsume::getTradeType, "ad_refund_restore")).stream()
+                .mapToInt(c -> c.getBalanceChange() == null ? 0 : -c.getBalanceChange()).sum();
+        int need = days - alreadyRestored;
+        if (purchases.isEmpty() || need <= 0) {
+            return 0;
+        }
+        java.util.Set<Long> recordIds = purchases.stream()
+                .map(BizGiftConsume::getGiftRecordId).filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
+        List<BizGiftRecord> records = giftRecordMapper.selectBatchIds(recordIds);
+        // 到期日降序=后扣先回；仅未过期批次，不顺延效期、不新建批次、不折现
+        records.sort(Comparator.comparing(BizGiftRecord::getExpireDate,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+        java.time.LocalDate today = java.time.LocalDate.now();
+        String operator = operatorResolver.currentOperatorName();
+        int restored = 0;
+        for (BizGiftRecord record : records) {
+            if (restored >= need) {
+                break;
+            }
+            if (record.getExpireDate() != null && record.getExpireDate().isBefore(today)) {
+                continue;
+            }
+            int used = record.getUsedDays() == null ? 0 : record.getUsedDays();
+            if (used <= 0) {
+                continue;
+            }
+            int restore = Math.min(used, need - restored);
+            // 原子回补: WHERE used_days >= restore 防并发双回; 影响行 0 视为余额漂移，跳过不阻断退款
+            if (giftRecordMapper.restoreAtomic(record.getId(), restore, operator) == 0) {
+                continue;
+            }
+            BizGiftConsume consume = new BizGiftConsume();
+            consume.setGiftRecordId(record.getId());
+            consume.setGiftId(record.getGiftId());
+            consume.setGroupId(record.getGroupId());
+            consume.setGroupName(record.getGroupName());
+            consume.setStoreId(record.getStoreId());
+            consume.setStoreName(record.getStoreName());
+            consume.setBrand(record.getBrand());
+            consume.setCurrencyCode(record.getCurrencyCode());
+            consume.setBillingTerritoryCode(record.getBillingTerritoryCode());
+            consume.setAdType(record.getAdType());
+            consume.setTradeType("ad_refund_restore");
+            consume.setBalanceChange(restore);
+            consume.setChangeDate(today);
+            consume.setAlgorithmId(algorithmId);
+            consume.setAlgorithmName(algorithmName);
+            consume.setOrderNo(orderNo);
+            consume.setRemainingDays((record.getRemainingDays() == null ? 0 : record.getRemainingDays()) + restore);
+            consume.setRemark("廣告退款回補 訂單" + orderNo);
+            giftConsumeMapper.insert(consume);
+            restored += restore;
+        }
+        return restored;
     }
 
     /** 门店在指定广告类型下可用赠送记录（可用、未过期、有余额），按到期时间升序（FIFO） */

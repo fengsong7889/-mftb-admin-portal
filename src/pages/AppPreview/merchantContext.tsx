@@ -11,7 +11,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { StoreItem } from '@/api/store'
-import type { AdAlgorithm, AdInventoryVO } from '@/api/adPromotion'
+import type { AdAlgorithm, AdInventoryVO, AdPricingStar } from '@/api/adPromotion'
 import type { MobileBrand } from './constants'
 import { merchantAdCatalogScope, type GroupBuyTarget, type MerchantAdCatalogSnapshot, type MerchantChannel } from './adCatalog'
 
@@ -22,6 +22,9 @@ export interface ChosenCell {
   mealSlot: string
   /** 格子单价（库存接口返回，仅前端展示合计用；最终成交价以订单返回为准） */
   cellPrice: number
+  /** 团购商品推广模式画笔归属（门店模式不写入） */
+  productId?: string
+  productName?: string
 }
 
 /** 购物车唯一键：商圈 × 日期 × 餐段（同一格不可重复加购） */
@@ -77,6 +80,8 @@ interface MerchantState {
   brand: MobileBrand | null
   store: StoreItem | null
   algo: AdAlgorithm | null
+  /** 当前选中的无敌星星定价方案（按定价ID对齐后台购买页真源；不落盘草稿，实时以服务端启用定价为准） */
+  starPricing: AdPricingStar | null
   inventory: AdInventoryVO | null
   cart: ChosenCell[]
   /**
@@ -93,10 +98,14 @@ interface MerchantState {
   setBrand: (b: MobileBrand | null) => void
   setStore: (s: StoreItem | null) => void
   setAlgo: (a: AdAlgorithm | null) => void
+  setStarPricing: (p: AdPricingStar | null) => void
   setInventory: (i: AdInventoryVO | null) => void
   setChannel: (c: MerchantChannel) => void
   toggleCell: (cell: ChosenCell) => void
+  /** 写入或替换同一格子的商品归属（用于团购商品画笔模式改派与批量添加） */
+  upsertCells: (cells: ChosenCell[]) => void
   removeCell: (cell: ChosenCell) => void
+  removeProductCells: (productId: string) => void
   clearCart: () => void
   /** 离开购买流程时清空全部下单态 */
   reset: () => void
@@ -112,6 +121,7 @@ export function MerchantProvider({ children }: { children: ReactNode }) {
   const [brand, setBrand] = useState<MobileBrand | null>(draft.brand)
   const [store, setStore] = useState<StoreItem | null>(draft.store)
   const [algo, setAlgo] = useState<AdAlgorithm | null>(draft.algo)
+  const [starPricing, setStarPricing] = useState<AdPricingStar | null>(null)
   const [inventory, setInventory] = useState<AdInventoryVO | null>(null)
   const [cart, setCart] = useState<ChosenCell[]>(draft.cart)
   const [channel, setChannel] = useState<MerchantChannel>(1)
@@ -139,8 +149,22 @@ export function MerchantProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  const upsertCells = useCallback((incoming: ChosenCell[]) => {
+    if (incoming.length === 0) return
+    setCart((prev) => {
+      const map = new Map<string, ChosenCell>()
+      prev.forEach((item) => map.set(cellKey(item), item))
+      incoming.forEach((item) => map.set(cellKey(item), item))
+      return [...map.values()]
+    })
+  }, [])
+
   const removeCell = useCallback((cell: ChosenCell) => {
     setCart((prev) => prev.filter((c) => cellKey(c) !== cellKey(cell)))
+  }, [])
+
+  const removeProductCells = useCallback((productId: string) => {
+    setCart((prev) => prev.filter((c) => c.productId !== productId))
   }, [])
 
   const clearCart = useCallback(() => setCart([]), [])
@@ -149,6 +173,7 @@ export function MerchantProvider({ children }: { children: ReactNode }) {
     setBrand(null)
     setStore(null)
     setAlgo(null)
+    setStarPricing(null)
     setInventory(null)
     setCart([])
     setAdCatalog(null)
@@ -165,11 +190,11 @@ export function MerchantProvider({ children }: { children: ReactNode }) {
   )
 
   const value: MerchantState = {
-    brand, store, algo, inventory, cart, channel, adTarget, setAdTarget,
+    brand, store, algo, starPricing, inventory, cart, channel, adTarget, setAdTarget,
     adCatalog: adCatalog?.scope === merchantAdCatalogScope(store?.storeCode, brand, channel, adTarget) ? adCatalog : null,
     setAdCatalog,
-    setBrand, setStore, setAlgo, setInventory, setChannel,
-    toggleCell, removeCell, clearCart, reset, cartTotal, isInCart,
+    setBrand, setStore, setAlgo, setStarPricing, setInventory, setChannel,
+    toggleCell, upsertCells, removeCell, removeProductCells, clearCart, reset, cartTotal, isInCart,
   }
 
   return <MerchantContext.Provider value={value}>{children}</MerchantContext.Provider>

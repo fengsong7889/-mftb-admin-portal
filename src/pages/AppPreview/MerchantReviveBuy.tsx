@@ -32,6 +32,7 @@ import {
   parseDayTiers,
 } from '../_shared/ad-promotion/dayPickerConstants'
 import MerchantBottomSheet from './MerchantBottomSheet'
+import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import MerchantDateRangeSheet, { MerchantPurchaseDates } from './MerchantDateRangeSheet'
 import ExcludedWeekdayPicker from '../_shared/ad-promotion/ExcludedWeekdayPicker'
 import { useAppToast } from './useAppToast'
@@ -46,7 +47,6 @@ import { showMerchantPurchaseSuccess, type MobileNavApi, type MerchantScreen } f
 import {
   calcReviveQuote,
   filterEligibleRevivePricings,
-  parseReviveCancelFeeTiers,
   revivePricingName,
   type ReviveGiftMode,
 } from './revivePurchaseRules'
@@ -232,10 +232,6 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
   )
   const giftInsufficient = giftMode === 'auto' && giftDaysBalance < selectedDates.length
   const balanceInsufficient = balance != null && quote.payableAmount > balance
-  const cancelFeeTiers = useMemo(
-    () => parseReviveCancelFeeTiers(selectedPricing?.cancelFeeTiers),
-    [selectedPricing?.cancelFeeTiers],
-  )
   const refundEnabled = inventory?.refundEnabled ?? selectedPricing?.refundEnabled
 
   const orderRequest = useMemo<AdReviveOrderRequest | null>(() => {
@@ -687,15 +683,7 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
           <div className="ap-buy-sheet-row"><span><AdPromotionBalanceLabel /></span><b>{balance == null ? '--' : `MOP ${formatMop(balance)}`}</b></div>
         </div>
 
-        {refundEnabled === 2 && <div className="ap-revive-no-refund">此廣告不支持退款</div>}
-        {refundEnabled !== 2 && cancelFeeTiers.length > 0 && (
-          <div className="ap-sheet-section">
-            <div className="ap-sheet-section-title">取消扣費規則</div>
-            {cancelFeeTiers.map((tier) => (
-              <div key={tier.remainDays} className="ap-sheet-rule-line">距投放 {tier.remainDays} 天內取消，扣費 {tier.ratio}%</div>
-            ))}
-          </div>
-        )}
+        <AdRefundNotice variant="mobile" refundEnabled={refundEnabled} cancelFeeTiers={selectedPricing?.cancelFeeTiers} />
         {(giftInsufficient || balanceInsufficient) && (
           <div className="ap-revive-warn">
             {giftInsufficient ? '贈送天數不足，無法使用贈送抵扣' : '推廣金餘額不足，請先充值'}

@@ -37,6 +37,7 @@ import {
   hasNodeApprovalRole,
   getRequiredApprovalRole,
   APPROVAL_NODE_LABELS,
+  APPROVAL_ROLE_CODES,
 } from '@/utils/approvalStore'
 import {
   fetchFinApprovalDetail,
@@ -113,6 +114,16 @@ const typeTitleMapKeys: Record<string, string> = {
   system_access: 'approvalDetail.typeTitleSystemAccess',
   rdm_intake: 'approvalDetail.typeTitleRdmIntake',
   rdm_change: 'approvalDetail.typeTitleRdmChange',
+}
+
+/**
+ * 固定三級節點 → 審批角色編碼（與後端 FinApprovalServiceImpl 的 ROLE_BIZ/OPS/FIN 同口徑）。
+ * <p>僅在流程未配置動態節點時使用：那時審批人列是空的，只能靠角色碼判斷按鈕要不要亮。
+ */
+const NODE_ROLE_CODE: Record<string, string> = {
+  business: APPROVAL_ROLE_CODES.BIZ,
+  operation: APPROVAL_ROLE_CODES.OPS,
+  finance: APPROVAL_ROLE_CODES.FIN,
 }
 
 /**
@@ -315,6 +326,8 @@ export default function ApprovalDetail() {
   const [saGrantRoleId, setSaGrantRoleId] = useState<number | null>(null)
   /** PDF 凭证预览（图片走 antd Image 自带预览；PDF 用弹框 iframe，因为浏览器禁止顶层打开 data: URL） */
   const [saPreview, setSaPreview] = useState<SystemAccessAttachment | null>(null)
+  /** 後端 biz_fin_approval 確實存在本流程（詳情載入成功）；決定贈送走後端審批還是本地降級記錄 */
+  const [backendFlowLoaded, setBackendFlowLoaded] = useState(false)
 
   /**
    * 審批類型判定：URL 明说是 OA 引擎類（採購/RDM 准入/變更/AI 申請）時以 URL 為準。
@@ -325,6 +338,12 @@ export default function ApprovalDetail() {
   const type = (urlType && (isOaEngineType(urlType) || urlType === 'ai_access'))
     ? urlType
     : (data.approvalType || urlType)
+  /**
+   * 贈送流程是否仍只是提交人瀏覽器裡的本地記錄（歷史降級產物）。
+   * <p>新鏈路的贈送流程存在 biz_fin_approval，必須走財務審批接口；
+   * 否則「通過」只改提交人自己的 localStorage，額度永遠不會入賬。
+   */
+  const isLocalGiftFlow = type === 'gift' && !backendFlowLoaded
   /** 僅審批中的流程可通過/駁回 */
   const isPending = data.flowStatus === 'pending'
   /** 是否已有審批人通過（有則不允許撤銷） */
@@ -335,8 +354,16 @@ export default function ApprovalDetail() {
       const info = JSON.parse(localStorage.getItem('user_info') || '{}')
       if (info.role === 'admin') return true
       const signature = info.name && info.empId ? `${info.name}(${info.empId})` : (info.name || '')
-      if (!signature) return false
-      return data.timeline?.some((n) => n.status === 'pending' && (n.approver || '').includes(signature)) ?? false
+      const pending = data.timeline?.find((n) => n.status === 'pending')
+      if (!pending) return false
+      // 優先用節點審批人快照匹配（動態節點解析出的 姓名(工號)）
+      if (signature && (pending.approver || '').includes(signature)) return true
+      // 回落 FIN_* 角色碼：後端 requireNodeRole 同樣放行持角色的審批人，
+      // 只認快照會讓「靠角色審批」的舊流程按鈕永遠不亮（後端其實能批）
+      const roleCode = NODE_ROLE_CODE[pending.node]
+      if (!roleCode) return false
+      const roleCodes: string[] = info.functionRoleCodes || []
+      return roleCodes.includes(roleCode)
     } catch { return false }
   }, [data.timeline])
 
@@ -381,6 +408,7 @@ export default function ApprovalDetail() {
       }
       try {
         const record = await fetchFinApprovalDetail(flowNo).catch(() => null)
+        if (record && !cancelled) setBackendFlowLoaded(true)
         if (!cancelled) setData(record ? toDetailData(record, t) : fallbackDetail())
       } catch {
         // 流程不存在等業務錯誤：保留降級展示
@@ -838,7 +866,7 @@ export default function ApprovalDetail() {
           const isOaFlow = isOaEngineType(type) || type === 'ai_access'
           const result = isOaFlow
             ? await approveOaRequest(flowNo, approvalComment, type === 'ai_access' ? aiGrantPayload : saFormData)
-            : type === 'gift'
+            : isLocalGiftFlow
               ? approveCurrentNode(flowNo)
               : await approveFinApproval(flowNo)
           // AI 申請：同步本地展示記錄（列表/看板仍以本地記錄補位時不至於停在 pending）
@@ -894,7 +922,7 @@ export default function ApprovalDetail() {
       if (isOaEngineType(type) || type === 'ai_access') {
         await rejectOaRequest(flowNo, rejectReason)
       }
-      const isFrontendFlow = type === 'gift'
+      const isFrontendFlow = isLocalGiftFlow
       const rejectedNode = isFrontendFlow
         ? rejectCurrentNode(flowNo, rejectReason)
         : isOaEngineType(type) || type === 'ai_access'
@@ -927,7 +955,7 @@ export default function ApprovalDetail() {
       if (type === 'ai_access' && data.aiRequestId) {
         await cancelOaRequest(flowNo)
         updateApprovalRecord(flowNo, { flowStatus: 'cancelled' })
-      } else if (type === 'gift') {
+      } else if (isLocalGiftFlow) {
         updateApprovalRecord(flowNo, { flowStatus: 'cancelled' })
       } else if (isOaEngineType(type)) {
         await cancelOaRequest(flowNo)

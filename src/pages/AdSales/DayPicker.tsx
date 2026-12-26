@@ -10,7 +10,8 @@ import {
 } from '@ant-design/icons'
 import type { InventoryItem } from './types'
 import GradientDiscountBanner from './GradientDiscountBanner'
-import NoRefundBadge from './NoRefundBadge'
+import AdRefundEntry from '../_shared/ad-promotion/AdRefundEntry'
+import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import PaymentDetailContent from './PaymentDetailContent'
 import dayjs from 'dayjs'
 import {
@@ -169,7 +170,7 @@ export default function DayPicker({ inventoryItem, storeMode }: DayPickerProps) 
           {t('currentRegion')}<Tag color="orange">{common.regionLabel}</Tag>
           <span style={{ fontSize: 12, color: '#8c8c8c' }}>{t('sellByDayRegion')}</span>
         </div>
-        <Card title={<Space><CalendarOutlined /><span>{t('selectMonth')}</span></Space>} extra={common.currentAlgorithmRefundEnabled === false && <NoRefundBadge />} style={{ marginBottom: 16 }} bodyStyle={{ padding: '12px 20px' }}>
+        <Card title={<Space><CalendarOutlined /><span>{t('selectMonth')}</span></Space>} extra={<AdRefundEntry refundEnabled={common.refundPricing?.refundEnabled ?? common.inventoryData?.refundEnabled} cancelFeeTiers={common.refundPricing?.cancelFeeTiers} />} style={{ marginBottom: 16 }} bodyStyle={{ padding: '12px 20px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Button
               size="small"
@@ -497,6 +498,7 @@ export default function DayPicker({ inventoryItem, storeMode }: DayPickerProps) 
             effectiveGiftDays={common.effectiveGiftDays}
           />
         )}
+        <AdRefundNotice refundEnabled={common.refundPricing?.refundEnabled ?? common.inventoryData?.refundEnabled} cancelFeeTiers={common.refundPricing?.cancelFeeTiers} />
             </Modal>
 
       <PaymentSuccessModal

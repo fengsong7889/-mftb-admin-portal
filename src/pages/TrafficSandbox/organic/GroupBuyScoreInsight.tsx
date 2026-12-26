@@ -13,6 +13,7 @@ import type { TableColumnsType } from 'antd'
 import { ExportOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons'
 import type { GroupBuyScoreAlgorithm, GroupBuyScoreStoreRef } from '@/api/groupBuyMerchantScore'
 import { useAuth } from '@/contexts/AuthContext'
+import BrandTag from '@/components/BrandTag'
 import HelpPopover from '@/components/HelpPopover'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
 import { exportToCSV } from '@/utils/exportCSV'
@@ -33,6 +34,10 @@ const algorithmName = (row: GroupBuyScoreAlgorithm) => `${row.name}（${row.code
 const targetLabelKey = (target: GroupBuyOrganicTarget) => target === 'product' ? 'algorithm.organicScoringProduct' : 'algorithm.organicScoringStore'
 const targetAlgoParam = (target: GroupBuyOrganicTarget) => target === 'product' ? 'gbProductAlgo' : 'gbStoreAlgo'
 const dimensionColumnKeys = ['commercial', 'quality', 'platform'] as const
+const MEDALS = ['gold', 'silver', 'bronze'] as const
+const rankBadge = (rank: number) => rank <= 3
+  ? <span className={`organic__rank-medal organic__rank-medal--${MEDALS[rank - 1]}`}>{rank}</span>
+  : rank <= 10 ? <span className="organic__rank-pill">{rank}</span> : <span className="organic__rank-number">{rank}</span>
 
 /** 避免业务名称被电子表格当作公式执行。 */
 const csvText = (value: string) => /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/u.test(value) ? `'${value}` : value
@@ -85,10 +90,10 @@ function GroupBuyScoreBoard({ target, active }: { target: GroupBuyOrganicTarget;
   const canExport = hasPermission('merchant-score-insight:export')
   useEffect(() => { if (!active) setSelectedKeys([]) }, [active])
   const columnMeta = useMemo(() => [
-    { key: 'rank', title: '排名' }, { key: 'algo', title: '算法ID／名稱' },
-    { key: 'group', title: '所屬集團' }, { key: 'object', title: `${objectLabel}ID／名稱` },
+    { key: 'rank', title: '排名' }, { key: 'algo', title: '算法ID/名稱' },
+    { key: 'group', title: '集團ID/名稱' }, { key: 'object', title: `${objectLabel}ID/名稱` },
     ...(isProduct ? [{ key: 'stores', title: '適用核銷門店' }] : []),
-    { key: 'brand', title: '榜單品牌' }, { key: 'region', title: '運營商圈' },
+    { key: 'brand', title: '所屬品牌' }, { key: 'channel', title: '業務頻道' }, { key: 'region', title: '運營商圈' },
     ...scoreDimensions.map((dimension, index) => ({ key: dimensionColumnKeys[index], title: `${dimensionName(dimension, target)}分` })),
     { key: 'total', title: '綜合得分' }, { key: 'wf', title: '綁定瀑布流' }, { key: 'action', title: '操作' },
   ], [isProduct, objectLabel, target])
@@ -132,35 +137,36 @@ function GroupBuyScoreBoard({ target, active }: { target: GroupBuyOrganicTarget;
     const exported = rows.filter(row => !selected.size || selected.has(row.code))
     if (!exported.length) return
     exportToCSV(`團購${t(objectLabelKey)}_${algorithm.code}`, [
-      { dataIndex: 'rank', title: '排名' }, { dataIndex: 'algo', title: '算法ID／名稱' },
-      { dataIndex: 'group', title: '所屬集團' }, { dataIndex: 'object', title: `${objectLabel}ID／名稱` },
+      { dataIndex: 'rank', title: '排名' }, { dataIndex: 'algo', title: '算法ID/名稱' },
+      { dataIndex: 'group', title: '集團ID/名稱' }, { dataIndex: 'object', title: `${objectLabel}ID/名稱` },
       ...(isProduct ? [{ dataIndex: 'stores', title: '適用核銷門店（授權範圍）' }] : []),
-      { dataIndex: 'brand', title: '榜單品牌' }, { dataIndex: 'region', title: '運營商圈' },
+      { dataIndex: 'brand', title: '所屬品牌' }, { dataIndex: 'channel', title: '業務頻道' }, { dataIndex: 'region', title: '運營商圈' },
       ...scoreDimensions.map(dimension => ({ dataIndex: String(dimension), title: `${dimensionName(dimension, target)}虛擬分` })),
       { dataIndex: 'total', title: '虛擬綜合得分' }, { dataIndex: 'wf', title: '綁定瀑布流' }, { dataIndex: 'nature', title: '資料性質' },
     ], exported.map(row => ({ rank: row.rank ?? '', algo: csvText(algorithmName(algorithm)), group: csvText(groupNames(row)),
       object: csvText(`${row.code}／${row.name}`), stores: csvText(storeNames(row)), brand: scoreBrandName(algorithm.brand),
-      region: csvText(regionNames(row)), ...Object.fromEntries(scoreDimensions.map(dimension => [dimension, row.dimensions[dimension] ?? ''])),
+      channel: '團購到店', region: csvText(regionNames(row)), ...Object.fromEntries(scoreDimensions.map(dimension => [dimension, row.dimensions[dimension] ?? ''])),
       total: row.total ?? '', wf: csvText(bindingText), nature: GROUP_BUY_SCORE_NOTICE })))
   }
   const columns: TableColumnsType<RankedGroupBuyObject> = [
     { key: 'rank', title: <span className="organic__th">排名<HelpPopover title="團購排名口徑" ariaLabel="團購排名口徑說明" content={[
       { tone: 'info', label: '獨立榜單', body: '按品牌、算法及計分對象分開排名；篩選不重新編排名次。' },
       { tone: 'warn', label: '虛擬展示', body: '只對已保存且啟用的計分項生成虛擬分，不代表推薦結果。沒有可用規則時不補零或給名次。' },
-    ]} /></span>, width: 120, render: (_, row) => row.rank == null ? '—' : <span className="organic__rank-pill">{row.rank}</span> },
-    { key: 'algo', title: '算法ID／名稱', width: 220, render: () => <div className="organic__id-name"><b>{algorithm?.code}</b><span>{algorithm?.name}</span></div> },
-    { key: 'group', title: '所屬集團', width: 180, render: (_, row) => groupNames(row) || '—' },
-    { key: 'object', title: `${objectLabel}ID／名稱`, width: 230, render: (_, row) => <div className="organic__id-name"><b>{row.code}</b><span>{row.name}</span></div> },
+    ]} /></span>, width: 92, render: (_, row) => row.rank == null ? '—' : rankBadge(row.rank) },
+    { key: 'algo', title: '算法ID/名稱', width: 190, render: () => <div className="organic__id-name"><b>{algorithm?.code}</b><span>{algorithm?.name}</span></div> },
+    { key: 'group', title: '集團ID/名稱', width: 180, render: (_, row) => groupNames(row) || '—' },
+    { key: 'object', title: `${objectLabel}ID/名稱`, width: 210, render: (_, row) => <div className="organic__id-name"><b>{row.code}</b><span>{row.name}</span></div> },
     ...(isProduct ? [{ key: 'stores', title: '適用核銷門店', width: 220, ellipsis: true, render: (_: unknown, row: RankedGroupBuyObject) => storeNames(row) || '—' }] : []),
-    { key: 'brand', title: '榜單品牌', width: 120, render: () => algorithm ? scoreBrandName(algorithm.brand) : '—' },
-    { key: 'region', title: '運營商圈', width: 140, render: (_, row) => regionNames(row) || '—' },
+    { key: 'brand', title: '所屬品牌', width: 110, render: () => algorithm ? <BrandTag value={algorithm.brand} /> : '—' },
+    { key: 'channel', title: '業務頻道', width: 140, render: () => '團購到店' },
+    { key: 'region', title: '運營商圈', width: 120, render: (_, row) => regionNames(row) || '—' },
     ...scoreDimensions.map((dimension, index): TableColumnsType<RankedGroupBuyObject>[number] => ({
-      key: dimensionColumnKeys[index], title: `${dimensionName(dimension, target)}分`, align: 'right', width: 115,
+      key: dimensionColumnKeys[index], title: `${dimensionName(dimension, target)}分`, align: 'right', width: 130,
       render: (_, row) => scoreText(row.dimensions[dimension]),
     })),
-    { key: 'total', title: '綜合得分', align: 'right', width: 115, render: (_, row) => <b className="organic__total-score">{scoreText(row.total)}</b> },
-    { key: 'wf', title: '綁定瀑布流', width: 215, ellipsis: true, render: () => bindingText },
-    { key: 'action', title: '操作', width: 90, render: (_, row) => <Button type="link" size="small" onClick={() => { setDetailCode(row.code); setView('detail') }}>詳情</Button> },
+    { key: 'total', title: '綜合得分', align: 'right', width: 130, render: (_, row) => <b className="organic__total-score">{scoreText(row.total)}</b> },
+    { key: 'wf', title: '綁定瀑布流', width: 200, ellipsis: true, render: () => bindingText },
+    { key: 'action', title: '操作', width: 96, fixed: 'right', render: (_, row) => <Button type="link" size="small" onClick={() => { setDetailCode(row.code); setView('detail') }}>詳情</Button> },
   ]
   const detail = view === 'detail' ? allRows.find(row => row.code === detailCode) : undefined
   if (view === 'detail' && detail && algorithm) {
@@ -168,7 +174,6 @@ function GroupBuyScoreBoard({ target, active }: { target: GroupBuyOrganicTarget;
   }
   const lookupRows = sources.algorithms.rows?.find(row => row.code === draft.algo)?.brand === algorithm?.brand ? allRows : EMPTY_ROWS
   const failed = sources.algorithms.failed || objects.failed || sources.waterfalls.failed
-  const notRanked = rows.filter(row => row.rank == null).length
   const emptyMessage = sources.algorithms.failed || objects.failed ? '真實資料載入失敗，請重新載入'
     : algorithm ? '沒有符合條件的對象' : algoCode ? '所選算法不存在、已停用或不在可查看範圍'
       : sources.algorithms.rows?.length ? '請選擇自然流量算法後查詢' : '沒有可查看的團購自然流量算法'
@@ -183,29 +188,24 @@ function GroupBuyScoreBoard({ target, active }: { target: GroupBuyOrganicTarget;
       <label>瀑布流<Select aria-label="團購瀑布流" allowClear showSearch optionFilterProp="label" disabled={sources.waterfalls.failed}
         loading={sources.waterfalls.loading} value={draft.wf || undefined} placeholder="可選，選後帶出其算法"
         options={sources.waterfalls.rows?.map(row => ({ value: row.code, label: scoreWaterfallName(row) }))} onChange={value => handleWaterfallChange(value ?? '')} /></label>
-      <label>排名範圍<div className="organic__rank-range"><InputNumber aria-label="團購排名下限" min={1} precision={0} placeholder="最低名次" value={draft.rankMin} onChange={value => setDraft({ ...draft, rankMin: value })} /><span>–</span><InputNumber aria-label="團購排名上限" min={1} precision={0} placeholder="最高名次" value={draft.rankMax} onChange={value => setDraft({ ...draft, rankMax: value })} /></div></label>
-      <label>所屬集團<Select aria-label="團購所屬集團" allowClear showSearch optionFilterProp="label" value={draft.group || undefined} placeholder="全部"
+      <label>排名<div className="organic__rank-range"><InputNumber aria-label="團購排名下限" min={1} precision={0} placeholder="最低名次" value={draft.rankMin} onChange={value => setDraft({ ...draft, rankMin: value })} /><span>–</span><InputNumber aria-label="團購排名上限" min={1} precision={0} placeholder="最高名次" value={draft.rankMax} onChange={value => setDraft({ ...draft, rankMax: value })} /></div></label>
+      <label>集團ID/名稱<Select aria-label="團購集團ID/名稱" allowClear showSearch optionFilterProp="label" value={draft.group || undefined} placeholder="全部"
         options={lookupOptions(lookupRows, store => store.groupCode, groupText)} onChange={value => setDraft({ ...draft, group: value ?? '' })} /></label>
-      <label>{objectLabel}ID／名稱<Select aria-label={`團購${objectLabel}ID／名稱`} showSearch optionFilterProp="label" allowClear value={draft.object || undefined} placeholder="全部"
+      <label>{objectLabel}ID/名稱<Select aria-label={`團購${objectLabel}ID/名稱`} showSearch optionFilterProp="label" allowClear value={draft.object || undefined} placeholder="全部"
         options={lookupRows.map(row => ({ value: row.code, label: `${row.code}／${row.name}` }))} onChange={value => setDraft({ ...draft, object: value ?? '' })} /></label>
       <label>運營商圈<Select aria-label="團購運營商圈" allowClear showSearch optionFilterProp="label" placeholder="全部" value={draft.region || undefined}
         options={lookupOptions(lookupRows, storeRegionKey, store => storeRegionName(store, t))} onChange={value => setDraft({ ...draft, region: value ?? '' })} /></label>
       <div className="search-actions"><Button type="primary" icon={<SearchOutlined />} onClick={handleSearch}>{t('common.search')}</Button><Button icon={<ReloadOutlined />} onClick={handleReset}>{t('common.reset')}</Button></div>
     </div></div>
-    {algorithm && objects.rows && <div className="organic__gb-summary" key={JSON.stringify(filters)}>
-      <div><span>對象數</span><b>{rows.length}</b><small>當前篩選的真實{objectLabel}</small></div>
-      <div><span>有排名</span><b>{rows.length - notRanked}</b><small>不代表正式計分</small></div>
-      <div><span>未生成排名</span><b>{notRanked}</b><small>缺失不補零、不排名</small></div>
-    </div>}
     <div className="action-section"><div className="action-section-left">
       {canExport && <Button className="btn-export" icon={<ExportOutlined />} disabled={loading || !rows.length} onClick={handleExport}>導出{selectedKeys.length ? `（${selectedKeys.length}）` : ''}</Button>}
       {selectedKeys.length > 0 && <><span className="organic__muted">已選 {selectedKeys.length} 筆；導出僅含所選</span><Button type="link" size="small" onClick={() => setSelectedKeys([])}>清空選擇</Button></>}
     </div><div className="action-section-right">{configComponent}</div></div>
     <Table<RankedGroupBuyObject> rowKey="code" size="small" columns={applyConfig(columns)} dataSource={rows} loading={loading} scroll={{ x: 'max-content' }}
-      rowSelection={canExport ? { selectedRowKeys: selectedKeys, preserveSelectedRowKeys: true, onChange: setSelectedKeys, columnWidth: 44 } : undefined}
+      rowSelection={canExport ? { selectedRowKeys: selectedKeys, onChange: setSelectedKeys, columnWidth: 44 } : undefined}
       pagination={{ current: Math.min(page, Math.max(1, Math.ceil(rows.length / size))), pageSize: size, showSizeChanger: true, showQuickJumper: true, pageSizeOptions: PAGE_SIZES,
-        showTotal: count => `共 ${count} 筆`, onChange: (next, nextSize) => { setPage(nextSize !== size ? 1 : next); setSize(nextSize) } }}
-      locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyMessage} /> }} />
+        showTotal: count => `共 ${count} ${isProduct ? '個參排名商品' : '家參排名門店'}`, onChange: (next, nextSize) => { setPage(nextSize !== size ? 1 : next); setSize(nextSize) } }}
+      locale={{ emptyText: <Empty description={emptyMessage} /> }} />
     {isProduct && <p className="organic__muted organic__gb-footnote">商品只列一筆；核銷門店、集團及商圈按榜單品牌和當前帳號授權範圍顯示。</p>}
   </>
 }

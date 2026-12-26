@@ -18,9 +18,9 @@
 import { useMemo } from 'react'
 import { Spin } from 'antd'
 import { useTranslation } from 'react-i18next'
-import { ArrowDownOutlined, ArrowUpOutlined, DownOutlined } from '@ant-design/icons'
+import { ArrowDownOutlined, ArrowUpOutlined, DownOutlined, ShopOutlined } from '@ant-design/icons'
 import { AppType } from '@mftb/contracts/recommendConstants'
-import { merchantRankTrendText, useMerchantRankTrend, useMerchantScoreData } from '../TrafficSandbox/organic/display'
+import { merchantRankTrendText, useMerchantRankTrend } from '../TrafficSandbox/organic/display'
 import {
   DEFAULT_ORGANIC_SCORE_RULES, isOrganicRuleVisible, normalizeOrganicRuleId,
   type OrganicScoreRule,
@@ -29,6 +29,7 @@ import { GROUP_BUY_ORGANIC_RULES } from '../Recommend/GroupBuyOrganicScoreConfig
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import { useMerchant } from './merchantContext'
 import { readCurrentStore } from './MerchantStorePicker'
+import { useMerchantAppScoreData } from './useMerchantAppScoreData'
 
 /** 距离分依赖用户位置，只在商家详情隐藏，不改变算法计分目录 */
 const USER_LOCATION_RULE_IDS = new Set(['PLT_01', 'GB_PLT_01'])
@@ -43,7 +44,7 @@ export default function MerchantWeightScore() {
   const storeBrand = currentStore?.brand
   const backendBrand = brand ? UI_TO_BACKEND_BRAND[brand] : undefined
   const storeReady = !!storeCode && !!backendBrand && (storeBrand ?? '').split(',').map(value => value.trim()).includes(backendBrand)
-  const { snapshot, catalog, loading, failed, retry } = useMerchantScoreData({
+  const { snapshot, catalog, loading, failed, businessEnabled, message, retry } = useMerchantAppScoreData({
     channel, brand: backendBrand, storeCode, enabled: storeReady,
   })
   const score = snapshot.stores.find(item => item.storeCode === storeCode)
@@ -60,21 +61,32 @@ export default function MerchantWeightScore() {
   }, [channel, brand, catalog])
   const storeName = score?.storeName || currentStore?.storeName || t('merchantApp.noStore')
 
+  if (!loading && !failed && !businessEnabled) {
+    const businessName = channel === 2 ? '團購到店' : '外賣到家'
+    return <div className="ap-body ap-ws-body">
+      <div className="ap-ws-unavailable" role="status" aria-live="polite">
+        <span className="ap-ws-unavailable-icon"><ShopOutlined /></span>
+        <b>暫未開通{businessName}業務</b>
+        <p>{message || `當前門店尚未開通${businessName}業務，因此暫無${businessName}權重分。開通後即可查看綜合得分、區域排名及計分項。`}</p>
+      </div>
+    </div>
+  }
+
   return (
     <div className="ap-body ap-ws-body" aria-busy={loading}>
       {/* ── 顶部指标卡 ── */}
-      <div className="ap-ws-header-card">
+      <div className="ap-promo-account ap-promo-hero ap-ws-header-card">
         <div className="ap-ws-header-main">
           <div className="ap-ws-header-label" title={storeName}>
             {t('merchantApp.scoreForStore', { name: storeName })}
           </div>
-          <div className="ap-ws-header-score">{score?.totalScore?.toFixed(2) ?? '--'}</div>
+          <div className={`ap-ws-header-score${score?.totalScore == null ? ' is-empty' : ''}`}>{score?.totalScore?.toFixed(2) ?? '--'}</div>
           <div className="ap-ws-header-tip">{t('merchantApp.exposureHint')}</div>
         </div>
         <div className="ap-ws-header-rank">
           <div className="ap-ws-header-rank-label">{t('merchantApp.regionRank')}</div>
-          <div className="ap-ws-header-rank-value">{score?.regionRank ?? '--'}</div>
-          {rankTrend != null && <div className="ap-ws-header-trend">
+          <div className={`ap-ws-header-rank-value${score?.regionRank == null ? ' is-empty' : ''}`}>{score?.regionRank ?? '--'}</div>
+          {rankTrend != null && <div className={`ap-ws-header-trend${rankTrend < 0 ? ' is-down' : ''}`}>
             {rankTrend > 0 ? <ArrowUpOutlined /> : rankTrend < 0 ? <ArrowDownOutlined /> : null}
             {merchantRankTrendText(rankTrend)}
           </div>}

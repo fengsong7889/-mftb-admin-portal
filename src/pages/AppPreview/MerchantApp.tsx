@@ -57,7 +57,7 @@ import {
 import { changePassword } from '@/api/auth'
 import { clearAppSessionAfterPasswordChange, merchantChangePassword } from '@/api/merchantAuth'
 import { APP_SESSION_UNAUTHORIZED_EVENT } from '@/api/request'
-import { useMobileNav, MERCHANT_ROOT, type MerchantScreen } from './nav'
+import { useMobileNav, MERCHANT_ROOT, merchantPurchaseResultType, type MerchantScreen } from './nav'
 import {
   FileTextOutlined,
   AppstoreOutlined,
@@ -80,7 +80,7 @@ const TABS: { key: MerchantScreen['key']; label: string; icon: ReactNode }[] = [
 const NAV_TITLE: Partial<Record<MerchantScreen['key'], string>> = {
   home: '到家商户通',
   store: '選擇門店',
-  algo: '選擇方案',
+  algo: '購買廣告',
   cells: '選購時段',
   cart: '確認訂單',
   orders: '推廣記錄',
@@ -228,6 +228,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
           algoName={current.algoName}
           channel={current.channel}
           algorithms={current.algorithms}
+          pricingId={current.pricingId}
         />
       )
       case 'buy': return (
@@ -238,6 +239,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
           algoName={current.algoName}
           channel={current.channel}
           algorithms={current.algorithms}
+          pricingId={current.pricingId}
         />
       )
       case 'promoData': return <OrderDetailScreen key={`order-${current.orderNo}`} nav={nav} orderNo={current.orderNo} initialSection="promotion" />
@@ -251,7 +253,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
     <div className="ap-screen ap-screen--dialog-host">
       {/* 推广子屏才需要导航栏；tab 根屏各自有头部（状态区/门店卡） */}
       {!isTabRoot && (
-        <div className="ap-navbar">
+        <div className={`ap-navbar${current.key === 'home' ? ' ap-navbar--borderless' : ''}`}>
           <button
             type="button"
             className="ap-navbar-back ap-back-icon"
@@ -276,11 +278,27 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
           </span>
           {current.key === 'platformActivities' || current.key === 'platformActivityDetail' ? (
             <button type="button" className="ap-navbar-action" onClick={() => setActivityConsultOpen(true)}>{t('merchantApp.consult')}</button>
-          ) : current.key === 'buy' && (current.algoType === AlgorithmType.HOT_REVIVE_AD || current.algoType === AlgorithmType.TRAFFIC_AD || current.algoType === AlgorithmType.TIME_SLOT_AD || current.algoType === AlgorithmType.NEW_STORE_AD || current.algoType === AlgorithmType.GOLDEN_SIGNBOARD) ? (
+          ) : current.key === 'buy' && (current.algoType === AlgorithmType.HOT_REVIVE_AD || current.algoType === AlgorithmType.TRAFFIC_AD || current.algoType === AlgorithmType.TIME_SLOT_AD || current.algoType === AlgorithmType.NEW_STORE_AD || current.algoType === AlgorithmType.GOLDEN_SIGNBOARD || current.algoType === AlgorithmType.POPULAR_MERCHANT_KA) ? (
             <button
               type="button"
               className="ap-navbar-action"
               onClick={() => nav.push({ key: 'orders', algoType: current.algoType })}
+            >
+              {t('adSales.viewOrders')}
+            </button>
+          ) : (current.key === 'algo' || current.key === 'cells' || current.key === 'cart') ? (
+            <button
+              type="button"
+              className="ap-navbar-action"
+              onClick={() => nav.push({ key: 'orders', algoType: AlgorithmType.INVINCIBLE_STAR })}
+            >
+              {t('adSales.viewOrders')}
+            </button>
+          ) : current.key === 'success' ? (
+            <button
+              type="button"
+              className="ap-navbar-action"
+              onClick={() => nav.push({ key: 'orders', algoType: merchantPurchaseResultType(current.result) })}
             >
               {t('adSales.viewOrders')}
             </button>

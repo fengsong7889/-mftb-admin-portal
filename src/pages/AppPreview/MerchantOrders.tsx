@@ -22,7 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Spin, message } from 'antd'
 import i18n, { type TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
-import { CloseOutlined, FilterOutlined } from '@ant-design/icons'
+import { CloseOutlined, FilterOutlined, RightOutlined, ShopOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
   fetchAdOrders,
@@ -31,6 +31,7 @@ import {
   refundAdOrderProduct,
   type AdOrder,
   type AdOrderDetail,
+  type AdRefundPreview,
 } from '@/api/adPromotion'
 import { AlgorithmType, RecommendChannel } from '@mftb/contracts/recommendConstants'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
@@ -41,6 +42,7 @@ import { readCurrentStore } from './MerchantStorePicker'
 import MerchantDateRangeSheet, { MerchantPurchaseDates } from './MerchantDateRangeSheet'
 import AppSegmentedControl from './AppSegmentedControl'
 import MerchantPromoData from './MerchantPromoData'
+import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import { type MerchantScreen, type MobileNavApi, type MerchantOrderSection, type MerchantPromotionView, type MerchantPromotionPeriod } from './nav'
 
 /** 购买数量文案：按类型取对应字段，避免把「天數」写成「時段」 */
@@ -50,9 +52,8 @@ export function purchaseSummary(o: AdOrder, t: TFunction = i18n.t): string {
       return t('appAdOrders.summarySlots', { count: o.itemCount ?? 0 })
     case AlgorithmType.HOT_REVIVE_AD:
     case AlgorithmType.NEW_STORE_AD:
-      return t('appAdOrders.summaryDays', { count: o.purchaseDays?.length ?? o.itemCount ?? 0 })
     case AlgorithmType.POPULAR_MERCHANT_KA:
-      return t('appAdOrders.summarySkins', { count: o.skinNames?.length ?? o.itemCount ?? 0 })
+      return t('appAdOrders.summaryDays', { count: o.purchaseDays?.length ?? o.itemCount ?? 0 })
     case AlgorithmType.GOLDEN_SIGNBOARD:
       return t('appAdOrders.summaryLabels', { count: o.labelDates?.length ?? o.itemCount ?? 0 })
     case AlgorithmType.TRAFFIC_AD:
@@ -62,14 +63,16 @@ export function purchaseSummary(o: AdOrder, t: TFunction = i18n.t): string {
   }
 }
 
-/** 投放日期概要：优先取类型专属字段，取不到时回退到明细日期 */
-function purchaseRange(o: AdOrder): string {
-  const days = o.purchaseDays?.length
-    ? o.purchaseDays
-    : (o.dateSlots ?? []).map((d) => d.date)
-  if (!days.length) return '-'
-  const sorted = [...days].sort()
-  return sorted.length === 1 ? sorted[0] : `${sorted[0]} ~ ${sorted[sorted.length - 1]}`
+/** 團購商品訂單的展示名（商品訂單無門店快照時優先展示商品名或集團名） */
+function orderOwnerLabel(o: AdOrder, fallback: string): string {
+  if (o.storeName) return o.storeName
+  if (o.targetType === 2) {
+    if (o.productName) return o.productName
+    const names = (o.productSummaries ?? []).map((p) => p.productName).filter(Boolean)
+    if (names.length > 0) return names.length > 2 ? `${names.slice(0, 2).join('、')} 等${names.length}件商品` : names.join('、')
+    if (o.groupName) return o.groupName
+  }
+  return fallback
 }
 
 /** 后端 LocalDateTime 统一序列化为毫秒时间戳，也可能是字符串 */
@@ -95,6 +98,13 @@ const ORDER_CHANNEL_NAME: Record<number, string> = {
   [RecommendChannel.DELIVERY]: 'promotionOrderManage.chDelivery',
   [RecommendChannel.SUPERMARKET]: 'promotionOrderManage.chSupermarket',
   [RecommendChannel.GROUP_BUY]: 'promotionOrderManage.chGroupBuy',
+}
+
+const POPULAR_TIER_LABEL_KEYS: Record<string, string> = {
+  classic: 'recommend.popularSkin.skinTierClassic',
+  premium: 'recommend.popularSkin.skinTierPremium',
+  flagship: 'recommend.popularSkin.skinTierFlagship',
+  ultimate: 'recommend.popularSkin.skinTierUltimate',
 }
 
 /* ───────────────── 订单列表 ───────────────── */
@@ -301,8 +311,7 @@ export function OrdersScreen({ nav, initialAlgoType }: {
           const idLabel = t(o.algoType === AlgorithmType.NEW_STORE_AD ? 'orderDetail.colAlgorithmId' : 'appAdOrders.adId')
           const brandName = brandLabel(o.brand, t)
           const channelName = o.channel == null ? t('appAdOrders.channelUnrecorded') : t(ORDER_CHANNEL_NAME[o.channel] || 'appAdOrders.channelUnknown')
-          const storeName = o.storeName || t('appAdOrders.storeUnrecorded')
-          const rangeText = purchaseRange(o)
+          const storeName = orderOwnerLabel(o, t('appAdOrders.storeUnrecorded'))
           return (
             <div
               key={o.orderNo}
@@ -310,40 +319,62 @@ export function OrdersScreen({ nav, initialAlgoType }: {
               onClick={() => nav.push({ key: 'orderDetail', orderNo: o.orderNo })}
             >
               <div className="ap-ord-head">
-                <span className="ap-ord-name" aria-label={t('appAdOrders.adNameAria', { name: adName })}>{adName}</span>
-                <span className="ap-adcard-owned" style={{ color: color.fg, background: color.bg }}>
-                  {t(ORDER_STATUS_LABEL_KEY[o.status] || 'appAdOrders.unknown')}
+                <div className="ap-ord-head-main">
+                  <span className="ap-ord-name" aria-label={t('appAdOrders.adNameAria', { name: adName })}>{adName}</span>
+                  <div className="ap-ord-store">
+                    <ShopOutlined className="ap-ord-store-icon" aria-hidden="true" />
+                    <span className="ap-ord-store-name" aria-label={t('appAdOrders.storeAria', { name: storeName })}>{storeName}</span>
+                  </div>
+                </div>
+                <span className="ap-adcard-owned ap-ord-status" style={{ color: color.fg, background: color.bg }}>
+                  <i className="ap-ord-status-dot" aria-hidden="true" />
+                  <span>{t(ORDER_STATUS_LABEL_KEY[o.status] || 'appAdOrders.unknown')}</span>
                 </span>
-              </div>
-              <div className="ap-ord-store">
-                <span className="ap-ord-store-name" aria-label={t('appAdOrders.storeAria', { name: storeName })}>{storeName}</span>
-              </div>
-              <div className="ap-ord-meta">
-                <span className="ap-ord-number">
-                  <span className="ap-ord-number-label">{t('appAdOrders.orderNo')}</span>
-                  <span className="ap-ord-number-value">{o.orderNo}</span>
-                </span>
-                <span className="ap-ord-summary">{rangeText !== '-' && `${rangeText} · `}{purchaseSummary(o, t)}</span>
               </div>
               <div className="ap-ord-meta ap-ord-tags" aria-label={t('appAdOrders.adInfo')}>
-                <span className="ap-ord-tag" title={`${idLabel} ${adId}`} aria-label={`${idLabel} ${adId}`}>{idLabel} {adId}</span>
-                <span className="ap-ord-tag">{adTypeName(o.algoType)}</span>
+                <span className="ap-ord-tag ap-ord-tag--type">{adTypeName(o.algoType)}</span>
                 <span className="ap-ord-tag" aria-label={t('appAdOrders.brandAria', { name: brandName })}>{brandName}</span>
                 <span className="ap-ord-tag" aria-label={t('appAdOrders.channelAria', { name: channelName })}>{channelName}</span>
+                <span className="ap-ord-tag" title={`${idLabel} ${adId}`} aria-label={`${idLabel} ${adId}`}>{idLabel} {adId}</span>
               </div>
               <div className="ap-ord-foot">
-                <span className="ap-ord-time">{t('appAdOrders.orderTimeShort')} {formatTime(o.orderTime ?? o.createdAt)}</span>
-                {o.algoType === AlgorithmType.NEW_STORE_AD
-                  ? <span className="ap-ord-amount">{t('orderDetail.deductDays')} {o.giftDays == null ? '--' : t('orderDetail.daysUnit', { count: o.giftDays })}</span>
-                  : <span className="ap-ord-amount" aria-label={t('appAdOrders.amountAria', { amount: formatMop(o.actualAmount) })}>MOP {formatMop(o.actualAmount)}</span>}
+                <div className="ap-ord-foot-left">
+                  <span className="ap-ord-number">
+                    <span className="ap-ord-number-label">{t('appAdOrders.orderNo')}</span>
+                    <span className="ap-ord-number-value">{o.orderNo}</span>
+                  </span>
+                  <span className="ap-ord-time">{t('appAdOrders.orderTimeShort')} {formatTime(o.orderTime ?? o.createdAt)}</span>
+                </div>
+                <div className="ap-ord-foot-right">
+                  {o.algoType === AlgorithmType.NEW_STORE_AD ? (
+                    <span className="ap-ord-amount">{t('orderDetail.deductDays')} {o.giftDays == null ? '--' : t('orderDetail.daysUnit', { count: o.giftDays })}</span>
+                  ) : (
+                    <span className="ap-ord-amount-wrap">
+                      <span className="ap-ord-amount" aria-label={t('appAdOrders.amountAria', { amount: formatMop(o.actualAmount) })}>
+                        <small className="ap-ord-currency">MOP</small>{formatMop(o.actualAmount)}
+                      </span>
+                      {o.algoType === AlgorithmType.INVINCIBLE_STAR && (o.discountAmount > 0 || o.refundAmount > 0) && (
+                        <span className="ap-ord-amount-meta">
+                          {o.discountAmount > 0 ? t('appAdOrders.savedShort', { amount: formatMop(o.discountAmount) }) : ''}
+                          {o.discountAmount > 0 && o.refundAmount > 0 ? ' · ' : ''}
+                          {o.refundAmount > 0 ? t('appAdOrders.refundedShort', { amount: formatMop(o.refundAmount) }) : ''}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                  <span className="ap-ord-detail-link">
+                    <span>{t('appAdOrders.viewDetails')}</span>
+                    <RightOutlined />
+                  </span>
+                </div>
               </div>
             </div>
           )
         })
       )}
-      {loadingMore && <div className="ap-empty-tip"><Spin size="small" /></div>}
+      {loadingMore && <div className="ap-ord-footer-tip"><Spin size="small" /></div>}
       {!loading && !loadingMore && !failed && visible.length > 0 && !hasMore && (
-        <div className="ap-empty-tip">{t('appAdOrders.allLoaded')}</div>
+        <div className="ap-ord-footer-tip">{t('appAdOrders.allLoaded')}</div>
       )}
     </div>
 
@@ -445,6 +476,27 @@ export function OrdersScreen({ nav, initialAlgoType }: {
   )
 }
 
+/** 只格式化服务端预估金额；缺少币种/金额时不把实付冒充退款或补造零。 */
+function refundMoney(amount: number | null | undefined, currency?: string | null): string {
+  return amount == null || !Number.isFinite(amount) || !currency ? '--' : `${currency} ${formatMop(amount)}`
+}
+
+/** 确认弹窗只展示服务端预估的四项：实付（在汇总区）/扣费比例/扣费金额/预计到账；不重算、不伪造。 */
+function RefundEstimate({ preview }: { preview: AdRefundPreview }) {
+  const { t } = useTranslation()
+  if (!preview.rulesAvailable) return <p className="ap-refund-error">{preview.reason || '退款規則未取得，請稍後重試。'}</p>
+  if (preview.mode === 'newStore') return <p className="ap-refund-note">{preview.reason}</p>
+  if (preview.refundEnabled === 2) return <div className="ap-revive-no-refund">{t('orderDetail.refundNotAllowed')}</div>
+  // 跨天多档时服务端不下发单一费率（feePercent=null），按本次扣费/基数折算综合费率，仍是服务端真值派生。
+  const rate = preview.feePercent ?? (preview.baseAmount > 0 ? Math.round(preview.feeAmount / preview.baseAmount * 100) : 0)
+  return <div className="ap-refund-estimate" aria-label="退款預估">
+    <div className="ap-refund-money"><span>{t('orderDetail.feePercentLabel')}</span><b>{rate}%</b></div>
+    <div className="ap-refund-money"><span>扣費金額</span><b>{refundMoney(preview.feeAmount, preview.currencyCode)}</b></div>
+    <div className="ap-refund-money ap-refund-arrival"><span>預計到賬金額</span><b>{refundMoney(preview.refundAmount, preview.currencyCode)}</b></div>
+    {!preview.canSubmit && <p className="ap-refund-error">{preview.reason || '當前訂單不可退款。'}</p>}
+  </div>
+}
+
 /* ───────────────── 订单详情 ───────────────── */
 
 export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', initialPromotionView = 'chart', initialPromotionDate, initialPromotionPeriod = { range: 'all' } }: {
@@ -479,6 +531,9 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
   const [refundTarget, setRefundTarget] = useState<{ productId?: string } | null>(null)
   const [refunding, setRefunding] = useState(false)
   const [refundError, setRefundError] = useState('')
+  const [refundQuote, setRefundQuote] = useState<AdRefundPreview | null>(null)
+  const [refundQuoteLoading, setRefundQuoteLoading] = useState(false)
+  const [refundQuoteRetry, setRefundQuoteRetry] = useState(0)
   const refundInFlight = useRef(false)
   const refundPanel = useRef<HTMLDivElement>(null)
   const refundCancel = useRef<HTMLButtonElement>(null)
@@ -539,18 +594,44 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
 
   /** 可退款：开关允许，且订单仍在待推廣/推廣中 */
   const refundable = !!detail
-    && detail.refundEnabled === 1
+    && ((detail.refundPreview?.refundEnabled ?? detail.refundEnabled) === 1 || detail.algoType === AlgorithmType.NEW_STORE_AD)
     && (detail.status === 1 || detail.status === 2)
 
   const confirmRefund = (productId?: string) => {
     if (!refundable || refundInFlight.current) return
     refundTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setRefundError('')
+    setRefundQuote(null)
     setRefundTarget({ productId })
   }
 
+  // 每次打开确认重新读服务端成交快照预估；关闭或切单后丢弃响应，不使用当前定价或前端重算。
+  useEffect(() => {
+    if (!refundTarget) return
+    let alive = true
+    setRefundQuoteLoading(true)
+    setRefundQuote(null)
+    setRefundError('')
+    fetchAdOrderDetail(orderNo).then(next => {
+      if (!alive || !refundAlive.current || activeOrder.current !== orderNo) return
+      const preview = refundTarget.productId
+        ? next.products?.find(product => product.productId === refundTarget.productId)?.refundPreview : next.refundPreview
+      setDetail(next)
+      setRefundQuote(preview ?? null)
+      if (!preview) setRefundError('未取得退款預估，請重新載入後再確認，實付金額不代表退款金額。')
+    }).catch(() => {
+      if (alive && refundAlive.current && activeOrder.current === orderNo) setRefundError('退款預估載入失敗，請重試。')
+    }).finally(() => {
+      if (alive && refundAlive.current && activeOrder.current === orderNo) setRefundQuoteLoading(false)
+    })
+    return () => { alive = false }
+  }, [orderNo, refundTarget, refundQuoteRetry])
+
+  const canConfirmRefund = !!refundQuote?.rulesAvailable && refundQuote.canSubmit && !refundQuoteLoading
+    && (refundQuote.mode === 'newStore' || !!refundQuote.currencyCode)
+
   const submitRefund = async () => {
-    if (!refundTarget || !refundable || refundInFlight.current) return
+    if (!refundTarget || !refundable || !canConfirmRefund || refundInFlight.current) return
     refundInFlight.current = true
     setRefunding(true)
     setRefundError('')
@@ -588,13 +669,15 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
 
   const color = ORDER_STATUS_COLOR[detail.status] || ORDER_STATUS_COLOR[5]
   const multiProduct = (detail.products?.length ?? 0) > 1
+  const isPopularOrder = detail.algoType === AlgorithmType.POPULAR_MERCHANT_KA
+  const popularTierKey = POPULAR_TIER_LABEL_KEYS[detail.skinTiers?.[0] ?? 'classic'] ?? POPULAR_TIER_LABEL_KEYS.classic
   const adName = (detail.algoType === AlgorithmType.NEW_STORE_AD ? detail.algoName : detail.adName)?.trim() || t('orderDetail.adNameNotRecorded')
   const adId = detail.algoType === AlgorithmType.NEW_STORE_AD ? formatMerchantBusinessId(detail.algoCode) : adIdSuffix(detail)
   const idLabel = t(detail.algoType === AlgorithmType.NEW_STORE_AD ? 'orderDetail.colAlgorithmId' : 'appAdOrders.adId')
   const brandName = brandLabel(detail.brand, t)
   const channelName = detail.channel == null ? t('appAdOrders.channelUnrecorded') : t(ORDER_CHANNEL_NAME[detail.channel] || 'appAdOrders.channelUnknown')
   const refundProduct = refundTarget?.productId ? detail.products?.find(p => p.productId === refundTarget.productId) : undefined
-  const refundPaid = refundTarget?.productId ? refundProduct?.amount : detail.actualAmount
+  const refundPaid = refundQuote?.paidAmount ?? (refundTarget?.productId ? refundProduct?.amount : detail.actualAmount)
 
   return (
     <>
@@ -609,13 +692,13 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
         </div>
         <div className="ap-od-order-no">{t('appAdOrders.orderNo')} {detail.orderNo}</div>
         <div className="ap-ord-meta ap-ord-tags" aria-label={t('appAdOrders.adInfo')}>
-          <span className="ap-ord-tag" title={`${idLabel} ${adId}`} aria-label={`${idLabel} ${adId}`}>{idLabel} {adId}</span>
-          <span className="ap-ord-tag">{adTypeName(detail.algoType)}</span>
+          <span className="ap-ord-tag ap-ord-tag--type">{adTypeName(detail.algoType)}</span>
           <span className="ap-ord-tag" aria-label={t('appAdOrders.brandAria', { name: brandName })}>{brandName}</span>
           <span className="ap-ord-tag" aria-label={t('appAdOrders.channelAria', { name: channelName })}>{channelName}</span>
+          <span className="ap-ord-tag" title={`${idLabel} ${adId}`} aria-label={`${idLabel} ${adId}`}>{idLabel} {adId}</span>
         </div>
       </div>
-      <AppSegmentedControl<MerchantOrderSection> ariaLabel={t('appAdOrders.detailTabsAria')} value={section} onChange={changeSection}
+      <AppSegmentedControl<MerchantOrderSection> ariaLabel={t('appAdOrders.detailTabsAria')} value={section} onChange={changeSection} variant="underline"
         items={[{ value: 'order', label: t('appAdOrders.orderInfo') }, { value: 'promotion', label: t('appAdOrders.promotionData') }]} />
     </div>
     <div className="ap-body ap-od-body">
@@ -624,7 +707,9 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
       <div className="ap-card ap-od-kv">
         <div className="ap-kv"><span>{t('appAdOrders.orderTime')}</span><b>{formatTime(detail.orderTime ?? detail.createdAt)}</b></div>
         {detail.algoType !== AlgorithmType.NEW_STORE_AD && <div className="ap-kv"><span>{t('appAdOrders.payTime')}</span><b>{formatTime(detail.payTime)}</b></div>}
-        <div className="ap-kv"><span>{t('appAdOrders.store')}</span><b>{detail.storeName || '-'}</b></div>
+        {detail.targetType === 2 && !detail.storeName
+          ? <div className="ap-kv"><span>所屬集團</span><b>{detail.groupName || detail.groupCode || '-'}</b></div>
+          : <div className="ap-kv"><span>{t('appAdOrders.store')}</span><b>{detail.storeName || '-'}</b></div>}
         {detail.algoType === AlgorithmType.TRAFFIC_AD && detail.items.some(item => item.trafficStartAt) && (
           <div className="ap-kv"><span>{t('appAdOrders.startTime')}</span><b>{formatTime(detail.items.find(item => item.trafficStartAt)?.trafficStartAt ?? undefined)}</b></div>
         )}
@@ -652,8 +737,21 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
       <div className="ap-card">
         <div className="ap-section-title" style={{ marginTop: 0 }}>{t('appAdOrders.purchaseDetail')} · {purchaseSummary(detail, t)}</div>
 
-        {detail.algoType === AlgorithmType.INVINCIBLE_STAR && (detail.dateSlots?.length ?? 0) > 0 && (
-          detail.dateSlots!.map((ds, i) => (
+        {detail.algoType === AlgorithmType.INVINCIBLE_STAR && (() => {
+          const slotsList = (detail.dateSlots?.length ?? 0) > 0
+            ? detail.dateSlots!
+            : (() => {
+                const grouped = new Map<string, { date: string; region: number; slots: string[] }>()
+                ;(detail.items ?? []).forEach((it) => {
+                  if (!it.bizDate) return
+                  const key = `${it.bizDate}|${it.region}`
+                  const entry = grouped.get(key) ?? { date: it.bizDate, region: it.region, slots: [] }
+                  if (it.mealSlot && !entry.slots.includes(it.mealSlot)) entry.slots.push(it.mealSlot)
+                  grouped.set(key, entry)
+                })
+                return [...grouped.values()]
+              })()
+          return slotsList.map((ds, i) => (
             <div key={i} className="ap-od-row">
               <div className="ap-od-row-main">
                 <div className="ap-od-row-title">{ds.date}</div>
@@ -662,7 +760,7 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
               <span className="ap-od-row-side">{ds.slots.map(mealSlotLabel).join('、')}</span>
             </div>
           ))
-        )}
+        })()}
 
         {detail.algoType === AlgorithmType.NEW_STORE_AD && <MerchantPurchaseDates dates={detail.purchaseDays ?? []} formatDate={date => date} />}
         {detail.algoType === AlgorithmType.HOT_REVIVE_AD
@@ -683,10 +781,15 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
               <div key={skin} className="ap-od-row">
                 <div className="ap-od-row-main">
                   <div className="ap-od-row-title">{skin}</div>
-                  <div className="ap-od-row-sub">{t('appAdOrders.summaryDays', { count: (detail.purchaseDays ?? []).length })}</div>
+                  <div className="ap-od-row-sub">{t(popularTierKey)} · {t('appAdOrders.summaryDays', { count: (detail.purchaseDays ?? []).length })}</div>
                 </div>
+                <span className="ap-od-row-side">{t('appAdOrders.summarySkins', { count: 1 })}</span>
               </div>
             ))}
+            {(detail.purchaseDays?.length ?? 0) > 0 && <div className="ap-sheet-section">
+              <div className="ap-sheet-section-title">{t('merchantApp.purchaseDate')}</div>
+              <MerchantPurchaseDates dates={detail.purchaseDays ?? []} formatDate={date => dayjs(date).format('M月D日')} />
+            </div>}
           </>
         )}
 
@@ -727,18 +830,28 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
         })}
       </div>
 
-      {/* 底部仅保留退款入口，推广数据通过顶部页签查看。 */}
-      {refundable && !multiProduct && (
-        <div className="ap-od-actions">
-          <button type="button" className="ap-od-refund-btn" onClick={() => confirmRefund()}>
-            {t('appAdOrders.requestRefund')}
-          </button>
-        </div>
-      )}
-      {!refundable && (detail.status === 1 || detail.status === 2) && (
-        <div className="ap-od-hint">{t('orderDetail.refundNotAllowedTip')}</div>
-      )}
-      </> : <MerchantPromoData embedded nav={nav} orderNo={detail.orderNo} algoType={detail.algoType}
+      {/* 人气商家支持续购；退款入口仍由服务端预估结果决定。 */}
+      {(isPopularOrder || (refundable && !multiProduct)) && <div className="ap-od-actions">
+        {isPopularOrder && detail.status !== 5 && <button type="button" className="ap-adcard-btn"
+          onClick={() => nav.push({ key: 'buy', algoType: detail.algoType, algoId: detail.algoId, algoName: detail.adName || detail.algoName, channel: detail.channel ?? 2, pricingId: detail.algoId })}>
+          {t('appAdOrders.renew')}
+        </button>}
+        {refundable && !multiProduct && <button type="button" className="ap-od-refund-btn" onClick={() => confirmRefund()}>
+          {t('appAdOrders.requestRefund')}
+        </button>}
+      </div>}
+
+      {/* 退款说明模块统一置于订单信息底部；未知快照不回查当前定价。 */}
+      <div className="ap-card ap-order-refund-rules">
+        {detail.refundPreview?.rulesAvailable ? <AdRefundNotice variant="mobile"
+          mode={detail.refundPreview.mode} refundEnabled={detail.refundPreview.refundEnabled}
+          cancelFeeTiers={detail.refundPreview.cancelFeeTiers} refundFeePercent={detail.refundPreview.refundFeePercent}
+          rulesAvailable /> : <>
+          <div className="ap-sheet-section-title">{t('orderDetail.refundRuleTitle')}</div>
+          <p className="ap-sheet-rule-line">{detail.refundPreview?.reason || '未取得成交時退款規則，請重新載入或聯繫客服核驗。'}</p>
+        </>}
+      </div>
+      </> : <MerchantPromoData embedded nav={nav} orderNo={detail.orderNo} algoType={detail.algoType} orderStatus={detail.status}
         view={promotionView} selectedDate={promotionDate} period={promotionPeriod} onViewChange={changePromotionView} onPeriodChange={changePromotionPeriod} />}
     </div>
     {/* 遮罩与滚动区同级，直接挂在手机屏容器内，不使用后台 body 传送门。 */}
@@ -746,26 +859,23 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
       if (event.target === event.currentTarget) closeRefund()
     }}>
       <div ref={refundPanel} className="ap-dialog-panel ap-refund-confirm" role="dialog" aria-modal="true"
-        aria-label={t(refundTarget.productId ? 'appAdOrders.refundProductTitle' : 'appAdOrders.refundTitle')} aria-busy={refunding} tabIndex={-1}>
+        aria-label={t(refundTarget.productId ? 'appAdOrders.refundProductTitle' : 'appAdOrders.refundTitle')} aria-busy={refunding || refundQuoteLoading} tabIndex={-1}>
         <div className="ap-dialog-title">{t(refundTarget.productId ? 'appAdOrders.refundProductTitle' : 'appAdOrders.refundTitle')}</div>
         <div className="ap-dialog-text">{t('appAdOrders.refundDestination')}</div>
         <div className="ap-refund-summary">
-          <div className="ap-refund-ad-name">{adName}</div>
           {refundProduct && <div className="ap-refund-order-no">{refundProduct.productName || t('appAdOrders.productNameUnrecorded')}</div>}
-          <div className="ap-refund-order-no">{t('appAdOrders.orderNo')} {detail.orderNo}</div>
           {detail.algoType === AlgorithmType.NEW_STORE_AD
             ? <div className="ap-refund-money"><span>{t('orderDetail.deductDays')}</span><b>{detail.giftDays == null ? '--' : t('orderDetail.daysUnit', { count: detail.giftDays })}</b></div>
             : <div className="ap-refund-money"><span>{t(refundTarget.productId ? 'appAdOrders.refundProductPaid' : 'appAdOrders.refundPaid')}</span>
-              <b>{refundPaid == null ? '--' : `MOP ${formatMop(refundPaid)}`}</b></div>}
-          {!refundTarget.productId && detail.trafficRefundPreview?.allowRefund && <div className="ap-refund-money">
-            <span>{t('appAdOrders.refundEstimate')}</span><b>MOP {formatMop(detail.trafficRefundPreview.refundAmount)}</b>
-          </div>}
+              <b>{refundQuote ? refundMoney(refundPaid, refundQuote.currencyCode) : '--'}</b></div>}
+          {refundQuoteLoading ? <div className="ap-empty-tip"><Spin size="small" /> 正在取得退款扣費及到賬金額…</div>
+            : refundQuote && <RefundEstimate preview={refundQuote} />}
         </div>
-        <p className="ap-refund-note">{t('appAdOrders.refundNote')}</p>
+        {!refundQuoteLoading && !refundQuote && <button type="button" className="ap-retry" onClick={() => setRefundQuoteRetry(value => value + 1)}>重新取得退款預估</button>}
         {refundError && <div className="ap-dialog-text ap-refund-error" role="alert">{refundError}</div>}
         <div className="ap-dialog-actions">
           <button ref={refundCancel} type="button" className="ap-btn is-plain" disabled={refunding} onClick={closeRefund}>{t('appAdOrders.cancelRefund')}</button>
-          <button type="button" className="ap-btn is-danger" disabled={refunding} onClick={() => { void submitRefund() }}>{t(refunding ? 'appAdOrders.submitting' : 'appAdOrders.confirmRefund')}</button>
+          <button type="button" className="ap-btn is-danger" disabled={refunding || !canConfirmRefund} onClick={() => { void submitRefund() }}>{t(refunding ? 'appAdOrders.submitting' : 'appAdOrders.confirmRefund')}</button>
         </div>
       </div>
     </div>}

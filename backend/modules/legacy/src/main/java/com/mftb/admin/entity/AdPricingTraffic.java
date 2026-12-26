@@ -50,6 +50,12 @@ public class AdPricingTraffic {
 
     /** 退款开关: 1=允许退款 2=不允许 */
     private Integer refundEnabled;
+    /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;NULL=舊語義(全程逐日梯度) */
+    private Integer refundScope;
+    /** 推廣中退款剩餘量門檻(天/時段/曝光);NULL=1 */
+    private Integer minRemainUnits;
+    /** 推廣中未消耗付費本金扣費比例0-100;NULL=0 */
+    private Integer inProgressFeePercent;
 
     /** 退款手续费比例（%）：手续费 = 退款金额 × 比例，0=免费退 */
     private Integer refundFeePercent;

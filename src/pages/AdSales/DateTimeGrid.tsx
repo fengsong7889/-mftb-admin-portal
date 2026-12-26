@@ -21,7 +21,8 @@ import {
 import { Region, AlgorithmType, RecommendChannel } from '@mftb/contracts/recommendConstants'
 import { AdBusinessType, StarTarget } from '@mftb/contracts/starAlgorithm'
 import GradientDiscountBanner from './GradientDiscountBanner'
-import NoRefundBadge from './NoRefundBadge'
+import AdRefundEntry from '../_shared/ad-promotion/AdRefundEntry'
+import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import { getSystemRuleValue } from '@/hooks/useSystemRules'
 import { MEAL_SLOT_KEYS, MEAL_SLOT_CELL_INDEXES, getMealSlotWindow } from '../_shared/ad-promotion/mealSlotWindows'
 import { isPricingBlockedForStore } from '../_shared/ad-promotion/pricingBlockFilter'
@@ -205,7 +206,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
   // ===== 真实接口接线 =====
   // 方案下拉（無敵星星按廣告名稱選定價，value=定價ID）
   const [algorithmOptions, setAlgorithmOptions] = useState<Array<{ label: string; value: string }>>([])
-  const [algorithmMetaMap, setAlgorithmMetaMap] = useState<Record<string, { apiId: number; pricingId?: number }>>({})
+  const [algorithmMetaMap, setAlgorithmMetaMap] = useState<Record<string, { apiId: number; pricingId?: number; refundEnabled?: number; cancelFeeTiers?: string }>>({})
   const [_algorithmBrandOverrides, setAlgorithmBrandOverrides] = useState<Record<string, string>>({})
   // 门店下拉（真实门店，value=storeCode）
   const [storeOptions, setStoreOptions] = useState<Array<{ label: string; value: string }>>([])
@@ -304,7 +305,9 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
   const activeDate = common.activeDate
   const activeDateStr = common.activeDateStr
 
-  const [currentAlgorithmRefundEnabled, setCurrentAlgorithmRefundEnabled] = useState<boolean | null>(null)
+  const [_currentAlgorithmRefundEnabled, setCurrentAlgorithmRefundEnabled] = useState<boolean | null>(null)
+  // 退款提示与下单按同一定价ID取值，避免同算法多定价时读取另一方案的开关。
+  const refundPricing = searchAlgorithm ? algorithmMetaMap[searchAlgorithm] : undefined
 
   // 真实算法下拉（無敵星星加载真实算法库数据，value=算法ID）
   // 品牌变更时重新加载算法列表；选择门店后过滤掉对该商家屏蔽的算法
@@ -337,7 +340,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
     })
     .then(res => {
       if (!res) return
-      const meta: Record<string, { apiId: number; pricingId?: number }> = {}
+      const meta: Record<string, { apiId: number; pricingId?: number; refundEnabled?: number; cancelFeeTiers?: string }> = {}
       const brandOverrides: Record<string, string> = {}
       // 屏蔽商家跟隨定價走：A 定價屏蔽了該門店就選不到 A，B 定價沒屏蔽就選得到 B
       const currentStore = productMode ? undefined : (searchStoreName ? storeMap[searchStoreName] : undefined)
@@ -345,7 +348,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
         .filter(p => !isPricingBlockedForStore(p, currentStore))
         .map(p => {
           const value = String(p.id)
-          meta[value] = { apiId: p.algoId, pricingId: p.id }
+          meta[value] = { apiId: p.algoId, pricingId: p.id, refundEnabled: p.refundEnabled, cancelFeeTiers: p.cancelFeeTiers }
           const uiBrand = BACKEND_TO_UI_BRAND[p.brand || '']
           if (uiBrand) brandOverrides[value] = uiBrand
           // 廣告名稱後追加定價編號；存量行無廣告名稱時回落算法名稱
@@ -1209,7 +1212,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
         {/* 日期×时段表格 */}
         <Card 
           title={<Space><CalendarOutlined style={{ color: '#1890FF' }} /><span>選擇購買日期/時段</span></Space>}
-          extra={<Space>{productMode && !searchProduct && hasSearched && <Tag color="orange">{t('brushGateTag')}</Tag>}{currentAlgorithmRefundEnabled === false && <NoRefundBadge />}</Space>}
+          extra={<Space>{productMode && !searchProduct && hasSearched && <Tag color="orange">{t('brushGateTag')}</Tag>}<AdRefundEntry refundEnabled={refundPricing?.refundEnabled} cancelFeeTiers={refundPricing?.cancelFeeTiers} /></Space>}
           bodyStyle={{ padding: '16px 20px' }}
           style={{ flex: 1 }}
         >
@@ -1994,6 +1997,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
             )
           })()}
         </div>
+        <AdRefundNotice refundEnabled={refundPricing?.refundEnabled} cancelFeeTiers={refundPricing?.cancelFeeTiers} />
       </Modal>
 
       {/* 支付成功弹窗 */}

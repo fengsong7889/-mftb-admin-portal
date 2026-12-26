@@ -52,6 +52,14 @@ export interface GiftRecordPayload {
   approvalNo?: string
 }
 
+/** 赠送申请提交结果：需审批时只有流程号，额度在末节点通过后由后端入账 */
+export interface GiftApplyResult {
+  needApproval: boolean
+  flowNo?: string
+  giftId?: string
+  recordId?: number
+}
+
 /** 扣除天数请求 */
 export interface GiftDeductPayload {
   deductDays: number
@@ -105,9 +113,18 @@ export async function fetchGiftRecords(params: {
   }
 }
 
-/** 新增赠送申请 */
+/** 新增赠送申请（提交即入账，仅适用于后端判定无需审批的广告类型） */
 export async function createGiftRecord(data: GiftRecordPayload) {
   return request.post<unknown, GiftRecordItem>('/gifts', data)
+}
+
+/**
+ * 提交赠送申请（「新增赠送」界面的唯一提交入口）。
+ * <p>静默请求：失败由调用方自己弹错误（避免全局 toast 与页面 toast 双弹），
+ * 但绝不降级 localStorage。
+ */
+export async function applyGiftRecord(data: GiftRecordPayload) {
+  return request.post<unknown, GiftApplyResult>('/gifts/approvals', data, SILENT)
 }
 
 /** 赠送明细详情 */

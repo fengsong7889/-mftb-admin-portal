@@ -13,7 +13,8 @@ import {
 } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import GradientDiscountBanner from './GradientDiscountBanner'
-import NoRefundBadge from './NoRefundBadge'
+import AdRefundEntry from '../_shared/ad-promotion/AdRefundEntry'
+import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import SkinTemplatePreview from '../Recommend/WaterfallAdd/SkinTemplatePreview'
 import {
   SMALL_SKIN_TEMPLATES, LARGE_SKIN_TEMPLATES, getSmallTemplate, getLargeTemplate,
@@ -437,7 +438,7 @@ export default function PopularSkinPicker({ storeMode, viewOrdersUrl }: { storeM
   }, [])
 
   // 廣告名稱下拉：從銷售定價配置加載（按品牌過濾，僅顯示啟用且有皮膚的定價）
-  const [allPricingOptions, setAllPricingOptions] = useState<Array<{ label: string; value: string; channel?: number }>>([])
+  const [allPricingOptions, setAllPricingOptions] = useState<Array<{ label: string; value: string; channel?: number; refundEnabled?: number; cancelFeeTiers?: string }>>([])
   useEffect(() => {
     if (!searchBrand) {
       setAllPricingOptions([])
@@ -460,11 +461,15 @@ export default function PopularSkinPicker({ storeMode, viewOrdersUrl }: { storeM
               label: name && p.pricingNo ? `${name}(${p.pricingNo})` : (name || p.pricingNo || '-'),
               value: String(p.id),
               channel: p.channel,
+              refundEnabled: p.refundEnabled,
+              cancelFeeTiers: p.cancelFeeTiers,
             }
           })
         setAllPricingOptions(options)
       }).catch(() => setAllPricingOptions([]))
   }, [searchBrand])
+
+  const refundPricing = allPricingOptions.find(option => option.value === searchAlgorithm)
 
   /* 頻道失效時重置；只剩唯一候選時自動帶出 */
   useEffect(() => {
@@ -954,7 +959,7 @@ export default function PopularSkinPicker({ storeMode, viewOrdersUrl }: { storeM
             {/* ② 選擇購買時長：自選日期（日曆跳選），滿足打烊、休息日等靈活投放需求 */}
             <Card
               title={<Space><CalendarOutlined style={{ color: '#1890FF' }} /><span>{t('selectDurationTitle')}</span><span style={{ fontSize: 12, color: '#8C8C8C', fontWeight: 400 }}>{t('durationPricingHint')}</span></Space>}
-              extra={currentAlgorithmRefundEnabled === false && <NoRefundBadge />}
+              extra={<AdRefundEntry refundEnabled={refundPricing?.refundEnabled ?? currentAlgorithmRefundEnabled} cancelFeeTiers={refundPricing?.cancelFeeTiers} />}
               bodyStyle={{ padding: '16px 20px' }}
             >
               {/* 梯度折扣橫幅：常駐展示折扣規則（同盤活復蘇） */}
@@ -1448,6 +1453,7 @@ export default function PopularSkinPicker({ storeMode, viewOrdersUrl }: { storeM
             )}
           </div>
         )}
+        <AdRefundNotice refundEnabled={refundPricing?.refundEnabled ?? currentAlgorithmRefundEnabled} cancelFeeTiers={refundPricing?.cancelFeeTiers} />
       </Modal>
 
       {/* 支付成功彈窗 */}

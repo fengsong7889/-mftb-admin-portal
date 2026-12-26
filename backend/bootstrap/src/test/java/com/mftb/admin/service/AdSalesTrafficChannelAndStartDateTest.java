@@ -234,7 +234,8 @@ class AdSalesTrafficChannelAndStartDateTest {
         item.setConsumedImpressions(100);
         item.setUnitPrice(new BigDecimal("0.20"));
         item.setRefundFeePercent(5);
-        BigDecimal refund = ReflectionTestUtils.invokeMethod(AdOrderServiceImpl.class, "calcTrafficRefundPrice", item);
+        // 旧语义回归护栏：无成交快照（null）时回退明细 refundFeePercent；v3 快照优先级由 AdOrderPricingSnapshotRefundTest 覆盖
+        BigDecimal refund = ReflectionTestUtils.invokeMethod(AdOrderServiceImpl.class, "calcTrafficRefundPrice", item, null);
         assertEquals(new BigDecimal("180.00"), refund);
     }
 

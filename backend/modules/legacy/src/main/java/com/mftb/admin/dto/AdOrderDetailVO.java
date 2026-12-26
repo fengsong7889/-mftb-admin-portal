@@ -26,6 +26,42 @@ public class AdOrderDetailVO extends AdOrderVO {
     /** 订单明细（格子列表） */
     private List<Item> items = new ArrayList<>();
 
+    /** 全类型退款预估：只读成交快照与真实明细，整单及商品行均与实际退款同源。 */
+    private RefundPreview refundPreview;
+
+    @Data
+    public static class RefundPreview {
+        /** scheduled=逐项排期扣费，traffic=剩余曝光退款，newStore=仅终止赠送推广。 */
+        private String mode;
+        private String currencyCode;
+        private Integer refundEnabled;
+        private boolean rulesAvailable;
+        private boolean canSubmit;
+        private String reason;
+        private String cancelFeeTiers;
+        private Integer refundFeePercent;
+        private BigDecimal paidAmount = BigDecimal.ZERO;
+        private BigDecimal baseAmount = BigDecimal.ZERO;
+        private BigDecimal discountAdjustmentAmount = BigDecimal.ZERO;
+        private BigDecimal feeAmount = BigDecimal.ZERO;
+        private BigDecimal refundAmount = BigDecimal.ZERO;
+        /** 仅所有明细命中同一档时有值，跨档订单不得伪造统一费率。 */
+        private BigDecimal feePercent;
+        private Long remainDays;
+        private List<RefundFeeLine> lines = new ArrayList<>();
+        private LocalDateTime generatedAt;
+    }
+
+    @Data
+    public static class RefundFeeLine {
+        private LocalDate bizDate;
+        private long remainDays;
+        private BigDecimal feePercent;
+        private int itemCount;
+        private BigDecimal baseAmount = BigDecimal.ZERO;
+        private BigDecimal refundAmount = BigDecimal.ZERO;
+    }
+
     /** 仅由真实投流明细计算，绝不采用推广展示 Mock。 */
     private TrafficRefundPreview trafficRefundPreview;
 
@@ -120,6 +156,8 @@ public class AdOrderDetailVO extends AdOrderVO {
         private BigDecimal amount;
         /** 仍在投放的格子数（已退款行不计），前端据此判定是否展示按行退款入口 */
         private int activeCount;
+        /** 本商品退款后剩余订单重算的预估，不能用整单预估冒充。 */
+        private RefundPreview refundPreview;
         /** 可售（核销）门店全量，真源 biz_groupbuy_product_store；商品已从目录删除时为空 */
         private List<GroupbuyProductVO.StoreRef> stores = new ArrayList<>();
     }

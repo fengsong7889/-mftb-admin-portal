@@ -8,6 +8,7 @@
     "./menuPermission": "./src/menuPermission.ts",
     "./workflowConfig": "./src/workflowConfig.ts",
     "./starAlgorithm": "./src/starAlgorithm.ts",
+    "./merchantScore": "./src/merchantScore.ts",
     "./package.json": "./package.json"
   }
 }

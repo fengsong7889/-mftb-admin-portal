@@ -141,8 +141,11 @@ describe('團購真實主資料與虛擬榜單', () => {
     permissions.export = true
     await mount('board', '?business=groupBuy&gbStoreAlgo=GB-AS1')
     await screen.findByRole('row', { name: /GB-S1.*接口團購店/ })
+    expect(document.querySelector('.organic__gb-summary')).toBeNull()
+    expect(screen.getByRole('row', { name: /GB-S1.*接口團購店/ }).querySelector('.organic__rank-medal--gold')).not.toBeNull()
     const headers = Array.from(document.querySelectorAll('.ant-table-thead th')).map(th => th.textContent?.trim())
     expect(headers[1]).toBe('排名')
+    expect(headers.some(header => header?.includes('業務頻道'))).toBe(true)
     expect(headers.some(header => header?.includes('虛擬排名'))).toBe(false)
     // 刷新与规则说明已按用户要求下线：前者靠失败横幅的重新载入兼顾，后者并入行详情的计分规则区块
     expect(screen.queryByRole('button', { name: /規\s*則說\s*明/ })).toBeNull()

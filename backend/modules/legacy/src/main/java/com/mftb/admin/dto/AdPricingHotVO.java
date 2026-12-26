@@ -29,6 +29,12 @@ public class AdPricingHotVO {
     /** 赠送天数每日现金价值（MOP） */
     private Integer giftCashValue;
     private Integer refundEnabled;
+    /** 退款範圍:1=僅推廣前可退 2=推廣前與推廣中均可退;NULL=舊語義(全程逐日梯度) */
+    private Integer refundScope;
+    /** 推廣中退款剩餘量門檻(天/時段/曝光);NULL=1 */
+    private Integer minRemainUnits;
+    /** 推廣中未消耗付費本金扣費比例0-100;NULL=0 */
+    private Integer inProgressFeePercent;
     /** 多格梯度折扣 JSON 字符串 */
     private String discountTiers;
     private Boolean discountEnabled;
@@ -62,6 +68,9 @@ public class AdPricingHotVO {
         vo.setPresaleDays(entity.getPresaleDays());
         vo.setGiftCashValue(entity.getGiftCashValue());
         vo.setRefundEnabled(entity.getRefundEnabled());
+        vo.setRefundScope(entity.getRefundScope());
+        vo.setMinRemainUnits(entity.getMinRemainUnits());
+        vo.setInProgressFeePercent(entity.getInProgressFeePercent());
         vo.setDiscountTiers(entity.getDiscountTiers());
         vo.setDiscountEnabled(com.mftb.admin.util.HotDiscountPolicy.enabled(entity.getDiscountEnabled(), entity.getDiscountTiers()));
         vo.setDiscountMode(com.mftb.admin.util.HotDiscountPolicy.mode(entity.getDiscountMode()));

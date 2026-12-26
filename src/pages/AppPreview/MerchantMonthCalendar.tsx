@@ -30,6 +30,8 @@ interface MerchantMonthCalendarProps {
   variant?: 'inventory' | 'date'
   dateCells?: MerchantMonthCalendarDateCell[]
   unavailableLabel?: (date: string) => string | null
+  /** 可购日期默认显示「可購買」；不需要该冗余文案时传空字符串。 */
+  availableLabel?: string
 }
 
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
@@ -44,6 +46,7 @@ export default function MerchantMonthCalendar({
   variant = 'inventory',
   dateCells = [],
   unavailableLabel,
+  availableLabel = '可購買',
 }: MerchantMonthCalendarProps) {
   const { t } = useTranslation('merchantApp')
   const [currentMonth, setCurrentMonth] = useState(() => dayjs().startOf('month'))
@@ -141,7 +144,7 @@ export default function MerchantMonthCalendar({
               ) : (
                 <>
                   <span className="ap-cal-price">{formatAdNumber(cell?.price, 0)}</span>
-                  <span className="ap-cal-stock">{cell?.statusLabel || '可購買'}</span>
+                  <span className="ap-cal-stock">{cell?.statusLabel ?? availableLabel}</span>
                 </>
               )}
             </button>

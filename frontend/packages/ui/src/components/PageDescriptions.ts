@@ -310,8 +310,8 @@ const pagePRDMap: Record<string, PagePRD> = {
       '任一節點駁回則整個流程結束，狀態變更為「已駁回」',
       '審批人通知功能可批量通知所有待審批的審批人',
       '充值類型無撤銷按鈕，扣款/轉賬/合併類型有撤銷按鈕',
-      '數據來源：後端 GET /api/fin/approvals 分頁查詢；四類申請提交 POST /api/fin/approvals/recharge|transfer|deduct|merge，流程編號由後端生成（CZ/ZZ/KK/HB + 年月日 + 4位自增）',
-      '後端不可用時降級本地存儲，審批流轉與寫入鏈路行為與後端一致',
+      '數據來源：後端 GET /api/fin/approvals 分頁查詢；申請提交 POST /api/fin/approvals/recharge|transfer|deduct|merge 與 POST /api/gifts/approvals（推廣贈送），流程編號一律由後端生成（CZ/ZZ/KK/HB/ZS + 年月日 + 4位自增）',
+      '僅後端不可用時降級本地存儲；本機暫存的記錄只對當前瀏覽器可見，不屬於共享流程真值',
     ],
   },
   '/approval-detail': {

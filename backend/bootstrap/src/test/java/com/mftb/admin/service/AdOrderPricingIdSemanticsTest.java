@@ -33,6 +33,7 @@ import com.mftb.admin.mapper.BizStoreMapper;
 import com.mftb.admin.mapper.FinDetailMapper;
 import com.mftb.admin.service.SysConfigService;
 import com.mftb.admin.service.impl.AdOrderServiceImpl;
+import com.mftb.admin.service.GiftService;
 import com.mftb.admin.service.impl.AdPricingHotServiceImpl;
 import com.mftb.admin.service.impl.AdPricingSignboardServiceImpl;
 import com.mftb.admin.service.support.AdOrderPricingSnapshot;
@@ -101,7 +102,7 @@ class AdOrderPricingIdSemanticsTest {
             signboardItemMapper, mock(AdOrderItemTimeSlotMapper.class), mock(AdOrderItemTrafficMapper.class),
             algorithmMapper, hotPricingMapper, mock(AdPricingHotSkinMapper.class),
             signboardPricingMapper, trafficPricingMapper, mock(FinDetailMapper.class),
-            accountService, finWriteChainService, mock(BizSeqService.class), mock(OperatorResolver.class),
+            accountService, finWriteChainService, mock(GiftService.class), mock(BizSeqService.class), mock(OperatorResolver.class),
             dataScopeService, mock(BizStoreMapper.class), mock(GroupbuyCatalogService.class),
             mock(SysConfigService.class));
 

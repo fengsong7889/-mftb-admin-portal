@@ -11,7 +11,7 @@
  *
  * 单行仅展示优惠活动标签横滑胶囊 + 右缘篩選图标按钮。
  * DELIVERY_PROMO_TAGS 是优惠活动模块标签的唯一真源：筛选栏胶囊与篩選 sheet「活动优惠」模块共用
- * （2026-12 口径：含超值換購等 19 项；蜂蜜兌換已下线，会员/神券文案按品牌分流）。
+ * （2026-12 口径：含超值換購等 20 项；蜂蜜兌換已下线，会员/神券/抵现文案按品牌分流）。
  * 篩選按钮打开多模块底部 sheet（列表大小圖切換/人均價/時效範圍/配送/商家/品質/活动优惠），
  * 结构与团购「更多篩選」同款（复用 apg-more-* 类），sheet 由页面渲染在滚动容器末尾（sticky bottom:0 不可提前）。
  * 大小图切换即时联动瀑布流（layout/onLayoutChange 经壳层闭环到说明面板 deliveryPageMode，双机同步）；
@@ -71,7 +71,7 @@ export interface DeliveryFilters {
 /**
  * 筛选条件·优惠活动模块标签（图3 单一真源；icon 为占位 emoji/字样，待切图后替换）。
  * tone 复用更多篩選·偏好优惠的圆形渐变图标族（apg-pref-ico--*），蜜蜂/蓝/紫/粉四档为本模块新增。
- * 首项/平台券随品牌分流（mfoodLabel，同门店卡红包胶囊口径）：閃蜂神會員👑/津貼神券🎫 · MFOOD勁會員👑/勁爆神券🎫。
+ * 首项/平台券/抵现随品牌分流（mfoodLabel，同门店卡红包胶囊口径）：閃蜂神會員👑/津貼神券🎫/蜂蜜抵現🪙 · MFOOD勁會員👑/勁爆神券🎫/積分抵現🪙。
  */
 export const DELIVERY_PROMO_TAGS: { key: string; label: string; mfoodLabel?: string; icon: string; tone: string }[] = [
   { key: 'vip', label: '神會員', mfoodLabel: '勁會員', icon: '👑', tone: 'crown' },
@@ -92,6 +92,7 @@ export const DELIVERY_PROMO_TAGS: { key: string; label: string; mfoodLabel?: str
   { key: 'half', label: '半價優惠', icon: '½', tone: 'vs' },
   { key: 'pickup', label: '自取折扣', icon: '🛍️', tone: 'chain' },
   { key: 'points', label: '集點返券', icon: '🎯', tone: 'purple' },
+  { key: 'pointsCash', label: '蜂蜜抵現', mfoodLabel: '積分抵現', icon: '🪙', tone: 'coupon' },
   { key: 'swap', label: '超值換購', icon: '🛒', tone: 'thumb' },
 ]
 

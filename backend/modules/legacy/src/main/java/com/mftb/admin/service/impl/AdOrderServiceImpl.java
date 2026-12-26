@@ -49,6 +49,7 @@ import com.mftb.admin.service.support.MealSlotWindow;
 import com.mftb.admin.service.DataScopeService;
 import com.mftb.admin.service.FinAccountService;
 import com.mftb.admin.service.FinWriteChainService;
+import com.mftb.admin.service.GiftService;
 import com.mftb.admin.util.AdAlgoTypeNames;
 import com.mftb.admin.util.AdCalcUtils;
 import com.mftb.admin.util.BizSeqService;
@@ -56,6 +57,7 @@ import com.mftb.admin.util.FinExtras;
 import com.mftb.admin.util.JsonUtils;
 import com.mftb.admin.util.OperatorResolver;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -78,6 +80,7 @@ import java.util.stream.Collectors;
  * 推广广告订单服务实现（订单查询 + 退款）
  */
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class AdOrderServiceImpl implements AdOrderService {
 
@@ -129,6 +132,7 @@ public class AdOrderServiceImpl implements AdOrderService {
     private final FinDetailMapper finDetailMapper;
     private final FinAccountService accountService;
     private final FinWriteChainService finWriteChainService;
+    private final GiftService giftService;
     private final BizSeqService bizSeqService;
     private final OperatorResolver operatorResolver;
     private final DataScopeService dataScopeService;
@@ -309,6 +313,7 @@ public class AdOrderServiceImpl implements AdOrderService {
         fillSummaries(List.of(vo));
         // 动态计算订单真实状态
         vo.setStatus(computeEffectiveStatus(vo));
+        List<AdOrderItemStar> starItems = List.of();
         if (isNewStore(order)) {
             List<AdOrderItemNewStore> items = newStoreItemMapper.selectList(
                     new LambdaQueryWrapper<AdOrderItemNewStore>()
@@ -350,13 +355,15 @@ public class AdOrderServiceImpl implements AdOrderService {
                             .eq(AdOrderItemTraffic::getOrderId, order.getId())
                             .orderByAsc(AdOrderItemTraffic::getId));
             items.forEach(item -> vo.getItems().add(AdOrderDetailVO.Item.from(item)));
-            vo.setTrafficRefundPreview(trafficRefundPreview(order, items, vo.getStatus()));
+            vo.setTrafficRefundPreview(trafficRefundPreview(order, items, vo.getStatus(),
+                    AdOrderPricingSnapshot.parse(order.getPricingSnapshot()).orElse(null)));
         } else {
             List<AdOrderItemStar> items = itemMapper.selectList(
                     new LambdaQueryWrapper<AdOrderItemStar>()
                             .eq(AdOrderItemStar::getOrderId, order.getId())
                             .orderByAsc(AdOrderItemStar::getBizDate)
                             .orderByAsc(AdOrderItemStar::getRegion));
+            starItems = items;
             items.forEach(item -> {
                 AdOrderDetailVO.Item vi = AdOrderDetailVO.Item.from(item);
                 // 存量/单商品订单明细商品列为空：回退主表商品快照
@@ -368,6 +375,10 @@ public class AdOrderServiceImpl implements AdOrderService {
             });
         }
         fillProductLines(order, vo);
+        vo.setRefundPreview(buildRefundPreview(order, vo, null, starItems));
+        for (AdOrderDetailVO.ProductLine product : vo.getProducts()) {
+            product.setRefundPreview(buildRefundPreview(order, vo, product.getProductId(), starItems));
+        }
         return vo;
     }
 
@@ -500,6 +511,7 @@ public class AdOrderServiceImpl implements AdOrderService {
             throw new BusinessException("該訂單不允許退款");
         }
         String cancelFeeTiersJson = refundConfig.cancelFeeTiersJson();
+        AdOrderPricingSnapshot snapshot = refundConfig.snapshot();
 
         FinAccount account = accountService.find(order.getGroupCode(), order.getBrand());
         if (account == null) {
@@ -509,6 +521,9 @@ public class AdOrderServiceImpl implements AdOrderService {
         // 按取消扣费梯度逐格计算应退金额（剩余天数 = 投放日 - 今天），退款只退实付分摊价
         LocalDate today = LocalDate.now();
         BigDecimal refundTotal = BigDecimal.ZERO;
+        // v3 赠送回补需要全部分期投放日与可退格数，分支内累积避免依赖局部 items
+        List<LocalDate> refundBizDates = new ArrayList<>();
+        int refundableCells = 0;
         if (isRevive(order)) {
             List<AdOrderItemRevive> items = reviveItemMapper.selectList(
                     new LambdaQueryWrapper<AdOrderItemRevive>()
@@ -517,15 +532,23 @@ public class AdOrderServiceImpl implements AdOrderService {
             if (items.isEmpty()) {
                 throw new BusinessException("訂單沒有可退款的明細");
             }
+            LocalDate earliest = items.stream().map(AdOrderItemRevive::getBizDate)
+                    .filter(java.util.Objects::nonNull).min(java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())).orElse(null);
+            if (inProgressBelowCutoff(snapshot, earliest, today, (int) items.stream()
+                    .filter(i -> i.getBizDate() != null && i.getBizDate().isAfter(today)).count())) {
+                throw new BusinessException("未達推廣中退款剩餘量門檻或當前範圍不允許推廣中退款");
+            }
             for (AdOrderItemRevive item : items) {
-                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate());
+                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate(), snapshot, earliest);
                 item.setRefundPrice(refundPrice);
                 item.setDeliveryStatus(3); // 已退款 → 释放库存（仅统计活跃明细）
                 reviveItemMapper.updateById(item);
                 // 同步释放计数器占用（防超卖计数与明细保持一致）
                 cellQuotaService.releaseCell(AdCellQuotaService.MODULE_REVIVE, item.getBizDate(), item.getRegion(), "");
                 refundTotal = refundTotal.add(refundPrice);
-            }
+
+                refundBizDates.add(item.getBizDate());
+                if (item.getBizDate() != null && item.getBizDate().isAfter(today)) refundableCells++;            }
         } else if (isHot(order)) {
             List<AdOrderItemHot> items = hotItemMapper.selectList(
                     new LambdaQueryWrapper<AdOrderItemHot>()
@@ -534,13 +557,21 @@ public class AdOrderServiceImpl implements AdOrderService {
             if (items.isEmpty()) {
                 throw new BusinessException("訂單沒有可退款的明細");
             }
+            LocalDate earliest = items.stream().map(AdOrderItemHot::getBizDate)
+                    .filter(java.util.Objects::nonNull).min(java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())).orElse(null);
+            if (inProgressBelowCutoff(snapshot, earliest, today, (int) items.stream()
+                    .filter(i -> i.getBizDate() != null && i.getBizDate().isAfter(today)).count())) {
+                throw new BusinessException("未達推廣中退款剩餘量門檻或當前範圍不允許推廣中退款");
+            }
             for (AdOrderItemHot item : items) {
-                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate());
+                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate(), snapshot, earliest);
                 item.setRefundPrice(refundPrice);
                 item.setDeliveryStatus(3); // 已退款 → 释放格子（退款后可再购）
                 hotItemMapper.updateById(item);
                 refundTotal = refundTotal.add(refundPrice);
-            }
+
+                refundBizDates.add(item.getBizDate());
+                if (item.getBizDate() != null && item.getBizDate().isAfter(today)) refundableCells++;            }
         } else if (isSignboard(order)) {
             List<AdOrderItemSignboard> items = signboardItemMapper.selectList(
                     new LambdaQueryWrapper<AdOrderItemSignboard>()
@@ -549,13 +580,21 @@ public class AdOrderServiceImpl implements AdOrderService {
             if (items.isEmpty()) {
                 throw new BusinessException("訂單沒有可退款的明細");
             }
+            LocalDate earliest = items.stream().map(AdOrderItemSignboard::getBizDate)
+                    .filter(java.util.Objects::nonNull).min(java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())).orElse(null);
+            if (inProgressBelowCutoff(snapshot, earliest, today, (int) items.stream()
+                    .filter(i -> i.getBizDate() != null && i.getBizDate().isAfter(today)).count())) {
+                throw new BusinessException("未達推廣中退款剩餘量門檻或當前範圍不允許推廣中退款");
+            }
             for (AdOrderItemSignboard item : items) {
-                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate());
+                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate(), snapshot, earliest);
                 item.setRefundPrice(refundPrice);
                 item.setDeliveryStatus(3);
                 signboardItemMapper.updateById(item);
                 refundTotal = refundTotal.add(refundPrice);
-            }
+
+                refundBizDates.add(item.getBizDate());
+                if (item.getBizDate() != null && item.getBizDate().isAfter(today)) refundableCells++;            }
         } else if (isTraffic(order)) {
             // 投流广告退款: 剩余未消耗曝光 × 实际单价 × (1 − 手续费%)，手续费比例取明细快照
             List<AdOrderItemTraffic> items = trafficItemMapper.selectList(
@@ -566,7 +605,7 @@ public class AdOrderServiceImpl implements AdOrderService {
                 throw new BusinessException("訂單沒有可退款的明細");
             }
             for (AdOrderItemTraffic item : items) {
-                BigDecimal refundPrice = calcTrafficRefundPrice(item);
+                BigDecimal refundPrice = calcTrafficRefundPrice(item, snapshot);
                 item.setRefundPrice(refundPrice);
                 item.setDeliveryStatus(3);
                 trafficItemMapper.updateById(item);
@@ -581,13 +620,21 @@ public class AdOrderServiceImpl implements AdOrderService {
             if (tsItems.isEmpty()) {
                 throw new BusinessException("訂單沒有可退款的明細");
             }
+            LocalDate earliest = tsItems.stream().map(AdOrderItemTimeSlot::getBizDate)
+                    .filter(java.util.Objects::nonNull).min(java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())).orElse(null);
+            if (inProgressBelowCutoff(snapshot, earliest, today, (int) tsItems.stream()
+                    .filter(i -> i.getBizDate() != null && i.getBizDate().isAfter(today)).count())) {
+                throw new BusinessException("未達推廣中退款剩餘量門檻或當前範圍不允許推廣中退款");
+            }
             for (AdOrderItemTimeSlot item : tsItems) {
-                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate());
+                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate(), snapshot, earliest);
                 item.setRefundPrice(refundPrice);
                 item.setDeliveryStatus(3);
                 timeSlotItemMapper.updateById(item);
                 refundTotal = refundTotal.add(refundPrice);
-            }
+
+                refundBizDates.add(item.getBizDate());
+                if (item.getBizDate() != null && item.getBizDate().isAfter(today)) refundableCells++;            }
         } else {
             List<AdOrderItemStar> items = itemMapper.selectList(
                     new LambdaQueryWrapper<AdOrderItemStar>()
@@ -596,37 +643,51 @@ public class AdOrderServiceImpl implements AdOrderService {
             if (items.isEmpty()) {
                 throw new BusinessException("訂單沒有可退款的明細");
             }
+            LocalDate earliest = items.stream().map(AdOrderItemStar::getBizDate)
+                    .filter(java.util.Objects::nonNull).min(java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())).orElse(null);
+            if (inProgressBelowCutoff(snapshot, earliest, today, (int) items.stream()
+                    .filter(i -> i.getBizDate() != null && i.getBizDate().isAfter(today)).count())) {
+                throw new BusinessException("未達推廣中退款剩餘量門檻或當前範圍不允許推廣中退款");
+            }
             for (AdOrderItemStar item : items) {
-                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate());
+                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate(), snapshot, earliest);
                 item.setRefundPrice(refundPrice);
                 item.setDeliveryStatus(3); // 已退款 → 释放格子（库存仅统计活跃明细）
                 itemMapper.updateById(item);
                 // 同步释放计数器占用（防超卖计数与明细保持一致）
                 cellQuotaService.releaseCell(AdCellQuotaService.MODULE_STAR, item.getBizDate(), item.getRegion(), item.getMealSlot());
                 refundTotal = refundTotal.add(refundPrice);
-            }
+
+                refundBizDates.add(item.getBizDate());
+                if (item.getBizDate() != null && item.getBizDate().isAfter(today)) refundableCells++;            }
         }
 
-        // 退款上限: 不超过订单实付金额减去已退款金额
-        BigDecimal maxRefundable = safe(order.getActualAmount()).subtract(safe(order.getRefundAmount()));
-        if (refundTotal.compareTo(maxRefundable) > 0) {
-            refundTotal = maxRefundable;
+        // v3 新单：未投放的赠送权益按原批次效期回补（不折现、不顺延）；旧快照订单维持「不回补」现状
+        if (isTraffic(order)) {
+            int unusedImpressions = trafficItemMapper.selectList(new LambdaQueryWrapper<AdOrderItemTraffic>()
+                            .eq(AdOrderItemTraffic::getOrderId, order.getId())
+                            .in(AdOrderItemTraffic::getDeliveryStatus, 1, 2)).stream()
+                    .mapToInt(i -> Math.max(0, (i.getImpressions() == null ? 0 : i.getImpressions())
+                            - (i.getConsumedImpressions() == null ? 0 : i.getConsumedImpressions()))).sum();
+            restoreGiftForOrder(order, snapshot, today, List.of(), unusedImpressions);
+        } else {
+            restoreGiftForOrder(order, snapshot, today, refundBizDates, refundableCells);
         }
-        if (refundTotal.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new BusinessException("可退款金額為 0，無法退款");
-        }
+        // 与只读预估共用历史已退金额封顶，防止重复退款。
+        refundTotal = capRefundTotal(order, refundTotal);
 
-        // 回补推广金账户 + 写退款明细（财务写入链: 回退原批次, 实收按批次比例等比例回补）
+        // 允许 0 元退款（如扣费 100%）：明细已在上方标记已退款并释放格子，此处仅跳过 0 额财务流水，订单仍置为已退款。
         LocalDateTime now = LocalDateTime.now();
-        String changeType = AdAlgoTypeNames.of(order.getAlgoType());
-        String finChannel = order.getChannel() != null && order.getChannel() == 4 ? "團購" : "外賣";
-        finWriteChainService.writeAdRefund(
-                order.getGroupCode(), order.getGroupName(), order.getBrand(), order.getCurrencyCode(), order.getBillingTerritoryCode(),
-                order.getStoreCode(), order.getStoreName(), finChannel,
-                refundTotal, changeType, order.getBdEmpId(),
-                changeType + "廣告退款 訂單" + order.getOrderNo(), order.getOrderNo(), now);
-
-        order.setRefundAmount(AdCalcUtils.round2(safe(order.getRefundAmount()).add(refundTotal)));
+        if (refundTotal.compareTo(BigDecimal.ZERO) > 0) {
+            String changeType = AdAlgoTypeNames.of(order.getAlgoType());
+            String finChannel = order.getChannel() != null && order.getChannel() == 4 ? "團購" : "外賣";
+            finWriteChainService.writeAdRefund(
+                    order.getGroupCode(), order.getGroupName(), order.getBrand(), order.getCurrencyCode(), order.getBillingTerritoryCode(),
+                    order.getStoreCode(), order.getStoreName(), finChannel,
+                    refundTotal, changeType, order.getBdEmpId(),
+                    changeType + "廣告退款 訂單" + order.getOrderNo(), order.getOrderNo(), now);
+            order.setRefundAmount(AdCalcUtils.round2(safe(order.getRefundAmount()).add(refundTotal)));
+        }
         order.setStatus(4); // 已退款
         order.setUpdatedBy(operatorResolver.currentOperatorName());
         orderMapper.updateById(order);
@@ -664,7 +725,8 @@ public class AdOrderServiceImpl implements AdOrderService {
         String pid = productId.trim();
         List<AdOrderItemStar> activeItems = itemMapper.selectList(new LambdaQueryWrapper<AdOrderItemStar>()
                 .eq(AdOrderItemStar::getOrderId, order.getId())
-                .in(AdOrderItemStar::getDeliveryStatus, 1, 2));
+                .in(AdOrderItemStar::getDeliveryStatus, 1, 2)
+                .orderByAsc(AdOrderItemStar::getId));
         List<AdOrderItemStar> target = activeItems.stream().filter(i -> pid.equals(itemProductId(i, order))).toList();
         if (target.isEmpty()) {
             throw new BusinessException("訂單沒有該商品的明細");
@@ -674,50 +736,36 @@ public class AdOrderServiceImpl implements AdOrderService {
         // 退款基数 = 退款前剩余应付 − 退款后剩余应付（跌档/全天失效回退由退款方承担，telescoping 求和=实付永不超退）
         // 折扣档位与时段折扣一律取成交快照：改定价梯度不得改写旧单的部分退款基数
         AdOrderPricingSnapshot snapshot = requireSnapshot(order);
-        BigDecimal sBefore = recalcStarPayable(order, activeItems, snapshot);
-        BigDecimal sAfter = recalcStarPayable(order, rest, snapshot);
-        BigDecimal base = sBefore.subtract(sAfter).max(BigDecimal.ZERO);
-        BigDecimal lineOriginal = target.stream().map(i -> safe(i.getOriginalPrice())).reduce(BigDecimal.ZERO, BigDecimal::add);
+        ProductRefundAllocation allocation = allocateProductRefund(order, activeItems, target, rest, snapshot);
+        LocalDate earliest = target.stream().map(AdOrderItemStar::getBizDate).filter(java.util.Objects::nonNull)
+                .min(java.util.Comparator.naturalOrder()).orElse(null);
         String cancelFeeTiersJson = refundConfig.cancelFeeTiersJson();
         LocalDate today = LocalDate.now();
         BigDecimal refundTotal = BigDecimal.ZERO;
-        BigDecimal allocated = BigDecimal.ZERO;
         for (int idx = 0; idx < target.size(); idx++) {
             AdOrderItemStar item = target.get(idx);
-            // 末行吃分摊余数，防逐格舍入漂移破坏守恒
-            BigDecimal share = idx == target.size() - 1
-                    ? base.subtract(allocated)
-                    : (lineOriginal.signum() > 0
-                            ? AdCalcUtils.round2(base.multiply(safe(item.getOriginalPrice())).divide(lineOriginal, RoundingMode.HALF_UP))
-                            : BigDecimal.ZERO);
-            allocated = allocated.add(share);
-            BigDecimal refundPrice = calcRefundPrice(share, cancelFeeTiersJson, today, item.getBizDate());
+            BigDecimal share = allocation.shares().get(idx);
+            BigDecimal refundPrice = calcRefundPrice(share, cancelFeeTiersJson, today, item.getBizDate(), snapshot, earliest);
             item.setRefundPrice(refundPrice);
             item.setDeliveryStatus(3); // 已退款 → 释放格子（库存仅统计活跃明细）
             itemMapper.updateById(item);
             cellQuotaService.releaseCell(AdCellQuotaService.MODULE_STAR, item.getBizDate(), item.getRegion(), item.getMealSlot());
             refundTotal = refundTotal.add(refundPrice);
         }
-        // 退款上限: 不超过订单实付金额减去已退款金额（防御性兜底）
-        BigDecimal maxRefundable = safe(order.getActualAmount()).subtract(safe(order.getRefundAmount()));
-        if (refundTotal.compareTo(maxRefundable) > 0) {
-            refundTotal = maxRefundable;
-        }
-        if (refundTotal.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new BusinessException("該商品行折扣回退與取消扣費後可退金額為 0，無法退款");
-        }
-
-        // 回补推广金账户 + 写退款明细（财务写入链，备注携带商品行便于对账）
+        // 与只读预估共用历史已退金额封顶。
+        refundTotal = capRefundTotal(order, refundTotal);
+        // 允许 0 元退款：目标商品明细已在上方标记已退款并释放格子，仅跳过 0 额财务流水。
         LocalDateTime now = LocalDateTime.now();
-        String changeType = AdAlgoTypeNames.of(order.getAlgoType());
-        String finChannel = order.getChannel() != null && order.getChannel() == 4 ? "團購" : "外賣";
-        finWriteChainService.writeAdRefund(
-                order.getGroupCode(), order.getGroupName(), order.getBrand(), order.getCurrencyCode(), order.getBillingTerritoryCode(),
-                order.getStoreCode(), order.getStoreName(), finChannel,
-                refundTotal, changeType, order.getBdEmpId(),
-                changeType + "廣告退款(商品行) 訂單" + order.getOrderNo() + " 商品" + pid, order.getOrderNo(), now);
-
-        order.setRefundAmount(AdCalcUtils.round2(safe(order.getRefundAmount()).add(refundTotal)));
+        if (refundTotal.compareTo(BigDecimal.ZERO) > 0) {
+            String changeType = AdAlgoTypeNames.of(order.getAlgoType());
+            String finChannel = order.getChannel() != null && order.getChannel() == 4 ? "團購" : "外賣";
+            finWriteChainService.writeAdRefund(
+                    order.getGroupCode(), order.getGroupName(), order.getBrand(), order.getCurrencyCode(), order.getBillingTerritoryCode(),
+                    order.getStoreCode(), order.getStoreName(), finChannel,
+                    refundTotal, changeType, order.getBdEmpId(),
+                    changeType + "廣告退款(商品行) 訂單" + order.getOrderNo() + " 商品" + pid, order.getOrderNo(), now);
+            order.setRefundAmount(AdCalcUtils.round2(safe(order.getRefundAmount()).add(refundTotal)));
+        }
         // 仍有活跃明细 → 剩余子行继续投放不改主单状态；全部退完 → 已退款
         boolean allRefunded = itemMapper.selectCount(new LambdaQueryWrapper<AdOrderItemStar>()
                 .eq(AdOrderItemStar::getOrderId, order.getId())
@@ -728,6 +776,150 @@ public class AdOrderServiceImpl implements AdOrderService {
         order.setUpdatedBy(operatorResolver.currentOperatorName());
         orderMapper.updateById(order);
         return detail(orderNo);
+    }
+
+    /** 退款与预估共用商品跌档重算和末格余数分摊，不接触账户、库存与写库。 */
+    private record ProductRefundAllocation(BigDecimal base, List<BigDecimal> shares) {}
+
+    private ProductRefundAllocation allocateProductRefund(AdOrder order, List<AdOrderItemStar> active,
+            List<AdOrderItemStar> target, List<AdOrderItemStar> rest, AdOrderPricingSnapshot snapshot) {
+        BigDecimal base = recalcStarPayable(order, active, snapshot)
+                .subtract(recalcStarPayable(order, rest, snapshot)).max(BigDecimal.ZERO);
+        BigDecimal original = target.stream().map(i -> safe(i.getOriginalPrice())).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal allocated = BigDecimal.ZERO;
+        List<BigDecimal> shares = new ArrayList<>();
+        for (int idx = 0; idx < target.size(); idx++) {
+            BigDecimal share = idx == target.size() - 1 ? base.subtract(allocated)
+                    : (original.signum() > 0 ? AdCalcUtils.round2(base.multiply(safe(target.get(idx).getOriginalPrice()))
+                            .divide(original, RoundingMode.HALF_UP)) : BigDecimal.ZERO);
+            shares.add(share);
+            allocated = allocated.add(share);
+        }
+        return new ProductRefundAllocation(base, shares);
+    }
+
+    private static BigDecimal capRefundTotal(AdOrder order, BigDecimal amount) {
+        return amount.min(safe(order.getActualAmount()).subtract(safe(order.getRefundAmount())).max(BigDecimal.ZERO));
+    }
+
+    /** 详情只读预估：所有金额均由退款同源函数计算，不回查当前定价、不生成退款流水。 */
+    private AdOrderDetailVO.RefundPreview buildRefundPreview(AdOrder order, AdOrderDetailVO detail,
+            String productId, List<AdOrderItemStar> starItems) {
+        AdOrderDetailVO.RefundPreview preview = new AdOrderDetailVO.RefundPreview();
+        preview.setMode(isNewStore(order) ? "newStore" : isTraffic(order) ? "traffic" : "scheduled");
+        preview.setCurrencyCode(order.getCurrencyCode());
+        preview.setRefundEnabled(order.getRefundEnabled());
+        preview.setGeneratedAt(LocalDateTime.now());
+        preview.setPaidAmount(safe(order.getActualAmount()));
+        List<AdOrderDetailVO.Item> active = detail.getItems().stream()
+                .filter(i -> Integer.valueOf(1).equals(i.getDeliveryStatus()) || Integer.valueOf(2).equals(i.getDeliveryStatus())).toList();
+        if (isNewStore(order)) {
+            preview.setRulesAvailable(true);
+            preview.setCanSubmit(!active.isEmpty() && (Integer.valueOf(1).equals(detail.getStatus()) || Integer.valueOf(2).equals(detail.getStatus())));
+            preview.setReason("新店廣告退款僅終止推廣，無推廣金或贈送天數回補。");
+            return preview;
+        }
+        AdOrderPricingSnapshot snapshot;
+        try {
+            snapshot = requireSnapshot(order);
+        } catch (BusinessException error) {
+            preview.setReason(error.getMessage());
+            return preview;
+        }
+        preview.setRulesAvailable(true);
+        preview.setRefundEnabled(order.getRefundEnabled() != null ? order.getRefundEnabled() : snapshot.refundEnabled());
+        preview.setCancelFeeTiers(snapshot.cancelFeeTiers());
+        preview.setRefundFeePercent(snapshot.refundFeePercent());
+        if (Integer.valueOf(2).equals(preview.getRefundEnabled())) {
+            preview.setReason("不允許退款");
+            return preview;
+        }
+        if (isTraffic(order)) {
+            AdOrderDetailVO.TrafficRefundPreview traffic = detail.getTrafficRefundPreview();
+            if (traffic != null) {
+                preview.setBaseAmount(traffic.getGrossRefund());
+                preview.setRefundAmount(capRefundTotal(order, traffic.getRefundAmount()));
+                if (active.size() == 1) preview.setFeePercent(BigDecimal.valueOf(traffic.getFeePercent()));
+            }
+        } else if (productId != null) {
+            List<AdOrderItemStar> live = starItems.stream()
+                    .filter(i -> Integer.valueOf(1).equals(i.getDeliveryStatus()) || Integer.valueOf(2).equals(i.getDeliveryStatus()))
+                    .sorted(Comparator.comparing(AdOrderItemStar::getId, Comparator.nullsLast(Comparator.naturalOrder()))).toList();
+            List<AdOrderItemStar> target = live.stream().filter(i -> productId.equals(itemProductId(i, order))).toList();
+            List<AdOrderItemStar> rest = live.stream().filter(i -> !productId.equals(itemProductId(i, order))).toList();
+            ProductRefundAllocation allocation = allocateProductRefund(order, live, target, rest, snapshot);
+            preview.setPaidAmount(target.stream().map(i -> safe(i.getSalePrice())).reduce(BigDecimal.ZERO, BigDecimal::add));
+            preview.setDiscountAdjustmentAmount(preview.getPaidAmount().subtract(allocation.base()).max(BigDecimal.ZERO));
+            for (int idx = 0; idx < target.size(); idx++) {
+                LocalDate earliest = target.stream().map(AdOrderItemStar::getBizDate).filter(java.util.Objects::nonNull)
+                        .min(java.util.Comparator.naturalOrder()).orElse(null);
+                addRefundFeeLine(preview, target.get(idx).getBizDate(), allocation.shares().get(idx), snapshot.cancelFeeTiers(), snapshot, earliest);
+            }
+            preview.setRefundAmount(capRefundTotal(order, preview.getRefundAmount()));
+        } else {
+            LocalDate earliest = active.stream().map(AdOrderDetailVO.Item::getBizDate).filter(java.util.Objects::nonNull)
+                    .min(java.util.Comparator.naturalOrder()).orElse(null);
+            for (AdOrderDetailVO.Item item : active) {
+                addRefundFeeLine(preview, item.getBizDate(), safe(item.getSalePrice()), snapshot.cancelFeeTiers(), snapshot, earliest);
+            }
+            if (inProgressBelowCutoff(snapshot, earliest, LocalDate.now(), (int) active.stream()
+                    .map(AdOrderDetailVO.Item::getBizDate).filter(java.util.Objects::nonNull)
+                    .filter(d -> d.isAfter(LocalDate.now())).count())) {
+                preview.setCanSubmit(false);
+                preview.setReason("未達推廣中退款剩餘量門檻或當前範圍不允許推廣中退款");
+            }
+            preview.setRefundAmount(capRefundTotal(order, preview.getRefundAmount()));
+        }
+        if (!preview.isRulesAvailable()) return preview;
+        preview.setFeeAmount(preview.getBaseAmount().subtract(preview.getRefundAmount()).max(BigDecimal.ZERO));
+        if (!preview.getLines().isEmpty()) {
+            AdOrderDetailVO.RefundFeeLine first = preview.getLines().get(0);
+            if (preview.getLines().stream().allMatch(line -> line.getFeePercent().compareTo(first.getFeePercent()) == 0)) {
+                preview.setFeePercent(first.getFeePercent());
+            }
+            if (preview.getLines().stream().allMatch(line -> line.getRemainDays() == first.getRemainDays())) {
+                preview.setRemainDays(first.getRemainDays());
+            }
+        }
+        boolean liveOrder = Integer.valueOf(1).equals(detail.getStatus()) || Integer.valueOf(2).equals(detail.getStatus());
+        // 到账为 0 也允许退款（订单仍置为已退款，仅不写资金流水），故 canSubmit 不再要求金额>0。
+        preview.setCanSubmit(Integer.valueOf(1).equals(preview.getRefundEnabled()) && liveOrder);
+        if (!liveOrder) preview.setReason("當前訂單狀態不可退款");
+        else if (!Integer.valueOf(1).equals(preview.getRefundEnabled())) preview.setReason("退款開關尚未確認，請聯繫客服核驗。");
+        return preview;
+    }
+
+    /** 按投放日分组展示扣费；实退计算直接调用实际退款的逐项函数。 */
+    private static void addRefundFeeLine(AdOrderDetailVO.RefundPreview preview, LocalDate date,
+            BigDecimal base, String tiers, AdOrderPricingSnapshot snapshot, LocalDate earliest) {
+        if (date == null) {
+            preview.setRulesAvailable(false);
+            preview.setReason("投放日期缺失，請聯繫客服核驗退款。");
+            return;
+        }
+        LocalDate today = LocalDate.now();
+        long remainDays = ChronoUnit.DAYS.between(today, date);
+        boolean startedV3 = snapshot != null && snapshot.schemaVersion() != null && snapshot.schemaVersion() >= 3
+                && earliest != null && !earliest.isAfter(today);
+        BigDecimal rate = startedV3
+                ? BigDecimal.valueOf(snapshot.inProgressFeePercent() == null ? 0
+                        : Math.max(0, Math.min(100, snapshot.inProgressFeePercent())))
+                : matchCancelFeeRate(tiers, remainDays);
+        BigDecimal refund = calcRefundPrice(base, tiers, today, date, snapshot, earliest);
+        AdOrderDetailVO.RefundFeeLine line = preview.getLines().stream()
+                .filter(i -> date.equals(i.getBizDate()) && i.getFeePercent().compareTo(rate) == 0).findFirst().orElse(null);
+        if (line == null) {
+            line = new AdOrderDetailVO.RefundFeeLine();
+            line.setBizDate(date);
+            line.setRemainDays(remainDays);
+            line.setFeePercent(rate);
+            preview.getLines().add(line);
+        }
+        line.setItemCount(line.getItemCount() + 1);
+        line.setBaseAmount(line.getBaseAmount().add(base));
+        line.setRefundAmount(line.getRefundAmount().add(refund));
+        preview.setBaseAmount(preview.getBaseAmount().add(base));
+        preview.setRefundAmount(preview.getRefundAmount().add(refund));
     }
 
     /** 明细行商品归属：多商品订单取明细列，存量/单商品订单回退主表快照 */
@@ -808,7 +1000,9 @@ public class AdOrderServiceImpl implements AdOrderService {
         }
 
         // 取消扣费梯度配置（读成交快照，不跟当前定价变）
-        String cancelFeeTiersJson = resolveRefundConfig(order).cancelFeeTiersJson();
+        RefundConfig cancelConfig = resolveRefundConfig(order);
+        String cancelFeeTiersJson = cancelConfig.cancelFeeTiersJson();
+        AdOrderPricingSnapshot snapshot = cancelConfig.snapshot();
 
         FinAccount account = accountService.find(order.getGroupCode(), order.getBrand());
         if (account == null) {
@@ -824,8 +1018,10 @@ public class AdOrderServiceImpl implements AdOrderService {
                             .eq(AdOrderItemRevive::getOrderId, order.getId())
                             .in(AdOrderItemRevive::getDeliveryStatus, 1, 2));
             if (items.isEmpty()) throw new BusinessException("訂單沒有可取消的明細");
+            LocalDate earliest = items.stream().map(AdOrderItemRevive::getBizDate)
+                    .filter(java.util.Objects::nonNull).min(java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())).orElse(null);
             for (AdOrderItemRevive item : items) {
-                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate());
+                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate(), snapshot, earliest);
                 item.setRefundPrice(refundPrice);
                 item.setDeliveryStatus(3);
                 reviveItemMapper.updateById(item);
@@ -838,8 +1034,10 @@ public class AdOrderServiceImpl implements AdOrderService {
                             .eq(AdOrderItemHot::getOrderId, order.getId())
                             .in(AdOrderItemHot::getDeliveryStatus, 1, 2));
             if (items.isEmpty()) throw new BusinessException("訂單沒有可取消的明細");
+            LocalDate earliest = items.stream().map(AdOrderItemHot::getBizDate)
+                    .filter(java.util.Objects::nonNull).min(java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())).orElse(null);
             for (AdOrderItemHot item : items) {
-                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate());
+                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate(), snapshot, earliest);
                 item.setRefundPrice(refundPrice);
                 item.setDeliveryStatus(3);
                 hotItemMapper.updateById(item);
@@ -851,8 +1049,10 @@ public class AdOrderServiceImpl implements AdOrderService {
                             .eq(AdOrderItemSignboard::getOrderId, order.getId())
                             .in(AdOrderItemSignboard::getDeliveryStatus, 1, 2));
             if (items.isEmpty()) throw new BusinessException("訂單沒有可取消的明細");
+            LocalDate earliest = items.stream().map(AdOrderItemSignboard::getBizDate)
+                    .filter(java.util.Objects::nonNull).min(java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())).orElse(null);
             for (AdOrderItemSignboard item : items) {
-                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate());
+                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate(), snapshot, earliest);
                 item.setRefundPrice(refundPrice);
                 item.setDeliveryStatus(3);
                 signboardItemMapper.updateById(item);
@@ -866,7 +1066,7 @@ public class AdOrderServiceImpl implements AdOrderService {
                             .in(AdOrderItemTraffic::getDeliveryStatus, 1, 2));
             if (items.isEmpty()) throw new BusinessException("訂單沒有可取消的明細");
             for (AdOrderItemTraffic item : items) {
-                BigDecimal refundPrice = calcTrafficRefundPrice(item);
+                BigDecimal refundPrice = calcTrafficRefundPrice(item, snapshot);
                 item.setRefundPrice(refundPrice);
                 item.setDeliveryStatus(3);
                 trafficItemMapper.updateById(item);
@@ -879,8 +1079,10 @@ public class AdOrderServiceImpl implements AdOrderService {
                             .eq(AdOrderItemTimeSlot::getOrderId, order.getId())
                             .in(AdOrderItemTimeSlot::getDeliveryStatus, 1, 2));
             if (tsItems.isEmpty()) throw new BusinessException("訂單沒有可取消的明細");
+            LocalDate earliest = tsItems.stream().map(AdOrderItemTimeSlot::getBizDate)
+                    .filter(java.util.Objects::nonNull).min(java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())).orElse(null);
             for (AdOrderItemTimeSlot item : tsItems) {
-                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate());
+                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate(), snapshot, earliest);
                 item.setRefundPrice(refundPrice);
                 item.setDeliveryStatus(3);
                 timeSlotItemMapper.updateById(item);
@@ -892,8 +1094,10 @@ public class AdOrderServiceImpl implements AdOrderService {
                             .eq(AdOrderItemStar::getOrderId, order.getId())
                             .in(AdOrderItemStar::getDeliveryStatus, 1, 2));
             if (items.isEmpty()) throw new BusinessException("訂單沒有可取消的明細");
+            LocalDate earliest = items.stream().map(AdOrderItemStar::getBizDate)
+                    .filter(java.util.Objects::nonNull).min(java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())).orElse(null);
             for (AdOrderItemStar item : items) {
-                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate());
+                BigDecimal refundPrice = calcRefundPrice(item.getSalePrice(), cancelFeeTiersJson, today, item.getBizDate(), snapshot, earliest);
                 item.setRefundPrice(refundPrice);
                 item.setDeliveryStatus(3);
                 itemMapper.updateById(item);
@@ -1506,7 +1710,7 @@ public class AdOrderServiceImpl implements AdOrderService {
         AdOrderPricingSnapshot snapshot = requireSnapshot(order);
         // 主表 refundEnabled 列是成交时写入的快速判断位；为空（存量回填前旧单）时以快照为准
         Integer refundEnabled = order.getRefundEnabled() != null ? order.getRefundEnabled() : snapshot.refundEnabled();
-        return new RefundConfig(refundEnabled, snapshot.cancelFeeTiers());
+        return new RefundConfig(refundEnabled, snapshot.cancelFeeTiers(), snapshot);
     }
 
     /**
@@ -1522,8 +1726,94 @@ public class AdOrderServiceImpl implements AdOrderService {
                         "訂單成交定價快照缺失或不可解析，已停止自動退款/取消，請人工核驗成交定價"));
     }
 
-    /** 退款配置快照: refundEnabled 可能为 null（历史订单且无生效计价） */
-    private record RefundConfig(Integer refundEnabled, String cancelFeeTiersJson) {
+    /** 退款配置快照: refundEnabled 可能为 null（历史订单且无生效计价）；snapshot 供 v3 双标准引擎分流 */
+    private record RefundConfig(Integer refundEnabled, String cancelFeeTiersJson, AdOrderPricingSnapshot snapshot) {
+    }
+
+    /**
+     * v3 单格应退：先判「是否已起投」再选唯一扣费标准——推广前取消按距首次投放梯度；
+     * 已起投只退 bizDate>today 的未来格并按未消耗付费本金扣 inProgressFeePercent，
+     * 当日及过去格视为已消耗不退（不再匹配梯度，杜绝「剩余0天扣100%」与推广中费率打架）。
+     * 旧版本快照保持逐格梯度语义，不改存量订单应退金额。
+     */
+    private static BigDecimal calcRefundPrice(BigDecimal salePrice, String cancelFeeTiersJson,
+                                              LocalDate today, LocalDate bizDate,
+                                              AdOrderPricingSnapshot snapshot, LocalDate earliest) {
+        if (snapshot != null && snapshot.schemaVersion() != null && snapshot.schemaVersion() >= 3) {
+            boolean started = earliest != null && !earliest.isAfter(today);
+            if (!started) {
+                long remainDays = earliest == null ? 0 : ChronoUnit.DAYS.between(today, earliest);
+                BigDecimal feeRate = matchCancelFeeRate(cancelFeeTiersJson, remainDays);
+                return AdCalcUtils.round2(salePrice
+                        .multiply(BigDecimal.valueOf(100).subtract(feeRate))
+                        .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
+            }
+            if (bizDate == null || !bizDate.isAfter(today)) {
+                return BigDecimal.ZERO;
+            }
+            int feePercent = snapshot.inProgressFeePercent() == null ? 0
+                    : Math.max(0, Math.min(100, snapshot.inProgressFeePercent()));
+            return AdCalcUtils.round2(salePrice
+                    .multiply(BigDecimal.valueOf(100 - feePercent))
+                    .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
+        }
+        return calcLegacyRefundPrice(salePrice, cancelFeeTiersJson, today, bizDate);
+    }
+
+    /** 旧语义（schemaVersion<=2）：逐格按「投放日 − 今天」匹配取消扣费梯度 */
+    private static BigDecimal calcLegacyRefundPrice(BigDecimal salePrice, String cancelFeeTiersJson,
+                                                    LocalDate today, LocalDate bizDate) {
+        long remainDays = ChronoUnit.DAYS.between(today, bizDate);
+        BigDecimal feeRate = matchCancelFeeRate(cancelFeeTiersJson, remainDays);
+        return AdCalcUtils.round2(salePrice
+                .multiply(BigDecimal.valueOf(100).subtract(feeRate))
+                .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
+    }
+
+    /** v3 推广中退款剩余量门槛：refund_scope=1 或剩余活跃格 < 门槛 → 0 元终止（沿用 0 元退款通道） */
+    private static boolean inProgressBelowCutoff(AdOrderPricingSnapshot snapshot, LocalDate earliest,
+                                                 LocalDate today, int refundableCells) {
+        if (snapshot == null || snapshot.schemaVersion() == null || snapshot.schemaVersion() < 3
+                || earliest == null || earliest.isAfter(today)) {
+            return false;
+        }
+        if (Integer.valueOf(1).equals(snapshot.refundScope())) {
+            return true;
+        }
+        int min = snapshot.minRemainUnits() == null ? 1 : snapshot.minRemainUnits();
+        return refundableCells < min;
+    }
+
+    /** 退款时回补本单未消耗的赠送权益（仅 v3 快照新单）：付费优先消耗，未投放量即未用赠送；
+     *  过期批次由 GiftService 跳过，不折现、不顺延效期 */
+    private void restoreGiftForOrder(AdOrder order, AdOrderPricingSnapshot snapshot, LocalDate today,
+                                     List<LocalDate> bizDates, int unusedUnits) {
+        if (snapshot == null || snapshot.schemaVersion() == null || snapshot.schemaVersion() < 3
+                || unusedUnits <= 0 || order.getGiftDays() == null || order.getGiftDays() <= 0) {
+            return;
+        }
+        boolean started = bizDates.stream().filter(java.util.Objects::nonNull).anyMatch(d -> !d.isAfter(today));
+        if (!started) {
+            unusedUnits = order.getGiftDays();
+        }
+        int days = Math.min(unusedUnits, order.getGiftDays());
+        if (days <= 0) {
+            return;
+        }
+        String adType = AdAlgoTypeNames.giftAdType(order.getAlgoType());
+        if (adType == null || !StringUtils.hasText(order.getStoreCode())) {
+            return;
+        }
+        BizStore store = storeMapper.selectOne(new LambdaQueryWrapper<BizStore>()
+                .eq(BizStore::getStoreCode, order.getStoreCode()).last("LIMIT 1"));
+        if (store == null) {
+            return;
+        }
+        int restored = giftService.restoreForOrder(store.getId(), adType, days, order.getOrderNo(),
+                order.getAlgoCode(), order.getAlgoName());
+        if (restored > 0) {
+            log.info("訂單 {} 退款回補贈送權益 {}（adType={}, 申請 {}）", order.getOrderNo(), restored, adType, days);
+        }
     }
 
     /** 单格应退金额 = 实付分摊价 × (100 - 扣费比例) / 100，按剩余天数匹配扣费梯度 */
@@ -1543,7 +1833,7 @@ public class AdOrderServiceImpl implements AdOrderService {
      * <p>已起投：剩余未消耗曝光 × 实际单价 × (100 − 手续费比例) / 100。
      */
     private static AdOrderDetailVO.TrafficRefundPreview trafficRefundPreview(AdOrder order,
-            List<AdOrderItemTraffic> items, Integer status) {
+            List<AdOrderItemTraffic> items, Integer status, AdOrderPricingSnapshot snapshot) {
         AdOrderDetailVO.TrafficRefundPreview preview = new AdOrderDetailVO.TrafficRefundPreview();
         BigDecimal gross = BigDecimal.ZERO, refund = BigDecimal.ZERO;
         LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Macau"));
@@ -1557,10 +1847,10 @@ public class AdOrderServiceImpl implements AdOrderService {
             BigDecimal unit = item.getUnitPrice() == null ? BigDecimal.ZERO : item.getUnitPrice();
             preview.setUnitPrice(unit);
             preview.setFeePercent(trafficNotStarted(item, now) || consumed <= 0 ? 0
-                    : (item.getRefundFeePercent() == null ? 0 : item.getRefundFeePercent()));
+                    : resolveTrafficFeePercent(item, snapshot));
             if (Integer.valueOf(1).equals(item.getDeliveryStatus()) || Integer.valueOf(2).equals(item.getDeliveryStatus())) {
                 gross = gross.add(AdCalcUtils.round2(unit.multiply(BigDecimal.valueOf(remaining))));
-                refund = refund.add(calcTrafficRefundPrice(item));
+                refund = refund.add(calcTrafficRefundPrice(item, snapshot));
             }
         }
         preview.setGrossRefund(gross); preview.setRefundAmount(refund); preview.setFeeAmount(gross.subtract(refund));
@@ -1569,7 +1859,7 @@ public class AdOrderServiceImpl implements AdOrderService {
         return preview;
     }
 
-    private static BigDecimal calcTrafficRefundPrice(AdOrderItemTraffic item) {
+    private static BigDecimal calcTrafficRefundPrice(AdOrderItemTraffic item, AdOrderPricingSnapshot snapshot) {
         int purchased = item.getImpressions() == null ? 0 : item.getImpressions();
         int consumed = item.getConsumedImpressions() == null ? 0 : item.getConsumedImpressions();
         int remaining = Math.max(0, purchased - consumed);
@@ -1579,11 +1869,18 @@ public class AdOrderServiceImpl implements AdOrderService {
         if (notStarted || consumed <= 0) {
             return AdCalcUtils.round2(gross);
         }
-        BigDecimal feePercent = item.getRefundFeePercent() == null
-                ? BigDecimal.ZERO : BigDecimal.valueOf(item.getRefundFeePercent());
+        BigDecimal feePercent = BigDecimal.valueOf(resolveTrafficFeePercent(item, snapshot));
         return AdCalcUtils.round2(gross
                 .multiply(BigDecimal.valueOf(100).subtract(feePercent))
                 .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
+    }
+
+    /** v3 快照优先读 inProgressFeePercent；旧快照/缺键回退明细成交时的 refundFeePercent，不改存量语义 */
+    private static int resolveTrafficFeePercent(AdOrderItemTraffic item, AdOrderPricingSnapshot snapshot) {
+        if (snapshot != null && snapshot.schemaVersion() != null && snapshot.schemaVersion() >= 3) {
+            return snapshot.effectiveTrafficFeePercent();
+        }
+        return item.getRefundFeePercent() == null ? 0 : item.getRefundFeePercent();
     }
 
     /**

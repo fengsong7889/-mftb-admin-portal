@@ -172,19 +172,19 @@ describe('商家端投流·投放时机', () => {
     }), { silent: true })
   })
 
-  it.each([1, 2])('退款开关 %s：仅不支持退款时显示退款手续费栏，不展示费率', async refundEnabled => {
+  it.each([1, 2])('退款开关 %s：确认面板按成交规则展示退款说明', async refundEnabled => {
     state.fetchAdTrafficPricingDetail.mockResolvedValue({ ...pricing, refundEnabled, refundFeePercent: 10 })
     await mount()
     await waitFor(() => expect(screen.getByRole('button', { name: '確認訂單' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
     const dialog = within(screen.getByRole('dialog', { name: '確認訂單' }))
     if (refundEnabled === 2) {
-      expect(dialog.getByText('退款手續費').parentElement).toHaveTextContent('不支持退款')
+      expect(dialog.getByText('本訂單不支持退款，敬請知悉')).toBeInTheDocument()
+      expect(dialog.queryByText(/退款手續費/)).not.toBeInTheDocument()
     } else {
-      expect(dialog.queryByText('退款手續費')).not.toBeInTheDocument()
-      expect(dialog.queryByText('不支持退款')).not.toBeInTheDocument()
+      expect(dialog.queryByText('本訂單不支持退款，敬請知悉')).not.toBeInTheDocument()
+      expect(dialog.getByText(/退款手續費 10%/)).toBeInTheDocument()
     }
-    expect(dialog.queryByText(/退款手續費.*%/)).not.toBeInTheDocument()
   })
 
   it('赠送次数为零时禁用抵扣输入，推广金购买仍可提交', async () => {

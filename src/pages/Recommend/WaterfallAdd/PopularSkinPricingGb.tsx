@@ -19,7 +19,7 @@
  *  - 售價按天計算（MOP/天），等級沿用經典/精選/旗艦/至尊
  */
 import { useState, useEffect } from 'react'
-import { Button, Form, Input, InputNumber, Radio, Select, Space, Switch, Table, message } from 'antd'
+import { Button, Form, Input, InputNumber, Radio, Select, Switch, message } from 'antd'
 import {
   ArrowLeftOutlined,
   SaveOutlined,
@@ -27,7 +27,6 @@ import {
   ShopOutlined,
   CheckCircleOutlined,
   PercentageOutlined,
-  SettingOutlined,
   BarChartOutlined,
 } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -66,6 +65,7 @@ import {
   getMissingPosterLanguages,
 } from '@/constants/popularSkinTemplates'
 import { cardShellStyle, cardTitle, type CancelFeeRule } from './components/shared'
+import AdRefundConfigCard, { createDefaultRefundPolicy } from './components/AdRefundConfigCard'
 
 /* ==================== 组件 ==================== */
 
@@ -99,6 +99,8 @@ export default function PopularSkinPricingGb() {
   // 退費比例配置
   const [refundEnabled, setRefundEnabled] = useState(false)
   const [cancelFeeRules, setCancelFeeRules] = useState<CancelFeeRule[]>([{ id: 1, maxDays: 3, feePercent: 50 }])
+  // 与外卖页面隔离的交互草稿，暂不扩展后端保存契约。
+  const [refundPolicyDraft, setRefundPolicyDraft] = useState(() => createDefaultRefundPolicy('hot'))
 
   // APP/頻道選項
   const tAppOptions = APP_OPTIONS.map(o => ({ label: t(o.labelKey), value: o.value }))
@@ -121,6 +123,10 @@ export default function PopularSkinPricingGb() {
         if (data.presaleDays) setPresaleDays(data.presaleDays)
         if (data.giftCashValue != null) setGiftCashValue(data.giftCashValue)
         setRefundEnabled(data.refundEnabled === 1)
+        setRefundPolicyDraft(prev => ({ ...prev,
+          inProgressRefundEnabled: data.refundScope == null ? true : data.refundScope === 2,
+          minRemainUnits: data.minRemainUnits ?? prev.minRemainUnits,
+          inProgressFeePercent: data.inProgressFeePercent ?? prev.inProgressFeePercent }))
         if (data.status) setStatus(data.status as ServiceStatus)
         if (data.discountTiers) {
           try {
@@ -247,6 +253,9 @@ export default function PopularSkinPricingGb() {
         presaleDays,
         giftCashValue,
         refundEnabled: refundEnabled ? 1 : 2,
+        refundScope: (refundPolicyDraft.inProgressRefundEnabled ? 2 : 1) as 1 | 2,
+        minRemainUnits: refundPolicyDraft.minRemainUnits,
+        inProgressFeePercent: refundPolicyDraft.inProgressFeePercent,
         discountEnabled: gradientEnabled,
         discountMode,
         cancelFeeTiers: refundEnabled && cancelFeeRules.length
@@ -481,57 +490,19 @@ export default function PopularSkinPricingGb() {
           )}
         </div>
 
-        {/* 訂單退款配置 */}
-        <div style={cardShellStyle}>
-          {cardTitle(
-            <SettingOutlined style={{ fontSize: 14, color: '#f5222d' }} />, '#fff1f0', t('recommend.popularSkin.refundConfigTitle'),
-            <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 4 }}>{t('recommend.popularSkin.refundConfigHint')}</span>,
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 13, color: refundEnabled ? 'var(--success)' : 'var(--text-3)' }}>{refundEnabled ? t('recommend.popularSkin.allowRefund') : t('recommend.popularSkin.notAllowRefund')}</span>
-              <Switch size="small" checked={refundEnabled} disabled={isDetailMode}
-                onChange={checked => setRefundEnabled(checked)} style={{ background: refundEnabled ? '#52c41a' : '#d9d9d9' }} />
-            </div>,
-          )}
-          {refundEnabled ? (
-            <Table rowKey="id" dataSource={cancelFeeRules} pagination={false} bordered size="small"
-              columns={[
-                { title: t('recommend.popularSkin.adPromotionCol'), dataIndex: 'maxDays', width: 220,
-                  render: (_, record: CancelFeeRule) => (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontSize: 13, color: 'var(--text-2)', whiteSpace: 'nowrap' }}>{t('recommend.popularSkin.remainingDaysLe')}</span>
-                      <InputNumber disabled={isDetailMode} min={0} max={999} value={record.maxDays === 999 ? undefined : record.maxDays}
-                        onChange={(val) => setCancelFeeRules(prev => prev.map(r => r.id === record.id ? { ...r, maxDays: val ?? 0 } : r))}
-                        addonAfter={record.maxDays === 999 ? '' : t('recommend.popularSkin.dayAddon')} style={{ flex: 1 }} />
-                    </div>
-                  ),
-                },
-                { title: t('recommend.popularSkin.ratioConfigCol'), dataIndex: 'feePercent', width: 160,
-                  render: (_, record: CancelFeeRule) => (
-                    <InputNumber disabled={isDetailMode} min={0} max={100} value={record.feePercent}
-                      onChange={(val) => setCancelFeeRules(prev => prev.map(r => r.id === record.id ? { ...r, feePercent: val ?? 0 } : r))}
-                      addonAfter="%" style={{ width: '100%' }} />
-                  ),
-                },
-                { title: t('recommend.popularSkin.opCol'), width: 120, align: 'center' as const,
-                  render: (_: unknown, record: CancelFeeRule) => {
-                    if (isDetailMode) return <span style={{ color: 'var(--text-4)' }}>—</span>
-                    const isLastRow = cancelFeeRules[cancelFeeRules.length - 1]?.id === record.id
-                    return (
-                      <Space size={4}>
-                        {isLastRow && <Button type="link" size="small" onClick={() => { const nextId = Math.max(...cancelFeeRules.map(r => r.id)) + 1; setCancelFeeRules(prev => [...prev, { id: nextId, maxDays: 0, feePercent: 50 }]) }}>{t('recommend.popularSkin.addTier')}</Button>}
-                        <Button type="link" size="small" danger onClick={() => { if (cancelFeeRules.length <= 1) { message.warning(t('recommend.atLeastOneRule')); return } setCancelFeeRules(prev => prev.filter(r => r.id !== record.id)) }}>{t('recommend.popularSkin.skinDelete')}</Button>
-                      </Space>
-                    )
-                  },
-                },
-              ]}
-            />
-          ) : (
-            <div style={{ padding: '24px', textAlign: 'center', background: 'var(--surface-3)', borderRadius: 8, border: '1px dashed var(--border-1)' }}>
-              <span style={{ fontSize: 13, color: 'var(--text-3)' }}>{t('recommend.popularSkin.notAllowRefundHint')}</span>
-            </div>
-          )}
-        </div>
+        {/* 退款配置：推广前逐格扣费，推广中独立配置。 */}
+        <AdRefundConfigCard
+          preset="hot"
+          refundEnabled={refundEnabled}
+          onRefundEnabledChange={setRefundEnabled}
+          preStartRules={cancelFeeRules}
+          onPreStartRulesChange={setCancelFeeRules}
+          policy={refundPolicyDraft}
+          onPolicyChange={setRefundPolicyDraft}
+          hasDiscount={gradientEnabled}
+          giftCashValue={giftCashValue}
+          disabled={isDetailMode}
+        />
 
         {/* 狀態設置 */}
         <div style={cardShellStyle}>

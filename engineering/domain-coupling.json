@@ -226,10 +226,10 @@
         "Fin",
         "Finance"
       ],
-      "classCount": 61,
-      "forwardClasses": 20,
-      "reverseClasses": 16,
-      "reverseFiles": 7,
+      "classCount": 62,
+      "forwardClasses": 28,
+      "reverseClasses": 15,
+      "reverseFiles": 8,
       "reverseEdges": [
         {
           "class": "FinAccountService",
@@ -259,6 +259,14 @@
           ]
         },
         {
+          "class": "FinApprovalService",
+          "referencingFiles": 2,
+          "examples": [
+            "GiftServiceImpl",
+            "QueryApprovalsTool"
+          ]
+        },
+        {
           "class": "FinAccountQuery",
           "referencingFiles": 1,
           "examples": [
@@ -276,25 +284,11 @@
           "class": "FinApproval",
           "referencingFiles": 1,
           "examples": [
-            "GiftServiceImpl"
-          ]
-        },
-        {
-          "class": "FinApprovalMapper",
-          "referencingFiles": 1,
-          "examples": [
-            "GiftServiceImpl"
+            "GiftApprovalSupport"
           ]
         },
         {
           "class": "FinApprovalQuery",
-          "referencingFiles": 1,
-          "examples": [
-            "QueryApprovalsTool"
-          ]
-        },
-        {
-          "class": "FinApprovalService",
           "referencingFiles": 1,
           "examples": [
             "QueryApprovalsTool"
@@ -494,11 +488,32 @@
       "prefixes": [
         "Ad"
       ],
-      "classCount": 185,
-      "forwardClasses": 29,
-      "reverseClasses": 3,
-      "reverseFiles": 2,
+      "classCount": 192,
+      "forwardClasses": 43,
+      "reverseClasses": 7,
+      "reverseFiles": 3,
       "reverseEdges": [
+        {
+          "class": "AdAlgorithmQuery",
+          "referencingFiles": 1,
+          "examples": [
+            "MerchantStoreScoreService"
+          ]
+        },
+        {
+          "class": "AdAlgorithmService",
+          "referencingFiles": 1,
+          "examples": [
+            "MerchantStoreScoreService"
+          ]
+        },
+        {
+          "class": "AdAlgorithmVO",
+          "referencingFiles": 1,
+          "examples": [
+            "MerchantStoreScoreService"
+          ]
+        },
         {
           "class": "AdDiscountTier",
           "referencingFiles": 1,
@@ -511,6 +526,13 @@
           "referencingFiles": 1,
           "examples": [
             "LegacyCoreContracts"
+          ]
+        },
+        {
+          "class": "AdOrganicAlgorithmParams",
+          "referencingFiles": 1,
+          "examples": [
+            "MerchantStoreScoreService"
           ]
         },
         {
@@ -634,15 +656,15 @@
       "classCount": 91,
       "forwardClasses": 21,
       "reverseClasses": 2,
-      "reverseFiles": 19,
+      "reverseFiles": 21,
       "reverseEdges": [
         {
           "class": "MeetingMinutesSchema",
-          "referencingFiles": 17,
+          "referencingFiles": 19,
           "examples": [
             "AdTagDecaySchema",
             "AiSceneConfigSchemaInitializer",
-            "DocAckSchema"
+            "BillingCurrencySchemaInitializer"
           ]
         },
         {

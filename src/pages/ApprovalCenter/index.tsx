@@ -59,6 +59,8 @@ interface ApprovalRecord {
   // 流程
   flowStatus: string
   rejectReason: string
+  /** 只存在于本机 localStorage 的历史降级记录（旧赠送流程）；后端返回的记录为 undefined */
+  localOnly?: boolean
 }
 
 /** 搜索區篩選條件 */
@@ -107,10 +109,14 @@ function matchesApprovalQuery(r: ApprovalRecord, query: Record<string, unknown>)
   return true
 }
 
-/** 前端流程審批（贈送）：後端查詢結果需合併本地審批記錄 */
+/**
+ * 存量本机赠送记录补位：新链路的赠送流程已入 biz_fin_approval，由后端分页直接返回；
+ * 这里只负责把旧版本写进浏览器 localStorage 的流程一并展示，避免升级前发起的申请静默消失。
+ */
 function localFrontendApprovals(query: FinApprovalQuery): ApprovalRecord[] {
   return (getApprovalRecords() as ApprovalRecord[])
     .filter(r => r.approvalType === 'gift' && matchesApprovalQuery(r, query as unknown as Record<string, unknown>))
+    .map(r => ({ ...r, localOnly: true }))
 }
 
 /** 流程狀態 → Tag 顏色 */
@@ -278,7 +284,9 @@ export default function ApprovalCenter() {
       cancelText: t('common.cancel'),
       onOk: async () => {
         // 前端流程（贈送、AI 申請）為本地記錄，直接本地撤銷，不調後端
-        if (record.approvalType === 'gift' || record.approvalType === 'ai_access') {
+        if (record.localOnly && (record.approvalType === 'gift' || record.approvalType === 'ai_access')) {
+          // 本机降级记录没有后端实体，只能本地撤销；已入库的流程必须调后端，
+          // 否则列表显示已撤销而流程/额度仍卡在 pending
           updateApprovalRecord(record.flowNo, { flowStatus: 'cancelled' })
         } else {
           await cancelFinApproval(record.flowNo)

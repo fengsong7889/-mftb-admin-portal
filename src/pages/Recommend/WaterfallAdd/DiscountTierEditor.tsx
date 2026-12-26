@@ -10,8 +10,9 @@
  *  - 父組件無需關心轉換邏輯，直接存取後端百分比值
  */
 import { Button, InputNumber } from 'antd'
-import { PlusOutlined, DeleteOutlined } from '@ant-design/icons'
+import { DeleteOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
+import TierAddButton from './TierAddButton'
 
 /** 梯度行；discount 為後端百分比（如 80 = 8折） */
 export interface DiscountTierRow {
@@ -105,10 +106,9 @@ export default function DiscountTierEditor({
         </div>
       )}
       {!disabled && (
-        <Button type="dashed" icon={<PlusOutlined />} onClick={handleAdd}
-          style={{ width: '100%', marginTop: 12, borderRadius: 6, borderColor: 'var(--border-1)', color: 'var(--text-2)' }}>
+        <TierAddButton onClick={handleAdd}>
           {t('recommend.popularSkin.addGradient')}
-        </Button>
+        </TierAddButton>
       )}
     </div>
   )

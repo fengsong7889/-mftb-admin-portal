@@ -26,7 +26,7 @@ import type { Dayjs } from 'dayjs'
 import dayjs from 'dayjs'
 import {
   ArrowLeftOutlined, SaveOutlined, PlusOutlined, DeleteOutlined, ShopOutlined,
-  ClockCircleOutlined, PercentageOutlined, SettingOutlined, CheckCircleOutlined,
+  ClockCircleOutlined, PercentageOutlined, CheckCircleOutlined,
   CalendarOutlined, TeamOutlined, DownOutlined,
 } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -42,6 +42,8 @@ import {
   type AdPricingTimeSlotRequest,
 } from '@/api/adPromotion'
 import { cardShellStyle, cardTitle, type CancelFeeRule } from './components/shared'
+import AdRefundConfigCard, { createDefaultRefundPolicy } from './components/AdRefundConfigCard'
+import TierAddButton from './TierAddButton'
 import PricingExampleImageUpload from '../../_shared/ad-promotion/PricingExampleImageUpload'
 import { MEAL_SLOT_KEYS, MEAL_SLOT_LABELS, getMealSlotWindow } from '../../_shared/ad-promotion/mealSlotWindows'
 
@@ -200,6 +202,8 @@ export default function TimeSlotAdPricing() {
   const [cancelFeeRules, setCancelFeeRules] = useState<CancelFeeRule[]>([
     { id: 1, maxDays: 3, feePercent: 50 },
   ])
+  // 新规则仅为界面状态；保留当前退款字段的读取与保存逻辑。
+  const [refundPolicyDraft, setRefundPolicyDraft] = useState(() => createDefaultRefundPolicy('timeslot'))
 
   /* ── 商家選擇彈窗 ── */
   const [dbMerchants, setDbMerchants] = useState<Merchant[]>([])
@@ -242,6 +246,10 @@ export default function TimeSlotAdPricing() {
         setDaysDiscountTiers(parseJsonList<{ minDays?: number; discount?: number }>(vo.daysDiscountTiers)
           .map((t, i) => ({ id: i + 1, days: t.minDays, discount: t.discount })))
         setRefundEnabled(vo.refundEnabled === 1)
+        setRefundPolicyDraft(prev => ({ ...prev,
+          inProgressRefundEnabled: vo.refundScope == null ? true : vo.refundScope === 2,
+          minRemainUnits: vo.minRemainUnits ?? prev.minRemainUnits,
+          inProgressFeePercent: vo.inProgressFeePercent ?? prev.inProgressFeePercent }))
         setCancelFeeRules(parseJsonList<{ remainDays?: number; ratio?: number }>(vo.cancelFeeTiers)
           .map((f, i) => ({ id: i + 1, maxDays: f.remainDays ?? 0, feePercent: f.ratio ?? 0 })))
         setStatus((vo.status ?? ServiceStatus.ENABLED) as ServiceStatus)
@@ -400,6 +408,9 @@ export default function TimeSlotAdPricing() {
           ? daysDiscountTiers.filter(t => t.days && t.discount).map(t => ({ minDays: t.days!, discount: t.discount! }))
           : [],
         refundEnabled: refundEnabled ? 1 : 2,
+        refundScope: (refundPolicyDraft.inProgressRefundEnabled ? 2 : 1) as 1 | 2,
+        minRemainUnits: refundPolicyDraft.minRemainUnits,
+        inProgressFeePercent: refundPolicyDraft.inProgressFeePercent,
         cancelFeeTiers: refundEnabled ? cancelFeeRules.map(r => ({ remainDays: r.maxDays, ratio: r.feePercent })) : [],
         status,
         slots: slots.map(s => ({
@@ -698,9 +709,6 @@ export default function TimeSlotAdPricing() {
             <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 4 }}>連續購買多天（不限時段）享折扣</span>,
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Switch size="small" checked={daysDiscountEnabled} disabled={isDetailMode} onChange={toggleDaysDiscount} />
-              {daysDiscountEnabled && !isDetailMode && (
-                <Button type="primary" size="small" icon={<PlusOutlined />} onClick={addDaysTier} style={{ borderRadius: 6 }}>添加梯度</Button>
-              )}
             </div>)}
           {!daysDiscountEnabled ? (
             <div style={{ padding: 24, textAlign: 'center', background: 'var(--surface-3)', borderRadius: 8, border: '1px dashed var(--border-1)' }}>
@@ -708,7 +716,7 @@ export default function TimeSlotAdPricing() {
             </div>
           ) : daysDiscountTiers.length === 0 ? (
             <div style={{ padding: 24, textAlign: 'center', background: 'var(--surface-3)', borderRadius: 8, border: '1px dashed var(--border-1)' }}>
-              <span style={{ fontSize: 13, color: 'var(--text-3)' }}>暫無折扣梯度，點擊右上角「添加梯度」</span>
+              <span style={{ fontSize: 13, color: 'var(--text-3)' }}>{t('recommend.noGradientConfig')}</span>
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -732,73 +740,23 @@ export default function TimeSlotAdPricing() {
               ))}
             </div>
           )}
-        </div>
-
-        {/* ── 5. 訂單退款配置 ── */}
-        <div style={cardShellStyle}>
-          {cardTitle(<SettingOutlined style={{ fontSize: 14, color: '#f5222d' }} />, '#FFF1F0', '訂單退款配置',
-            <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 4 }}>配置未使用天數的退費比例</span>,
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 13, color: refundEnabled ? 'var(--success)' : 'var(--text-3)' }}>
-                {refundEnabled ? '允許退款' : '不允許退款'}
-              </span>
-              <Switch size="small" checked={refundEnabled} disabled={isDetailMode} onChange={setRefundEnabled}
-                style={{ background: refundEnabled ? '#52C41A' : '#D9D9D9' }} />
-            </div>)}
-          {refundEnabled ? (
-            <Table
-              rowKey="id" dataSource={cancelFeeRules} pagination={false} bordered size="small"
-              columns={[
-                {
-                  title: '廣告推広', dataIndex: 'maxDays', width: 240,
-                  render: (_, record: CancelFeeRule) => (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontSize: 13, color: 'var(--text-2)', whiteSpace: 'nowrap' }}>剩餘天數 ≤</span>
-                      <InputNumber disabled={isDetailMode} min={0} max={999}
-                        value={record.maxDays === 999 ? undefined : record.maxDays}
-                        onChange={val => setCancelFeeRules(prev => prev.map(r => r.id === record.id ? { ...r, maxDays: val ?? 0 } : r))}
-                        addonAfter={record.maxDays === 999 ? '' : '天'}
-                        placeholder={record.maxDays === 999 ? '不限' : ''} style={{ flex: 1 }} />
-                    </div>
-                  ),
-                },
-                {
-                  title: '退費比例', dataIndex: 'feePercent', width: 160,
-                  render: (_, record: CancelFeeRule) => (
-                    <InputNumber disabled={isDetailMode} min={0} max={100} value={record.feePercent}
-                      onChange={val => setCancelFeeRules(prev => prev.map(r => r.id === record.id ? { ...r, feePercent: val ?? 0 } : r))}
-                      addonAfter="%" style={{ width: '100%' }} />
-                  ),
-                },
-                {
-                  title: '操作', width: 120, align: 'center',
-                  render: (_: unknown, record: CancelFeeRule) => {
-                    if (isDetailMode) return <span style={{ color: 'var(--text-4)' }}>—</span>
-                    const isLastRow = cancelFeeRules[cancelFeeRules.length - 1]?.id === record.id
-                    return (
-                      <Space size={4}>
-                        {isLastRow && (
-                          <Button type="link" size="small" onClick={() => {
-                            const nextId = cancelFeeRules.length ? Math.max(...cancelFeeRules.map(r => r.id)) + 1 : 1
-                            setCancelFeeRules(prev => [...prev, { id: nextId, maxDays: 0, feePercent: 50 }])
-                          }}>添加檔位</Button>
-                        )}
-                        <Button type="link" size="small" danger onClick={() => {
-                          if (cancelFeeRules.length <= 1) { message.warning('至少保留一條退款規則'); return }
-                          setCancelFeeRules(prev => prev.filter(r => r.id !== record.id))
-                        }}>刪除</Button>
-                      </Space>
-                    )
-                  },
-                },
-              ]}
-            />
-          ) : (
-            <div style={{ padding: 24, textAlign: 'center', background: 'var(--surface-3)', borderRadius: 8, border: '1px dashed var(--border-1)' }}>
-              <span style={{ fontSize: 13, color: 'var(--text-3)' }}>不允許退款：訂單一旦支付成功不支持退費</span>
-            </div>
+          {daysDiscountEnabled && !isDetailMode && (
+            <TierAddButton onClick={addDaysTier}>{t('recommend.addGradient')}</TierAddButton>
           )}
         </div>
+
+        {/* 退款配置：按时段计量，当前阶段固定锁定当日全部餐段。 */}
+        <AdRefundConfigCard
+          preset="timeslot"
+          refundEnabled={refundEnabled}
+          onRefundEnabledChange={setRefundEnabled}
+          preStartRules={cancelFeeRules}
+          onPreStartRulesChange={setCancelFeeRules}
+          policy={refundPolicyDraft}
+          onPolicyChange={setRefundPolicyDraft}
+          hasDiscount={daysDiscountEnabled || slots.some(slot => slot.discountEnabled)}
+          disabled={isDetailMode}
+        />
 
         {/* ── 6. 狀態設置 ── */}
         <div style={cardShellStyle}>

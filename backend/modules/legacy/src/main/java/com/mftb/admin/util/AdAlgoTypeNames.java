@@ -30,4 +30,23 @@ public final class AdAlgoTypeNames {
             default -> FALLBACK;
         };
     }
+
+    /**
+     * 算法类型编码 → 赠送账本 adType（与各 AdSales*ServiceImpl.GIFT_AD_TYPE 同源）。
+     * <p>退款回补赠送权益时反查用；16=時段推薦在销售侧为私有常量，此处同步登记。
+     */
+    public static String giftAdType(Integer algoType) {
+        if (algoType == null) {
+            return null;
+        }
+        return switch (algoType) {
+            case 2 -> "new_store";
+            case 3 -> "revival";
+            case 5 -> "popular_merchant";
+            case 13 -> "golden_signboard";
+            case 15 -> "traffic_ad";
+            case 16 -> "time_slot";
+            default -> null;
+        };
+    }
 }
