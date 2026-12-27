@@ -264,9 +264,10 @@ describe('MerchantPopularBuy 人气商家购买页', () => {
     expect(api.placeAdHotOrderV2).not.toHaveBeenCalled()
   })
 
-  it('赠送天数为 0 时展示空状态行，不出现 0 天与输入框', async () => {
+  it('赠送天数为 0 时展示「無」空状态，不出现 0 天与输入框，且与梯度折扣空态文案一致', async () => {
     paymentRule.mode = 'mixed'
     gift.fetchGiftAvailableDays.mockResolvedValue(0)
+    api.fetchAdHotInventory.mockResolvedValue(inventoryOf(95, '活力紅', { discountEnabled: false, discountTiers: '' }))
     render(<MerchantPopularBuy algoType={5} algoId={0} algoName="人氣商家" channel={2} nav={nav as never} />)
     await screen.findByTestId('selected-plan')
     fireEvent.click(await screen.findByRole('button', { name: 'select-date' }))
@@ -275,17 +276,18 @@ describe('MerchantPopularBuy 人气商家购买页', () => {
     fireEvent.click(confirm)
 
     const dialog = await screen.findByRole('dialog', { name: '確認訂單' })
-    expect(within(dialog).getByText('暫無可用')).toBeInTheDocument()
-    expect(dialog.querySelector('.ap-popular-gift-empty')).not.toBeNull()
-    expect(dialog.querySelector('.ap-popular-gift-card')).toBeNull()
+    const emptyValues = dialog.querySelectorAll('.ap-sheet-empty-value')
+    expect(emptyValues).toHaveLength(2)
+    expect(Array.from(emptyValues).map((node) => node.textContent)).toEqual(['無', '無'])
+    expect(dialog.querySelector('.ap-gift-days-card')).toBeNull()
     expect(within(dialog).queryByRole('spinbutton')).toBeNull()
   })
 
-  it('赠送天数可用时展示抵扣卡片：可用/本次使用/抵扣金额/剩余与折算说明', async () => {
+  it('赠送天数可手动选择，卡片不重复显示抵扣金额且按订单封顶说明', async () => {
     paymentRule.mode = 'mixed'
     gift.fetchGiftAvailableDays.mockResolvedValue(3)
     api.fetchAdHotInventory.mockResolvedValue(inventoryOf(95, '活力紅', { giftCashValue: 10 }))
-    api.quoteAdHotOrder.mockResolvedValue({
+    api.quoteAdHotOrder.mockImplementation((request: { giftDays?: number }) => Promise.resolve({
       pricingId: 95,
       currencyCode: 'MOP',
       territoryCode: 'MO',
@@ -293,9 +295,9 @@ describe('MerchantPopularBuy 人气商家购买页', () => {
       quotedPricingFingerprint: 'b'.repeat(64),
       originalAmount: 18,
       discountedAmount: 18,
-      giftAmount: 10,
-      actualAmount: 8,
-    })
+      giftAmount: request.giftDays ? 10 : 0,
+      actualAmount: request.giftDays ? 8 : 18,
+    }))
     render(<MerchantPopularBuy algoType={5} algoId={0} algoName="人氣商家" channel={2} nav={nav as never} />)
     await screen.findByTestId('selected-plan')
     fireEvent.click(await screen.findByRole('button', { name: 'select-date' }))
@@ -304,40 +306,56 @@ describe('MerchantPopularBuy 人气商家购买页', () => {
     fireEvent.click(confirm)
 
     const dialog = await screen.findByRole('dialog', { name: '確認訂單' })
+    const input = within(dialog).getByRole('spinbutton', { name: '贈送天數抵扣' })
+    expect(input).toHaveValue(0)
     expect(within(dialog).getByText('可用 3 天')).toBeInTheDocument()
     expect(within(dialog).getByText('本次使用')).toBeInTheDocument()
-    expect(within(dialog).getByText('抵扣金額')).toBeInTheDocument()
-    expect(within(dialog).getByText('用後剩餘 2 天')).toBeInTheDocument()
+    expect(within(dialog).getByText('用後剩餘 3 天')).toBeInTheDocument()
+    expect(within(dialog).queryByText('抵扣金額')).toBeNull()
+    expect(within(dialog).queryByText('- MOP 10.00')).toBeNull()
+
+    fireEvent.change(input, { target: { value: '1' } })
+    await waitFor(() => expect(api.quoteAdHotOrder).toHaveBeenLastCalledWith(
+      expect.objectContaining({ giftDays: 1 }), expect.any(AbortSignal),
+    ))
+    await waitFor(() => expect(within(dialog).getByText('用後剩餘 2 天')).toBeInTheDocument())
     expect(within(dialog).getByText('每份贈送折算 MOP 10/天')).toBeInTheDocument()
-    expect(within(dialog).getByText('折後日價 MOP 18.00，超出每份贈送折算價 MOP 10 的差額 MOP 8.00/天 由推廣金補足')).toBeInTheDocument()
-    expect(dialog.querySelector('.ap-popular-gift-stat b')).toHaveTextContent('1 天')
-    await waitFor(() => expect(dialog.querySelector('.ap-popular-gift-stat.is-deduct b')).toHaveTextContent('- MOP 10.00'))
+    expect(within(dialog).getByText('按訂單應付金額封頂抵扣')).toBeInTheDocument()
+    expect(within(dialog).getByText('- MOP 10.00')).toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: '0' } })
+    await waitFor(() => expect(api.quoteAdHotOrder).toHaveBeenLastCalledWith(
+      expect.objectContaining({ giftDays: undefined }), expect.any(AbortSignal),
+    ))
   })
 
-  it('switchable 模式下赠送天数为 0 时禁用赠送抵扣支付方式，可用时切换后展示卡片', async () => {
-    gift.fetchGiftAvailableDays.mockResolvedValue(0)
-    const { unmount } = render(<MerchantPopularBuy algoType={5} algoId={0} algoName="人氣商家" channel={2} nav={nav as never} />)
-    await screen.findByTestId('selected-plan')
-    fireEvent.click(await screen.findByRole('button', { name: 'select-date' }))
-    const confirm = await screen.findByRole('button', { name: '確認訂單' })
-    await waitFor(() => expect(confirm).toBeEnabled())
-    fireEvent.click(confirm)
-    const dialog = await screen.findByRole('dialog', { name: '確認訂單' })
-    expect(within(dialog).getByRole('button', { name: '贈送天數抵扣' })).toBeDisabled()
-    unmount()
-
+  it('switchable 模式下直接展示赠送抵扣，不展示支付方式切换', async () => {
     gift.fetchGiftAvailableDays.mockResolvedValue(3)
     render(<MerchantPopularBuy algoType={5} algoId={0} algoName="人氣商家" channel={2} nav={nav as never} />)
     await screen.findByTestId('selected-plan')
     fireEvent.click(await screen.findByRole('button', { name: 'select-date' }))
-    const confirmGift = await screen.findByRole('button', { name: '確認訂單' })
-    await waitFor(() => expect(confirmGift).toBeEnabled())
-    fireEvent.click(confirmGift)
-    const giftDialog = await screen.findByRole('dialog', { name: '確認訂單' })
-    const giftButton = within(giftDialog).getByRole('button', { name: '贈送天數抵扣' })
-    expect(giftButton).toBeEnabled()
-    fireEvent.click(giftButton)
-    await waitFor(() => expect(within(giftDialog).getByText('可用 3 天')).toBeInTheDocument())
+    const confirm = await screen.findByRole('button', { name: '確認訂單' })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    fireEvent.click(confirm)
+    const dialog = await screen.findByRole('dialog', { name: '確認訂單' })
+    expect(within(dialog).queryByText('支付方式')).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: '贈送天數抵扣' })).toBeNull()
+    expect(within(dialog).getByText('可用 3 天')).toBeInTheDocument()
+  })
+
+  it('账户余额与本次应付结算区分隔展示，避免被误读为额外支付', async () => {
+    render(<MerchantPopularBuy algoType={5} algoId={0} algoName="人氣商家" channel={2} nav={nav as never} />)
+    await screen.findByTestId('selected-plan')
+    fireEvent.click(await screen.findByRole('button', { name: 'select-date' }))
+    const confirm = await screen.findByRole('button', { name: '確認訂單' })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    fireEvent.click(confirm)
+    const dialog = await screen.findByRole('dialog', { name: '確認訂單' })
+    const balanceNote = dialog.querySelector('.ap-sheet-balance-note')
+    expect(balanceNote).not.toBeNull()
+    expect(balanceNote).toHaveTextContent('我的賬戶餘額')
+    expect(balanceNote).toHaveTextContent('MOP 1,000.00')
+    expect(balanceNote?.querySelector('.ap-buy-sheet-row')).toBeNull()
   })
 
   it('梯度折扣未达标时展示最近一档加量引导', async () => {
@@ -349,7 +367,7 @@ describe('MerchantPopularBuy 人气商家购买页', () => {
     fireEvent.click(confirm)
     const dialog = await screen.findByRole('dialog', { name: '確認訂單' })
     expect(within(dialog).getByText('梯度折扣')).toBeInTheDocument()
-    expect(within(dialog).getByText('優惠金額')).toBeInTheDocument()
+    expect(within(dialog).queryByText('優惠金額')).toBeNull()
     expect(within(dialog).getByText('再買 2 天可享 9 折優惠')).toBeInTheDocument()
   })
 
@@ -374,7 +392,7 @@ describe('MerchantPopularBuy 人气商家购买页', () => {
     await waitFor(() => expect(confirm).toBeEnabled())
     fireEvent.click(confirm)
     const dialog = await screen.findByRole('dialog', { name: '確認訂單' })
-    expect(within(dialog).getByText('已享受 9 折優惠')).toBeInTheDocument()
+    expect(within(dialog).getByText('梯度折扣（已享 9 折）').parentElement).toHaveTextContent('- MOP 0.00')
     expect(within(dialog).queryByText(/再買/)).toBeNull()
     unmount()
 
@@ -390,7 +408,7 @@ describe('MerchantPopularBuy 人气商家购买页', () => {
     await waitFor(() => expect(confirmNoTier).toBeEnabled())
     fireEvent.click(confirmNoTier)
     const emptyDialog = await screen.findByRole('dialog', { name: '確認訂單' })
-    expect(within(emptyDialog).getByText('無')).toBeInTheDocument()
+    expect(within(emptyDialog).getAllByText('無').length).toBeGreaterThanOrEqual(1)
     expect(within(emptyDialog).queryByText(/再買/)).toBeNull()
   })
 })

@@ -3,6 +3,7 @@ package com.mftb.admin.controller;
 import com.mftb.admin.annotation.RequirePermission;
 import com.mftb.admin.common.Result;
 import com.mftb.admin.dto.GiftApplyVO;
+import com.mftb.admin.dto.GiftAvailableSummaryVO;
 import com.mftb.admin.dto.GiftConsumeVO;
 import com.mftb.admin.dto.GiftDeductRequest;
 import com.mftb.admin.dto.GiftRecordRequest;
@@ -99,6 +100,14 @@ public class GiftController {
         // 赠送余额按门店归属收敛：非授权门店一律 403，避免跨门店探测他人赠送额度
         storeScopeGuard.assertStoreIdAllowed(storeId);
         return Result.success(giftService.availableDays(storeId, adType));
+    }
+
+    /** 门店全广告类型可用赠送汇总（APP 首页；与下单抵扣同口径） */
+    @GetMapping("/available-summary")
+    @RequirePermission(menu = "gift-detail", anyOf = {"ad-sales", "promotion-sales-config"})
+    public Result<GiftAvailableSummaryVO> availableSummary(@RequestParam Long storeId) {
+        storeScopeGuard.assertStoreIdAllowed(storeId);
+        return Result.success(giftService.availableSummary(storeId));
     }
 
     /** 消费明细列表（分页） */

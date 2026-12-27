@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Card, Tag, Space, message, Empty, Button, Table, Select, Modal, Form, Popconfirm } from 'antd'
+import { Card, Tag, Space, message, Empty, Button, Table, Select, Modal, Form, Popconfirm, Segmented } from 'antd'
 import {
   CalendarOutlined,
   ShopOutlined,
@@ -60,7 +60,8 @@ import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
 import DateStrip from '../_shared/ad-promotion/DateStrip'
 import BatchDateAddModal from '../_shared/ad-promotion/BatchDateAddModal'
 import { useDateTimeGridCommon, type GridCartItem } from '../_shared/ad-promotion/useDateTimeGridCommon'
-import { readWeekdayFull } from '../_shared/ad-promotion/weekdayLabels'
+import { readWeekdayFull, readWeekdayShort } from '../_shared/ad-promotion/weekdayLabels'
+import { MonthTabBar } from './components/pickerShared'
 import {
   ConflictModal,
   SuccessModal,
@@ -115,6 +116,11 @@ interface DateTimeGridProps {
   /** 商品推广购买模式：选集团+商品替代选门店，从集团推广金账户扣款（团购到店专用） */
   productMode?: boolean
   /**
+   * 按天售卖模式（团购到店无敌星星）：格子表不拆餐段，每格=1个商圈×1天，
+   * 下单 mealSlot='fullDay'，库存聚合 5 个餐段取最差状态与总价。
+   */
+  dayMode?: boolean
+  /**
    * 本 Tab 可用的業務頻道集合（外卖到家 Tab 传 DELIVERY_TAB_CHANNELS）。
    * 频道候选真源是不区分 Tab 的定价表，不收窄就会把团购到店递进外卖 Tab 的下拉；
    * 未传时保持原行为（团购两个子页由 fixedChannel 锁定，本来就不走频道候选查询）。
@@ -157,7 +163,7 @@ const ALGORITHM_REFUND_CONFIG: Record<string, boolean> = {
 /** 时段锁定时长（秒），从规则配置动态读取 */
 const DEFAULT_LOCK_SECONDS = 60
 
-export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, productMode, allowedChannels, viewOrdersUrl }: DateTimeGridProps) {
+export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, productMode, dayMode, allowedChannels, viewOrdersUrl }: DateTimeGridProps) {
   const { t } = useTranslation('adSales')
   const { t: tr } = useTranslation()
   const navigate = useNavigate()
@@ -165,16 +171,26 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
   const LOCK_DURATION_SECONDS = getSystemRuleValue<number>('ad_click_cart_lock_seconds') || DEFAULT_LOCK_SECONDS
   const LOCK_DURATION_MS = LOCK_DURATION_SECONDS * 1000
   // 时段定义（含翻译）：时间窗取规则中心统一口径；格子索引是后端库存匹配键，不由时间窗推导
-  const MEAL_TIME_SLOTS = useMemo(() => MEAL_SLOT_KEYS.map(key => {
-    const w = getMealSlotWindow(key)
-    return {
-      key,
-      label: t(key),
-      timeRange: `${w.startLabel}-${w.endLabel}`,
-      startHour: Math.floor(w.startMin / 60),
-      slots: MEAL_SLOT_CELL_INDEXES[key],
-    }
-  }), [t])
+  // dayMode 时返回单个虚拟「全天」段，覆盖所有 48 个半小时格子索引，使现有渲染代码自然只输出 1 列
+  const MEAL_TIME_SLOTS = useMemo(() => {
+    if (dayMode) return [{
+      key: 'fullDay',
+      label: '全天',
+      timeRange: '00:00-24:00',
+      startHour: 0,
+      slots: Array.from({ length: 48 }, (_, i) => i),
+    }]
+    return MEAL_SLOT_KEYS.map(key => {
+      const w = getMealSlotWindow(key)
+      return {
+        key,
+        label: t(key),
+        timeRange: `${w.startLabel}-${w.endLabel}`,
+        startHour: Math.floor(w.startMin / 60),
+        slots: MEAL_SLOT_CELL_INDEXES[key],
+      }
+    })
+  }, [t, dayMode])
 
   // 星期标签（含翻译）
   const WEEKDAY_LABELS = readWeekdayFull(t)
@@ -284,12 +300,17 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
     [fixedChannel, allowedChannels],
   )
 
-  /* 商品推广模式：集团 → 商品池 → 当前画笔商品；集团候选只走真实目录接口，无 Mock 兜底。 */
+  /* 商品推广模式：集团 → 商品池 → 当前画笔商品；集团候选只走真实目录接口，无 Mock 兖底。 */
   const [catalogGroups, setCatalogGroups] = useState<Array<{ groupCode: string; groupName: string }>>([])
   const [searchGroup, setSearchGroup] = useState<string | null>(null)
   const [selectedProducts, setSelectedProducts] = useState<WaterfallCatalogItem[]>([])
   const [activeProductId, setActiveProductId] = useState<string | null>(null)
   const [productPickerOpen, setProductPickerOpen] = useState(false)
+  
+  /* dayMode 日历状态：当前商圈 + 月份导航 */
+  const [dayActiveRegion, setDayActiveRegion] = useState<string | number | null>(null)
+  const [dayCurrentMonth, setDayCurrentMonth] = useState<Dayjs>(dayjs().startOf('month'))
+  const [dayMonthPage, setDayMonthPage] = useState(0)
   const searchProduct = useMemo(
     () => selectedProducts.find(item => item.id === activeProductId) ?? null,
     [selectedProducts, activeProductId],
@@ -477,8 +498,25 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
     inventoryData?.cells.forEach(c => { map[`${c.bizDate}|${c.region}|${c.mealSlot}`] = c })
     return map
   }, [inventoryData])
-  const getRealCell = (dateStr: string, regionKey: Region | string, mealSlotKey: string) =>
-    realCellMap[`${dateStr}|${Number(regionKey)}|${mealSlotKey}`]
+  /**
+   * 取单格数据。dayMode 时聚合 5 个真实餐段为 1 个「全天」格：
+   * - status: 任一 unavailable → unavailable; 全 soldOut → soldOut; 任一 available → available; 否则 unavailable
+   * - cellPrice: 各段求和（即商圈日单价）
+   * - remaining: 各段取最小（最悲观库存）
+   */
+  const getRealCell = (dateStr: string, regionKey: Region | string, mealSlotKey: string) => {
+    if (!dayMode) return realCellMap[`${dateStr}|${Number(regionKey)}|${mealSlotKey}`]
+    // dayMode 聚合：查询后端 5 个真实餐段并合并为虚拟「全天」格
+    const realSlots = MEAL_SLOT_KEYS as readonly string[]
+    const cells = realSlots.map(k => realCellMap[`${dateStr}|${Number(regionKey)}|${k}`]).filter(Boolean) as AdInventoryCell[]
+    if (cells.length === 0) return undefined
+    const allSoldOut = cells.every(c => c.status === 'soldOut')
+    const anyAvailable = cells.some(c => c.status === 'available')
+    const status: AdInventoryCell['status'] = allSoldOut ? 'soldOut' : anyAvailable ? 'available' : 'unavailable'
+    const totalPrice = cells.reduce((s, c) => s + (c.cellPrice ?? 0), 0)
+    const minRemaining = Math.min(...cells.map(c => c.remaining ?? 0))
+    return { bizDate: dateStr, region: Number(regionKey), mealSlot: 'fullDay' as AdInventoryCell['mealSlot'], cellPrice: totalPrice, status, remaining: minRemaining, salesLimit: Math.min(...cells.map(c => c.salesLimit ?? 999)) } as AdInventoryCell
+  }
 
   // 规则2：只展示定价配置了的商圈，未配置的商圈行直接不展示
   const visibleRegionList = useMemo(() => {
@@ -487,6 +525,123 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
     const filtered = translatedRegionList.filter(r => configured.has(Number(r.key)))
     return filtered.length > 0 ? filtered : translatedRegionList
   }, [inventoryData, translatedRegionList])
+
+  /* ========== dayMode 日历计算 ========== */
+  // 默认选中第一个商圈
+  useEffect(() => {
+    if (dayMode && visibleRegionList.length > 0 && dayActiveRegion == null) {
+      setDayActiveRegion(visibleRegionList[0].key)
+    }
+  }, [dayMode, visibleRegionList, dayActiveRegion])
+
+  // 月份列表（与 DayPicker 同口径：从当月开始，覆盖 sellableDays 范围，强制补足 6 个）
+  const dayVisibleMonths = useMemo(() => {
+    if (!dayMode) return []
+    const months: Dayjs[] = []
+    const start = dayjs().startOf('month')
+    const end = dayjs().add(sellableDays, 'day').startOf('month')
+    let cur = start
+    while (cur.isBefore(end) || cur.isSame(end, 'month')) {
+      months.push(cur)
+      cur = cur.add(1, 'month')
+    }
+    // 补足至少 6 个月（与人气商家同口径）
+    while (months.length < 6) {
+      months.push(cur)
+      cur = cur.add(1, 'month')
+    }
+    return months
+  }, [dayMode, sellableDays])
+
+  const MONTHS_PER_PAGE = 6
+  const dayPageMonths = useMemo(() => {
+    if (!dayMode) return []
+    return dayVisibleMonths.slice(dayMonthPage * MONTHS_PER_PAGE, (dayMonthPage + 1) * MONTHS_PER_PAGE)
+  }, [dayMode, dayVisibleMonths, dayMonthPage])
+  const dayMonthPageCount = Math.max(1, Math.ceil(dayVisibleMonths.length / MONTHS_PER_PAGE))
+
+  // 当前月日历网格（7列×N行）
+  const dayCalendarGrid = useMemo(() => {
+    if (!dayMode) return []
+    const firstDay = dayCurrentMonth.startOf('month')
+    const lastDay = dayCurrentMonth.endOf('month')
+    // 周一开始（与 DayPicker 一致）
+    const startOffset = (firstDay.day() + 6) % 7
+    const totalDays = lastDay.date()
+    const weeks: (Dayjs | null)[][] = []
+    let day = 1 - startOffset
+    while (day <= totalDays) {
+      const week: (Dayjs | null)[] = []
+      for (let i = 0; i < 7; i++) {
+        if (day >= 1 && day <= totalDays) {
+          week.push(dayCurrentMonth.date(day))
+        } else {
+          week.push(null)
+        }
+        day++
+      }
+      weeks.push(week)
+    }
+    return weeks
+  }, [dayMode, dayCurrentMonth])
+
+  const DAY_WEEKDAY_LABELS = readWeekdayShort(t)
+
+  // 日历格状态计算
+  const getDayCellStyle = (date: Dayjs | null) => {
+    if (!date) return { background: 'transparent', cursor: 'default', border: 'none', color: '#bfbfbf' }
+    const dateStr = date.format('YYYY-MM-DD')
+    const region = dayActiveRegion
+    if (!region) return { background: '#f5f5f5', cursor: 'not-allowed', border: '1px solid #e8e8e8', color: '#bfbfbf' }
+    const cell = getRealCell(dateStr, region, 'fullDay')
+    const isPast = date.isBefore(dayjs(), 'day')
+    const isPresale = isPresaleDate(date, sellableDays)
+    const isSelected = selectedCells.some(c => c.date === dateStr && Number(c.regionKey) === Number(region) && c.mealSlotKey === 'fullDay')
+    const inCart = cartItems.some(i => i.date === dateStr && Number(i.region) === Number(region) && i.mealSlotKey === 'fullDay')
+    if (isPast || !cell) return { background: '#f5f5f5', cursor: 'not-allowed', border: '1px solid #e8e8e8', color: '#bfbfbf' }
+    if (isPresale) return { background: '#fffbe6', cursor: 'not-allowed', border: '1px solid #ffe58f', color: '#d48806' }
+    if (inCart) return { background: '#f9f0ff', cursor: 'default', border: '1px solid #d3adf7', color: '#722ed1' }
+    if (isSelected) return { background: '#f6ffed', cursor: 'pointer', border: '2px solid #52c41a', color: '#389e0d' }
+    if (cell.status === 'soldOut') return { background: '#fff2f0', cursor: 'not-allowed', border: '1px solid #ffccc7', color: '#bfbfbf' }
+    if (cell.status === 'available') return { background: '#fff', cursor: 'pointer', border: '1px solid #e8e8e8', color: '#262626' }
+    return { background: '#f5f5f5', cursor: 'not-allowed', border: '1px solid #e8e8e8', color: '#bfbfbf' }
+  }
+
+  // 日历格点击
+  const handleDayCellClick = (date: Dayjs | null) => {
+    if (!date || !dayActiveRegion) return
+    const dateStr = date.format('YYYY-MM-DD')
+    const isPast = date.isBefore(dayjs(), 'day')
+    const isPresale = isPresaleDate(date, sellableDays)
+    const cell = getRealCell(dateStr, dayActiveRegion, 'fullDay')
+    if (isPast || isPresale || !cell || cell.status !== 'available') {
+      message.info(t('dateNotForSale'))
+      return
+    }
+    // 检查购物车是否已有该格
+    const inCart = cartItems.some(i => i.date === dateStr && Number(i.region) === Number(dayActiveRegion) && i.mealSlotKey === 'fullDay')
+    if (inCart) { message.info(t('alreadyInCart')); return }
+    // 切换选中
+    const existing = selectedCells.find(c => c.date === dateStr && Number(c.regionKey) === Number(dayActiveRegion) && c.mealSlotKey === 'fullDay')
+    if (existing) {
+      setSelectedCells(prev => prev.filter(c => !(c.date === dateStr && Number(c.regionKey) === Number(dayActiveRegion) && c.mealSlotKey === 'fullDay')))
+    } else {
+      setSelectedCells(prev => [...prev, { date: dateStr, regionKey: dayActiveRegion, mealSlotKey: 'fullDay',
+        ...(productMode && searchProduct ? { productId: searchProduct.id, productName: searchProduct.name } : {}) }])
+    }
+  }
+
+  // 日历格价格/状态信息
+  const getDayCellInfo = (date: Dayjs | null) => {
+    if (!date || !dayActiveRegion) return null
+    const dateStr = date.format('YYYY-MM-DD')
+    const cell = getRealCell(dateStr, dayActiveRegion, 'fullDay')
+    if (!cell) return null
+    const isPresale = isPresaleDate(date, sellableDays)
+    const isSelected = selectedCells.some(c => c.date === dateStr && Number(c.regionKey) === Number(dayActiveRegion) && c.mealSlotKey === 'fullDay')
+    const inCart = cartItems.some(i => i.date === dateStr && Number(i.region) === Number(dayActiveRegion) && i.mealSlotKey === 'fullDay')
+    return { cell, isPresale, isSelected, inCart, dateStr }
+  }
 
   // 时段折扣配置（分商圈，百分比记法: 80=8折）
   const slotDiscountMap = useMemo(() => {
@@ -1199,23 +1354,26 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
         </Card>
       ) : (
       <>
-      {/* 梯度折扣横幅：展示算法配置的多时段折扣规则 */}
+      {/* 梯度折扣横幅：展示算法配置的多时段折扣规则；dayMode 时隐藏（无餐段维度） */}
+      {!dayMode && (
       <GradientDiscountBanner
         tiers={multiSlotTiers.map(t => ({ threshold: t.minSlots, discount: t.discount }))}
         unitLabel={t('unitSlotBanner')}
         scopeLabel={t('scopeSingleDay')}
         currentCount={activeDate ? cartItems.filter(i => i.date === activeDateStr).length + selectedCells.filter(c => c.date === activeDateStr).length : 0}
       />
+      )}
       <div style={{ display: 'flex', gap: 16 }}>
         {/* 左侧：日期×时段表格 */}
         <div style={{ flex: 1 }}>
         {/* 日期×时段表格 */}
         <Card 
-          title={<Space><CalendarOutlined style={{ color: '#1890FF' }} /><span>選擇購買日期/時段</span></Space>}
+          title={<Space><CalendarOutlined style={{ color: '#1890FF' }} /><span>{dayMode ? '選擇購買日期' : '選擇購買日期/時段'}</span></Space>}
           extra={<Space>{productMode && !searchProduct && hasSearched && <Tag color="orange">{t('brushGateTag')}</Tag>}<AdRefundEntry refundEnabled={refundPricing?.refundEnabled} cancelFeeTiers={refundPricing?.cancelFeeTiers} /></Space>}
           bodyStyle={{ padding: '16px 20px' }}
           style={{ flex: 1 }}
         >
+          {!dayMode && (
           <DateStrip
             dateList={dateList}
             selectedDates={selectedDates}
@@ -1229,18 +1387,20 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
             onHover={setHoveredDate}
             onPageChange={setCurrentPage}
           />
+          )}
 
+          {!dayMode && (
           <div style={{ marginBottom: 12 }}>
             <BatchDateAddModal key={`${searchAlgorithm}:${searchStoreName}:${searchGroup}:${activeProductId}`}
               minDate={(allDates[0] ?? dayjs()).format('YYYY-MM-DD')}
               maxDate={dayjs().add(sellableDays - 1, 'day').format('YYYY-MM-DD')}
               disabled={!inventoryData || (productMode && !searchProduct)}
-              confirmDisabled={!batchTargetRegions.length || !batchTargetMeals.length}
-              isDateAvailable={date => batchTargetRegions.some(region => batchTargetMeals.some(meal => isBatchCellAvailable(date, region, meal)))}
+              confirmDisabled={!batchTargetRegions.length || (dayMode ? false : !batchTargetMeals.length)}
+              isDateAvailable={date => batchTargetRegions.some(region => (dayMode ? true : batchTargetMeals.some(meal => isBatchCellAvailable(date, region, meal)))) || batchTargetRegions.some(region => dayMode && isBatchCellAvailable(date, region, MEAL_TIME_SLOTS[0]))}
               onConfirm={handleBatchAdd} onClear={() => { setBatchRegions([]); setBatchMeals([]) }}
               extra={<div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {productMode && <span>當前商品：{searchProduct?.name}</span>}
-                <span>選擇商圈與時段；售罄、庫存未載入及已入車格子將跳過。</span>
+                <span>{dayMode ? '選擇投放商圈；售罄、庫存未載入及已入車日期將跳過。' : '選擇商圈與時段；售罄、庫存未載入及已入車格子將跳過。'}</span>
               </div>}
               scope={<div className="ad-batch-date-scope-controls">
                 <div className="ad-batch-date-scope-row">
@@ -1250,6 +1410,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                     maxTagPlaceholder={items => items.map(item => item.label).join(' · ')}
                     options={visibleRegionList.map(region => ({ value: String(region.key), label: region.name }))} />
                 </div>
+                {!dayMode && (
                 <div className="ad-batch-date-scope-row">
                   <span>時段</span>
                   <Select mode="multiple" variant="borderless" allowClear aria-label="投放時段" placeholder="選擇投放時段"
@@ -1257,9 +1418,142 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                     maxTagPlaceholder={items => items.map(item => item.label).join(' · ')}
                     options={MEAL_TIME_SLOTS.map(meal => ({ value: meal.key, label: `${meal.label} ${meal.timeRange}` }))} />
                 </div>
+                )}
               </div>} />
           </div>
-          {/* 表格 - 仅展示 activeDate */}
+          )}
+          {/* ========== dayMode 日历视图 ========== */}
+          {dayMode ? (
+            <div>
+              {/* 月份导航（始终 6 列） */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
+                <Button size="small" disabled={dayMonthPage === 0} onClick={() => setDayMonthPage(p => Math.max(0, p - 1))}>◀</Button>
+                <MonthTabBar
+                  months={dayPageMonths}
+                  current={dayCurrentMonth}
+                  isPresaleMonth={m => isPresaleDate(m.startOf('month'), sellableDays)}
+                  hasSelectedDates={m => selectedCells.some(c => dayjs(c.date).format('YYYY-MM') === m.format('YYYY-MM'))}
+                  onChange={m => setDayCurrentMonth(m)}
+                  labelOf={m => m.format('YYYY年M月')}
+                  presaleTag={t('presaleTag')}
+                />
+                <Button size="small" disabled={dayMonthPage >= dayMonthPageCount - 1} onClick={() => setDayMonthPage(p => Math.min(dayMonthPageCount - 1, p + 1))}>▶</Button>
+              </div>
+              {/* 商圈选择（左） + 批量添加（右） */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, gap: 16 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0, overflow: 'hidden' }}>
+                  <span style={{ fontSize: 13, color: '#595959', flexShrink: 0 }}>投放商圈：</span>
+                  <div style={{ display: 'flex', gap: 4, overflowX: 'auto', flex: 1, paddingBottom: 4 }}>
+                    {visibleRegionList.map(r => {
+                      const hasSelection = selectedCells.some(c => Number(c.regionKey) === Number(r.key))
+                      const isActive = dayActiveRegion != null && Number(dayActiveRegion) === Number(r.key)
+                      return (
+                        <Button
+                          key={r.key}
+                          size="small"
+                          type={isActive ? 'primary' : 'default'}
+                          style={{
+                            flexShrink: 0, borderRadius: 6,
+                            ...(isActive
+                              ? { background: '#E8720C', borderColor: '#E8720C' }
+                              : hasSelection
+                                ? { background: '#fff7e6', borderColor: '#ffd591', color: '#d46b08' }
+                                : {}),
+                          }}
+                          onClick={() => { setDayActiveRegion(r.key); setDayCurrentMonth(dayjs().startOf('month')); setDayMonthPage(0) }}
+                        >
+                          {r.name}
+                          {hasSelection && (
+                            <span style={{ marginLeft: 4, fontSize: 10, opacity: 0.75 }}>
+                              {selectedCells.filter(c => Number(c.regionKey) === Number(r.key)).length}天
+                            </span>
+                          )}
+                        </Button>
+                      )
+                    })}
+                  </div>
+                </div>
+                <div style={{ flexShrink: 0 }}>
+                  <BatchDateAddModal key={`${searchAlgorithm}:${searchStoreName}:${searchGroup}:${activeProductId}:day`}
+                    minDate={(allDates[0] ?? dayjs()).format('YYYY-MM-DD')}
+                    maxDate={dayjs().add(sellableDays - 1, 'day').format('YYYY-MM-DD')}
+                    disabled={!inventoryData || (productMode && !searchProduct)}
+                    confirmDisabled={!dayActiveRegion}
+                    isDateAvailable={date => {
+                      if (!dayActiveRegion) return false
+                      const cell = getRealCell(date, dayActiveRegion, 'fullDay')
+                      return !!cell && cell.status === 'available' && (cell.remaining ?? 0) > 0
+                        && !dayjs(date).isBefore(dayjs(), 'day') && !isPresaleDate(dayjs(date), sellableDays)
+                        && !selectedCells.some(c => c.date === date && Number(c.regionKey) === Number(dayActiveRegion) && c.mealSlotKey === 'fullDay')
+                        && !cartItems.some(i => i.date === date && Number(i.region) === Number(dayActiveRegion) && i.mealSlotKey === 'fullDay')
+                    }}
+                    onConfirm={(dates) => {
+                      if (!dayActiveRegion) return false
+                      const additions = dates.filter(d => {
+                        const cell = getRealCell(d, dayActiveRegion, 'fullDay')
+                        return !!cell && cell.status === 'available' && (cell.remaining ?? 0) > 0
+                          && !selectedCells.some(c => c.date === d && Number(c.regionKey) === Number(dayActiveRegion) && c.mealSlotKey === 'fullDay')
+                      })
+                      if (!additions.length) return false
+                      setSelectedCells(prev => [...prev, ...additions.map(d => ({
+                        date: d, regionKey: dayActiveRegion, mealSlotKey: 'fullDay',
+                        ...(productMode && searchProduct ? { productId: searchProduct.id, productName: searchProduct.name } : {}),
+                      }))])
+                      return true
+                    }}
+                    onClear={() => {}}
+                    extra={<span>售罄、庫存未載入及已選日期自動跳過。</span>}
+                  />
+                </div>
+              </div>
+              {/* 日历网格 */}
+              <div style={{ border: '1px solid #f0f0f0', borderRadius: 8, overflow: 'hidden' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', background: '#FAFAFA', borderBottom: '1px solid #f0f0f0' }}>
+                  {DAY_WEEKDAY_LABELS.map((label, index) => (
+                    <div key={label} style={{ padding: '8px 0', textAlign: 'center', fontWeight: 600, fontSize: 12, color: index === 0 || index === 6 ? '#FA8C16' : '#595959' }}>
+                      {label}
+                    </div>
+                  ))}
+                </div>
+                {dayCalendarGrid.map((week, weekIndex) => (
+                  <div key={weekIndex} style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)' }}>
+                    {week.map((date, dayIndex) => {
+                      const style = getDayCellStyle(date)
+                      const info = getDayCellInfo(date)
+                      const isToday = date?.isSame(dayjs(), 'day')
+                      return (
+                        <div key={`${weekIndex}-${dayIndex}`} onClick={() => handleDayCellClick(date)}
+                          style={{ minHeight: 64, margin: 2, borderRadius: 6, padding: '4px 2px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1, ...style, transition: 'all 0.2s' }}>
+                          {date ? (
+                            <>
+                              <span style={{ fontSize: 14, fontWeight: info?.isSelected ? 700 : isToday ? 600 : 400, lineHeight: 1.2 }}>
+                                {date.date()}
+                                {isToday && !info?.isSelected && <span style={{ display: 'block', width: 4, height: 4, borderRadius: '50%', background: '#1890ff', margin: '0 auto' }} />}
+                              </span>
+                              {info?.isPresale && <span style={{ fontSize: 9, color: '#d48806', border: '1px solid #ffe58f', borderRadius: 3, padding: '0 3px', background: '#fffbe6' }}>{t('presaleTag')}</span>}
+                              {info?.inCart && <span style={{ fontSize: 9, color: '#722ed1' }}>{t('lockedTag')}</span>}
+                              {info && !info.isPresale && !info.inCart && info.cell.status === 'soldOut' && <span style={{ fontSize: 9, color: '#bfbfbf' }}>{t('soldOutTag')}</span>}
+                              {info && !info.isPresale && !info.inCart && info.cell.status === 'available' && (
+                                <>
+                                  <span style={{ fontSize: 9, color: info.isSelected ? '#E8720C' : '#52c41a', fontWeight: info.isSelected ? 600 : 400 }}>
+                                    {info.isSelected ? t('selectedTag') : t('availableTag')}
+                                  </span>
+                                  <span style={{ fontSize: 10, color: '#ff4d4f', fontWeight: 500 }}>MOP {info.cell.cellPrice}</span>
+                                  <span style={{ fontSize: 9, color: (info.cell.remaining ?? 0) <= 1 ? '#ff4d4f' : '#8c8c8c' }}>{t('inventoryLabel')}：{info.cell.remaining}</span>
+                                </>
+                              )}
+                            </>
+                          ) : null}
+                        </div>
+                      )
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+          /* ========== 时段模式表格（原逻辑） ========== */
+          <>
         {!activeDate ? (
           <div style={{ padding: '48px 24px', textAlign: 'center' }}>
             <Empty description={t('selectDateHint')} image={Empty.PRESENTED_IMAGE_SIMPLE} />
@@ -1471,6 +1765,8 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
             </div>
           </div>
         )}
+          </>
+          )}
         </Card>
       </div>
 
@@ -1479,6 +1775,100 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
         {/* 当前所选 - 按日期统筹展示 */}
         <Card size="small" title={<Space><CalendarOutlined /><span>{t('currentSelection')}</span></Space>}>
           {selectedCells.length > 0 ? (
+            dayMode ? (
+              /* dayMode：仿金字招牌风格，按商圈分组 + 按月份统计日期 */
+              <div style={{ background: 'linear-gradient(135deg, #fff7e6, #fff1cc)', borderRadius: 10, padding: '14px 16px', border: '1px solid #ffe58f' }}>
+                {(() => {
+                  const byRegion: Record<string, { name: string; dates: string[] }> = {}
+                  selectedCells.forEach(cell => {
+                    const rk = String(cell.regionKey)
+                    const regionName = translatedRegionList.find(r => String(r.key) === rk)?.name || rk
+                    if (!byRegion[rk]) byRegion[rk] = { name: regionName, dates: [] }
+                    byRegion[rk].dates.push(cell.date)
+                  })
+                  const entries = Object.entries(byRegion)
+                  const totalDays = selectedCells.length
+                  return (
+                    <>
+                      {entries.map(([rk, { name, dates }]) => {
+                        const byMonth: Record<string, string[]> = {}
+                        dates.sort().forEach(d => {
+                          const m = dayjs(d).format('YYYY-MM')
+                          if (!byMonth[m]) byMonth[m] = []
+                          byMonth[m].push(d)
+                        })
+                        return (
+                          <div key={rk} style={{ marginBottom: 12, background: '#fff', borderRadius: 8, padding: '12px 14px', border: '1px solid #f0f0f0', boxShadow: '0 1px 4px rgba(0,0,0,0.04)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                              <span style={{ fontSize: 14, fontWeight: 700, color: '#d46b08' }}>🏪 {name}</span>
+                              <Button type="link" size="small" danger style={{ padding: 0, fontSize: 12 }}
+                                onClick={() => setSelectedCells(prev => prev.filter(c => Number(c.regionKey) !== Number(rk)))}>
+                                清空
+                              </Button>
+                            </div>
+                            {Object.entries(byMonth).map(([month, mDates]) => (
+                              <div key={month} style={{ marginBottom: 10, padding: '8px 12px', background: '#f6ffed', borderRadius: 6, border: '1px solid #d9f7be' }}>
+                                <div style={{ fontSize: 13, fontWeight: 600, color: '#389e0d', marginBottom: 6 }}>📅 {month}</div>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                                  {mDates.map(d => (
+                                    <span key={d} style={{ fontSize: 12, padding: '3px 10px', borderRadius: 6, background: '#fff', border: '1px solid #ffd591', color: '#d46b08', fontWeight: 500 }}>
+                                      {dayjs(d).date()}日
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )
+                      })}
+                      {/* 底部汇总 */}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', background: '#fffbe6', borderRadius: 8, border: '1px solid #ffe58f' }}>
+                        <span style={{ fontSize: 13, color: '#595959' }}>天數合計：<b style={{ color: '#389e0d', fontSize: 16 }}>{totalDays}天</b></span>
+                        <span style={{ fontSize: 12, color: '#8c8c8c' }}>享受折扣：<span style={{ color: '#bfbfbf' }}>無折扣</span></span>
+                      </div>
+                    </>
+                  )
+                })()}
+                {/* dayMode 加购按钮 */}
+                <Button
+                  type="primary"
+                  block
+                  size="large"
+                  onClick={() => {
+                    const allItems: GridCartItem[] = []
+                    selectedCells.forEach(cell => {
+                      const regionName = translatedRegionList.find(r => String(r.key) === String(cell.regionKey))?.name || '-'
+                      const realCell = inventoryData ? getRealCell(cell.date, cell.regionKey, 'fullDay') : undefined
+                      if (!realCell || realCell.status !== 'available') return
+                      allItems.push({
+                        key: `${cell.date}-${cell.regionKey}-fullDay-${Date.now()}-${Math.random()}`,
+                        date: cell.date,
+                        region: cell.regionKey as Region,
+                        regionName,
+                        mealSlot: '全天',
+                        mealSlotKey: 'fullDay',
+                        timeSlots: Array.from({ length: 48 }, (_, i) => i),
+                        salePrice: realCell.cellPrice,
+                        originalPrice: realCell.cellPrice,
+                        lockTime: Date.now(),
+                        storeId: productMode && cell.productId ? cell.productId : '',
+                        storeName: productMode && cell.productName ? cell.productName : '',
+                      })
+                    })
+                    if (allItems.length > 0) {
+                      setCartItems(prev => [...prev, ...allItems])
+                      setSelectedCells([])
+                      message.success(`已添加 ${allItems.length} 天到購物車`)
+                    } else {
+                      message.warning('沒有可加購的日期')
+                    }
+                  }}
+                  style={{ marginTop: 14, height: 42, fontSize: 15, background: '#fa8c16', borderColor: '#fa8c16', borderRadius: 8 }}
+                >
+                  確認加入購物車（{selectedCells.length}天）
+                </Button>
+              </div>
+            ) : (
             <div>
               {/* 按日期分组展示所有选中的格子 */}
               {(() => {
@@ -1715,15 +2105,16 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                 )
               })()}
             </div>
+            )
           ) : (
             <Empty description={t('clickSlotHint')} image={Empty.PRESENTED_IMAGE_SIMPLE} />
           )}
         </Card>
 
-        {/* 已选商圈，时段 */}
+        {/* 已选商圈，时段 / 已选商圈（dayMode） */}
         <Card 
           size="small" 
-          title={t('selectedRegionSlots')}
+          title={dayMode ? '已選商圈與日期' : t('selectedRegionSlots')}
         >
           <div style={{ 
             fontSize: 11, 
@@ -1757,18 +2148,16 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                   <span style={{ fontSize: 12, fontWeight: 600 }}>{text}</span>
                 ),
               },
-              {
-                title: productMode ? t('cartColProduct') : t('cartColStore'),
+              ...(productMode ? [{
+                title: t('cartColProduct'),
                 dataIndex: 'storeName',
                 key: 'storeName',
                 width: 90,
-                // 商品名比门店名长得多，90px 列宽不截断会折成十几行把整行撑高；全名交给悬浮层。
-                // maxWidth 写死而不是靠列宽：本表未启用 tableLayout=fixed，nowrap 内容会把 auto 列顶宽。
                 render: (text: string) => (
                   <TruncatedText text={text} style={{ fontSize: 12, fontWeight: 600, color: '#722ed1', maxWidth: 76 }} />
                 ),
-              },
-              {
+              }] : []),
+              ...(!dayMode ? [{
                 title: t('cartColSlot'),
                 dataIndex: 'mealSlot',
                 key: 'mealSlot',
@@ -1776,7 +2165,7 @@ export default function DateTimeGrid({ inventoryItem, storeMode, fixedChannel, p
                 render: (text: string) => (
                   <span style={{ fontSize: 12, fontWeight: 600 }}>{text}</span>
                 ),
-              },
+              }] : []),
               {
                 title: t('cartColPrice'),
                 dataIndex: 'salePrice',

@@ -54,11 +54,22 @@ public class StoreController {
         return Result.success(storeService.list(query));
     }
 
-    /** 按集团查询门店（下拉选项用） */
+    /**
+     * 按集团查询门店（下拉选项用）
+     * <p>只读下拉数据源，被多个业务页复用，所以锚点必须涵盖每一个消费方：
+     * 主锚点 store-info-list（門店列表），回退 merchant-employee-account（员工账号绑定门店）、
+     * gift-detail / gift-exclusive / gift-consume-detail（赠送管理三个页的集团→门店级联）。
+     * 缺赠送三个锚点时，只持有「推廣贈送」的角色一进「新增赠送」选完集团就报
+     * 「没有 [store-info-list] 的[查看]权限」（生产事件 MF00002，2026-12-26）——
+     * 门店列表是商家中台的菜单，不该成为赠送业务的前置条件。
+     * <p>放宽入口的同时按 StoreScopeGuard 收敛门店：只下发当前账号数据授权内的门店，
+     * 与提交赠送时 requireGroup/requireStore 的归属校验同一口径（否则下拉里会消失能选、提交被拒的门店）。
+     */
     @GetMapping("/by-group/{groupId}")
-    @RequirePermission(menu = "store-info-list", anyOf = "merchant-employee-account")
+    @RequirePermission(menu = "store-info-list", anyOf = {
+            "merchant-employee-account", "gift-detail", "gift-exclusive", "gift-consume-detail"})
     public Result<List<StoreVO>> listByGroup(@PathVariable Long groupId) {
-        return Result.success(storeService.listByGroupId(groupId));
+        return Result.success(storeService.listByGroupId(groupId, storeScopeGuard.allowedStoreIds()));
     }
 
     /** 按集团编码+品牌查询门店下拉选项（充值扣款门店用） */

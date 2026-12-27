@@ -16,14 +16,20 @@ configure({ asyncUtilTimeout: 8000 })
 // 于是全量套件明明 0 个失败用例，仍以「Unhandled Errors」把退出码打成 1（归因文件
 // 在 Sidebar / BusinessAiScenePanel 之间轮换，即典型的全局泄漏而非某个用例的问题）。
 // 这里在每个用例结束就销毁静态通知，既防跨用例泄漏，也防环境拆除后回调。
-let antdStatic: Promise<typeof import('antd')> | null = null
+// 取成员必须逐个容错：很多用例用 vi.mock('antd', () => ({ ... })) 只导出用到的那几个
+// 组件，此时访问未导出的 notification 会被 Vitest 的 mock 拦截器直接抛错。
+let antdStatic: Promise<unknown> | null = null
 afterEach(async () => {
   cleanup()
   if (typeof window === 'undefined') return
   antdStatic ??= import('antd')
-  const { message, notification } = await antdStatic
-  message.destroy()
-  notification.destroy()
+  const mod = await antdStatic as Record<string, unknown>
+  for (const member of ['message', 'notification'] as const) {
+    try {
+      const api = mod[member] as { destroy?: () => void } | undefined
+      if (typeof api?.destroy === 'function') api.destroy()
+    } catch { /* 该用例只局部 mock 了 antd，拿不到静态方法时跳过清理 */ }
+  }
 })
 
 // Mock localStorage

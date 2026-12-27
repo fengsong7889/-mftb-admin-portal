@@ -19,6 +19,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AdSales from './index'
 import PromotionSalesConfig from '../PromotionSalesConfig'
+import { groupBuyCardTypesFor } from '../_shared/ad-promotion/adPromotionConstants'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import type { RecommendTypeConfig } from './types'
 
@@ -194,5 +195,36 @@ describe('广告销售·团购到店无敌星星购买入口', () => {
 
     expect(screen.getByTestId('picker-delivery')).toBeInTheDocument()
     expect(screen.queryByTestId('picker-groupbuy')).not.toBeInTheDocument()
+  })
+})
+
+/**
+ * 团购到店「推广对象」与门店型广告的口径（2026-12-26 用户定版）
+ *
+ * 规则：門店推廣 = 無敵星星 / 投流廣告 / 人氣商家；商品推廣 = 無敵星星 / 投流廣告。
+ * 后台这一层目前只给無敵星星开了门店/商品子页签，所以人气商家本就没有商品形态；
+ * 这两条断言把该不变量钉住：以后谁给别的类型开商品模式，人气商家必须被排除。
+ */
+describe('团购到店推广对象与门店型广告口径', () => {
+  it('商品推广白名单不含人氣商家（真源在共享常量）', () => {
+    expect(groupBuyCardTypesFor('store')).toEqual([
+      AlgorithmType.INVINCIBLE_STAR,
+      AlgorithmType.TRAFFIC_AD,
+      AlgorithmType.POPULAR_MERCHANT_KA,
+    ])
+    expect(groupBuyCardTypesFor('product')).toEqual([
+      AlgorithmType.INVINCIBLE_STAR,
+      AlgorithmType.TRAFFIC_AD,
+    ])
+  })
+
+  it('团购人氣商家没有商品推广形态：进入选购页不出现推广对象子页签', () => {
+    renderAdSales()
+    fireEvent.click(screen.getByText('groupBuyTab'))
+    fireEvent.click(activePane().getByText(`buy-${AlgorithmType.POPULAR_MERCHANT_KA}`))
+
+    expect(screen.getByTestId('picker-groupbuy')).toBeInTheDocument()
+    expect(screen.queryByText('algorithm:targetStore')).not.toBeInTheDocument()
+    expect(screen.queryByText('algorithm:targetProduct')).not.toBeInTheDocument()
   })
 })

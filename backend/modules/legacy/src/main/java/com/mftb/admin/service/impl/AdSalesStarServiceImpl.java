@@ -217,6 +217,8 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         if (product && StringUtils.hasText(request.getStoreCode())) {
             throw new BusinessException(422, "商品購買不選門店，適用門店由團購業務系統決定");
         }
+        // 按天售卖：梯度折扣按「天数」命中，必须在 normalizeItems 展开 fullDay→5 餐段前统计原始整天格数
+        int dayCount = countFullDayCells(request);
         // 归一化为商品子行：items 多商品或存量单商品请求；归属/在售由目录表裁决，名称快照服务端覆盖
         List<AdStarOrderRequest.ItemSelection> orderItems = normalizeItems(algorithm, request, brand);
         List<AdStarOrderRequest.CellSelection> allCells = flattenCells(orderItems);
@@ -329,7 +331,10 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
             }
         }
         // 时段个数梯度折扣匹配总格子数，对时段折扣后的价格再打折（折上折）
-        BigDecimal discountPercent = AdCalcUtils.matchDiscountTier(pricing.getDiscountTiers(), "minSlots", allCells.size());
+        // 时段个数梯度折扣匹配总格子数，对时段折扣后的价格再打折（折上折）；
+        // 按天售卖（dayCount>0）时前端与本页均按「天数」命中梯度（阈值键沿用 minSlots 承载天数），不能用展开后的 5×天数
+        int tierCount = dayCount > 0 ? dayCount : allCells.size();
+        BigDecimal discountPercent = AdCalcUtils.matchDiscountTier(pricing.getDiscountTiers(), "minSlots", tierCount);
         BigDecimal actualTotal = AdCalcUtils.round2(slotDiscountedTotal.multiply(discountPercent)
                 .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP));
         BigDecimal discountAmount = originalTotal.subtract(actualTotal);
@@ -565,8 +570,8 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
 
     @Override
     public void unlockCells(AdStarOrderRequest request) {
-        List<AdStarOrderRequest.CellSelection> cells = request.getItems() != null && !request.getItems().isEmpty()
-                ? flattenCells(request.getItems()) : request.getCells();
+        List<AdStarOrderRequest.CellSelection> cells = expandFullDayCells(request.getItems() != null && !request.getItems().isEmpty()
+                ? flattenCells(request.getItems()) : request.getCells());
         if (cells == null) {
             return;
         }
@@ -664,8 +669,52 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         AdStarOrderRequest.ItemSelection item = new AdStarOrderRequest.ItemSelection();
         item.setProductId(productId);
         item.setProductName(productName);
-        item.setCells(cells);
+        item.setCells(expandFullDayCells(cells));
         return item;
+    }
+
+    /**
+     * 按天售卖契约：团购到店无敌星星（门店/商品）前端把「一天×商圈」聚合成一个 mealSlot=fullDay 格提交，
+     * 后端库存/加锁/占位/明细/状态推导统一是「餐段粒度」。故在此把每个 fullDay 格展开成当日该商圈的 5 个真实餐段格，
+     * 下游 slotsAllowed/sellSlots/takeCell/occupied/明细/外卖宵夜跨 00 点状态推导全部零改动复用。
+     * 梯度折扣是唯一例外：应按「天数」命中（见 prepareOrder 里 countFullDayCells），不能用展开后的格子数。
+     * 外卖到家从不下发 fullDay（前端只送真实餐段），故本方法对外卖链路恒为恒等映射，无回归面。
+     */
+    private static List<AdStarOrderRequest.CellSelection> expandFullDayCells(List<AdStarOrderRequest.CellSelection> cells) {
+        if (cells == null || cells.stream().noneMatch(c -> c != null && ALL_DAY_SLOT.equals(c.getMealSlot()))) {
+            return cells;
+        }
+        List<AdStarOrderRequest.CellSelection> expanded = new ArrayList<>();
+        for (AdStarOrderRequest.CellSelection cell : cells) {
+            if (cell == null || !ALL_DAY_SLOT.equals(cell.getMealSlot())) {
+                expanded.add(cell);
+                continue;
+            }
+            for (String slot : MEAL_SLOTS) {
+                AdStarOrderRequest.CellSelection real = new AdStarOrderRequest.CellSelection();
+                real.setBizDate(cell.getBizDate());
+                real.setRegion(cell.getRegion());
+                real.setMealSlot(slot);
+                expanded.add(real);
+            }
+        }
+        return expanded;
+    }
+
+    /** 原始请求中的 fullDay（整天）格数 = 按天售卖的「天数」，供梯度折扣阈值命中；需在展开前统计 */
+    private static int countFullDayCells(AdStarOrderRequest request) {
+        List<AdStarOrderRequest.CellSelection> raw = request.getItems() != null && !request.getItems().isEmpty()
+                ? flattenCells(request.getItems()) : request.getCells();
+        if (raw == null) {
+            return 0;
+        }
+        int days = 0;
+        for (AdStarOrderRequest.CellSelection cell : raw) {
+            if (cell != null && ALL_DAY_SLOT.equals(cell.getMealSlot())) {
+                days++;
+            }
+        }
+        return days;
     }
 
     /** 商品子行格子扁平化：窗口/商圈/时段/配额/释放等格子维度校验统一面向展平后的集合 */

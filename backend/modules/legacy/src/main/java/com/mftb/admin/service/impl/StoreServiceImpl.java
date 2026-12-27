@@ -196,10 +196,18 @@ public class StoreServiceImpl implements StoreService {
     }
 
     @Override
-    public List<StoreVO> listByGroupId(Long groupId) {
+    public List<StoreVO> listByGroupId(Long groupId, List<Long> storeIds) {
         LambdaQueryWrapper<BizStore> wrapper = new LambdaQueryWrapper<>();
         if (groupId != null) {
             wrapper.eq(BizStore::getGroupId, groupId);
+        }
+        // 数据范围（与 list() 同一口径）：null=不限制（超管）；空集合=无任何可见门店。
+        // 不能因为 in() 传了空集合就退化成「不过滤」，那会把全量门店当成兜底发出去。
+        if (storeIds != null) {
+            if (storeIds.isEmpty()) {
+                return List.of();
+            }
+            wrapper.in(BizStore::getId, storeIds);
         }
         wrapper.orderByAsc(BizStore::getId);
         List<BizStore> stores = storeMapper.selectList(wrapper);

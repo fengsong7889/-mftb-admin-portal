@@ -45,7 +45,6 @@ describe('广告与推广金币种规范', () => {
   it('繁简结算名称统一，时段推荐和商户首页复用相同口径', () => {
     expect(zhTW.adSales.promoBalance).toBe('虛擬推廣金總額(含贈送)')
     expect(zhCN.adSales.promoBalance).toBe('虚拟推广金总额(含赠送)')
-    expect(zhTW.merchantApp.timeSlotPromoBalance).toBe(zhTW.adSales.promoBalance)
     expect(zhTW.merchantApp.virtualBalance).toBe(zhTW.adSales.promoBalance)
   })
   it('广告结算与抵扣的翻译文案不残留其它币种', () => {

@@ -43,6 +43,7 @@ import {
   type AdPricingHot,
 } from '@/api/adPromotion'
 import { fetchFinAccountBalance } from '@/api/finance'
+import { fetchGiftAvailableSummary, type GiftAvailableSummary } from '@/api/gift'
 import { fetchStores } from '@/api/store'
 import { useCardOrder } from '@/hooks/useCardOrder'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
@@ -148,6 +149,8 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
   const [balanceLoading, setBalanceLoading] = useState(false)
   const [hideBalance, setHideBalance] = useState(false)
   const [activeOrderCount, setActiveOrderCount] = useState<number | null>(null)
+  const [giftSummary, setGiftSummary] = useState<GiftAvailableSummary | null>(null)
+  const [giftSummaryLoading, setGiftSummaryLoading] = useState(false)
 
   /* 品牌与购买动线共享同一份 brand；门店品牌变化时自动收敛到首个允许品牌 */
   useEffect(() => {
@@ -192,6 +195,17 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
     return () => { alive = false }
   }, [backendBrand, channel, currentStore?.storeCode, groupCode])
 
+  useEffect(() => {
+    if (currentStore?.id == null) { setGiftSummary(null); setGiftSummaryLoading(false); return }
+    let alive = true
+    setGiftSummaryLoading(true)
+    fetchGiftAvailableSummary(currentStore.id)
+      .then((result) => { if (alive) setGiftSummary(result) })
+      .catch(() => { if (alive) setGiftSummary(null) })
+      .finally(() => { if (alive) setGiftSummaryLoading(false) })
+    return () => { alive = false }
+  }, [currentStore?.id])
+
   const loadAlgos = useCallback(async () => {
     if (!backendBrand) {
       setAlgos([])
@@ -202,12 +216,15 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
     }
     setLoading(true)
     setLoadFailed(false)
+    const isProductTarget = channel === 2 && target === 'product'
     const baseQuery = {
       page: 1,
       size: 500,
       brand: backendBrand,
       businessType: channel,
-      storeCode: currentStore?.storeCode,
+      // 商品推广不选门店：后端 AdStarAlgorithmQuerySupport 对 targetType=PRODUCT 且带 storeCode 的查询直接判 422，
+      // 传了会让商品卡片整列空掉。门店推广/外卖仍按门店过滤屏蔽名单。
+      storeCode: isProductTarget ? undefined : currentStore?.storeCode,
       // 仅团购需要区分门店/商品推广；外卖传了会误伤不携带 targetType 的历史算法
       targetType: channel === 2 ? (target === 'product' ? 2 : 1) : undefined,
       usage: 'sales' as const,
@@ -264,11 +281,12 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
    * 按广告类型聚合：同一类型下的多个算法对商家是同一个商品。
    * 算法差异体现在瀑布流坑位等内部维度（一个算法可被配到几十个位置），
    * 所以卡片不展示方案名/几号位，否则商家会被内部概念淹没。
+   * 团购还要按推广对象再筛一层：皮肤这类门店型广告不随商品推广出售。
    */
   const groups = useMemo(() => {
     const map = new Map<number, AdAlgorithm[]>()
     algos
-      .filter((a) => isTypeInChannel(a.algoType, channel))
+      .filter((a) => isTypeInChannel(a.algoType, channel, target))
       .forEach((a) => {
         const list = map.get(a.algoType)
         if (list) list.push(a)
@@ -280,7 +298,7 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
         list: list.slice().sort((x, y) => x.algoName.localeCompare(y.algoName, 'zh-Hant')),
       }))
       .sort((a, b) => adTypeOrder(a.type) - adTypeOrder(b.type))
-  }, [algos, channel])
+  }, [algos, channel, target])
 
   const visibleGroups = useMemo(() => {
     const filtered = adTypeFilter ? groups.filter((group) => group.type === adTypeFilter) : groups
@@ -302,9 +320,11 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
       storeCode: catalogStoreCode, brand: activeBrand, channel, target, items: catalogItems })
   }, [loading, loadFailed, displayLoading, catalogStoreCode, activeBrand, channel, target, catalogItems, setAdCatalog])
 
+  /** 筛选项与当前推广对象下真正有入口的类型对齐，不列出选了必然为空的类型 */
   const filterTypes = useMemo(
-    () => [...PURCHASABLE_TYPES].sort((a, b) => adTypeOrder(a) - adTypeOrder(b)),
-    [],
+    () => [...PURCHASABLE_TYPES].filter((type) => isTypeInChannel(type, channel, target))
+      .sort((a, b) => adTypeOrder(a) - adTypeOrder(b)),
+    [channel, target],
   )
 
   /** 有活动介绍图先进入介绍页；无图直接进入对应购买动线 */
@@ -336,7 +356,12 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
       nav.push({ key: 'algo' })
       return
     }
-    nav.push({ key: 'buy', algoType: type, algoId: list[0]?.id ?? 0, algoName: purchaseName, channel: channel === 2 ? 4 : 2, algorithms: list, pricingId })
+    /**
+     * 选购页用的展示频道（RecommendChannel）：外賣到家=2、團購到店=4。
+     * 团购频道下金字招牌/时段类已有既有约定，人气商家按这个值分派到团购副本并读团购那一行展示配置。
+     */
+    const buyDisplayChannel = channel === 2 ? 4 : 2
+    nav.push({ key: 'buy', algoType: type, algoId: list[0]?.id ?? 0, algoName: purchaseName, channel: buyDisplayChannel, algorithms: list, pricingId })
   }
 
   const activeBrandIndex = BRAND_TABS.findIndex((tab) => tab.value === activeBrand)
@@ -477,6 +502,28 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
                 {activeOrderCount === null ? '--' : activeOrderCount}
               </span>
               {activeOrderCount !== null && <span className="ap-promo-metric-unit">筆</span>}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="ap-promo-metric ap-promo-metric--gift"
+            onClick={() => {
+              if (!currentStore?.id) {
+                showToast('未找到當前門店，請重新登入並選擇門店', 'fail')
+                return
+              }
+              nav.push({ key: 'giftDetail', storeId: currentStore.id })
+            }}
+          >
+            <span className="ap-promo-metric-label">
+              {t('merchantApp.metricGiftDays')} <RightOutlined className="ap-promo-metric-caret" />
+            </span>
+            <span className="ap-promo-metric-value">
+              <span className={`ap-promo-metric-num${giftSummary == null || giftSummary.totalDays <= 0 ? ' is-empty' : ''}`}>
+                {giftSummaryLoading ? <Spin size="small" /> : giftSummary == null ? '--' : giftSummary.totalDays > 0 ? giftSummary.totalDays : '無'}
+              </span>
+              {giftSummary != null && giftSummary.totalDays > 0 && <span className="ap-promo-metric-unit">{t('merchantApp.giftDayUnit')}</span>}
             </span>
           </button>
         </div>

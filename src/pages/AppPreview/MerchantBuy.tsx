@@ -47,9 +47,9 @@ import {
   type AdSignboardLabelPrice,
   type AdSignboardInventoryCell,
 } from '@/api/adPromotion'
-import { AlgorithmType } from '@mftb/contracts/recommendConstants'
+import { AlgorithmType, RecommendChannel } from '@mftb/contracts/recommendConstants'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
-import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
+import AdPromotionBalanceNote from '../_shared/ad-promotion/AdPromotionBalanceNote'
 import { formatAdNumber } from '../_shared/ad-promotion/adCurrency'
 import { useMerchant } from './merchantContext'
 import { adBusinessChannel, adIdSuffix, adTypeName } from './adCatalog'
@@ -62,6 +62,7 @@ import MerchantTimeSlotBuy from './MerchantTimeSlotBuy'
 import MerchantNewStoreBuy from './MerchantNewStoreBuy'
 import MerchantGoldenSignboardBuy from './MerchantGoldenSignboardBuy'
 import MerchantPopularBuy from './MerchantPopularBuy'
+import MerchantPopularBuyGb from './MerchantPopularBuyGb'
 import { readCurrentStore } from './MerchantStorePicker'
 import { showMerchantPurchaseSuccess, type MerchantPurchaseOrder, type MobileNavApi, type MerchantScreen } from './nav'
 
@@ -118,7 +119,12 @@ export default function MerchantBuy(props: MerchantBuyProps) {
   if (props.algoType === AlgorithmType.TIME_SLOT_AD) return <MerchantTimeSlotBuy {...props} />
   if (props.algoType === AlgorithmType.NEW_STORE_AD) return <MerchantNewStoreBuy key={`${props.channel}:${props.algoId}`} {...props} />
   if (props.algoType === AlgorithmType.GOLDEN_SIGNBOARD) return <MerchantGoldenSignboardBuy key={`${props.channel}:${props.algoId}`} {...props} />
-  if (props.algoType === AlgorithmType.POPULAR_MERCHANT_KA) return <MerchantPopularBuy key={`${props.channel}:${props.pricingId ?? props.algoId}`} {...props} />
+  // 人氣商家兩個商戶通各自一份獨立實現（2026-12-26 用戶要求）：團購到店走 Gb 副本，與到家動線互不耦合
+  if (props.algoType === AlgorithmType.POPULAR_MERCHANT_KA) {
+    return props.channel === RecommendChannel.GROUP_BUY
+      ? <MerchantPopularBuyGb key={`gb-${props.channel}:${props.pricingId ?? props.algoId}`} {...props} />
+      : <MerchantPopularBuy key={`${props.channel}:${props.pricingId ?? props.algoId}`} {...props} />
+  }
   return <MerchantGenericBuy key={`${props.algoType}:${props.channel}:${props.algoId}`} {...props} />
 }
 
@@ -563,10 +569,7 @@ function MerchantGenericBuy(props: MerchantBuyProps) {
             <span>應付金額</span>
             <b style={{ color: 'var(--brand)' }}>MOP {formatMop(total)}</b>
           </div>
-          <div className="ap-buy-sheet-row">
-            <span><AdPromotionBalanceLabel /></span>
-            <b>{balance === null ? '--' : `MOP ${formatMop(balance)}`}</b>
-          </div>
+          <AdPromotionBalanceNote amount={balance === null ? '--' : `MOP ${formatMop(balance)}`} />
           <AdRefundNotice variant="mobile" refundEnabled={pricingDisplay?.refundEnabled} cancelFeeTiers={pricingDisplay?.cancelFeeTiers} />
           <button
             type="button"

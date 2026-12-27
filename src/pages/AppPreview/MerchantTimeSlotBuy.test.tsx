@@ -64,32 +64,43 @@ beforeEach(async () => {
   api.purchased.mockResolvedValue([])
   api.account.mockResolvedValue({ virtualBalance: 1000 })
   api.gift.mockResolvedValue(3)
-  api.order.mockResolvedValue({ orderNo: 'SLOT-TEST', actualAmount: 351 })
+  api.order.mockResolvedValue({ orderNo: 'SLOT-TEST', actualAmount: 468 })
   await i18n.changeLanguage('zh-TW')
 })
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 describe('商家端时段推荐·完整下单流程', () => {
-  it('按时段与日期集合提交，赠送抵扣按格数而不是去重天数计算', async () => {
+  it('按时段与日期集合提交，逐项展示时段优惠与梯度折扣且不传赠送天数', async () => {
     const view = await mount()
     const dialog = await choose()
     expect(dialog.getByText('業務頻道').parentElement).toHaveTextContent('美食外賣')
     expect(dialog.getByText('投放數量').parentElement).toHaveTextContent('4 個日期時段')
     expect(dialog.getByText('購買天數').parentElement).toHaveTextContent('2 天')
-    fireEvent.change(dialog.getByRole('spinbutton', { name: '贈送額度抵扣' }), { target: { value: '1' } })
-    expect(dialog.getByText('預估應付').parentElement).toHaveTextContent('351.00')
+    expect(dialog.getByText('午餐時段優惠（已享 8 折）').parentElement).toHaveTextContent('- MOP 80.00')
+    expect(dialog.getByText('梯度折扣（已享 9 折）').parentElement).toHaveTextContent('- MOP 52.00')
+    expect(dialog.getByText('應付金額').parentElement).toHaveTextContent('468.00')
+    expect(dialog.queryByText('預估應付')).toBeNull()
     expect(api.order).not.toHaveBeenCalled()
     fireEvent.click(dialog.getByRole('button', { name: '確認購買' }))
     await waitFor(() => expect(api.order).toHaveBeenCalledWith({
       pricingId: 201, groupCode: 'G1', storeCode: 'S1', bdEmpId: 'BD1', channel: RecommendChannel.DELIVERY,
-      giftDays: 1, items: [{ slotKey: 'lunch', dates: ['2026-12-19', '2026-12-20'] },
+      items: [{ slotKey: 'lunch', dates: ['2026-12-19', '2026-12-20'] },
         { slotKey: 'dinner', dates: ['2026-12-19', '2026-12-20'] }],
     }, { silent: true }))
     await showSuccess(view)
     expect(screen.getByText('SLOT-TEST')).toBeInTheDocument()
-    expect(screen.getByText(i18n.t('appAdOrders.actualPaid')).parentElement).toHaveTextContent('351.00')
+    expect(screen.getByText(i18n.t('appAdOrders.actualPaid')).parentElement).toHaveTextContent('468.00')
     fireEvent.click(screen.getByRole('button', { name: '查看訂單' }))
     expect(nav.push).toHaveBeenCalledWith({ key: 'orderDetail', orderNo: 'SLOT-TEST' })
+  })
+
+  it('时段推荐不支持赠送，确认面板不展示赠送模块', async () => {
+    await mount()
+    const dialog = await choose()
+    expect(dialog.queryByText('贈送額度抵扣')).toBeNull()
+    expect(dialog.queryByRole('spinbutton')).toBeNull()
+    expect(dialog.queryByText('預估應付')).toBeNull()
+    expect(dialog.getByText('應付金額').parentElement).toHaveTextContent('468.00')
   })
 
   it('过去日期不可选，已购买日期保留明确状态且不可重复选择', async () => {
@@ -123,7 +134,7 @@ describe('商家端时段推荐·完整下单流程', () => {
     expect(api.order).not.toHaveBeenCalled()
   })
 
-  it('推广金不足且没有赠送抵扣时禁用确认入口', async () => {
+  it('推广金不足时禁用确认入口', async () => {
     api.account.mockResolvedValue({ virtualBalance: 50 })
     api.gift.mockResolvedValue(0)
     await mount()
@@ -151,19 +162,18 @@ describe('商家端时段推荐·完整下单流程', () => {
     await waitFor(() => expect(nav.replace).toHaveBeenCalledWith(expect.objectContaining({ key: 'success', orderNo: 'SLOT-TEST' })))
   })
 
-  it('继续选购刷新赠送余额和已购买格子，不沿用成交前余额', async () => {
+  it('继续选购刷新推广金余额和已购买格子，不沿用成交前余额', async () => {
     const view = await mount()
     const dialog = await choose()
     fireEvent.click(dialog.getByRole('button', { name: '確認購買' }))
     await showSuccess(view)
     api.account.mockResolvedValue({ virtualBalance: 500 })
-    api.gift.mockResolvedValue(1)
     api.purchased.mockResolvedValue(['2026-12-19|lunch'])
     fireEvent.click(screen.getByRole('button', { name: '繼續購買' }))
     expect(nav.replace).toHaveBeenLastCalledWith(expect.objectContaining({ key: 'buy', algoType: 16 }))
     view.rerender(<MerchantTimeSlotBuy key="continue-purchase" channel={RecommendChannel.DELIVERY} nav={nav} />)
     await waitFor(() => expect(api.account).toHaveBeenCalledTimes(2))
-    expect(api.gift).toHaveBeenCalledTimes(2)
+    expect(api.gift).not.toHaveBeenCalled()
     expect(api.purchased).toHaveBeenCalled()
     expect(screen.getByRole('button', { name: '確認訂單' })).toBeDisabled()
   })

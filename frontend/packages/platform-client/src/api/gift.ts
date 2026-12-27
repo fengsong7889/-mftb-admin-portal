@@ -157,6 +157,29 @@ export async function fetchGiftAvailableDays(storeId: number, adType: string): P
   }
 }
 
+/** 门店可用赠送汇总：天数与曝光次数分单位统计，供首页展示 */
+export interface GiftAvailableSummaryItem {
+  adType: string
+  available: number
+  unit: 'day' | 'exposure'
+}
+
+export interface GiftAvailableSummary {
+  totalDays: number
+  totalExposures: number
+  items: GiftAvailableSummaryItem[]
+}
+
+/** 门店全广告类型可用赠送汇总；后端不可用时返回 null，首页显示未知而非伪造零 */
+export async function fetchGiftAvailableSummary(storeId: number): Promise<GiftAvailableSummary | null> {
+  try {
+    return await request.get<unknown, GiftAvailableSummary>('/gifts/available-summary', { params: { storeId }, ...SILENT })
+  } catch (err) {
+    if (isBackendUnavailable(err)) return null
+    throw err
+  }
+}
+
 /** 消费明细列表 */
 export async function fetchGiftConsume(params: {
   page?: number; size?: number; groupId?: number; storeId?: number; brand?: string

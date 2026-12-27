@@ -15,7 +15,7 @@
  * 三条口径均指向后台既有真源，不在 APP 侧另立副本：
  * - 可购买类型全集 = RECOMMEND_TYPE_CONFIGS 中 enabled=true 的项（联盟商家 enabled=false 不出现）
  * - 图标 = AD_TYPE_ICON；配色 = HERO_CARD_STYLES 渐变（与算法库/广告销售/销售定价同源）
- * - 团购频道的类型白名单 = GROUP_BUY_CARD_TYPES（盘活复苏团购入口 2026-11-18 已下线，不得加回）
+ * - 团购频道的类型白名单 = groupBuyCardTypesFor(推广对象)（盘活复苏团购入口 2026-11-18 已下线，不得加回；门店型广告不随商品推广出售）
  */
 import dayjs from 'dayjs'
 import type { AdAlgorithm } from '@/api/adPromotion'
@@ -23,7 +23,7 @@ import { AlgorithmType, RecommendChannel } from '@mftb/contracts/recommendConsta
 import { BIZ_CHANNEL, BIZ_CHANNEL_LABEL_MAP } from '@/constants/bizChannel'
 import { RECOMMEND_TYPE_CONFIGS } from '../_shared/ad-promotion/types'
 import { AD_TYPE_ICON, HERO_CARD_STYLES } from '../_shared/ad-promotion/heroCardStyles'
-import { GROUP_BUY_CARD_TYPES } from '../_shared/ad-promotion/adPromotionConstants'
+import { groupBuyCardTypesFor } from '../_shared/ad-promotion/adPromotionConstants'
 
 /** 业务频道（次级筛选）：1=外賣到家 2=團購到店，对应 AdAlgorithmQuery.businessType */
 export type MerchantChannel = 1 | 2
@@ -97,10 +97,14 @@ export function isPendingBackend(type: number): boolean {
   return PENDING_BACKEND_TYPES.includes(type as AlgorithmType)
 }
 
-/** 该类型在当前业务频道下是否提供入口（团购仅星星与投流） */
-export function isTypeInChannel(type: number, channel: MerchantChannel): boolean {
-  if (channel === 2) return GROUP_BUY_CARD_TYPES.includes(type as AlgorithmType)
-  return PURCHASABLE_TYPES.includes(type as AlgorithmType)
+/**
+ * 该类型在当前业务频道（+ 团购推广对象）下是否提供入口。
+ * 门店型/商品型名单的唯一真源在 _shared/ad-promotion/adPromotionConstants，
+ * 后台选购卡片与销售定价共用同一份规则，不在 APP 侧另写一份。
+ */
+export function isTypeInChannel(type: number, channel: MerchantChannel, target: GroupBuyTarget = 'store'): boolean {
+  if (channel !== 2) return PURCHASABLE_TYPES.includes(type as AlgorithmType)
+  return groupBuyCardTypesFor(target).includes(type as AlgorithmType)
 }
 
 /** 类型展示名：沿用后台 RECOMMEND_TYPE_CONFIGS.name（业务名，路由与订单筛选同源） */

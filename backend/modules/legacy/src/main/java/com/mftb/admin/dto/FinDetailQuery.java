@@ -38,6 +38,9 @@ public class FinDetailQuery extends FinPageQuery {
     /** 变动类别 */
     private String changeType;
 
+    /** 扣款方式：consume / batch / account；仅查询交易类型为扣款的记录 */
+    private String deductMethod;
+
     /** 批次号（模糊匹配） */
     private String batchNo;
 

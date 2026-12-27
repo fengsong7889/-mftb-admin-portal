@@ -399,7 +399,7 @@ describe('MerchantPurchase 无敌星星购买全流程', () => {
     expect(api.fetchAdPricingList).not.toHaveBeenCalled()
   })
 
-  it('团购商品模式下加载商品画笔、涂选格子并以 items 提交且不传 storeCode', async () => {
+  it('团购商品模式按天售卖：加载商品画笔、选日期以 fullDay items 提交且不传 storeCode', async () => {
     api.channel = 2
     api.adTarget = 'product'
     const gbProductPricing: AdPricingStar = {
@@ -417,7 +417,13 @@ describe('MerchantPurchase 无敌星星购买全流程', () => {
     await waitFor(() => expect(api.fetchAdInventory).toHaveBeenCalledWith(22, undefined, 'G100', RecommendChannel.GROUP_BUY, 301))
     expect(await screen.findByText('豪華雙人團購餐')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /早餐/ }))
+    // 团购到店无餐段维度：渲染日历（无「早餐」格子），点首个可售日期格即按整天 fullDay 加购
+    expect(screen.queryByRole('button', { name: /早餐/ })).not.toBeInTheDocument()
+    const grid = document.querySelector('.ap-cal-grid') as HTMLElement
+    const enabledDay = [...grid.querySelectorAll('button.ap-cal-cell:not([disabled])')][0]
+    expect(enabledDay).toBeTruthy()
+    fireEvent.click(enabledDay)
+
     fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
     const dialog = await screen.findByRole('dialog', { name: '確認訂單' })
     fireEvent.click(within(dialog).getByRole('button', { name: '確認購買' }))
@@ -427,11 +433,11 @@ describe('MerchantPurchase 无敌星星购买全流程', () => {
       pricingId: 301,
       groupCode: 'G100',
       channel: RecommendChannel.GROUP_BUY,
-      items: [{
+      items: [expect.objectContaining({
         productId: 'P1',
         productName: '豪華雙人團購餐',
-        cells: [{ bizDate: TOMORROW, region: 1, mealSlot: 'breakfast' }],
-      }],
+        cells: [expect.objectContaining({ region: 1, mealSlot: 'fullDay' })],
+      })],
     })))
     const submitted = api.placeAdStarOrder.mock.calls[0][0]
     expect(submitted.storeCode).toBeUndefined()

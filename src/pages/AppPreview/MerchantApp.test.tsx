@@ -51,6 +51,7 @@ vi.mock('./StoreBasicInfo', () => ({ default: () => null }))
 vi.mock('./MerchantIntro', () => ({ default: () => null }))
 vi.mock('./MerchantBuy', () => ({ default: () => null }))
 vi.mock('./MerchantBalanceDetail', () => ({ default: () => <div>賬戶正文</div> }))
+vi.mock('./MerchantGiftDetail', () => ({ default: ({ storeId }: { storeId: number }) => <div>贈送正文 {storeId}</div> }))
 vi.mock('./MerchantPromoData', () => ({ default: () => null,
   MerchantPromotionPaths: ({ orderNo, date }: { orderNo: string; date?: string }) => <div>路徑正文 {orderNo} {date}</div>,
 }))
@@ -65,6 +66,7 @@ vi.mock('./MerchantPurchase', () => ({
 vi.mock('./MerchantHome', () => ({ default: ({ nav }: { nav: MobileNavApi<MerchantScreen> }) => <div>
   <button type="button" onClick={() => nav.push({ key: 'weightScore' })}>權重入口</button>
   <button type="button" onClick={() => nav.push({ key: 'balanceDetail', groupCode: 'G1' })}>賬戶入口</button>
+  <button type="button" onClick={() => nav.push({ key: 'giftDetail', storeId: 1 })}>贈送入口</button>
   <button type="button" onClick={() => nav.push({ key: 'promotionPaths', orderNo: 'ORDER1', date: '2026-12-19' })}>路徑入口</button>
   <button type="button" onClick={() => nav.push({ key: 'promoData', orderNo: 'ORDER1', algoType: 15 })}>舊數據入口</button>
 </div> }))
@@ -125,6 +127,15 @@ describe('商户通入口与导航标题', () => {
     expect(container.querySelector('.ap-navbar-title')).toHaveTextContent('到家商戶通')
     fireEvent.click(screen.getByRole('button', { name: '賬戶入口' }))
     expect(container.querySelector('.ap-navbar-title')).toHaveTextContent('虛擬推廣金賬戶')
+  })
+
+  it('可用赠送进入独立详情屏并显示统一标题', () => {
+    const { container } = mount()
+    fireEvent.click(screen.getByRole('button', { name: /外賣管理$/ }))
+    fireEvent.click(screen.getByRole('button', { name: /到家商戶通(?: right)?$/ }))
+    fireEvent.click(screen.getByRole('button', { name: '贈送入口' }))
+    expect(container.querySelector('.ap-navbar-title')).toHaveTextContent(zhTW.merchantApp.metricGiftDays)
+    expect(screen.getByText('贈送正文 1')).toBeInTheDocument()
   })
 
   it('曝光路径使用独立导航标题，旧数据入口进入同一订单详情', () => {

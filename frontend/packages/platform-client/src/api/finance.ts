@@ -388,6 +388,8 @@ export interface FinDetailQuery {
   channel?: string
   tradeType?: string
   changeType?: string
+  /** 扣款方式：consume / batch / account */
+  deductMethod?: 'consume' | 'batch' | 'account'
   batchNo?: string
   flowNo?: string
   detailId?: string

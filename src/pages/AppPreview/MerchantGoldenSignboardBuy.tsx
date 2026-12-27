@@ -36,7 +36,9 @@ import {
   type AdSignboardOrderRequest,
   type AdSignboardTradeRequest,
 } from '@/api/adPromotion'
-import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
+import AdPromotionBalanceNote from '../_shared/ad-promotion/AdPromotionBalanceNote'
+import AdGiftDaysCard from '../_shared/ad-promotion/AdGiftDaysCard'
+import AdOrderDiscountRow from '../_shared/ad-promotion/AdOrderDiscountRow'
 import { formatAdAmount, formatAdNumber } from '../_shared/ad-promotion/adCurrency'
 import { parseDayTiers, type DayTier } from '../_shared/ad-promotion/dayPickerConstants'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
@@ -161,7 +163,7 @@ export default function MerchantGoldenSignboardBuy({ algoId, algoName, channel, 
   const [store] = useState(() => readCurrentStore() ?? contextStore)
   const backendBrand = UI_TO_BACKEND_BRAND[brand ?? 'mfood']
   const salesChannel = channel === 4 ? 2 : 1
-  const { mode, switchable } = usePaymentRule(GIFT_AD_TYPE_SIGNBOARD)
+  const { mode } = usePaymentRule(GIFT_AD_TYPE_SIGNBOARD)
 
   const [pricings, setPricings] = useState<AdPricingSignboard[]>([])
   const [pricingLoading, setPricingLoading] = useState(true)
@@ -187,7 +189,6 @@ export default function MerchantGoldenSignboardBuy({ algoId, algoName, channel, 
   const [dateSyncMode, setDateSyncMode] = useState<'replace' | 'merge'>('replace')
   const [restDays, setRestDays] = useState<number[]>([])
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [paymentMode, setPaymentMode] = useState<'promo' | 'gift'>('promo')
   const [giftUsed, setGiftUsed] = useState(0)
   const [balance, setBalance] = useState<number | null>(null)
   const [giftDaysBalance, setGiftDaysBalance] = useState(0)
@@ -352,18 +353,20 @@ export default function MerchantGoldenSignboardBuy({ algoId, algoName, channel, 
       const dates = selected[option.key] ?? []
       const discount = matchDiscountPercent(option.discountTiers, dates.length)
       const subtotal = round2(option.price * dates.length * discount / 100)
-      return { option, dates, discount, subtotal }
+      const nextTier = discount >= 100
+        ? option.discountTiers.filter((tier) => tier.minDays > dates.length).sort((a, b) => a.minDays - b.minDays)[0] ?? null
+        : null
+      return { option, dates, discount, subtotal, nextTier }
     }), [options, selected])
 
   const totalCells = selectedEntries.reduce((sum, entry) => sum + entry.dates.length, 0)
+  const selectedLabelCount = new Set(selectedEntries.map((entry) => entry.option.labelType)).size
+  const selectedDayCount = new Set(selectedEntries.flatMap((entry) => entry.dates)).size
   const originalTotal = selectedEntries.reduce((sum, entry) => sum + entry.option.price * entry.dates.length, 0)
   const discountedTotal = round2(selectedEntries.reduce((sum, entry) => sum + entry.subtotal, 0))
-  const activeMode: 'promo' | 'gift' = mode === 'promo_only' ? 'promo' : mode === 'gift_only' ? 'gift' : paymentMode
-  const giftMode = mode === 'gift_only' || (switchable && activeMode === 'gift')
-    ? 'auto'
-    : mode === 'promo_only' || (switchable && activeMode === 'promo') ? 'none' : 'manual'
+  const giftMode = mode === 'promo_only' ? 'none' : 'manual'
   const maxGiftUsable = Math.min(giftDaysBalance, totalCells)
-  const effectiveGift = giftMode === 'auto' ? maxGiftUsable : giftMode === 'manual' ? Math.min(giftUsed, maxGiftUsable) : 0
+  const effectiveGift = giftMode === 'none' ? 0 : Math.min(giftUsed, maxGiftUsable)
   const localGiftDeduction = totalCells > 0 ? round2(discountedTotal / totalCells * effectiveGift) : 0
   const localPayable = round2(discountedTotal - localGiftDeduction)
   const displayOriginal = quote?.originalAmount ?? originalTotal
@@ -371,7 +374,7 @@ export default function MerchantGoldenSignboardBuy({ algoId, algoName, channel, 
   const displayGift = quote?.giftAmount ?? localGiftDeduction
   const displayPayable = quote?.actualAmount ?? localPayable
   const balanceInsufficient = balance != null && displayPayable > balance
-  const giftInsufficient = giftMode === 'auto' && giftDaysBalance < totalCells
+  const giftInsufficient = mode === 'gift_only' && giftDaysBalance < totalCells
   const canUseV2 = billing.status === 'ready'
   const useV2Submit = canUseV2 && !!quote && !quoteError
 
@@ -657,7 +660,6 @@ export default function MerchantGoldenSignboardBuy({ algoId, algoName, channel, 
 
   const openSettlement = () => {
     if (totalCells === 0 || balanceInsufficient || giftInsufficient) return
-    if (giftMode === 'auto') setGiftUsed(maxGiftUsable)
     if (!clientRequestIdRef.current) clientRequestIdRef.current = newClientRequestId()
     setSheetOpen(true)
   }
@@ -964,7 +966,7 @@ export default function MerchantGoldenSignboardBuy({ algoId, algoName, channel, 
       </>}
     </MerchantBottomSheet>
 
-    <MerchantBottomSheet open={summaryOpen} title="當前所選" onClose={() => setSummaryOpen(false)}
+    <MerchantBottomSheet open={summaryOpen} title="選購明細" onClose={() => setSummaryOpen(false)}
       footer={<div className="ap-sheet-actions">
         <button type="button" className="ap-adcard-btn" disabled={totalCells === 0} onClick={clearSelection}>一鍵清空</button>
         <button type="button" className="ap-adcard-btn is-primary" disabled={totalCells === 0 || balanceInsufficient || giftInsufficient}
@@ -1007,7 +1009,7 @@ export default function MerchantGoldenSignboardBuy({ algoId, algoName, channel, 
       <div className="ap-buy-sheet-row"><span>廣告名稱</span><b>{selectedPricing ? pricingName(selectedPricing) : '--'}</b></div>
       <div className="ap-buy-sheet-row"><span>業務頻道</span><b>{adBusinessChannel({ channel })}</b></div>
       <div className="ap-buy-sheet-row"><span>門店</span><b>{store.storeName}</b></div>
-      <div className="ap-buy-sheet-row"><span>投放數量</span><b>{totalCells} 個格子</b></div>
+      <div className="ap-buy-sheet-row"><span>投放數量</span><b>{t('merchantApp.signboardPurchaseCount', { labels: selectedLabelCount, days: selectedDayCount })}</b></div>
 
       <div className="ap-gsb-order-items">
         {selectedEntries.map(({ option, dates: optionDates, discount, subtotal }) => <div className="ap-gsb-order-item" key={option.key}>
@@ -1017,35 +1019,55 @@ export default function MerchantGoldenSignboardBuy({ algoId, algoName, channel, 
         </div>)}
       </div>
 
-      <div className="ap-sheet-section">
-        <div className="ap-sheet-section-title">支付方式</div>
-        <div className="ap-revive-paymodes">
-          <button type="button" className={activeMode === 'promo' ? 'is-active' : ''} disabled={mode === 'gift_only'} onClick={() => setPaymentMode('promo')}>推廣金支付</button>
-          <button type="button" className={activeMode === 'gift' ? 'is-active' : ''} disabled={mode === 'promo_only'} onClick={() => {
-            setPaymentMode('gift')
-            setGiftUsed(maxGiftUsable)
-          }}>贈送天數抵扣</button>
-        </div>
-      </div>
-
-      {activeMode === 'gift' && <div className="ap-sheet-section">
-        <div className="ap-sheet-section-title">贈送天數抵扣</div>
-        <div className="ap-revive-gift-input">
-          <span>可用 {giftDaysBalance} 天</span>
-          <input type="number" inputMode="numeric" min={0} max={maxGiftUsable} step={1}
-            value={effectiveGift} aria-label="贈送天數抵扣"
-            onChange={event => setGiftUsed(Math.min(maxGiftUsable, Math.max(0, Math.trunc(Number(event.target.value) || 0))))} />
-          <span>天</span>
-        </div>
+      {mode !== 'promo_only' && <div className="ap-sheet-section">
+        <AdGiftDaysCard
+          available={giftDaysBalance}
+          value={effectiveGift}
+          max={maxGiftUsable}
+          onChange={setGiftUsed}
+        />
       </div>}
 
       <div className="ap-sheet-section">
         <div className="ap-buy-sheet-row"><span>原價</span><b>{formatAdAmount(displayOriginal)}</b></div>
-        <div className="ap-buy-sheet-row"><span>標籤梯度折扣</span><b>- {formatAdAmount(round2(displayOriginal - displayDiscounted))}</b></div>
+        {selectedEntries.some((entry) => entry.discount < 100 || entry.nextTier) ? (
+          selectedEntries.map((entry) => {
+            const label = `${signboardLabelMeta(entry.option.labelType)?.label ?? entry.option.labelType}${entry.option.scenario ? ` · ${scenarioLabel(entry.option.scenario)}` : ''}`
+            if (entry.discount < 100) {
+              return (
+                <AdOrderDiscountRow
+                  key={entry.option.key}
+                  label={label}
+                  discount={entry.discount / 10}
+                  amount={round2(entry.option.price * entry.dates.length - entry.subtotal)}
+                />
+              )
+            }
+            if (entry.nextTier) {
+              return (
+                <AdOrderDiscountRow
+                  key={entry.option.key}
+                  label={label}
+                  amount={0}
+                  guide={t('merchantApp.discountNextTierGuide', {
+                    days: entry.nextTier.minDays - entry.dates.length,
+                    discount: entry.nextTier.discount / 10,
+                  })}
+                />
+              )
+            }
+            return null
+          })
+        ) : (
+          <div className="ap-buy-sheet-row">
+            <span>{t('merchantApp.discountLabel')}</span>
+            <b className="ap-sheet-empty-value">{t('merchantApp.emptyValue')}</b>
+          </div>
+        )}
         {displayGift > 0 && <div className="ap-buy-sheet-row"><span>贈送抵扣</span><b>- {formatAdAmount(displayGift)}</b></div>}
         <div className="ap-buy-sheet-row"><span>應付金額</span><b className="ap-sheet-total">{formatAdAmount(displayPayable)}</b></div>
-        <div className="ap-buy-sheet-row"><span><AdPromotionBalanceLabel /></span><b>{balance === null ? '--' : formatAdAmount(balance)}</b></div>
       </div>
+      <AdPromotionBalanceNote amount={balance === null ? '--' : formatAdAmount(balance)} />
 
       <AdRefundNotice variant="mobile" refundEnabled={refundEnabled}
         rules={cancelFeeRules.map(rule => ({ remainDays: rule.maxDays, ratio: rule.feePercent }))} />

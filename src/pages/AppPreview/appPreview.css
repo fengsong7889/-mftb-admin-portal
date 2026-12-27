@@ -6601,11 +6601,12 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-promo-hero-link-caret { font-size: 10px; opacity: 0.85; }
 .ap-promo-hero-art { position: relative; z-index: 1; flex: none; width: 96px; height: 76px; pointer-events: none; }
 
-/* 账户卡下半区：三列等宽数据指标 */
-.ap-promo-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: #FFFFFF; border-top: 1px solid #FFF0DB; }
+/* 账户卡下半区：两列等宽数据指标 */
+.ap-promo-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: #FFFFFF; border-top: 1px solid #FFF0DB; }
 .ap-promo-metric { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 13px 6px 14px; border: none; background: #FFFFFF; cursor: pointer; transition: background 0.16s ease; }
 .ap-promo-metric:active { background: #FFF9F2; }
 .ap-promo-metric + .ap-promo-metric::before { content: ''; position: absolute; left: 0; top: 16px; bottom: 16px; width: 1px; background: #F0F0F0; }
+.ap-promo-metric:nth-child(n+3) { border-top: 1px solid #F0F0F0; }
 .ap-promo-metric-label { display: inline-flex; align-items: center; gap: 2px; color: #8C8C8C; font-size: 12px; line-height: 1.2; white-space: nowrap; }
 .ap-promo-metric-caret { font-size: 10px; color: #BFBFBF; }
 .ap-promo-metric-value { display: inline-flex; align-items: baseline; justify-content: center; gap: 3px; min-height: 22px; line-height: 1.1; white-space: nowrap; }
@@ -6614,6 +6615,10 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-promo-metric-trend { display: inline-flex; align-items: center; flex: none; gap: 1px; font-size: 11px; color: #52C41A; font-weight: 600; white-space: nowrap; }
 .ap-promo-metric-trend.is-down { color: #FF4D4F; }
 .ap-promo-metric-unit { font-size: 11px; font-weight: 500; color: #8C8C8C; }
+.ap-gift-summary-list { display: flex; flex-direction: column; }
+.ap-gift-summary-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 2px; border-bottom: 1px solid #F0F0F0; color: #595959; font-size: 13px; }
+.ap-gift-summary-row:last-child { border-bottom: none; }
+.ap-gift-summary-row b { color: #E8720C; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* ── 权重分详情页（MerchantWeightScore） ── */
 .ap-ws-body { padding-bottom: 24px; }
@@ -6860,11 +6865,11 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-bd-toggle { flex: none; display: inline-flex; align-items: center; gap: 4px; color: #E8720C; font-size: 11px; }
 .ap-bd-toggle .anticon { font-size: 10px; transition: transform 0.18s ease; }
 .ap-bd-row[open] .ap-bd-toggle .anticon { transform: rotate(90deg); }
-.ap-bd-detail { margin: 0 14px 14px; padding: 10px 12px; border-radius: 10px; background: #F7F7F7; color: #262626; font-size: 12px; line-height: 1.6; }
-.ap-bd-detail > div { display: flex; align-items: baseline; gap: 8px; }
-.ap-bd-detail > div + div { margin-top: 3px; }
-.ap-bd-detail dt { flex: none; color: #595959; }
-.ap-bd-detail dd { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+.ap-bd-detail { margin: 0 14px 14px; padding: 2px 14px; border: 1px solid #F0F0F0; border-radius: 12px; background: #FFFFFF; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03); }
+.ap-bd-detail > div { display: grid; grid-template-columns: minmax(72px, 88px) minmax(0, 1fr); align-items: start; gap: 12px; padding: 11px 0; }
+.ap-bd-detail > div + div { border-top: 1px solid #F5F5F5; }
+.ap-bd-detail dt { color: #8C8C8C; font-size: 12px; line-height: 1.6; }
+.ap-bd-detail dd { min-width: 0; margin: 0; color: #262626; font-size: 13px; font-weight: 500; line-height: 1.6; text-align: right; overflow-wrap: anywhere; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
 .ap-bd-tag { flex: none; padding: 2px 7px; border-radius: 7px; font-size: 10px; font-weight: 600; }
 .ap-bd-tag.is-in { color: #52C41A; background: #F6FFED; }
 .ap-bd-tag.is-out { color: #E8720C; background: #FFF7E6; }
@@ -6931,6 +6936,20 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-sheet-actions .ap-adcard-btn { flex: 1; }
 .ap-sheet-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid #F0F0F0; }
 .ap-sheet-section-title { margin-bottom: 8px; font-size: 13px; font-weight: 700; color: #262626; }
+/* 確認訂單 · 賬戶餘額輔助區：與本次應付結算明細視覺分離並弱化，避免被誤讀為需額外支付 */
+.ap-sheet-balance-note { margin-top: 14px; padding: 12px 14px; border: 1px solid #FFE7D1; border-radius: 14px; background: linear-gradient(135deg, #FFF9F2 0%, #FFFFFF 78%); box-shadow: 0 4px 14px rgba(232, 114, 12, 0.07); }
+.ap-sheet-balance-head { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; color: #C26100; font-size: 12px; font-weight: 700; }
+.ap-sheet-balance-head .anticon { color: #E8720C; font-size: 14px; }
+.ap-sheet-balance-body { display: flex; flex-direction: column; gap: 8px; }
+.ap-sheet-balance-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #8C6A3B; font-size: 12px; }
+.ap-sheet-balance-row > b { color: #262626; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* 贈送類抵扣空態：與梯度折扣「無」同字級、同灰色，不再展示 0 與不可操作輸入框 */
+.ap-sheet-empty-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid #F0F0F0; border-radius: 12px; background: #FAFAFA; font-size: 12px; }
+.ap-sheet-empty-row > span { color: #8C8C8C; }
+.ap-sheet-empty-value { color: #BFBFBF; font-weight: 600; }
+.ap-buy-sheet-row b.ap-sheet-empty-value { color: #BFBFBF; }
+/* 確認訂單 · 統一優惠行：比例與減免金額同行，未達標引導為品牌色膠囊 */
+.ap-buy-sheet-row b.ap-order-discount-guide { padding: 2px 8px; border: 1px solid #FFD591; border-radius: 999px; background: #FFF7E6; color: #C26100; font-size: 11px; font-weight: 700; }
 .ap-sheet-date-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0 2px; }
 .ap-sheet-date-chips span { padding: 4px 8px; border-radius: 10px; background: #FFF7E6; color: #E8720C; font-size: 11px; }
 .ap-purchase-dates { min-width: 0; }
@@ -8352,8 +8371,9 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-cell.is-upcoming .ap-cell-price { color: #8C8C8C; }
 .ap-cell-product-tag { display: block; max-width: 100%; margin-top: 4px; padding: 1px 6px; overflow: hidden; border-radius: 6px; background: #FFF0DB; color: #AD4E00; font-size: 10px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .ap-star-product-empty { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: 10px; background: #FAFAFA; color: #8C8C8C; font-size: 12px; }
-.ap-star-product-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.ap-star-product-chip { display: inline-flex; align-items: center; max-width: 100%; border: 1px solid #E8E8E8; border-radius: 999px; background: #FAFAFA; overflow: hidden; }
+.ap-star-product-chips { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
+.ap-star-product-chips::-webkit-scrollbar { display: none; }
+.ap-star-product-chip { display: inline-flex; align-items: center; flex: none; max-width: 100%; border: 1px solid #E8E8E8; border-radius: 999px; background: #FAFAFA; overflow: hidden; }
 .ap-star-product-chip.is-active { border-color: #E8720C; background: #FFF7E6; }
 .ap-star-product-chip-btn { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 5px 8px 5px 10px; border: none; background: transparent; color: #262626; font-size: 12px; cursor: pointer; }
 .ap-star-product-chip.is-active .ap-star-product-chip-btn { color: #E8720C; font-weight: 600; }
@@ -8370,3 +8390,9 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-ord-slots { margin-top: 4px; color: #595959; font-size: 11px; line-height: 1.4; }
 .ap-ord-amount-wrap { display: inline-flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 3px 5px; }
 .ap-ord-amount-meta { padding: 1px 5px; border-radius: 4px; background: #FFF2E5; color: #D96206; font-size: 10px; font-weight: 600; line-height: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* ── 商家端 · 团购到店无敌星星按天售卖日历（复用 MerchantMonthCalendar） ── */
+.ap-star-day-calendar { margin-top: 2px; }
+.ap-star-day-calendar .ap-cal-card { margin-bottom: 0; border-color: #F0F0F0; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04); }
+.ap-star-day-calendar .ap-cal-cell.is-selected { border-color: #E8720C; background: #FFF7E6; color: #E8720C; }
+.ap-star-day-calendar .ap-cal-price { color: #E8720C; }

@@ -6,7 +6,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
-import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
+import AdPromotionBalanceNote from '../_shared/ad-promotion/AdPromotionBalanceNote'
+import AdGiftDaysCard from '../_shared/ad-promotion/AdGiftDaysCard'
+import AdOrderDiscountRow from '../_shared/ad-promotion/AdOrderDiscountRow'
 import {
   fetchAdTrafficPricingDetail,
   fetchAdTrafficPricingList,
@@ -217,7 +219,7 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
   const backendBrand = UI_TO_BACKEND_BRAND[brand ?? 'mfood']
   const salesChannel = channel === 4 ? 2 : 1
   const allowedBizChannels = useMemo(() => channel === 4 ? [3] : [1, 2], [channel])
-  const { mode, switchable, mixedPayment } = usePaymentRule(GIFT_AD_TYPE_TRAFFIC)
+  const { mode } = usePaymentRule(GIFT_AD_TYPE_TRAFFIC)
   const { showToast, toastNode } = useAppToast()
 
   const [purchaseMode, setPurchaseMode] = useState<'package' | 'custom'>('package')
@@ -245,7 +247,6 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
 
   const [balance, setBalance] = useState<number | null>(null)
   const [giftBalance, setGiftBalance] = useState(0)
-  const [paymentMode, setPaymentMode] = useState<'promo' | 'gift'>('promo')
   const [giftUsed, setGiftUsed] = useState(0)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -375,21 +376,15 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
   const orderAmount = isCustom ? customAmount : tierAmount
   const discountAmount = round2(originalAmount - orderAmount)
 
-  const giftMode: 'auto' | 'manual' | 'none' = mode === 'gift_only' || (switchable && paymentMode === 'gift')
-    ? 'auto'
-    : mode === 'promo_only' || (switchable && paymentMode === 'promo')
-      ? 'none'
-      : 'manual'
+  const giftMode: 'manual' | 'none' = mode === 'promo_only' ? 'none' : 'manual'
   const giftUnitValue = orderAmount > 0 && impressions > 0 ? round2(orderAmount / impressions) : 0
   const maxGiftUsable = Math.min(Math.max(0, giftBalance), Math.max(0, impressions))
-  const effectiveGift = giftMode === 'auto'
-    ? maxGiftUsable
-    : giftMode === 'none'
-      ? 0
-      : Math.min(Math.max(0, giftUsed), maxGiftUsable)
+  const effectiveGift = giftMode === 'none'
+    ? 0
+    : Math.min(Math.max(0, giftUsed), maxGiftUsable)
   const giftDeduction = Math.min(orderAmount, round2(effectiveGift * giftUnitValue))
   const payableAmount = round2(orderAmount - giftDeduction)
-  const giftInsufficient = selectionReady && giftMode === 'auto' && giftBalance * giftUnitValue < orderAmount
+  const giftInsufficient = selectionReady && mode === 'gift_only' && giftBalance * giftUnitValue < orderAmount
   const balanceInsufficient = selectionReady && balance != null && payableAmount > balance
 
   const mainPeriodKey = store?.mainPeriod != null ? MEAL_SLOT_KEYS[store.mainPeriod - 1] : null
@@ -777,47 +772,30 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
         <div className="ap-buy-sheet-row"><span>起投安排</span><b>{scheduleSummary}</b></div>
         <div className="ap-buy-sheet-row"><span>投流時段</span><b>{deliverySlotLabel}</b></div>
         {!scheduleReady && <div className="ap-traffic-field-error" role="status">投流時間已不可用，請關閉此面板並修改投流日期。</div>}
-        {switchable && (
+        {mode !== 'promo_only' && (
           <div className="ap-sheet-section">
-            <div className="ap-sheet-section-title">支付方式</div>
-            <div className="ap-revive-paymodes">
-              <button type="button" className={paymentMode === 'promo' ? 'is-active' : ''} onClick={() => setPaymentMode('promo')}>推廣金支付</button>
-              <button type="button" className={paymentMode === 'gift' ? 'is-active' : ''}
-                disabled={giftBalance <= 0} onClick={() => setPaymentMode('gift')}>贈送曝光抵扣</button>
-            </div>
-          </div>
-        )}
-        {(mixedPayment || giftMode === 'auto') && (
-          <div className="ap-sheet-section">
-            <div className="ap-sheet-section-title">贈送曝光抵扣</div>
-            {giftMode === 'auto' ? (
-              <div className="ap-revive-gift-auto">{maxGiftUsable > 0
-                ? `使用 ${effectiveGift.toLocaleString()} 次贈送曝光` : '暫無可用的贈送曝光次數'}</div>
-            ) : (
-              <div className="ap-revive-gift-input">
-                <span>可用 {giftBalance.toLocaleString()} 次</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={maxGiftUsable}
-                  aria-label="贈送曝光抵扣次數"
-                  disabled={maxGiftUsable <= 0}
-                  value={effectiveGift}
-                  onChange={(event) => setGiftUsed(Math.min(maxGiftUsable, Math.max(0, Number(event.target.value) || 0)))}
-                />
-                <span>次</span>
-              </div>
-            )}
+            <AdGiftDaysCard
+              available={giftBalance}
+              value={effectiveGift}
+              max={maxGiftUsable}
+              onChange={setGiftUsed}
+              unit="exposure"
+            />
           </div>
         )}
         <div className="ap-sheet-section">
           <div className="ap-buy-sheet-row"><span>原價</span><b>MOP {formatMop(originalAmount)}</b></div>
-          {discountAmount > 0 && <div className="ap-buy-sheet-row"><span>優惠金額</span><b>- MOP {formatMop(discountAmount)}</b></div>}
+          {discountAmount > 0 && (
+            <AdOrderDiscountRow
+              label={t('merchantApp.discountAmountLabel')}
+              discount={!isCustom && selectedTier?.discountEnabled && selectedTier.discount != null ? selectedTier.discount : null}
+              amount={discountAmount}
+            />
+          )}
           {giftDeduction > 0 && <div className="ap-buy-sheet-row"><span>贈送抵扣</span><b>- MOP {formatMop(giftDeduction)}</b></div>}
           <div className="ap-buy-sheet-row"><span>應付金額</span><b className="ap-sheet-total">MOP {formatMop(payableAmount)}</b></div>
-          <div className="ap-buy-sheet-row"><span><AdPromotionBalanceLabel /></span><b>{balance == null ? '--' : `MOP ${formatMop(balance)}`}</b></div>
-          <div className="ap-buy-sheet-row"><span>贈送曝光餘額</span><b>{giftBalance.toLocaleString()} 次</b></div>
         </div>
+        <AdPromotionBalanceNote amount={balance == null ? '--' : `MOP ${formatMop(balance)}`} />
         <AdRefundNotice variant="mobile" mode="traffic" refundEnabled={pricingDetail?.refundEnabled} refundFeePercent={pricingDetail?.refundFeePercent} />
         {(giftInsufficient || balanceInsufficient) && (
           <div className="ap-revive-warn">

@@ -7,7 +7,9 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { message } from 'antd'
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
-import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
+import AdPromotionBalanceNote from '../_shared/ad-promotion/AdPromotionBalanceNote'
+import AdGiftDaysCard from '../_shared/ad-promotion/AdGiftDaysCard'
+import AdOrderDiscountRow from '../_shared/ad-promotion/AdOrderDiscountRow'
 import {
   fetchAdReviveInventory,
   fetchAdRevivePricingList,
@@ -73,7 +75,7 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
   const [store] = useState(() => readCurrentStore() ?? contextStore)
   const backendBrand = UI_TO_BACKEND_BRAND[brand ?? 'mfood']
   const salesChannel = channel === 4 ? 2 : 1
-  const { mode, switchable } = usePaymentRule(GIFT_AD_TYPE)
+  const { mode } = usePaymentRule(GIFT_AD_TYPE)
   const lockSeconds = getSystemRuleValue<number>('ad_click_cart_lock_seconds') || DEFAULT_LOCK_SECONDS
 
   const [pricings, setPricings] = useState<AdPricingRevive[]>([])
@@ -95,7 +97,6 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
   const [restDays, setRestDays] = useState<number[]>([])
   const [balance, setBalance] = useState<number | null>(null)
   const [giftDaysBalance, setGiftDaysBalance] = useState(0)
-  const [paymentMode, setPaymentMode] = useState<'promo' | 'gift'>('promo')
   const [giftDaysUsed, setGiftDaysUsed] = useState(0)
 
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -214,11 +215,7 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
     () => selectedDates.reduce((sum, date) => sum + Number(cellMap.get(date)?.dailyPrice ?? 0), 0),
     [cellMap, selectedDates],
   )
-  const giftMode: ReviveGiftMode = mode === 'gift_only' || (switchable && paymentMode === 'gift')
-    ? 'auto'
-    : mode === 'promo_only' || (switchable && paymentMode === 'promo')
-      ? 'none'
-      : 'manual'
+  const giftMode: ReviveGiftMode = mode === 'promo_only' ? 'none' : 'manual'
   const quote = useMemo(
     () => calcReviveQuote({
       days: selectedDates.length,
@@ -230,7 +227,10 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
     }),
     [selectedDates.length, originalTotal, dayTiers, giftDaysBalance, giftDaysUsed, giftMode],
   )
-  const giftInsufficient = giftMode === 'auto' && giftDaysBalance < selectedDates.length
+  const giftInsufficient = mode === 'gift_only' && giftDaysBalance < selectedDates.length
+  const nextTier = quote.tier
+    ? null
+    : dayTiers.filter((tier) => tier.minDays > selectedDates.length).sort((a, b) => a.minDays - b.minDays)[0] ?? null
   const balanceInsufficient = balance != null && quote.payableAmount > balance
   const refundEnabled = inventory?.refundEnabled ?? selectedPricing?.refundEnabled
 
@@ -572,7 +572,7 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
 
       <MerchantBottomSheet
         open={detailOpen}
-        title="已選明細"
+        title="選購明細"
         onClose={() => setDetailOpen(false)}
         footer={(
           <div className="ap-sheet-actions">
@@ -588,7 +588,13 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
           <MerchantPurchaseDates dates={selectedDates} formatDate={date => dayjs(date).format('M月D日')} onRemove={toggleDate} />
           <div className="ap-sheet-section">
             <div className="ap-buy-sheet-row"><span>原價</span><b>MOP {formatMop(quote.originalTotal)}</b></div>
-            <div className="ap-buy-sheet-row"><span>優惠金額</span><b>- MOP {formatMop(quote.discountAmount)}</b></div>
+            {quote.discountAmount > 0 && (
+              <AdOrderDiscountRow
+                label={t('merchantApp.discountLabel')}
+                discount={quote.discountPercent / 10}
+                amount={quote.discountAmount}
+              />
+            )}
             {quote.giftDeduction > 0 && <div className="ap-buy-sheet-row"><span>贈送抵扣</span><b>- MOP {formatMop(quote.giftDeduction)}</b></div>}
             <div className="ap-buy-sheet-row"><span>應付金額</span><b className="ap-sheet-total">MOP {formatMop(quote.payableAmount)}</b></div>
           </div>
@@ -630,58 +636,46 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
           {selectedDates.map((date) => <span key={date}>{dayjs(date).format('M月D日')}</span>)}
         </div>
 
-        {switchable && (
+        {mode !== 'promo_only' && (
           <div className="ap-sheet-section">
-            <div className="ap-sheet-section-title">支付方式</div>
-            <div className="ap-revive-paymodes">
-              <button
-                type="button"
-                className={paymentMode === 'promo' ? 'is-active' : ''}
-                onClick={() => setPaymentMode('promo')}
-              >推廣金支付</button>
-              <button
-                type="button"
-                className={paymentMode === 'gift' ? 'is-active' : ''}
-                disabled={giftDaysBalance <= 0}
-                onClick={() => setPaymentMode('gift')}
-              >贈送天數抵扣</button>
-            </div>
-          </div>
-        )}
-
-        {(mode === 'mixed' || giftMode === 'auto') && (
-          <div className="ap-sheet-section">
-            <div className="ap-sheet-section-title">贈送天數抵扣</div>
-            {giftMode === 'auto' ? (
-              <div className="ap-revive-gift-auto">使用 {quote.effectiveGiftDays} 天贈送額度</div>
-            ) : (
-              <div className="ap-revive-gift-input">
-                <span>可用 {giftDaysBalance} 天</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={quote.maxGiftDays}
-                  aria-label="贈送天數抵扣"
-                  disabled={quote.maxGiftDays <= 0}
-                  value={giftDaysUsed}
-                  onChange={(event) => setGiftDaysUsed(Math.min(quote.maxGiftDays, Math.max(0, Number(event.target.value) || 0)))}
-                />
-                <span>天</span>
-              </div>
-            )}
+            <AdGiftDaysCard
+              available={giftDaysBalance}
+              value={quote.effectiveGiftDays}
+              max={quote.maxGiftDays}
+              onChange={setGiftDaysUsed}
+            />
           </div>
         )}
 
         <div className="ap-sheet-section">
           <div className="ap-buy-sheet-row"><span>原價</span><b>MOP {formatMop(quote.originalTotal)}</b></div>
-          <div className="ap-buy-sheet-row"><span>梯度折扣</span><b>{quote.tier ? `${quote.discountPercent > 10 ? quote.discountPercent / 10 : quote.discountPercent}折` : '無'}</b></div>
-          <div className="ap-buy-sheet-row"><span>優惠金額</span><b>- MOP {formatMop(quote.discountAmount)}</b></div>
+          {quote.tier ? (
+            <AdOrderDiscountRow
+              label={t('merchantApp.discountLabel')}
+              discount={quote.discountPercent / 10}
+              amount={quote.discountAmount}
+            />
+          ) : nextTier ? (
+            <AdOrderDiscountRow
+              label={t('merchantApp.discountLabel')}
+              amount={0}
+              guide={t('merchantApp.discountNextTierGuide', {
+                days: nextTier.minDays - selectedDates.length,
+                discount: nextTier.discount / 10,
+              })}
+            />
+          ) : (
+            <div className="ap-buy-sheet-row">
+              <span>{t('merchantApp.discountLabel')}</span>
+              <b className="ap-sheet-empty-value">{t('merchantApp.emptyValue')}</b>
+            </div>
+          )}
           {quote.giftDeduction > 0 && (
             <div className="ap-buy-sheet-row"><span>贈送抵扣</span><b>- MOP {formatMop(quote.giftDeduction)}</b></div>
           )}
           <div className="ap-buy-sheet-row"><span>應付金額</span><b className="ap-sheet-total">MOP {formatMop(quote.payableAmount)}</b></div>
-          <div className="ap-buy-sheet-row"><span><AdPromotionBalanceLabel /></span><b>{balance == null ? '--' : `MOP ${formatMop(balance)}`}</b></div>
         </div>
+        <AdPromotionBalanceNote amount={balance == null ? '--' : `MOP ${formatMop(balance)}`} />
 
         <AdRefundNotice variant="mobile" refundEnabled={refundEnabled} cancelFeeTiers={selectedPricing?.cancelFeeTiers} />
         {(giftInsufficient || balanceInsufficient) && (

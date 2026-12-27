@@ -187,15 +187,16 @@ describe('商家端投流·投放时机', () => {
     }
   })
 
-  it('赠送次数为零时禁用抵扣输入，推广金购买仍可提交', async () => {
+  it('赠送次数为零时展示空态，推广金购买仍可提交', async () => {
     state.paymentRule = { mode: 'mixed', switchable: false, mixedPayment: true }
     await mount()
     await waitFor(() => expect(screen.getByRole('button', { name: '確認訂單' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
     const dialog = within(screen.getByRole('dialog', { name: '確認訂單' }))
-    expect(dialog.getByRole('spinbutton', { name: '贈送曝光抵扣次數' })).toBeDisabled()
-    expect(dialog.getByRole('spinbutton', { name: '贈送曝光抵扣次數' })).toHaveValue(0)
-    expect(dialog.getByText('贈送曝光餘額').parentElement).toHaveTextContent('0 次')
+    expect(dialog.queryByText('支付方式')).toBeNull()
+    expect(dialog.queryByRole('spinbutton', { name: '贈送曝光抵扣' })).toBeNull()
+    expect(dialog.getByText('贈送曝光抵扣').parentElement).toHaveTextContent('無')
+    expect(dialog.queryByText('贈送曝光餘額')).toBeNull()
     expect(dialog.getByRole('button', { name: '確認購買' })).toBeEnabled()
   })
 
@@ -206,21 +207,23 @@ describe('商家端投流·投放时机', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '確認訂單' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
     const dialog = within(screen.getByRole('dialog', { name: '確認訂單' }))
-    const input = dialog.getByRole('spinbutton', { name: '贈送曝光抵扣次數' })
+    const input = dialog.getByRole('spinbutton', { name: '贈送曝光抵扣' })
     expect(input).toBeEnabled()
     fireEvent.change(input, { target: { value: '200' } })
     expect(input).toHaveValue(100)
-    expect(dialog.queryByText('暫無可用的贈送曝光次數')).not.toBeInTheDocument()
+    expect(dialog.queryByText('無')).not.toBeInTheDocument()
     expect(dialog.getByText('應付金額').parentElement).toHaveTextContent('180.00')
   })
 
-  it('可切换支付且无赠送次数时禁用赠送支付入口', async () => {
+  it('switchable 下直接展示赠送空态，不展示支付方式入口', async () => {
     state.paymentRule = { mode: 'switchable', switchable: true, mixedPayment: false }
     await mount()
     await waitFor(() => expect(screen.getByRole('button', { name: '確認訂單' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
     const dialog = within(screen.getByRole('dialog', { name: '確認訂單' }))
-    expect(dialog.getByRole('button', { name: '贈送曝光抵扣' })).toBeDisabled()
+    expect(dialog.queryByText('支付方式')).toBeNull()
+    expect(dialog.queryByRole('button', { name: '贈送曝光抵扣' })).toBeNull()
+    expect(dialog.getByText('贈送曝光抵扣').parentElement).toHaveTextContent('無')
     expect(dialog.getByRole('button', { name: '確認購買' })).toBeEnabled()
   })
 

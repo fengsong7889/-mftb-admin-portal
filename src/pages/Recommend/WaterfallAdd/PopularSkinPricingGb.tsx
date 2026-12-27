@@ -106,6 +106,13 @@ export default function PopularSkinPricingGb() {
   const tAppOptions = APP_OPTIONS.map(o => ({ label: t(o.labelKey), value: o.value }))
   /** 業務頻道鎖定團購到店：定價行以 channel=GROUP_BUY 與外賣到家資料隔離（同表按頻道隔離） */
   const channelOptions = [{ label: t('recommend.channelGroupBuyName'), value: RecommendChannel.GROUP_BUY }]
+  /**
+   * 新增態也要把業務頻道落定為團購到店。
+   * <p>本欄下拉只有一個合法值（頻道隔離鐵律），但 Form 沒有 initialValue 時 disabled 的它會
+   * 一直是空：要麼被 required 校驗直接擋住保存，要麼落庫 channel=NULL——兩種結果都是外賣與團購
+   * 兩側列表都查不到這一行，APP 團購頻道也永遠不出入口（2026-12-26 實測成因）。
+   */
+  const lockedChannel = channelOptions[0]?.value ?? RecommendChannel.GROUP_BUY
 
   // 編輯/詳情模式：從後端加載計價配置並回填
   useEffect(() => {
@@ -249,7 +256,8 @@ export default function PopularSkinPricingGb() {
         adName: values.adName,
         exampleImg: values.exampleImg,
         brand: appTypeToBrand(values.app),
-        channel: values.channel,
+        // 頻道不依賴表單回填結果：本頁只允許團購到店，空值一律歸一，避免寫出兩側都查不到的 NULL 行
+        channel: values.channel ?? lockedChannel,
         presaleDays,
         giftCashValue,
         refundEnabled: refundEnabled ? 1 : 2,
@@ -358,7 +366,13 @@ export default function PopularSkinPricingGb() {
             <Form.Item label={t('recommend.adName')} name="adName" rules={[{ required: true, message: t('recommend.adNameRequired') }]}>
               <Input placeholder={t('recommend.adNamePlaceholder')} maxLength={128} disabled={isDetailMode} />
             </Form.Item>
-            <Form.Item label={t('recommend.popularSkin.channelLabel')} name="channel" rules={[{ required: true, message: t('recommend.popularSkin.selectChannel') }]}>
+            <Form.Item
+              label={t('recommend.popularSkin.channelLabel')}
+              name="channel"
+              initialValue={lockedChannel}
+              tooltip={t('recommend.popularSkin.gbChannelLockedTip')}
+              rules={[{ required: true, message: t('recommend.popularSkin.selectChannel') }]}
+            >
               <Select placeholder={t('recommend.popularSkin.pleaseSelect')} options={channelOptions} disabled />
             </Form.Item>
             <Form.Item

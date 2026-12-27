@@ -1,0 +1,115 @@
+/*
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ * 本文件属作者个人所有的专有软件，完整许可见仓库根目录 LICENSE。
+ */
+.ap-gift-days-card {
+  padding: 12px 14px;
+  border: 1px solid #FFE7D1;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #FFF7E6 0%, #FFFFFF 78%);
+  box-shadow: 0 4px 12px rgba(232, 114, 12, 0.07);
+}
+
+.ap-gift-days-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: #262626;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ap-gift-days-stock {
+  flex: none;
+  padding: 2px 9px;
+  border: 1px solid #FFE7D1;
+  border-radius: 999px;
+  background: #FFF7E6;
+  color: #C26100;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ap-gift-days-main {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ap-gift-days-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ap-gift-days-stat > span {
+  color: #8C6A3B;
+  font-size: 11px;
+}
+
+.ap-gift-days-stat > b {
+  color: #262626;
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.ap-gift-days-stat > b small {
+  color: #8C8C8C;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ap-gift-days-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #595959;
+  font-size: 12px;
+}
+
+.ap-gift-days-input input {
+  width: 64px;
+  height: 34px;
+  border: 1px solid #D9D9D9;
+  border-radius: 9px;
+  background: #FFFFFF;
+  color: #262626;
+  text-align: center;
+}
+
+.ap-gift-days-use-all {
+  flex: none;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+  color: #E8720C;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ap-gift-days-meta {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed #FFE7D1;
+  color: #8C6A3B;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ap-gift-days-cash {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  color: #8C8C8C;
+  font-size: 11px;
+  line-height: 1.5;
+}

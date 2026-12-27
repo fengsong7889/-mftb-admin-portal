@@ -25,36 +25,49 @@ import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
 import { fetchFinAccountBalance, fetchFinDetails, type FinDetail } from '@/api/finance'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
+import { AlgorithmType } from '@mftb/contracts/recommendConstants'
+import { PURCHASABLE_TYPES, adTypeName } from './adCatalog'
 import { useMerchant } from './merchantContext'
 import AppSegmentedControl from './AppSegmentedControl'
+import MerchantDateRangeSheet from './MerchantDateRangeSheet'
 import { getFinDetailDisplay, detailText, CONSUME_DEDUCT_TYPES, CONSUME_DEDUCT_LABEL_KEYS } from './finDetailDisplay'
 
 /** 时间范围：近 7 天 / 近 30 天 / 自定义 */
 type RangeDays = 7 | 30 | 'custom'
 
-const RANGE_OPTIONS: { value: RangeDays; label: string }[] = [
-  { value: 7, label: '近 7 天' },
-  { value: 30, label: '近 30 天' },
-  { value: 'custom', label: '自定義' },
+const RANGE_OPTIONS: { value: RangeDays; labelKey: string }[] = [
+  { value: 7, labelKey: 'accountBalance.tradeRange7' },
+  { value: 30, labelKey: 'accountBalance.tradeRange30' },
+  { value: 'custom', labelKey: 'accountBalance.tradeRangeCustom' },
 ]
 
 /** 交易类型：转入/转出合并为转帐，方向在二级筛选中选择 */
 type TradeFilter = 'all' | '充值' | '消費' | '退款' | '轉帳' | '扣款'
 type TransferDirection = 'all' | '轉入' | '轉出'
+type DeductMethodFilter = 'all' | 'consume' | 'batch' | 'account'
 
-const TRADE_OPTIONS: { value: TradeFilter; label: string }[] = [
-  { value: 'all', label: '全部' },
-  { value: '充值', label: '充值' },
-  { value: '消費', label: '消費' },
-  { value: '退款', label: '退款' },
-  { value: '轉帳', label: '轉帳' },
-  { value: '扣款', label: '扣款' },
+const DEDUCT_METHOD_OPTIONS: { value: DeductMethodFilter; labelKey: string }[] = [
+  { value: 'all', labelKey: 'common.all' },
+  { value: 'consume', labelKey: 'accountBalance.deductMethodConsume' },
+  { value: 'batch', labelKey: 'accountBalance.deductMethodBatch' },
+  { value: 'account', labelKey: 'accountBalance.deductMethodAccount' },
 ]
 
-const TRANSFER_OPTIONS: { value: TransferDirection; label: string }[] = [
-  { value: 'all', label: '全部' },
-  { value: '轉入', label: '轉入' },
-  { value: '轉出', label: '轉出' },
+const FINANCE_AD_TYPES = PURCHASABLE_TYPES.filter((type) => type !== AlgorithmType.NEW_STORE_AD)
+
+const TRADE_OPTIONS: { value: TradeFilter; labelKey: string }[] = [
+  { value: 'all', labelKey: 'accountBalance.tradeTypeAll' },
+  { value: '充值', labelKey: 'accountBalance.tradeTypeRecharge' },
+  { value: '消費', labelKey: 'accountBalance.tradeTypeConsume' },
+  { value: '退款', labelKey: 'accountBalance.tradeTypeRefund' },
+  { value: '轉帳', labelKey: 'accountBalance.tradeTypeTransfer' },
+  { value: '扣款', labelKey: 'accountBalance.tradeTypeDeduct' },
+]
+
+const TRANSFER_OPTIONS: { value: TransferDirection; labelKey: string }[] = [
+  { value: 'all', labelKey: 'accountBalance.tradeDirectionAll' },
+  { value: '轉入', labelKey: 'accountBalance.tradeDirectionIn' },
+  { value: '轉出', labelKey: 'accountBalance.tradeDirectionOut' },
 ]
 
 /** 单页条数：与后台明细列表默认分页保持同一量级 */
@@ -124,7 +137,7 @@ export function PromoWalletArt() {
 
 export default function MerchantBalanceDetail({ groupCode }: { groupCode: string | null }) {
   const { brand } = useMerchant()
-  const { i18n } = useTranslation()
+  const { i18n, t } = useTranslation()
   const backendBrand = UI_TO_BACKEND_BRAND[brand ?? 'mfood']
   const consumeTypes = new Set(CONSUME_DEDUCT_TYPES)
   const loadedLanguages = new Set([...Object.keys(i18n.options.resources ?? {}), ...i18n.languages])
@@ -138,6 +151,8 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
   const [range, setRange] = useState<RangeDays>(30)
   const [tradeFilter, setTradeFilter] = useState<TradeFilter>('all')
   const [transferDirection, setTransferDirection] = useState<TransferDirection>('all')
+  const [adTypeFilter, setAdTypeFilter] = useState<number | 0>(0)
+  const [deductMethod, setDeductMethod] = useState<DeductMethodFilter>('all')
   const [customFrom, setCustomFrom] = useState('')
   const [customTo, setCustomTo] = useState('')
   const [rows, setRows] = useState<FinDetail[]>([])
@@ -149,8 +164,11 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
   const [balance, setBalance] = useState<number | null>(null)
   const [hideBalance, setHideBalance] = useState(false)
   const [filterOpen, setFilterOpen] = useState(false)
+  const [dateRangeOpen, setDateRangeOpen] = useState(false)
   const [draftTradeFilter, setDraftTradeFilter] = useState<TradeFilter>('all')
   const [draftTransferDirection, setDraftTransferDirection] = useState<TransferDirection>('all')
+  const [draftAdTypeFilter, setDraftAdTypeFilter] = useState<number | 0>(0)
+  const [draftDeductMethod, setDraftDeductMethod] = useState<DeductMethodFilter>('all')
   const [draftRange, setDraftRange] = useState<RangeDays>(30)
   const [draftCustomFrom, setDraftCustomFrom] = useState('')
   const [draftCustomTo, setDraftCustomTo] = useState('')
@@ -234,6 +252,8 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
         groupId: groupCode,
         brand: backendBrand,
         ...dateParams,
+        changeType: deductMethod === 'all' && adTypeFilter ? adTypeName(adTypeFilter) : undefined,
+        deductMethod: deductMethod === 'all' ? undefined : deductMethod,
       }
       let records: FinDetail[]
       let total: number
@@ -251,11 +271,13 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
           ...baseParams,
           page: nextPage,
           size: PAGE_SIZE,
-          tradeType: tradeFilter === 'all'
-            ? undefined
-            : tradeFilter === '轉帳'
-              ? (transferDirection === 'all' ? undefined : transferDirection)
-              : tradeFilter,
+          tradeType: deductMethod !== 'all'
+            ? '扣款'
+            : tradeFilter === 'all'
+              ? undefined
+              : tradeFilter === '轉帳'
+                ? (transferDirection === 'all' ? undefined : transferDirection)
+                : tradeFilter,
         })
         records = res.records ?? []
         total = res.total
@@ -275,7 +297,7 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
         setInitialLoading(false)
       }
     }
-  }, [groupCode, backendBrand, range, tradeFilter, transferDirection, customFrom, customTo])
+  }, [groupCode, backendBrand, range, tradeFilter, transferDirection, customFrom, customTo, adTypeFilter, deductMethod])
 
   useEffect(() => {
     setInitialLoading(true)
@@ -292,17 +314,23 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
   }
 
   const noGroup = !groupCode
-  const rangeLabel = range === 7 ? '近 7 天' : range === 30 ? '近 30 天' : '自定義'
-  const hasFilter = (tradeFilter === '轉帳' && transferDirection !== 'all') || tradeFilter !== 'all' || range !== 30
-  const tradeLabel = tradeFilter === 'all'
-    ? '全部類型'
-    : tradeFilter === '轉帳'
-      ? (transferDirection === 'all' ? '轉帳' : transferDirection)
-      : tradeFilter
+  const rangeOption = RANGE_OPTIONS.find((option) => option.value === range)
+  const rangeLabel = rangeOption ? t(rangeOption.labelKey) : ''
+  const tradeOption = TRADE_OPTIONS.find((option) => option.value === tradeFilter)
+  const transferOption = TRANSFER_OPTIONS.find((option) => option.value === transferDirection)
+  const deductOption = DEDUCT_METHOD_OPTIONS.find((option) => option.value === deductMethod)
+  const hasFilter = (tradeFilter === '轉帳' && transferDirection !== 'all') || tradeFilter !== 'all' || range !== 30 || adTypeFilter !== 0 || deductMethod !== 'all'
+  const tradeLabel = tradeOption
+    ? (tradeFilter === '轉帳' && transferOption && transferOption.value !== 'all' ? t(transferOption.labelKey) : t(tradeOption.labelKey))
+    : ''
+  const deductLabel = deductOption ? t(deductOption.labelKey) : ''
+  const filterSummary = [tradeLabel, adTypeFilter ? adTypeName(adTypeFilter) : '', deductLabel].filter(Boolean).join(' · ')
 
   const openFilter = () => {
     setDraftTradeFilter(tradeFilter)
     setDraftTransferDirection(transferDirection)
+    setDraftAdTypeFilter(adTypeFilter)
+    setDraftDeductMethod(deductMethod)
     setDraftRange(range)
     setDraftCustomFrom(customFrom)
     setDraftCustomTo(customTo)
@@ -312,6 +340,8 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
   const resetDraft = () => {
     setDraftTradeFilter('all')
     setDraftTransferDirection('all')
+    setDraftAdTypeFilter(0)
+    setDraftDeductMethod('all')
     setDraftRange(30)
     setDraftCustomFrom('')
     setDraftCustomTo('')
@@ -326,8 +356,10 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
       message.warning('開始日期不能晚於結束日期')
       return
     }
-    setTradeFilter(draftTradeFilter)
+    setTradeFilter(draftDeductMethod !== 'all' ? '扣款' : draftTradeFilter)
     setTransferDirection(draftTransferDirection)
+    setAdTypeFilter(draftDeductMethod !== 'all' ? 0 : draftAdTypeFilter)
+    setDeductMethod(draftDeductMethod)
     setRange(draftRange)
     setCustomFrom(draftCustomFrom)
     setCustomTo(draftCustomTo)
@@ -385,9 +417,13 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
                 role="tab"
                 aria-selected={tradeFilter === option.value}
                 className={`ap-fin-chip${tradeFilter === option.value ? ' is-active' : ''}`}
-                onClick={() => setTradeFilter(option.value)}
+                onClick={() => {
+                  setTradeFilter(option.value)
+                  if (option.value !== '扣款') setDeductMethod('all')
+                  if (!['all', '消費', '退款'].includes(option.value)) setAdTypeFilter(0)
+                }}
               >
-                {option.label}
+                {t(option.labelKey)}
               </button>
             ))}
           </div>
@@ -417,21 +453,21 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
 
       {tradeFilter === '轉帳' && (
         <div className="ap-fin-transfer-filter">
-          <span>轉帳方向</span>
+          <span>{t('accountBalance.tradeDirectionLabel')}</span>
           <AppSegmentedControl
-            ariaLabel="轉帳方向"
+            ariaLabel={t('accountBalance.tradeDirectionLabel')}
             className="ap-fin-transfer-options"
             size="small"
             value={transferDirection}
             onChange={setTransferDirection}
-            items={TRANSFER_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+            items={TRANSFER_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
           />
         </div>
       )}
 
       <div className="ap-fin-list-head">
         <b>交易明細</b>
-        <span>{tradeLabel}</span>
+        <span>{filterSummary}</span>
       </div>
 
       {noGroup ? (
@@ -522,55 +558,91 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
           onClick={(event) => event.stopPropagation()}
         >
           <div className="ap-fin-filter-header">
-            <b>篩選交易記錄</b>
+            <b>{t('accountBalance.tradeFilterTitle')}</b>
             <button type="button" aria-label="關閉" onClick={() => setFilterOpen(false)}>
               <CloseOutlined />
             </button>
           </div>
           <div className="ap-fin-filter-content">
             <div className="ap-fin-panel-section">
-              <div className="ap-fin-panel-label">交易類型</div>
+              <div className="ap-fin-panel-label">{t('accountBalance.tradeTypeLabel')}</div>
               <div className="ap-fin-panel-grid">
                 {TRADE_OPTIONS.map((option) => (
                   <button
                     key={option.value}
                     type="button"
                     className={`ap-fin-panel-option${draftTradeFilter === option.value ? ' is-active' : ''}`}
-                    onClick={() => setDraftTradeFilter(option.value)}
+                    onClick={() => {
+                      setDraftTradeFilter(option.value)
+                      if (option.value !== '扣款') setDraftDeductMethod('all')
+                      if (!['all', '消費', '退款'].includes(option.value)) setDraftAdTypeFilter(0)
+                    }}
                   >
-                    {option.label}
+                    {t(option.labelKey)}
                   </button>
                 ))}
               </div>
               {draftTradeFilter === '轉帳' && (
                 <div className="ap-fin-transfer-filter is-panel">
-                  <span>轉帳方向</span>
+                  <span>{t('accountBalance.tradeDirectionLabel')}</span>
                   <AppSegmentedControl
-                    ariaLabel="轉帳方向"
+                    ariaLabel={t('accountBalance.tradeDirectionLabel')}
                     className="ap-fin-transfer-options"
                     size="small"
                     value={draftTransferDirection}
                     onChange={setDraftTransferDirection}
-                    items={TRANSFER_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+                    items={TRANSFER_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
                   />
                 </div>
               )}
             </div>
             <div className="ap-fin-panel-section">
-              <div className="ap-fin-panel-label">交易日期</div>
+              <div className="ap-fin-panel-label">{t('accountBalance.tradeAdTypeLabel')}</div>
+              <div className="ap-fin-panel-grid">
+                <button type="button" className={`ap-fin-panel-option${draftAdTypeFilter === 0 ? ' is-active' : ''}`} onClick={() => {
+                  setDraftAdTypeFilter(0)
+                  setDraftDeductMethod('all')
+                }}>全部</button>
+                {FINANCE_AD_TYPES.map((type) => (
+                  <button key={type} type="button" className={`ap-fin-panel-option${draftAdTypeFilter === type ? ' is-active' : ''}`} onClick={() => {
+                    setDraftAdTypeFilter(type)
+                    setDraftDeductMethod('all')
+                    if (!['all', '消費', '退款'].includes(draftTradeFilter)) setDraftTradeFilter('消費')
+                  }}>
+                    {adTypeName(type)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="ap-fin-panel-section">
+              <div className="ap-fin-panel-label">{t('accountBalance.deductMethodLabel')}</div>
+              <div className="ap-fin-panel-grid">
+                {DEDUCT_METHOD_OPTIONS.map((option) => (
+                  <button key={option.value} type="button" className={`ap-fin-panel-option${draftDeductMethod === option.value ? ' is-active' : ''}`} onClick={() => {
+                    setDraftDeductMethod(option.value)
+                    setDraftAdTypeFilter(0)
+                    if (option.value !== 'all') setDraftTradeFilter('扣款')
+                  }}>
+                    {t(option.labelKey)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="ap-fin-panel-section">
+              <div className="ap-fin-panel-label">{t('accountBalance.tradeDateLabel')}</div>
               <AppSegmentedControl
-                ariaLabel="交易日期"
+                ariaLabel={t('accountBalance.tradeDateLabel')}
                 className="ap-fin-range"
                 value={draftRange}
                 onChange={setDraftRange}
-                items={RANGE_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+                items={RANGE_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
               />
               {draftRange === 'custom' && (
-                <div className="ap-fin-custom-date">
-                  <input type="date" value={draftCustomFrom} onChange={(event) => setDraftCustomFrom(event.target.value)} />
-                  <span>至</span>
-                  <input type="date" value={draftCustomTo} onChange={(event) => setDraftCustomTo(event.target.value)} />
-                </div>
+                <button type="button" className="ap-fin-custom-date-trigger" onClick={() => setDateRangeOpen(true)}>
+                  <span>{draftCustomFrom ? dayjs(draftCustomFrom).format(t('appAdReport.monthDayFormat')) : t('appAdReport.rangeUnselected')}</span>
+                  <i>{t('appAdOrders.until')}</i>
+                  <span>{draftCustomTo ? dayjs(draftCustomTo).format(t('appAdReport.monthDayFormat')) : t('appAdReport.rangeUnselected')}</span>
+                </button>
               )}
             </div>
           </div>
@@ -580,6 +652,22 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
           </div>
         </div>
       </div>
+    )}
+    {dateRangeOpen && (
+      <MerchantDateRangeSheet
+        mode="paged"
+        maxDate={dayjs().format('YYYY-MM-DD')}
+        initialFrom={draftCustomFrom || undefined}
+        initialTo={draftCustomTo || undefined}
+        title={t('appAdOrders.customRange')}
+        confirmText={t('common.confirm')}
+        onClose={() => setDateRangeOpen(false)}
+        onConfirm={(from, to) => {
+          setDraftCustomFrom(from)
+          setDraftCustomTo(to)
+          setDateRangeOpen(false)
+        }}
+      />
     )}
     </>
   )

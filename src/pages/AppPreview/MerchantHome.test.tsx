@@ -15,8 +15,10 @@ const state = vi.hoisted(() => ({
   coverUrl: undefined as string | undefined,
   cardOrder: [] as number[],
   channel: 1,
+  adTarget: undefined as 'store' | 'product' | undefined,
   setBrand: vi.fn(),
   setStore: vi.fn(),
+  setAdTarget: vi.fn(),
   push: vi.fn(),
 }))
 
@@ -27,17 +29,23 @@ const api = vi.hoisted(() => ({
   fetchAdTimeSlotPricingList: vi.fn(),
   setAdSalesListContext: vi.fn(),
   fetchFinAccountBalance: vi.fn(),
+  fetchGiftAvailableSummary: vi.fn(),
   fetchStores: vi.fn(),
   fetchOrganicScoreConfig: vi.fn(),
   fetchMerchantStoreScoreSource: vi.fn(),
 }))
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({
-  t: (key: string) => key.split('.').reduce<unknown>((value, part) =>
-    value && typeof value === 'object' ? (value as Record<string, unknown>)[part] : undefined, zhTW) ?? key,
-}) }))
+vi.mock('react-i18next', () => ({
+  initReactI18next: { type: '3rdParty', initReactI18next: () => undefined },
+  useTranslation: () => ({
+    t: (key: string) => key.split('.').reduce<unknown>((value, part) => (
+      value && typeof value === 'object' ? (value as Record<string, unknown>)[part] : undefined
+    ), zhTW) ?? key,
+  }),
+}))
 vi.mock('@/api/adPromotion', () => api)
 vi.mock('@/api/finance', () => ({ fetchFinAccountBalance: api.fetchFinAccountBalance }))
+vi.mock('@/api/gift', () => ({ fetchGiftAvailableSummary: api.fetchGiftAvailableSummary }))
 vi.mock('@/api/store', () => ({ fetchStores: api.fetchStores }))
 vi.mock('@/api/organicScore', () => ({ fetchOrganicScoreConfig: api.fetchOrganicScoreConfig }))
 vi.mock('@/api/merchantScore', () => ({ fetchMerchantStoreScoreSource: api.fetchMerchantStoreScoreSource }))
@@ -64,6 +72,8 @@ vi.mock('./merchantContext', () => ({
       region: 1,
     },
     channel: state.channel,
+    adTarget: state.adTarget,
+    setAdTarget: state.setAdTarget,
   }),
 }))
 vi.mock('./MerchantStorePicker', () => ({
@@ -96,6 +106,7 @@ describe('MerchantHome 广告卡片与购买入口', () => {
     state.coverUrl = undefined
     state.cardOrder = []
     state.channel = 1
+    state.adTarget = undefined
     api.fetchAdAlgorithms.mockImplementation((params?: { algoType?: number }) => Promise.resolve(
       params?.algoType === AlgorithmType.NEW_STORE_AD
         ? { records: [], total: 0 }
@@ -105,11 +116,49 @@ describe('MerchantHome 广告卡片与购买入口', () => {
     api.fetchAdHotPricingList.mockResolvedValue({ records: [], total: 0 })
     api.fetchAdOrderSummary.mockResolvedValue({ active: 0, history: 0, pending: 0, promoting: 0, completed: 0, refunded: 0 })
     api.fetchFinAccountBalance.mockResolvedValue({ virtualBalance: 1000 })
+    api.fetchGiftAvailableSummary.mockResolvedValue({
+      totalDays: 5,
+      totalExposures: 100,
+      items: [
+        { adType: 'popular_merchant', available: 5, unit: 'day' },
+        { adType: 'traffic_ad', available: 100, unit: 'exposure' },
+      ],
+    })
     api.fetchStores.mockResolvedValue({ records: [], total: 0 })
     api.fetchOrganicScoreConfig.mockResolvedValue({ dimensions: [], rules: [] })
     api.fetchMerchantStoreScoreSource.mockImplementation(({ businessType }) => Promise.resolve({
       businessType, brand: 'flashBee', storeCode: 'S1', businessEnabled: true, message: null, config: null, algorithm: null, stores: [],
     }))
+  })
+
+  it.each([1, 2])('频道 %s 展示可用赠送天数并进入独立详情页', async channel => {
+    state.channel = channel
+    render(<MerchantHome nav={nav as never} />)
+    const account = document.querySelector('.ap-promo-account') as HTMLElement
+    const gift = within(account).getByRole('button', { name: /可用贈送/ })
+    await waitFor(() => expect(gift).toHaveTextContent('5'))
+    expect(gift).toHaveTextContent('天')
+    fireEvent.click(gift)
+    expect(state.push).toHaveBeenCalledWith({ key: 'giftDetail', storeId: 1 })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('可用赠送天数为零时仍展示数字并可进入详情核对来源', async () => {
+    api.fetchGiftAvailableSummary.mockResolvedValue({ totalDays: 0, totalExposures: 0, items: [] })
+    render(<MerchantHome nav={nav as never} />)
+    const account = document.querySelector('.ap-promo-account') as HTMLElement
+    const gift = within(account).getByRole('button', { name: /可用贈送/ })
+    await waitFor(() => expect(gift).toHaveTextContent('無'))
+    fireEvent.click(gift)
+    expect(state.push).toHaveBeenCalledWith({ key: 'giftDetail', storeId: 1 })
+  })
+
+  it('赠送汇总加载失败时显示未知而非伪造零', async () => {
+    api.fetchGiftAvailableSummary.mockRejectedValue(new Error('network'))
+    render(<MerchantHome nav={nav as never} />)
+    const account = document.querySelector('.ap-promo-account') as HTMLElement
+    const gift = within(account).getByRole('button', { name: /可用贈送/ })
+    await waitFor(() => expect(gift).toHaveTextContent('--'))
   })
 
   it('无封面图时展示渐变兜底而不是灰底占位', async () => {
@@ -149,7 +198,7 @@ describe('MerchantHome 广告卡片与购买入口', () => {
     fireEvent.click(within(account as HTMLElement).getByRole('button', { name: /查看帳戶明細/ }))
     expect(state.push).toHaveBeenCalledWith({ key: 'balanceDetail', groupCode: 'G1' })
     expect([...account.querySelectorAll('.ap-promo-metric-label')].map(node => node.textContent?.replace(/\s/g, ''))).toEqual([
-      '權重分', '區域排名', '推廣中',
+      '權重分', '區域排名', '推廣中', '可用贈送',
     ])
   })
 
@@ -221,6 +270,59 @@ describe('MerchantHome 广告卡片与购买入口', () => {
       channel: 2,
       pricingId: 95,
     }))
+  })
+
+  it('团购频道只列本频道可买的类型，人气商家仅门店推广', async () => {
+    // 2026-12-26 用户定版：到店商戶通——门店推广=無敵星星/投流廣告/人氣商家；商品推廣=無敵星星/投流廣告
+    state.channel = 2
+    api.fetchAdAlgorithms.mockImplementation((params?: { algoType?: number }) => Promise.resolve(
+      params?.algoType === AlgorithmType.NEW_STORE_AD
+        ? { records: [], total: 0 }
+        : {
+            records: [
+              { id: 1, algoType: AlgorithmType.INVINCIBLE_STAR, algoName: '星星算法', brand: 'flashBee' },
+              { id: 15, algoType: AlgorithmType.TRAFFIC_AD, algoName: '投流算法', brand: 'flashBee' },
+              { id: 3, algoType: AlgorithmType.HOT_REVIVE_AD, algoName: '盤活復甦算法', brand: 'flashBee' },
+              { id: 13, algoType: AlgorithmType.GOLDEN_SIGNBOARD, algoName: '金字招牌算法', brand: 'flashBee' },
+            ],
+            total: 4,
+          },
+    ))
+    api.fetchAdHotPricingList.mockResolvedValue({
+      records: [{ id: 96, algoId: null, adName: '團購人氣商家', brand: 'flashBee', channel: 4, status: 1 }],
+      total: 1,
+    })
+
+    const openSheet = async () => {
+      fireEvent.click(screen.getByRole('button', { name: /篩選/ }))
+      return within(await screen.findByRole('dialog', { name: '篩選廣告類型' }))
+    }
+
+    // 商品推廣：皮膚是门店资产，人气商家既不进卡片也不进筛选项
+    state.adTarget = 'product'
+    const productView = render(<MerchantHome nav={nav as never} />)
+    await waitFor(() => expect(productView.container.querySelectorAll('.ap-adcard')).toHaveLength(2))
+    expect(screen.queryByText('人氣商家')).not.toBeInTheDocument()
+    const productSheet = await openSheet()
+    expect(productSheet.getByRole('button', { name: '無敵星星' })).toBeInTheDocument()
+    expect(productSheet.getByRole('button', { name: '投流廣告' })).toBeInTheDocument()
+    expect(productSheet.queryByRole('button', { name: '人氣商家' })).not.toBeInTheDocument()
+    expect(productSheet.queryByRole('button', { name: '盤活復蘇' })).not.toBeInTheDocument()
+    expect(productSheet.queryByRole('button', { name: '金字招牌' })).not.toBeInTheDocument()
+    fireEvent.click(productSheet.getByRole('button', { name: '全部' }))
+    productView.unmount()
+
+    // 门店推廣：同一份团购定价立即出现人气商家入口
+    state.adTarget = 'store'
+    render(<MerchantHome nav={nav as never} />)
+    await waitFor(() => expect(document.querySelectorAll('.ap-adcard')).toHaveLength(3))
+    const hotCard = [...document.querySelectorAll('.ap-adcard')]
+      .find(card => card.querySelector('.ap-adcard-title')?.textContent === '人氣商家')
+    expect(hotCard).toBeTruthy()
+    const storeSheet = await openSheet()
+    expect(storeSheet.getByRole('button', { name: '人氣商家' })).toBeInTheDocument()
+    expect(storeSheet.queryByRole('button', { name: '盤活復蘇' })).not.toBeInTheDocument()
+    expect(storeSheet.queryByRole('button', { name: '金字招牌' })).not.toBeInTheDocument()
   })
 
   it('可按广告类型筛选可购买广告', async () => {

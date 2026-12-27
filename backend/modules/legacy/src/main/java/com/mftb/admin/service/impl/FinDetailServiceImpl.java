@@ -2,6 +2,7 @@ package com.mftb.admin.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.dto.FinDetailQuery;
 import com.mftb.admin.dto.FinDetailVO;
 import com.mftb.admin.dto.PageResult;
@@ -67,6 +68,16 @@ public class FinDetailServiceImpl implements FinDetailService {
         }
         if (StringUtils.hasText(query.getChangeType())) {
             wrapper.eq(FinDetail::getChangeType, query.getChangeType());
+        }
+        if (StringUtils.hasText(query.getDeductMethod())) {
+            wrapper.eq(FinDetail::getTradeType, "扣款");
+            switch (query.getDeductMethod()) {
+                case "consume" -> wrapper.notIn(FinDetail::getChangeType,
+                        "充值批次扣款", "賬戶扣款", "账户扣款", "欠款償還");
+                case "batch" -> wrapper.eq(FinDetail::getChangeType, "充值批次扣款");
+                case "account" -> wrapper.in(FinDetail::getChangeType, "賬戶扣款", "账户扣款");
+                default -> throw new BusinessException(422, "扣款方式無效");
+            }
         }
         if (StringUtils.hasText(query.getBatchNo())) {
             wrapper.like(FinDetail::getBatchNo, query.getBatchNo());

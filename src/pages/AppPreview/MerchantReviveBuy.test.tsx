@@ -17,12 +17,17 @@ const api = vi.hoisted(() => ({
 }))
 const finance = vi.hoisted(() => ({ fetchFinAccountBalance: vi.fn() }))
 const gift = vi.hoisted(() => ({ fetchGiftAvailableDays: vi.fn() }))
+const paymentRule = vi.hoisted(() => ({ mode: 'promo_only' as 'promo_only' | 'gift_only' | 'mixed' | 'switchable' }))
 
 vi.mock('@/api/adPromotion', () => api)
 vi.mock('@/api/finance', () => finance)
 vi.mock('@/api/gift', () => gift)
 vi.mock('@/hooks/usePaymentRule', () => ({
-  usePaymentRule: () => ({ mode: 'promo_only', switchable: false, mixedPayment: false }),
+  usePaymentRule: () => ({
+    mode: paymentRule.mode,
+    switchable: paymentRule.mode === 'switchable',
+    mixedPayment: paymentRule.mode === 'mixed',
+  }),
 }))
 vi.mock('@/hooks/useSystemRules', () => ({ getSystemRuleValue: () => 60 }))
 vi.mock('./AdExampleBanner', () => ({
@@ -74,6 +79,7 @@ describe('MerchantReviveBuy', () => {
     await i18n.changeLanguage('zh-TW')
     vi.clearAllMocks()
     window.localStorage.clear()
+    paymentRule.mode = 'promo_only'
     api.fetchAdRevivePricingList.mockResolvedValue({ records: [pricing], total: 1 })
     api.fetchAdReviveInventory.mockResolvedValue({
       algoId: 101,
@@ -86,6 +92,19 @@ describe('MerchantReviveBuy', () => {
     api.placeAdReviveOrder.mockResolvedValue({ orderNo: 'ORDER1' })
     finance.fetchFinAccountBalance.mockResolvedValue({ virtualBalance: 1000 })
     gift.fetchGiftAvailableDays.mockResolvedValue(0)
+  })
+
+  it('混合支付下无可用赠送天数时只展示空态，不显示 0 天输入框', async () => {
+    paymentRule.mode = 'mixed'
+    render(<MerchantReviveBuy nav={nav as never} algoType={3} algoId={101} algoName="盤活復甦算法" channel={2} />)
+    expect(await screen.findByText('開業方案')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'select-date' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
+    const dialog = within(await screen.findByRole('dialog', { name: '確認訂單' }))
+    expect(dialog.queryByText('支付方式')).toBeNull()
+    expect(dialog.queryByRole('spinbutton', { name: '贈送天數抵扣' })).toBeNull()
+    expect(dialog.getByText('贈送天數抵扣').parentElement).toHaveTextContent('無')
+    expect(dialog.getByText('我的賬戶餘額')).toBeInTheDocument()
   })
 
   it('唯一定价自动选中，锁与下单均携带定价ID和算法ID', async () => {

@@ -55,6 +55,8 @@ import {
 } from '../_shared/ad-promotion/gridConstants'
 import { DEFAULT_LOCK_SECONDS } from '../_shared/ad-promotion/dayPickerConstants'
 import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
+import AdPromotionBalanceNote from '../_shared/ad-promotion/AdPromotionBalanceNote'
+import AdOrderDiscountRow from '../_shared/ad-promotion/AdOrderDiscountRow'
 import { formatAdAmount, formatAdNumber } from '../_shared/ad-promotion/adCurrency'
 import {
   BRAND_OPTIONS,
@@ -68,6 +70,7 @@ import { cellKey, useMerchant, type ChosenCell } from './merchantContext'
 import { MerchantAdChoice, MerchantAdResult } from './AdExampleBanner'
 import MerchantAdRecommendations from './MerchantAdRecommendations'
 import MerchantBottomSheet from './MerchantBottomSheet'
+import MerchantMonthCalendar, { type MerchantMonthCalendarDateCell } from './MerchantMonthCalendar'
 import MerchantDiscountBadge, { MerchantDiscountDate } from './MerchantDiscount'
 import MerchantPricingSwitcher, { type MerchantPricingOption } from './MerchantPricingSwitcher'
 import { readCurrentStore } from './MerchantStorePicker'
@@ -228,6 +231,8 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
   const activeBrand: MobileBrand = brand ?? 'mfood'
   const backendBrand = UI_TO_BACKEND_BRAND[activeBrand]
   const productMode = channel === 2 && adTarget === 'product'
+  /** 团购到店（channel=2）无敌星星按天售卖：无餐段维度，日历多选，下单 mealSlot='fullDay'，与后台 dayMode 对齐 */
+  const isGroupBuyDayMode = channel === 2
   const lockSeconds = getSystemRuleValue<number>('ad_click_cart_lock_seconds') || DEFAULT_LOCK_SECONDS
 
   // 卡片級銷售總開關：與後台 AdSales 同源，已停售則展示停售提示
@@ -549,6 +554,58 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
     [activeRegion, regionBlocks],
   )
 
+  /* ========== 团购按天售卖：当前商圈的日期格子（聚合 5 餐段为一天） ========== */
+  const dayDateCells = useMemo<MerchantMonthCalendarDateCell[]>(() => {
+    if (!isGroupBuyDayMode || activeRegion == null || !inventory) return []
+    const byDate = new Map<string, AdInventoryCell[]>()
+    inventory.cells
+      .filter((c) => c.region === activeRegion)
+      .forEach((c) => {
+        const arr = byDate.get(c.bizDate) ?? []
+        arr.push(c)
+        byDate.set(c.bizDate, arr)
+      })
+    return [...byDate.entries()].map(([bizDate, cells]) => {
+      const anyAvailable = cells.some((c) => effectiveStarCellStatus(c, new Date(now)) === 'available')
+      const allSoldOut = cells.every((c) => effectiveStarCellStatus(c, new Date(now)) === 'soldOut')
+      // 日单价 = 各餐段单价求和（即后台配置的商圈日单价）
+      const price = cells.reduce((s, c) => s + (c.cellPrice ?? 0), 0)
+      const minRemaining = Math.min(...cells.map((c) => c.remaining ?? 0))
+      const statusLabel = allSoldOut ? '售罄' : minRemaining > 0 && minRemaining <= 5 ? `餘${minRemaining}` : undefined
+      return { bizDate, price, available: anyAvailable, statusLabel }
+    })
+  }, [isGroupBuyDayMode, activeRegion, inventory, now])
+
+  // 当前商圈已选日期（购物车中 mealSlot='fullDay' 且 region=activeRegion）
+  const daySelectedDates = useMemo(
+    () => cart.filter((c) => c.region === activeRegion && c.mealSlot === 'fullDay').map((c) => c.bizDate),
+    [cart, activeRegion],
+  )
+
+  // 日历点选：切换当前商圈某一天的全天购买
+  const handleDayToggle = (bizDate: string) => {
+    if (activeRegion == null) return
+    if (productMode && !activeProduct) {
+      showToast('請先選擇要推廣的團購商品')
+      setProductPickerOpen(true)
+      return
+    }
+    const existing = cart.find((c) => c.bizDate === bizDate && c.region === activeRegion && c.mealSlot === 'fullDay')
+    if (existing) {
+      removeCell(existing)
+      return
+    }
+    const dayCell = dayDateCells.find((d) => d.bizDate === bizDate)
+    if (!dayCell || !dayCell.available) return
+    toggleCell({
+      bizDate,
+      region: activeRegion,
+      mealSlot: 'fullDay',
+      cellPrice: dayCell.price,
+      ...(productMode && activeProduct ? { productId: activeProduct.id, productName: activeProduct.name } : {}),
+    })
+  }
+
   const visibleRegionsInSheet = useMemo(() => {
     const kw = regionKeyword.trim().toLowerCase()
     if (!kw) return configuredRegions
@@ -580,6 +637,9 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
     () => calcStarQuote({ cells: cart, slotDiscountMap, tiers: discountTiers, productMode }),
     [cart, discountTiers, productMode, slotDiscountMap],
   )
+  const nextStarTier = quote.tier
+    ? null
+    : [...discountTiers].filter((tier) => tier.minSlots > cart.length).sort((a, b) => a.minSlots - b.minSlots)[0] ?? null
 
   const presaleDays = inventory?.presaleDays ?? selectedPricing?.presaleDays ?? 12
   const refundEnabled = selectedPricing?.refundEnabled
@@ -687,13 +747,38 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
       showToast('請選擇有效的日期區間')
       return
     }
-    if (batchRegions.length === 0 || batchMeals.length === 0) {
-      showToast('請至少選擇一個商圈與時段')
+    if (batchRegions.length === 0 || (!isGroupBuyDayMode && batchMeals.length === 0)) {
+      showToast(isGroupBuyDayMode ? '請至少選擇一個商圈' : '請至少選擇一個商圈與時段')
       return
     }
     const nowDate = new Date()
     const additions: ChosenCell[] = []
     let skipped = 0
+    if (isGroupBuyDayMode) {
+      // 团购按天：按「日期×商圈」聚合 5 餐段为一个 fullDay 格，任一段可售即该天可购
+      const byDateRegion = new Map<string, AdInventoryCell[]>()
+      inventory.cells.forEach((cell) => {
+        if (cell.bizDate < batchStartDate || cell.bizDate > batchEndDate) return
+        if (!batchRegions.includes(cell.region)) return
+        const key = `${cell.bizDate}|${cell.region}`
+        const arr = byDateRegion.get(key) ?? []
+        arr.push(cell)
+        byDateRegion.set(key, arr)
+      })
+      byDateRegion.forEach((cells, key) => {
+        const [bizDate, regionStr] = key.split('|')
+        const region = Number(regionStr)
+        const availableCells = cells.filter((c) => effectiveStarCellStatus(c, nowDate) === 'available')
+        if (availableCells.length === 0) { skipped += 1; return }
+        const dayKey = `${bizDate}|${region}|fullDay`
+        if (cart.some((c) => cellKey(c) === dayKey)) return
+        const price = availableCells.reduce((s, c) => s + (c.cellPrice ?? 0), 0)
+        additions.push({
+          bizDate, region, mealSlot: 'fullDay', cellPrice: price,
+          ...(productMode && activeProduct ? { productId: activeProduct.id, productName: activeProduct.name } : {}),
+        })
+      })
+    } else {
     inventory.cells.forEach((cell) => {
       if (cell.bizDate < batchStartDate || cell.bizDate > batchEndDate) return
       if (!batchRegions.includes(cell.region) || !batchMeals.includes(cell.mealSlot)) return
@@ -710,14 +795,15 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
         ...(productMode && activeProduct ? { productId: activeProduct.id, productName: activeProduct.name } : {}),
       })
     })
+    }
     if (additions.length === 0) {
-      showToast('所選範圍內沒有可新增的可售時段')
+      showToast(isGroupBuyDayMode ? '所選範圍內沒有可新增的可售日期' : '所選範圍內沒有可新增的可售時段')
       return
     }
     upsertCells(additions)
     setActiveDate(additions[0].bizDate)
     setBatchOpen(false)
-    showToast(`已添加 ${additions.length} 個時段${skipped > 0 ? `，跳過 ${skipped} 個不可選時段` : ''}`, 'success')
+    showToast(`已添加 ${additions.length} ${isGroupBuyDayMode ? '天' : '個時段'}${skipped > 0 ? `，跳過 ${skipped} 個不可選${isGroupBuyDayMode ? '日期' : '時段'}` : ''}`, 'success')
   }
 
   // 60 秒鎖格結算與釋放
@@ -915,7 +1001,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
                     <div className="ap-ad-purchase-section-head">
                       <div>
                         <div className="ap-traffic-section-title">推廣商品（畫筆投放）</div>
-                        <div className="ap-traffic-section-desc">先選中當前商品，再點選下方時段格子投放</div>
+                        <div className="ap-traffic-section-desc">先選中當前商品，再點選下方日期投放</div>
                       </div>
                       <button
                         type="button"
@@ -946,7 +1032,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
                                 onClick={() => setActiveProductId(prod.id)}
                               >
                                 <span className="ap-star-product-chip-name">{prod.name}</span>
-                                {count > 0 && <em className="ap-star-product-chip-count">{count}格</em>}
+                                {count > 0 && <em className="ap-star-product-chip-count">{count}天</em>}
                               </button>
                               <button
                                 type="button"
@@ -964,16 +1050,16 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
                   </section>
                 )}
 
-                {/* 多時段梯度折扣條（與盤活復蘇同款緊湊樣式，僅展示檔位標籤） */}
+                {/* 梯度折扣條：团购按天显示「滿N天」，外卖按时段显示「滿N個時段」 */}
                 {sortedDisplayTiers.length > 0 && (
-                  <div className="ap-revive-discount" aria-label="多時段梯度折扣">
+                  <div className="ap-revive-discount" aria-label={isGroupBuyDayMode ? '多日梯度折扣' : '多時段梯度折扣'}>
                     <div className="ap-revive-discount-list">
                       {sortedDisplayTiers.map((tier) => (
                         <span
                           key={tier.minSlots}
                           className={quote.tier?.minSlots === tier.minSlots ? 'is-active' : ''}
                         >
-                          滿{tier.minSlots}個時段{formatStarDiscountLabel(tier.discount)}
+                          滿{tier.minSlots}{isGroupBuyDayMode ? '天' : '個時段'}{formatStarDiscountLabel(tier.discount)}
                         </span>
                       ))}
                     </div>
@@ -985,7 +1071,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
                   <div className="ap-ad-purchase-section-head">
                     <div>
                       <div className="ap-traffic-section-title">投放安排</div>
-                      <div className="ap-traffic-section-desc">選擇投放日期、商圈與時段</div>
+                      <div className="ap-traffic-section-desc">{isGroupBuyDayMode ? '選擇投放商圈與日期（按天售賣）' : '選擇投放日期、商圈與時段'}</div>
                     </div>
                     <span className="ap-ad-purchase-section-actions">
                       <span className="ap-sec-sub">預售 {presaleDays} 天</span>
@@ -1012,6 +1098,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
                     <div className="ap-empty-tip">暫無可購時段</div>
                   ) : (
                     <>
+                      {!isGroupBuyDayMode && (
                       <div className="ap-date-strip ap-traffic-date-strip" role="group" aria-label="選擇投放日期">
                         {dates.map((d) => {
                           const dj = dayjs(d)
@@ -1031,6 +1118,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
                           )
                         })}
                       </div>
+                      )}
 
                       {/* 商圈緊湊切換欄（橫滑切換 + 全部商圈搜索彈層，避免上百商圈長滑動） */}
                       {configuredRegions.length > 0 && (
@@ -1068,7 +1156,24 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
                         </div>
                       )}
 
-                      {activeRegionBlock && (() => {
+                      {isGroupBuyDayMode ? (
+                        /* 团购按天：当前商圈直接渲染多选日历（无餐段） */
+                        <div className="ap-star-day-calendar">
+                          <MerchantMonthCalendar
+                            presaleDays={presaleDays}
+                            cells={[]}
+                            variant="date"
+                            dateCells={dayDateCells}
+                            selectedDates={daySelectedDates}
+                            onToggleDate={handleDayToggle}
+                            onPresaleClick={(d) => {
+                              const openTime = getPresaleOpenTime(dayjs(d), presaleDays)
+                              showToast(`${dayjs(d).format('M月D日')} 將於 ${openTime.format('M月D日 HH:mm')} 開售`)
+                            }}
+                            availableLabel=""
+                          />
+                        </div>
+                      ) : (activeRegionBlock && (() => {
                         const rb = activeRegionBlock
                         const regionFullDayFactor = getSlotDiscountFactor(slotDiscountMap, rb.region, 'fullDay', true)
                         const regionMeta = slotDiscountMetaMap[rb.region]
@@ -1138,7 +1243,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
                             </div>
                           </div>
                         )
-                      })()}
+                      }))()}
                     </>
                   )}
                 </section>
@@ -1154,8 +1259,10 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
                     ) : (
                       <div className="ap-revive-bottom-sub">
                         {cart.length === 0
-                          ? '請選擇投放日期與時段'
-                          : `已選 ${cart.length} 個時段${quote.totalDiscountAmount > 0 ? ` · 已省 ${formatMop(quote.totalDiscountAmount)}` : ''}`}
+                          ? (isGroupBuyDayMode ? '請選擇投放商圈與日期' : '請選擇投放日期與時段')
+                          : (isGroupBuyDayMode
+                            ? `已選 ${cart.length} 天${quote.totalDiscountAmount > 0 ? ` · 已省 ${formatMop(quote.totalDiscountAmount)}` : ''}`
+                            : `已選 ${cart.length} 個時段${quote.totalDiscountAmount > 0 ? ` · 已省 ${formatMop(quote.totalDiscountAmount)}` : ''}`)}
                       </div>
                     )}
                   </div>
@@ -1357,6 +1464,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
             })}
           </div>
         </div>
+        {!isGroupBuyDayMode && (
         <div className="ap-sheet-section">
           <div className="ap-sheet-section-title">選擇時段</div>
           <div className="ap-star-batch-grid">
@@ -1376,12 +1484,13 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
             })}
           </div>
         </div>
+        )}
       </MerchantBottomSheet>
 
       {/* 已選明細 / 購物車彈層 */}
       <MerchantBottomSheet
         open={detailOpen}
-        title="已選時段明細"
+        title="選購明細"
         onClose={() => setDetailOpen(false)}
         footer={(
           <div className="ap-sheet-actions">
@@ -1399,13 +1508,13 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
       >
         {cart.length > 0 ? (
           <>
-            <div className="ap-sheet-section-title">已選 {cart.length} 個時段</div>
+            <div className="ap-sheet-section-title">{isGroupBuyDayMode ? `已選 ${cart.length} 天` : `已選 ${cart.length} 個時段`}</div>
             {quote.cellQuotes.map(({ cell, slotDiscountedPrice, fullDayCovered }) => (
               <div key={cellKey(cell)} className="ap-cart-row">
                 <div className="ap-cart-meta">
                   <div className="ap-cart-line1">
-                    {regionName(cell.region)} · {mealSlotLabel(cell.mealSlot)}
-                    {fullDayCovered && <span className="ap-cell-discount-inline">全天優惠</span>}
+                    {regionName(cell.region)}{isGroupBuyDayMode ? '' : ` · ${mealSlotLabel(cell.mealSlot)}`}
+                    {fullDayCovered && !isGroupBuyDayMode && <span className="ap-cell-discount-inline">全天優惠</span>}
                   </div>
                   <div className="ap-cart-line2">
                     {cell.bizDate}
@@ -1423,16 +1532,16 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
             <div className="ap-sheet-section">
               <div className="ap-buy-sheet-row"><span>原價合計</span><b>MOP {formatMop(quote.originalTotal)}</b></div>
               {quote.slotDiscountAmount > 0 && (
-                <div className="ap-buy-sheet-row"><span>時段折扣優惠</span><b>- MOP {formatMop(quote.slotDiscountAmount)}</b></div>
+                <div className="ap-buy-sheet-row"><span>{isGroupBuyDayMode ? '日折扣優惠' : '時段折扣優惠'}</span><b>- MOP {formatMop(quote.slotDiscountAmount)}</b></div>
               )}
               {quote.tierDiscountAmount > 0 && quote.tier && (
-                <div className="ap-buy-sheet-row">
-                  <span>多時段梯度折扣（{formatStarDiscountLabel(quote.tier.discount)}）</span>
-                  <b>- MOP {formatMop(quote.tierDiscountAmount)}</b>
-                </div>
+                <AdOrderDiscountRow
+                  label={t('merchantApp.discountLabel')}
+                  discount={quote.tier.discount / 10}
+                  amount={quote.tierDiscountAmount}
+                />
               )}
               <div className="ap-buy-sheet-row"><span>應付金額</span><b className="ap-sheet-total">MOP {formatMop(quote.actualTotal)}</b></div>
-              <div className="ap-buy-sheet-row"><span><AdPromotionBalanceLabel /></span><b>{balance == null ? '--' : `MOP ${formatMop(balance)}`}</b></div>
             </div>
           </>
         ) : (
@@ -1460,7 +1569,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
       >
         <div className="ap-revive-lock-tip">
           <div className="ap-revive-lock-head">
-            <span>時段已為您鎖定</span>
+            <span>{isGroupBuyDayMode ? '日期已為您鎖定' : '時段已為您鎖定'}</span>
             <span className="ap-revive-lock-countdown" role="timer" aria-label="剩餘支付時間">
               <b>{lockRemaining}</b> 秒
             </span>
@@ -1475,7 +1584,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
         ) : (
           <div className="ap-buy-sheet-row"><span>門店</span><b>{store?.storeName || '-'}</b></div>
         )}
-        <div className="ap-buy-sheet-row"><span>投放時段數</span><b>{cart.length} 個時段</b></div>
+        <div className="ap-buy-sheet-row"><span>{isGroupBuyDayMode ? '投放天數' : '投放時段數'}</span><b>{cart.length} {isGroupBuyDayMode ? '天' : '個時段'}</b></div>
 
         <div className="ap-sheet-section">
           <div className="ap-sheet-section-title">投放明細</div>
@@ -1488,8 +1597,10 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
               <div className="ap-sheet-date-chips">
                 {group.cells.map((c) => (
                   <span key={cellKey(c)}>
-                    {MEAL_SLOT_NAME[c.mealSlot] || c.mealSlot}
-                    {productMode && c.productName ? `·${c.productName}` : ''}
+                    {isGroupBuyDayMode
+                      ? (productMode && c.productName ? c.productName : '全天')
+                      : (MEAL_SLOT_NAME[c.mealSlot] || c.mealSlot)}
+                    {!isGroupBuyDayMode && productMode && c.productName ? `·${c.productName}` : ''}
                   </span>
                 ))}
               </div>
@@ -1500,15 +1611,32 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
         <div className="ap-sheet-section">
           <div className="ap-buy-sheet-row"><span>原價</span><b>MOP {formatMop(quote.originalTotal)}</b></div>
           {quote.slotDiscountAmount > 0 && (
-            <div className="ap-buy-sheet-row"><span>時段折扣優惠</span><b>- MOP {formatMop(quote.slotDiscountAmount)}</b></div>
+            <div className="ap-buy-sheet-row"><span>{isGroupBuyDayMode ? '日折扣優惠' : '時段折扣優惠'}</span><b>- MOP {formatMop(quote.slotDiscountAmount)}</b></div>
           )}
-          <div className="ap-buy-sheet-row">
-            <span>多時段梯度折扣</span>
-            <b>{quote.tier ? `${formatStarDiscountLabel(quote.tier.discount)}（- MOP ${formatMop(quote.tierDiscountAmount)}）` : '無'}</b>
-          </div>
+          {quote.tier ? (
+            <AdOrderDiscountRow
+              label={t('merchantApp.discountLabel')}
+              discount={quote.tier.discount / 10}
+              amount={quote.tierDiscountAmount}
+            />
+          ) : nextStarTier ? (
+            <AdOrderDiscountRow
+              label={t('merchantApp.discountLabel')}
+              amount={0}
+              guide={t('merchantApp.discountNextTierGuide', {
+                days: nextStarTier.minSlots - cart.length,
+                discount: nextStarTier.discount / 10,
+              })}
+            />
+          ) : (
+            <div className="ap-buy-sheet-row">
+              <span>{t('merchantApp.discountLabel')}</span>
+              <b className="ap-sheet-empty-value">{t('merchantApp.emptyValue')}</b>
+            </div>
+          )}
           <div className="ap-buy-sheet-row"><span>應付金額</span><b className="ap-sheet-total">MOP {formatMop(quote.actualTotal)}</b></div>
-          <div className="ap-buy-sheet-row"><span><AdPromotionBalanceLabel /></span><b>{balance == null ? '--' : `MOP ${formatMop(balance)}`}</b></div>
         </div>
+        <AdPromotionBalanceNote amount={balance == null ? '--' : `MOP ${formatMop(balance)}`} />
 
         <AdRefundNotice variant="mobile" refundEnabled={refundEnabled} cancelFeeTiers={selectedPricing?.cancelFeeTiers} />
         {balanceInsufficient && (
@@ -1529,6 +1657,8 @@ export function CartStep({ nav, businessChannel }: { nav: Nav; businessChannel?:
   const store = savedStore ?? contextStore
   const storeGroupCode = store?.groupCode
   const productMode = channel === 2 && adTarget === 'product'
+  /** 团购到店按天售卖：无餐段维度，文案统一用「天」（与 CellsStep 同口径） */
+  const isGroupBuyDayMode = channel === 2
   const [balance, setBalance] = useState<number | null>(null)
   const [paying, setPaying] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -1602,11 +1732,11 @@ export function CartStep({ nav, businessChannel }: { nav: Nav; businessChannel?:
           <div className="ap-kv"><span><AdPromotionBalanceLabel /></span><b>{formatAdAmount(balance)}</b></div>
         </div>
         <div className="ap-traffic-section ap-ad-purchase-section">
-          <div className="ap-traffic-section-title">已選時段（{cart.length}）</div>
+          <div className="ap-traffic-section-title">{isGroupBuyDayMode ? `已選日期（${cart.length}）` : `已選時段（${cart.length}）`}</div>
           {cart.map((c) => (
             <div key={cellKey(c)} className="ap-cart-row">
               <div className="ap-cart-meta">
-                <div className="ap-cart-line1">{regionName(c.region)} · {mealSlotLabel(c.mealSlot)}</div>
+                <div className="ap-cart-line1">{regionName(c.region)}{isGroupBuyDayMode ? '' : ` · ${mealSlotLabel(c.mealSlot)}`}</div>
                 <div className="ap-cart-line2">{c.bizDate}{productMode && c.productName ? ` · ${c.productName}` : ''}</div>
               </div>
               <span className="ap-cart-price">{formatAdAmount(c.cellPrice)}</span>
@@ -1640,12 +1770,18 @@ export function CartStep({ nav, businessChannel }: { nav: Nav; businessChannel?:
           {!productMode && <div className="confirm-info-row"><span>門店：</span><b>{store?.storeName}</b></div>}
           <div className="confirm-info-row"><span>方案：</span><b>{planName}</b></div>
           <div className="confirm-info-row"><span>{t('merchantApp.purchaseBizChannel')}：</span><b>{businessChannel ?? adBusinessChannel(starPricing ?? algo ?? {})}</b></div>
-          <div className="confirm-info-row"><span>時段數：</span><b>{cart.length}</b></div>
+          <div className="confirm-info-row"><span>{isGroupBuyDayMode ? '天數' : '時段數'}：</span><b>{cart.length}</b></div>
           <div className="confirm-info-row"><span>原價：</span><b>MOP {formatMop(quote.originalTotal)}</b></div>
-          {quote.totalDiscountAmount > 0 && (
-            <div className="confirm-info-row"><span>優惠金額：</span><b>- MOP {formatMop(quote.totalDiscountAmount)}</b></div>
+          {quote.slotDiscountAmount > 0 && (
+            <div className="confirm-info-row"><span>{isGroupBuyDayMode ? '日折扣優惠' : '時段折扣優惠'}：</span><b>- MOP {formatMop(quote.slotDiscountAmount)}</b></div>
           )}
-          <div className="confirm-info-row"><span>{t('merchantApp.purchaseEstimatedAmount')}：</span><b>MOP {formatMop(quote.actualTotal)}</b></div>
+          {quote.tierDiscountAmount > 0 && quote.tier && (
+            <div className="confirm-info-row">
+              <span>{t('merchantApp.discountRowWithRate', { label: t('merchantApp.discountLabel'), discount: formatAdNumber(quote.tier.discount / 10, 0) })}：</span>
+              <b>- MOP {formatMop(quote.tierDiscountAmount)}</b>
+            </div>
+          )}
+          <div className="confirm-info-row"><span>{t('merchantApp.purchasePayableAmount')}：</span><b>MOP {formatMop(quote.actualTotal)}</b></div>
         </div>
         <AdRefundNotice variant="mobile" refundEnabled={starPricing?.refundEnabled} cancelFeeTiers={starPricing?.cancelFeeTiers} />
         <div className="ap-sheet-actions">

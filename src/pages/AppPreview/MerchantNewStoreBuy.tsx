@@ -18,6 +18,7 @@ import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import { MerchantAdChoice, MerchantAdPreview, MerchantAlgorithmId } from './AdExampleBanner'
 import MerchantBottomSheet from './MerchantBottomSheet'
 import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
+import AdGiftDaysCard from '../_shared/ad-promotion/AdGiftDaysCard'
 import MerchantDateRangeSheet, { MerchantPurchaseDates } from './MerchantDateRangeSheet'
 import ExcludedWeekdayPicker from '../_shared/ad-promotion/ExcludedWeekdayPicker'
 import { formatMerchantBusinessId } from './adCatalog'
@@ -266,7 +267,7 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
         <ExcludedWeekdayPicker variant="mobile" value={restDays} onChange={setRestDays} />
         <div className="ap-traffic-section-desc ap-ts-calendar-note">合計不可超過 {remainingDays} 天贈送額度。</div>
       </div>} />}
-    <MerchantBottomSheet open={detailOpen} title="已選明細" onClose={() => setDetailOpen(false)}
+    <MerchantBottomSheet open={detailOpen} title="選購明細" onClose={() => setDetailOpen(false)}
       footer={<div className="ap-sheet-actions">
         <button type="button" className="ap-adcard-btn" disabled={selectedDates.length === 0} onClick={() => setSelectedDates([])}>{t('purchaseClear')}</button>
         <button type="button" className="ap-adcard-btn is-primary" disabled={!canConfirm} onClick={() => { setDetailOpen(false); handleOpenConfirm() }}>{purchaseText.confirmOrder}</button>
@@ -274,11 +275,6 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
       {selectedDates.length > 0 ? <>
         <div className="ap-sheet-section-title">{t('purchaseSelectedDays', { count: selectedDates.length })}</div>
         <MerchantPurchaseDates dates={selectedDates} formatDate={dateText} onRemove={handleToggleDate} />
-        <div className="ap-sheet-section">
-          <div className="ap-buy-sheet-row"><span>{t('adSales:remainingGiftDays')}</span><b>{t('purchaseDays', { count: remainingDays })}</b></div>
-          <div className="ap-buy-sheet-row"><span>{t('adSales:useGiftDays')}</span><b>{t('purchaseDays', { count: selectedDates.length })}</b></div>
-          <div className="ap-buy-sheet-row"><span>{t('adSales:afterSubmitRemaining')}</span><b>{t('purchaseDays', { count: Math.max(0, remainingDays - selectedDates.length) })}</b></div>
-        </div>
       </> : <div className="ap-empty-tip">暫無已選日期</div>}
     </MerchantBottomSheet>
     <MerchantBottomSheet open={confirmOpen} title={purchaseText.confirmOrder} className="ap-ts-order-sheet" closeDisabled={submitting}
@@ -295,10 +291,12 @@ export default function MerchantNewStoreBuy({ algoId, algoName, algorithms = [],
         <div className="ap-buy-sheet-row"><span>{t('adSales:promoDaysTotal')}</span><b>{t('purchaseDays', { count: selectedDates.length })}</b></div>
         <div className="ap-buy-sheet-row"><span>{t('adSales:giftDaysDeduction')}</span><b className="ap-sheet-total">-{t('purchaseDays', { count: selectedDates.length })}</b></div>
       </div>
-      <div className="ap-sheet-section">
-        <div className="ap-buy-sheet-row"><span>{t('adSales:remainingGiftDays')}</span><b>{t('purchaseDays', { count: remainingDays })}</b></div>
-        <div className="ap-buy-sheet-row"><span>{t('adSales:afterSubmitRemaining')}</span><b>{t('purchaseDays', { count: Math.max(0, remainingDays - selectedDates.length) })}</b></div>
-      </div>
+      <AdGiftDaysCard
+        available={remainingDays}
+        value={selectedDates.length}
+        max={remainingDays}
+        readOnly
+      />
       <AdRefundNotice variant="mobile" mode="newStore" />
     </MerchantBottomSheet>
     {toastNode}

@@ -30,6 +30,7 @@ import MerchantHome from './MerchantHome'
 import MerchantIntro from './MerchantIntro'
 import MerchantBuy from './MerchantBuy'
 import MerchantBalanceDetail from './MerchantBalanceDetail'
+import MerchantGiftDetail from './MerchantGiftDetail'
 import { MerchantPromotionPaths } from './MerchantPromoData'
 import MerchantWeightScore from './MerchantWeightScore'
 import MerchantAccountInfo from './MerchantAccountInfo'
@@ -86,6 +87,7 @@ const NAV_TITLE: Partial<Record<MerchantScreen['key'], string>> = {
   orders: '推廣記錄',
   orderDetail: '訂單詳情',
   balanceDetail: '虛擬推廣金賬戶',
+  giftDetail: '可用贈送',
   intro: '活動介紹',
   buy: '購買廣告',
   promoData: '訂單詳情',
@@ -174,7 +176,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
 
   const renderScreen = () => {
     // 兼容购买组件尚未全部接入 v2：不显示旧 MOP 定价/余额充当新市场数据，历史详情仍按原单读取。
-    if (billing.status !== 'legacy' && ['home','store','algo','cells','cart','buy','balanceDetail'].includes(current.key)
+    if (billing.status !== 'legacy' && ['home','store','algo','cells','cart','buy','balanceDetail','giftDetail'].includes(current.key)
       && (billing.status !== 'ready' || billing.currencyCode !== 'MOP')) {
       return <div className="ap-placeholder"><p>{t(billing.status === 'error' ? 'billing.loadFailed' : 'billing.safetyHint')}</p>
         <button type="button" className="ap-btn is-plain" onClick={() => nav.push({ key: 'orders' })}>{t('adSales.viewOrders')}</button>
@@ -220,6 +222,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
       case 'orderDetail': return <OrderDetailScreen key={`order-${current.orderNo}`} nav={nav} orderNo={current.orderNo}
         initialSection={current.section} initialPromotionView={current.promotionView} initialPromotionDate={current.promotionDate} initialPromotionPeriod={current.promotionPeriod} />
       case 'balanceDetail': return <MerchantBalanceDetail groupCode={current.groupCode} />
+      case 'giftDetail': return <MerchantGiftDetail key={`gift-${current.storeId}`} storeId={current.storeId} />
       case 'intro': return (
         <MerchantIntro
           nav={nav}
@@ -266,6 +269,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
             {current.key === 'home' ? t(channel === 2 ? 'merchantApp.groupBuyPortal' : 'merchantApp.deliveryPortal')
               : current.key === 'success' ? purchaseText.success
               : current.key === 'balanceDetail' ? t('merchantApp.virtualAccount')
+              : current.key === 'giftDetail' ? t('merchantApp.metricGiftDays')
               : current.key === 'weightScore' ? t('merchantApp.weightDetails')
               : current.key === 'orders' ? t('merchantApp.promotionRecords')
               : current.key === 'orderDetail' || current.key === 'promoData' ? t('orderDetail.detailTitle')

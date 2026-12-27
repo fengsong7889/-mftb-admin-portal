@@ -288,6 +288,7 @@ export default function PromotionSalesConfig() {
                 inventoryItem={selectedInventory}
                 fixedChannel={RecommendChannel.GROUP_BUY}
                 productMode={groupBuyStarTarget === 'product'}
+                dayMode
                 viewOrdersUrl={viewOrdersUrl}
               />
             </Card>

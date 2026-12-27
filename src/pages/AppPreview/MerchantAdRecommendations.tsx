@@ -28,7 +28,7 @@ export default function MerchantAdRecommendations({ currentType, catalogScope, n
   const seen = new Set<number>()
   const items = adCatalog.items.filter(item => {
     if (item.type === currentType || seen.has(item.type) || !item.algorithms.some(algorithm => algorithm.id != null)
-      || !isTypeInChannel(item.type, adCatalog.channel) || isPendingBackend(item.type)) return false
+      || !isTypeInChannel(item.type, adCatalog.channel, adCatalog.target) || isPendingBackend(item.type)) return false
     seen.add(item.type)
     return true
   }).slice(0, 4)

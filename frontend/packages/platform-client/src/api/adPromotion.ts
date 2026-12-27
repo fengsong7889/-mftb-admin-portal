@@ -931,6 +931,8 @@ export interface AdPricingRevive {
   updatedAt?: string
   /** 分商圈計價（含每日銷售個數=庫存） */
   regionPrices?: AdRegionPrice[]
+  /** 分商圈日折扣 JSON 字符串（仅 fullDay/limitedTime/startDate/endDate），新需求 2026-12-26 */
+  slotDiscounts?: string
 }
 
 /** 盤活復蘇計價配置新增/編輯請求 */
@@ -960,6 +962,8 @@ export interface AdPricingReviveRequest {
   remark?: string
   /** 分商圈計價配置（整體替換） */
   regionPrices?: AdRegionPrice[]
+  /** 分商圈日折扣配置（仅使用 fullDay/limitedTime/startDate/endDate 字段，餐段字段不写），新需求 2026-12-26 */
+  slotDiscounts?: AdRegionSlotDiscount[]
 }
 
 /** 盤活復蘇計價配置查詢參數 */

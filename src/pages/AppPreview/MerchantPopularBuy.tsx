@@ -47,7 +47,9 @@ import {
   type SkinTier,
 } from '@/constants/popularSkinTemplates'
 import { formatAdAmount, formatAdNumber } from '../_shared/ad-promotion/adCurrency'
-import AdPromotionBalanceLabel from '../_shared/ad-promotion/AdPromotionBalanceLabel'
+import AdPromotionBalanceNote from '../_shared/ad-promotion/AdPromotionBalanceNote'
+import AdGiftDaysCard from '../_shared/ad-promotion/AdGiftDaysCard'
+import AdOrderDiscountRow from '../_shared/ad-promotion/AdOrderDiscountRow'
 import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import ExcludedWeekdayPicker from '../_shared/ad-promotion/ExcludedWeekdayPicker'
 import { parseDayTiers, type DayTier } from '../_shared/ad-promotion/dayPickerConstants'
@@ -148,7 +150,7 @@ export default function MerchantPopularBuy({ algoId, algoName, channel, pricingI
   /** 门店只在挂载时取一次：readCurrentStore() 每次调用都新建对象，放进依赖会让报价请求无限重发 */
   const [store] = useState(() => readCurrentStore() ?? contextStore)
   const backendBrand = brand === 'shanfeng' ? 'flashBee' : 'mFood'
-  const { mode: paymentRule, switchable } = usePaymentRule(GIFT_AD_TYPE_POPULAR)
+  const { mode: paymentRule } = usePaymentRule(GIFT_AD_TYPE_POPULAR)
 
   const salesChannel = channel === 4 ? 2 : 1
   const [pricings, setPricings] = useState<AdPricingHot[]>([])
@@ -169,9 +171,9 @@ export default function MerchantPopularBuy({ algoId, algoName, channel, pricingI
   const [restDays, setRestDays] = useState<number[]>([])
   const [sheetOpen, setSheetOpen] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
-  const [paymentMode, setPaymentMode] = useState<'promo' | 'gift'>('promo')
   const [balance, setBalance] = useState<number | null>(null)
   const [giftDaysBalance, setGiftDaysBalance] = useState(0)
+  const [giftDaysUsed, setGiftDaysUsed] = useState(0)
   const [quote, setQuote] = useState<PopularQuote | null>(null)
   const [quoteLoading, setQuoteLoading] = useState(false)
   const [quoteError, setQuoteError] = useState(false)
@@ -304,6 +306,7 @@ export default function MerchantPopularBuy({ algoId, algoName, channel, pricingI
     setMode(firstView?.displayMode ?? 'small')
     setSelectedSkinKey(firstView?.templateKey ?? '')
     setSelectedDates([])
+    setGiftDaysUsed(0)
     setDetailOpen(false)
     setSheetOpen(false)
     setPreviewOpen(false)
@@ -328,11 +331,11 @@ export default function MerchantPopularBuy({ algoId, algoName, channel, pricingI
   const nextTier = matchedTier || discountTiers.length === 0
     ? null
     : discountTiers.filter((tier) => tier.minDays > days).sort((a, b) => a.minDays - b.minDays)[0] ?? null
-  /** 赠送档位：gift_only 与 switchable 选赠送时全额抵扣（不足即阻断）；mixed 允许部分抵扣不阻断 */
-  const giftFullCover = paymentRule === 'gift_only' || (switchable && paymentMode === 'gift')
-  const giftAuto = giftFullCover || paymentRule === 'mixed'
+  /** 支持赠送的广告直接展示可调抵扣；gift_only 不足额仍阻断，其余由推广金自动补差 */
+  const giftEnabled = paymentRule !== 'promo_only'
+  const giftFullCover = paymentRule === 'gift_only'
   const maxGiftUsable = Math.min(giftDaysBalance, days)
-  const effectiveGift = giftAuto ? maxGiftUsable : 0
+  const effectiveGift = giftEnabled ? Math.min(giftDaysUsed, maxGiftUsable) : 0
   const giftInsufficient = giftFullCover && days > 0 && giftDaysBalance < days
   const balanceInsufficient = quote != null && balance != null && quote.payable > balance
 
@@ -427,16 +430,12 @@ export default function MerchantPopularBuy({ algoId, algoName, channel, pricingI
   const payable = quote?.payable ?? 0
   /** 后台销售策略「贈送天數現金價值」（MOP/天）；0/NULL 表示未配置，后端按折后总价等比折算 */
   const giftCashValue = Number(inventory?.giftCashValue ?? selectedPricing?.giftCashValue ?? 0) || 0
-  const giftRemainingAfter = Math.max(0, giftDaysBalance - effectiveGift)
-  const giftDailyDiscounted = days > 0 && quote ? Math.round((discounted / days) * 100) / 100 : 0
-  const giftDailySupplement = giftCashValue > 0
-    ? Math.max(0, Math.round((giftDailyDiscounted - giftCashValue) * 100) / 100)
-    : 0
   const canSubmit = days > 0 && !quoteLoading && !!quote && !quoteError && !balanceInsufficient && !giftInsufficient
 
   const applyPlan = (id: number) => {
     setSelectedPlanId(id)
     setSelectedDates([])
+    setGiftDaysUsed(0)
     setDetailOpen(false)
     setSheetOpen(false)
     setSelectorOpen(false)
@@ -462,6 +461,7 @@ export default function MerchantPopularBuy({ algoId, algoName, channel, pricingI
     const first = pricingSkins.find((skin) => skin.displayMode === next)
     if (first) setSelectedSkinKey(first.templateKey)
     setSelectedDates([])
+    setGiftDaysUsed(0)
     setDetailOpen(false)
     setSheetOpen(false)
   }
@@ -525,6 +525,7 @@ export default function MerchantPopularBuy({ algoId, algoName, channel, pricingI
         catalogScope: adCatalog?.scope,
       })
       setSelectedDates([])
+      setGiftDaysUsed(0)
       setGiftDaysBalance(current => Math.max(0, current - effectiveGift))
       void loadInventory()
       void loadAccount()
@@ -635,6 +636,7 @@ export default function MerchantPopularBuy({ algoId, algoName, channel, pricingI
                 onClick={() => {
                   setSelectedSkinKey(skin.templateKey)
                   setSelectedDates([])
+                  setGiftDaysUsed(0)
                   setDetailOpen(false)
                   setSheetOpen(false)
                 }}
@@ -788,10 +790,10 @@ export default function MerchantPopularBuy({ algoId, algoName, channel, pricingI
 
     <MerchantBottomSheet
       open={detailOpen}
-      title={t('merchantApp.popularSelectedDetail')}
+      title="選購明細"
       onClose={() => setDetailOpen(false)}
       footer={<div className="ap-sheet-actions">
-        <button type="button" className="ap-adcard-btn" disabled={days === 0} onClick={() => setSelectedDates([])}>{t('merchantApp.purchaseClear')}</button>
+        <button type="button" className="ap-adcard-btn" disabled={days === 0} onClick={() => { setSelectedDates([]); setGiftDaysUsed(0) }}>{t('merchantApp.purchaseClear')}</button>
         <button type="button" className="ap-adcard-btn is-primary" disabled={!canSubmit}
           onClick={() => { setDetailOpen(false); openSettlement() }}>{purchaseText.confirmOrder}</button>
       </div>}
@@ -827,53 +829,15 @@ export default function MerchantPopularBuy({ algoId, algoName, channel, pricingI
         <div className="ap-sheet-section-title">{t('merchantApp.purchaseDate')}</div>
         <MerchantPurchaseDates dates={selectedDates} formatDate={date => dayjs(date).format(t('merchantApp.purchaseMonthDayFormat'))} />
       </div>
-      {switchable && <div className="ap-sheet-section">
-        <div className="ap-sheet-section-title">{t('merchantApp.popularPaymentMethod')}</div>
-        <div className="ap-revive-paymodes">
-          <button type="button" className={paymentMode === 'promo' ? 'is-active' : ''} onClick={() => setPaymentMode('promo')}>{t('merchantApp.popularPayPromo')}</button>
-          <button type="button" className={paymentMode === 'gift' ? 'is-active' : ''} disabled={giftDaysBalance <= 0} onClick={() => setPaymentMode('gift')}>{t('merchantApp.purchaseGiftDeduction')}</button>
-        </div>
+      {giftEnabled && <div className="ap-sheet-section">
+        <AdGiftDaysCard
+          available={giftDaysBalance}
+          value={effectiveGift}
+          max={maxGiftUsable}
+          onChange={setGiftDaysUsed}
+          cashValue={giftCashValue}
+        />
       </div>}
-      {giftAuto && (giftDaysBalance >= 1 ? (
-        <div className="ap-sheet-section">
-          <div className="ap-sheet-section-title ap-popular-gift-title">
-            <span>{t('merchantApp.purchaseGiftDeduction')}</span>
-            <span className="ap-popular-gift-stock">{t('merchantApp.popularGiftStock', { count: giftDaysBalance })}</span>
-          </div>
-          <div className="ap-popular-gift-card">
-            <div className="ap-popular-gift-main">
-              <div className="ap-popular-gift-stat">
-                <span>{t('merchantApp.purchaseGiftUse')}</span>
-                <b>{effectiveGift}<small> {t('merchantApp.popularGiftDayUnit')}</small></b>
-              </div>
-              <div className="ap-popular-gift-stat is-deduct">
-                <span>{t('merchantApp.popularGiftDeductAmountLabel')}</span>
-                <b>{quote ? `- ${formatAdAmount(giftAmount)}` : '--'}</b>
-              </div>
-            </div>
-            <div className="ap-popular-gift-meta">
-              <span>{t('merchantApp.popularGiftRemainingAfter', { count: giftRemainingAfter })}</span>
-              <span>{giftCashValue > 0
-                ? t('merchantApp.popularGiftCashValueNote', { value: formatAdNumber(giftCashValue, 0) })
-                : t('merchantApp.popularGiftProportionalNote')}</span>
-            </div>
-            {giftDailySupplement > 0 && <div className="ap-popular-gift-note">
-              {t('merchantApp.popularGiftSupplementNote', {
-                daily: formatAdNumber(giftDailyDiscounted),
-                value: formatAdNumber(giftCashValue, 0),
-                diff: formatAdNumber(giftDailySupplement),
-              })}
-            </div>}
-          </div>
-        </div>
-      ) : (
-        <div className="ap-sheet-section">
-          <div className="ap-buy-sheet-row ap-popular-gift-empty">
-            <span>{t('merchantApp.purchaseGiftDeduction')}</span>
-            <b>{t('merchantApp.popularGiftUnavailable')}</b>
-          </div>
-        </div>
-      ))}
       <div className="ap-sheet-section">
         {quoteLoading && <div className="ap-revive-gift-auto">{t('merchantApp.popularQuoting')}</div>}
         {quoteError && <div className="ap-revive-bottom-warn">
@@ -881,21 +845,31 @@ export default function MerchantPopularBuy({ algoId, algoName, channel, pricingI
           <button type="button" className="ap-ts-text-button" onClick={() => void loadInventory()}>{t('appAdOrders.reload')}</button>
         </div>}
         <div className="ap-buy-sheet-row"><span>{t('merchantApp.purchaseOriginalAmount')}</span><b>{formatAdAmount(original)}</b></div>
-        <div className="ap-buy-sheet-row">
-          <span>{t('merchantApp.popularDiscountLabel')}</span>
-          {matchedTier ? (
-            <b className="ap-popular-discount-state is-active">{t('merchantApp.popularDiscountEnjoyed', { discount: formatAdNumber(matchedTier.discount / 10, 0) })}</b>
-          ) : nextTier ? (
-            <b className="ap-popular-discount-state is-guide">{t('merchantApp.popularDiscountGuide', { days: nextTier.minDays - days, discount: formatAdNumber(nextTier.discount / 10, 0) })}</b>
-          ) : (
-            <b className="ap-popular-discount-state is-muted">{t('merchantApp.popularDiscountNone')}</b>
-          )}
-        </div>
-        <div className="ap-buy-sheet-row"><span>{t('merchantApp.popularDiscountAmountLabel')}</span><b>- {formatAdAmount(Math.max(0, original - discounted))}</b></div>
+        {matchedTier ? (
+          <AdOrderDiscountRow
+            label={t('merchantApp.discountLabel')}
+            discount={matchedTier.discount / 10}
+            amount={Math.max(0, original - discounted)}
+          />
+        ) : nextTier ? (
+          <AdOrderDiscountRow
+            label={t('merchantApp.discountLabel')}
+            amount={0}
+            guide={t('merchantApp.discountNextTierGuide', {
+              days: nextTier.minDays - days,
+              discount: formatAdNumber(nextTier.discount / 10, 0),
+            })}
+          />
+        ) : (
+          <div className="ap-buy-sheet-row">
+            <span>{t('merchantApp.discountLabel')}</span>
+            <b className="ap-sheet-empty-value">{t('merchantApp.emptyValue')}</b>
+          </div>
+        )}
         {giftAmount > 0 && <div className="ap-buy-sheet-row"><span>{t('merchantApp.purchaseGiftDeduction')}</span><b>- {formatAdAmount(giftAmount)}</b></div>}
         <div className="ap-buy-sheet-row"><span>{t('merchantApp.purchasePayableAmount')}</span><b className="ap-sheet-total">{formatAdAmount(payable)}</b></div>
-        <div className="ap-buy-sheet-row"><span><AdPromotionBalanceLabel /></span><b>{balance == null ? '--' : formatAdAmount(balance)}</b></div>
       </div>
+      <AdPromotionBalanceNote amount={balance == null ? '--' : formatAdAmount(balance)} />
       <AdRefundNotice variant="mobile" refundEnabled={refundEnabled} cancelFeeTiers={cancelFeeTiers} rulesAvailable />
     </MerchantBottomSheet>
 

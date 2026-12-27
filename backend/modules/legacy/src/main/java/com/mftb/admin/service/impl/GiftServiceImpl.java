@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.dto.GiftApplyVO;
+import com.mftb.admin.dto.GiftAvailableSummaryVO;
 import com.mftb.admin.dto.GiftConsumeVO;
 import com.mftb.admin.dto.GiftDeductRequest;
 import com.mftb.admin.dto.GiftRecordRequest;
@@ -58,6 +59,8 @@ public class GiftServiceImpl implements GiftService {
     private static final String APPROVAL_RULE_PREFIX = "gift_approval_";
     /** 规则配置 key 前缀：按广告类型限制单次赠送上限，0=不限 */
     private static final String LIMIT_RULE_PREFIX = "gift_limit_";
+    /** 记录状态：1=可用 2=已用完 3=已过期（与 biz_gift_record.status 注释一致） */
+    private static final int STATUS_USABLE = 1;
 
     private final BizGiftRecordMapper giftRecordMapper;
     private final BizGiftConsumeMapper giftConsumeMapper;
@@ -109,13 +112,20 @@ public class GiftServiceImpl implements GiftService {
         return giftRecordMapper.selectList(wrapper);
     }
 
-    /** 按门店+广告类型聚合：天数字段求和、记录笔数计数，组间按最新记录排序 */
+    /**
+     * 按门店+广告类型聚合：总/已用天数为历史累计，剩余天数只累计「当前可抵扣」的批次，组间按最新记录排序。
+     * <p>剩余天数必须与下单抵扣的 {@link #availableDays} 同一口径（status=1 且 remaining&gt;0 且未过期）：
+     * 之前这里无条件求和，过期批次照样计进去（生产事件 MD000009／盤活復蘇：expire_date=2026-08-05
+     * 仍显示「1 天」），用户点进明细才发现这 1 天早已过期、根本抵扣不到。
+     * <p>总/已用两列保留历史口径（它们是账本累计，不是可用额度），列表页只展示剩余天数。
+     */
     private List<GiftRecordVO> groupByStoreAdType(List<BizGiftRecord> records) {
         Map<String, List<BizGiftRecord>> groups = new LinkedHashMap<>();
         for (BizGiftRecord record : records) {
             groups.computeIfAbsent(record.getStoreId() + "|" + record.getAdType() + "|" + record.getBrand() + "|" + record.getCurrencyCode(), k -> new ArrayList<>())
                     .add(record);
         }
+        LocalDate today = LocalDate.now();
         return groups.values().stream().map(list -> {
             GiftRecordVO vo = GiftRecordVO.from(list.get(0)); // 最新一笔作为行基础信息
             int totalDays = 0;
@@ -124,7 +134,9 @@ public class GiftServiceImpl implements GiftService {
             for (BizGiftRecord r : list) {
                 totalDays += r.getTotalDays() == null ? 0 : r.getTotalDays();
                 usedDays += r.getUsedDays() == null ? 0 : r.getUsedDays();
-                remainingDays += r.getRemainingDays() == null ? 0 : r.getRemainingDays();
+                if (isUsableOn(r, today)) {
+                    remainingDays += r.getRemainingDays() == null ? 0 : r.getRemainingDays();
+                }
             }
             vo.setTotalDays(totalDays);
             vo.setUsedDays(usedDays);
@@ -132,6 +144,18 @@ public class GiftServiceImpl implements GiftService {
             vo.setRecordCount(list.size());
             return vo;
         }).toList();
+    }
+
+    /**
+     * 批次今天是否还能抵扣：与 {@link #usableRecords} 的 SQL 条件一一对应
+     * （status=1、remaining_days&gt;0、expire_date &gt;= 今天）。
+     * <p>expire_date 为 NULL 也算不可用：SQL 里 {@code >= ?} 对 NULL 恒为假，
+     * 两边口径必须一致，否则会出现「列表有余额、下单说额度不足」。
+     */
+    private boolean isUsableOn(BizGiftRecord record, LocalDate today) {
+        return record.getStatus() != null && record.getStatus() == STATUS_USABLE
+                && record.getRemainingDays() != null && record.getRemainingDays() > 0
+                && record.getExpireDate() != null && !record.getExpireDate().isBefore(today);
     }
 
     /**
@@ -325,6 +349,30 @@ public class GiftServiceImpl implements GiftService {
     }
 
     @Override
+    public GiftAvailableSummaryVO availableSummary(Long storeId) {
+        GiftAvailableSummaryVO summary = new GiftAvailableSummaryVO();
+        if (storeId == null) return summary;
+        Map<String, Integer> amounts = new LinkedHashMap<>();
+        for (BizGiftRecord record : usableRecordsByStore(storeId)) {
+            int remaining = record.getRemainingDays() == null ? 0 : record.getRemainingDays();
+            amounts.merge(record.getAdType(), remaining, Integer::sum);
+        }
+        amounts.forEach((adType, amount) -> {
+            GiftAvailableSummaryVO.Item item = new GiftAvailableSummaryVO.Item();
+            item.setAdType(adType);
+            item.setAvailable(amount);
+            item.setUnit("traffic_ad".equals(adType) ? "exposure" : "day");
+            summary.getItems().add(item);
+            if ("exposure".equals(item.getUnit())) {
+                summary.setTotalExposures(summary.getTotalExposures() + amount);
+            } else {
+                summary.setTotalDays(summary.getTotalDays() + amount);
+            }
+        });
+        return summary;
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public void deductForOrder(Long storeId, String adType, int days, String orderNo,
                                String algorithmId, String algorithmName) {
@@ -475,6 +523,16 @@ public class GiftServiceImpl implements GiftService {
                 .orderByAsc(BizGiftRecord::getId);
         if (StringUtils.hasText(brand)) query.eq(BizGiftRecord::getBrand, brand);
         if (lock) query.last("FOR UPDATE");
+        return giftRecordMapper.selectList(query);
+    }
+
+    /** 门店全广告类型可用记录：与 availableDays/下单扣减共用 status/remaining/expire 谓词 */
+    private List<BizGiftRecord> usableRecordsByStore(Long storeId) {
+        var query = new LambdaQueryWrapper<BizGiftRecord>().eq(BizGiftRecord::getStoreId, storeId)
+                .eq(BizGiftRecord::getCurrencyCode, com.mftb.admin.service.support.BillingMoney.LEGACY_MOP)
+                .eq(BizGiftRecord::getStatus, STATUS_USABLE).gt(BizGiftRecord::getRemainingDays, 0)
+                .ge(BizGiftRecord::getExpireDate, LocalDate.now()).orderByAsc(BizGiftRecord::getExpireDate)
+                .orderByAsc(BizGiftRecord::getId);
         return giftRecordMapper.selectList(query);
     }
 

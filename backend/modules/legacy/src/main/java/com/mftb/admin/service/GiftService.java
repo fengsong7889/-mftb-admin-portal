@@ -1,6 +1,7 @@
 package com.mftb.admin.service;
 
 import com.mftb.admin.dto.GiftApplyVO;
+import com.mftb.admin.dto.GiftAvailableSummaryVO;
 import com.mftb.admin.dto.GiftConsumeVO;
 import com.mftb.admin.dto.GiftDeductRequest;
 import com.mftb.admin.dto.GiftRecordRequest;
@@ -43,6 +44,9 @@ public interface GiftService {
     /** 门店在指定广告类型下的可用赠送天数合计（可用、未过期、有余额） */
     int availableDays(Long storeId, String adType);
     int availableDays(Long storeId, String adType, String currencyCode, String brand);
+
+    /** 门店全广告类型可用赠送汇总；与下单抵扣共用可用性口径，天数/曝光分单位 */
+    GiftAvailableSummaryVO availableSummary(Long storeId);
 
     /**
      * 广告下单扣减赠送天数: 按到期时间 FIFO 扣减可用记录并写消费流水（tradeType=ad_purchase）

@@ -17,8 +17,13 @@ public interface StoreService {
     /** 分页查询门店 */
     PageResult<StoreVO> list(StoreQuery query);
 
-    /** 按集团查询门店（下拉选项用） */
-    List<StoreVO> listByGroupId(Long groupId);
+    /**
+     * 按集团查询门店（下拉选项用）
+     * <p>storeIds 为当前会话的数据范围：null=不限制（超管），空集合=无任何可见门店。
+     * 本接口没有「不传范围」的形态——门店下拉一旦被放宽给业务菜单，就必须按数据授权收敛，
+     * 否则等于把全量门店清单发给任何命中业务菜单的账号。
+     */
+    List<StoreVO> listByGroupId(Long groupId, List<Long> storeIds);
 
     /** 门店ID/名称搜索下拉选项（选项值为门店ID） */
     List<OptionVO> searchOptions(String keyword);

@@ -176,8 +176,8 @@ describe('成功页其他推广方式的会话隔离', () => {
     const nav = makeNav()
     const savedScope = scope()
     const view = render(<MerchantAdRecommendations nav={nav} currentType={AlgorithmType.TRAFFIC_AD} catalogScope={savedScope} />, { wrapper })
-    // 团购入口包含星星与人氣商家；投流是本笔类型，必须排除。
-    expect(view.container.querySelectorAll('.ap-adcard--compact')).toHaveLength(2)
+    // 團購入口的商品推廣只剩星星（投流是本筆類型必須排除，人氣商家是門店型不隨商品推廣出售，2026-12-26 用戶定版）。
+    expect(view.container.querySelectorAll('.ap-adcard--compact')).toHaveLength(1)
     fireEvent.click(screen.getAllByRole('button', { name: '選購' })[0])
     expect(nav.push).toHaveBeenCalledWith({ key: 'algo' })
     state.target = 'store'

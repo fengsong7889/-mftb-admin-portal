@@ -15,7 +15,6 @@ import {
   type AdPricingTimeSlot, type AdTimeSlotItem,
 } from '@/api/adPromotion'
 import { fetchFinAccountBalance } from '@/api/finance'
-import { fetchGiftAvailableDays } from '@/api/gift'
 import { DELIVERY_STAR_CHANNELS, UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import { getPresaleOpenTime, parseDayTiers } from '../_shared/ad-promotion/dayPickerConstants'
 import { MerchantAdChoice } from './AdExampleBanner'
@@ -32,9 +31,10 @@ import { readCurrentStore } from './MerchantStorePicker'
 import { useMerchant } from './merchantContext'
 import { useAppToast } from './useAppToast'
 import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
+import AdPromotionBalanceNote from '../_shared/ad-promotion/AdPromotionBalanceNote'
+import AdOrderDiscountRow from '../_shared/ad-promotion/AdOrderDiscountRow'
 
 interface SelectedItem { slotKey: string; dates: string[] }
-const GIFT_AD_TYPE = 'time_slot'
 const DEFAULT_PRESALE_DAYS = 7
 const money = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
@@ -66,8 +66,6 @@ export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName
   const [purchasedFailed, setPurchasedFailed] = useState(false)
   const [purchasedRetry, setPurchasedRetry] = useState(0)
   const [balance, setBalance] = useState<number | null>(null)
-  const [giftBalance, setGiftBalance] = useState<number | null>(null)
-  const [giftUsed, setGiftUsed] = useState(0)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [batchOpen, setBatchOpen] = useState(false)
   const [batchStart, setBatchStart] = useState('')
@@ -126,16 +124,10 @@ export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName
   useEffect(() => {
     let alive = true
     setBalance(null)
-    setGiftBalance(null)
     if (!store?.groupCode || store.id == null) return
-    Promise.allSettled([
-      fetchFinAccountBalance(store.groupCode, backendBrand),
-      fetchGiftAvailableDays(store.id, GIFT_AD_TYPE),
-    ]).then(([account, gift]) => {
-      if (!alive) return
-      setBalance(account.status === 'fulfilled' && account.value ? Number(account.value.virtualBalance) : null)
-      setGiftBalance(gift.status === 'fulfilled' ? Math.max(0, Math.trunc(gift.value)) : null)
-    })
+    fetchFinAccountBalance(store.groupCode, backendBrand)
+      .then((result) => { if (alive) setBalance(result ? Number(result.virtualBalance) : null) })
+      .catch(() => { if (alive) setBalance(null) })
     return () => { alive = false }
   }, [backendBrand, store?.groupCode, store?.id])
 
@@ -153,19 +145,18 @@ export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName
     const slot = slots.find(s => s.slotKey === item.slotKey)
     return sum + (slot ? slotPrice(slot) : 0) * item.dates.length
   }, 0))
-  // 与后台现有报价顺序一致：时段折扣 → 去重天数折扣 → 按格数折算赠送抵扣；仅用于界面预估。
+  // 与后台现有报价顺序一致：时段折扣 → 去重天数折扣；仅用于界面预估。
   const discounted = round2(slotTotal * (tier ? tier.discount / 10 : 1))
-  const maxGift = Math.min(giftBalance ?? 0, cellCount)
-  const effectiveGift = Math.min(giftUsed, maxGift)
-  const deduction = cellCount > 0 ? Math.min(discounted, round2(discounted / cellCount * effectiveGift)) : 0
-  const payable = round2(discounted - deduction)
+  const nextTier = tier
+    ? null
+    : tiers.filter((item) => item.minDays > purchaseDays).sort((a, b) => a.minDays - b.minDays)[0] ?? null
+  const payable = discounted
   const insufficient = balance != null && payable > balance
 
   const applyPricing = (id: number) => {
     setSelectedId(id)
     setSelectedSlots([])
     setSelectedDates([])
-    setGiftUsed(0)
     setPendingId(null)
     setSelectorOpen(false)
   }
@@ -188,7 +179,7 @@ export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName
     if (!store?.groupCode) { showToast(t('purchaseGroupMissing'), 'fail'); return }
     setSheetOpen(true)
   }
-  /** 第二阶段接通既有下单契约；只传选购意图，金额、赠送余额、权限和重复购买由服务端重验。 */
+  /** 第二阶段接通既有下单契约；只传选购意图，金额、权限和重复购买由服务端重验。 */
   const handleSubmitOrder = async () => {
     if (submittingRef.current || !selectionReady || insufficient || selected?.id == null || !store?.groupCode) return
     const currentDay = dayjs().format('YYYY-MM-DD')
@@ -202,7 +193,7 @@ export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName
       const order = await placeAdTimeSlotOrder({
         pricingId: selected.id, groupCode: store.groupCode, storeCode: store.storeCode,
         bdEmpId: store.bdList?.[0]?.bdEmpId, channel: selected.channel,
-        giftDays: effectiveGift, items: selectedItems,
+        items: selectedItems,
       }, { silent: true })
       setSheetOpen(false)
       showMerchantPurchaseSuccess(nav, { order,
@@ -336,10 +327,10 @@ export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName
       onConfirm={handleBatchRange}
       extra={<ExcludedWeekdayPicker variant="mobile" value={restDays} onChange={setRestDays} />}
     />}
-    <MerchantBottomSheet open={detailOpen} title="已選明細" onClose={() => setDetailOpen(false)}
+    <MerchantBottomSheet open={detailOpen} title="選購明細" onClose={() => setDetailOpen(false)}
       footer={<div className="ap-sheet-actions">
         <button type="button" className="ap-adcard-btn" disabled={selectedSlots.length === 0 && selectedDates.length === 0}
-          onClick={() => { setSelectedSlots([]); setSelectedDates([]); setGiftUsed(0) }}>清空</button>
+          onClick={() => { setSelectedSlots([]); setSelectedDates([]) }}>清空</button>
         <button type="button" className="ap-adcard-btn is-primary" disabled={!selectionReady || insufficient || submitting}
           onClick={() => { setDetailOpen(false); handlePreviewOrder() }}>{purchaseText.confirmOrder}</button>
       </div>}>
@@ -366,20 +357,41 @@ export default function MerchantTimeSlotBuy({ channel, nav, algoId = 0, algoName
         <div className="ap-sheet-section-title">{slots.find(slot => slot.slotKey === item.slotKey)?.slotName}</div>
         <div className="ap-sheet-date-chips">{item.dates.map(date => <span key={date}>{dateText(date)}</span>)}</div>
       </div>)}
-      <div className="ap-sheet-section"><div className="ap-sheet-section-title">{t('timeSlotGiftLabel')}</div>
-        <div className="ap-revive-gift-input"><span>{t('timeSlotAvailableCells', { countText: giftBalance == null ? '--' : giftBalance })}</span>
-          <input type="number" inputMode="numeric" min={0} max={maxGift} step={1} disabled={maxGift <= 0} value={effectiveGift}
-            aria-label={t('timeSlotGiftLabel')} onChange={event => setGiftUsed(Math.min(maxGift, Math.max(0, Math.trunc(Number(event.target.value) || 0))))} /></div>
-        <div className="ap-traffic-section-desc ap-ts-calendar-note">{t('timeSlotGiftCellsNote')}</div>
-      </div>
       <div className="ap-sheet-section">
         <div className="ap-buy-sheet-row"><span>{t('purchaseOriginalAmount')}</span><b>MOP {money(original)}</b></div>
-        <div className="ap-buy-sheet-row"><span>{t('timeSlotSlotDiscount')}</span><b>− MOP {money(round2(original - slotTotal))}</b></div>
-        <div className="ap-buy-sheet-row"><span>{t('timeSlotDaysDiscount')}{tier ? t('timeSlotDiscountBrackets', { discount: tier.discount }) : ''}</span><b>− MOP {money(round2(slotTotal - discounted))}</b></div>
-        {deduction > 0 && <div className="ap-buy-sheet-row"><span>{t('timeSlotGiftDiscount')}</span><b>− MOP {money(deduction)}</b></div>}
-        <div className="ap-buy-sheet-row"><span>{t('timeSlotEstimatedPayable')}</span><b className="ap-sheet-total">MOP {money(payable)}</b></div>
-        <div className="ap-buy-sheet-row"><span>{t('timeSlotPromoBalance')}</span><b>{balance == null ? '--' : `MOP ${money(balance)}`}</b></div>
+        {selectedItems.map((item) => {
+          const slot = slots.find((candidate) => candidate.slotKey === item.slotKey)
+          if (!slot) return null
+          const slotOriginal = round2(Number(slot.price ?? 0) * item.dates.length)
+          const slotPayable = round2(slotPrice(slot) * item.dates.length)
+          const amount = round2(slotOriginal - slotPayable)
+          if (amount <= 0) return null
+          return (
+            <AdOrderDiscountRow
+              key={item.slotKey}
+              label={`${slot.slotName}${t('timeSlotSlotDiscount')}`}
+              discount={slot.discountEnabled && slot.discount != null ? slot.discount : null}
+              amount={amount}
+            />
+          )
+        })}
+        {tier ? (
+          <AdOrderDiscountRow label={t('discountLabel')} discount={tier.discount} amount={round2(slotTotal - discounted)} />
+        ) : nextTier ? (
+          <AdOrderDiscountRow
+            label={t('discountLabel')}
+            amount={0}
+            guide={t('discountNextTierGuide', { days: nextTier.minDays - purchaseDays, discount: nextTier.discount / 10 })}
+          />
+        ) : (
+          <div className="ap-buy-sheet-row">
+            <span>{t('discountLabel')}</span>
+            <b className="ap-sheet-empty-value">{t('emptyValue')}</b>
+          </div>
+        )}
+        <div className="ap-buy-sheet-row"><span>{t('purchasePayableAmount')}</span><b className="ap-sheet-total">MOP {money(payable)}</b></div>
       </div>
+      <AdPromotionBalanceNote amount={balance == null ? '--' : `MOP ${money(balance)}`} />
       <AdRefundNotice variant="mobile" refundEnabled={selected?.refundEnabled} cancelFeeTiers={selected?.cancelFeeTiers} />
       {insufficient && <div className="ap-revive-warn">{t('timeSlotInsufficient')}</div>}
     </MerchantBottomSheet>

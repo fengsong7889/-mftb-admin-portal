@@ -2,7 +2,7 @@
  * Copyright (c) 2026 fengsong7889. All Rights Reserved.
  * 本文件属「MFTB 企业一体化管理平台软件」专有代码，完整许可见根目录 LICENSE。
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import MerchantGoldenSignboardBuy from './MerchantGoldenSignboardBuy'
@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
 }))
 const finance = vi.hoisted(() => ({ fetchFinAccountBalance: vi.fn() }))
 const gift = vi.hoisted(() => ({ fetchGiftAvailableDays: vi.fn() }))
+const paymentRule = vi.hoisted(() => ({ mode: 'promo_only' as 'promo_only' | 'gift_only' | 'mixed' | 'switchable' }))
 const billing = vi.hoisted(() => ({
   status: 'ready',
   contextVersion: '18',
@@ -29,7 +30,11 @@ vi.mock('@/api/finance', () => finance)
 vi.mock('@/api/gift', () => gift)
 vi.mock('@/contexts/useBillingCurrency', () => ({ useBillingCurrency: () => billing }))
 vi.mock('@/hooks/usePaymentRule', () => ({
-  usePaymentRule: () => ({ mode: 'promo_only', switchable: false, mixedPayment: false }),
+  usePaymentRule: () => ({
+    mode: paymentRule.mode,
+    switchable: paymentRule.mode === 'switchable',
+    mixedPayment: paymentRule.mode === 'mixed',
+  }),
 }))
 vi.mock('./AdExampleBanner', () => ({
   MerchantAdChoice: ({ name }: { name: string }) => <span>{name}</span>,
@@ -50,7 +55,12 @@ vi.mock('./MerchantPricingSwitcher', () => ({
 }))
 vi.mock('./MerchantMonthCalendar', () => ({
   default: ({ dateCells, onToggleDate }: { dateCells: { bizDate: string }[]; onToggleDate: (date: string) => void }) => (
-    <button type="button" onClick={() => onToggleDate(dateCells[0]?.bizDate ?? '2026-12-18')}>select-date</button>
+    <div>
+      <button type="button" onClick={() => onToggleDate(dateCells[0]?.bizDate ?? '2026-12-18')}>select-date</button>
+      {dateCells.map((cell) => (
+        <button key={cell.bizDate} type="button" onClick={() => onToggleDate(cell.bizDate)}>{`date:${cell.bizDate}`}</button>
+      ))}
+    </div>
   ),
 }))
 vi.mock('./merchantContext', () => ({
@@ -113,6 +123,7 @@ describe('MerchantGoldenSignboardBuy', () => {
     await i18n.changeLanguage('zh-TW')
     vi.clearAllMocks()
     window.localStorage.clear()
+    paymentRule.mode = 'promo_only'
     billing.status = 'ready'
     billing.captureRequest.mockReturnValue({
       territoryCode: 'MO',
@@ -138,6 +149,76 @@ describe('MerchantGoldenSignboardBuy', () => {
     api.placeAdSignboardOrderV2.mockResolvedValue({ orderNo: 'ORDER1' })
     finance.fetchFinAccountBalance.mockResolvedValue({ virtualBalance: 1000 })
     gift.fetchGiftAvailableDays.mockResolvedValue(0)
+  })
+
+  it('混合支付下直接展示赠送空态，不展示支付方式切换', async () => {
+    paymentRule.mode = 'mixed'
+    render(<MerchantGoldenSignboardBuy nav={nav as never} algoType={13} algoId={101} algoName="金字招牌算法" channel={2} />)
+    expect(await screen.findByText('招牌方案')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: /全澳商家對比/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'select-date' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
+    const dialog = within(await screen.findByRole('dialog', { name: '確認訂單' }))
+    expect(dialog.getByText('1 個名稱（1 天）')).toBeInTheDocument()
+    expect(dialog.queryByText('個格子')).toBeNull()
+    expect(dialog.queryByText('支付方式')).toBeNull()
+    expect(dialog.queryByRole('button', { name: '贈送天數抵扣' })).toBeNull()
+    expect(dialog.getByText('贈送天數抵扣').parentElement).toHaveTextContent('無')
+    expect(dialog.getByText('再買 2 天可享 9.5 折優惠')).toBeInTheDocument()
+    expect(dialog.queryByRole('spinbutton', { name: '贈送天數抵扣' })).toBeNull()
+    expect(dialog.getByText('我的賬戶餘額')).toBeInTheDocument()
+  })
+
+  it('多个标签同一天购买时，投放数量显示去重标签数与去重天数', async () => {
+    api.fetchAdSignboardInventory.mockResolvedValue({
+      ...inventory,
+      labels: [
+        ...inventory.labels,
+        { labelType: 'popular', scenario: 'all_macau', enabled: true, pricePerDay: 60, discountTiers: null, qualified: true },
+      ],
+      cells: [
+        ...inventory.cells,
+        { bizDate: '2026-12-18', labelType: 'popular', scenario: 'all_macau', pricePerDay: 60, status: 'available' },
+      ],
+    })
+    render(<MerchantGoldenSignboardBuy nav={nav as never} algoType={13} algoId={101} algoName="金字招牌算法" channel={2} />)
+    expect(await screen.findByText('招牌方案')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('tab', { name: /熱門/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'date:2026-12-18' }))
+    fireEvent.click(screen.getByRole('tab', { name: /人氣/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'date:2026-12-18' }))
+    const confirm = screen.getByRole('button', { name: '確認訂單' })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    fireEvent.click(confirm)
+    const dialog = within(await screen.findByRole('dialog', { name: '確認訂單' }))
+    expect(dialog.getByText('2 個名稱（1 天）')).toBeInTheDocument()
+  })
+
+  it('多个标签日期部分重叠时，天数按全部已选日期去重', async () => {
+    api.fetchAdSignboardInventory.mockResolvedValue({
+      ...inventory,
+      labels: [
+        ...inventory.labels,
+        { labelType: 'popular', scenario: 'all_macau', enabled: true, pricePerDay: 60, discountTiers: null, qualified: true },
+      ],
+      cells: [
+        ...inventory.cells,
+        { bizDate: '2026-12-19', labelType: 'hot', scenario: 'all_macau', pricePerDay: 100, status: 'available' },
+        { bizDate: '2026-12-18', labelType: 'popular', scenario: 'all_macau', pricePerDay: 60, status: 'available' },
+      ],
+    })
+    render(<MerchantGoldenSignboardBuy nav={nav as never} algoType={13} algoId={101} algoName="金字招牌算法" channel={2} />)
+    expect(await screen.findByText('招牌方案')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('tab', { name: /熱門/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'date:2026-12-18' }))
+    fireEvent.click(screen.getByRole('button', { name: 'date:2026-12-19' }))
+    fireEvent.click(screen.getByRole('tab', { name: /人氣/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'date:2026-12-18' }))
+    const confirm = screen.getByRole('button', { name: '確認訂單' })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    fireEvent.click(confirm)
+    const dialog = within(await screen.findByRole('dialog', { name: '確認訂單' }))
+    expect(dialog.getByText('2 個名稱（2 天）')).toBeInTheDocument()
   })
 
   it('读取真实定价与库存，并使用 v2 报价指纹幂等下单', async () => {

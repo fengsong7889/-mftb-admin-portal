@@ -148,7 +148,9 @@ describe('新店广告购买', () => {
     chooseDay(20)
     fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))
     const dialog = confirmation()
-    expect(dialog.getByText(i18n.t('adSales:afterSubmitRemaining')).parentElement).toHaveTextContent('1 天')
+    expect(dialog.getByText('可用 3 天')).toBeInTheDocument()
+    expect(dialog.queryByText('虛擬推廣金總額(含贈送)')).toBeNull()
+    expect(dialog.getByText('用後剩餘 1 天')).toBeInTheDocument()
     expect(api.order).not.toHaveBeenCalled()
     fireEvent.click(dialog.getByRole('button', { name: '確認購買' }))
     await waitFor(() => expect(api.order).toHaveBeenCalledWith({

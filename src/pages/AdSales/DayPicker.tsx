@@ -305,7 +305,7 @@ export default function DayPicker({ inventoryItem, storeMode }: DayPickerProps) 
                 display: 'flex', justifyContent: 'space-between', alignItems: 'center',
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ fontSize: 13, color: '#595959' }}>{t('totalDaysSelected')}：</span>
+                  <span style={{ fontSize: 13, color: '#595959' }}>{t('totalDaysSelected')}</span>
                   <span style={{ fontSize: 14, fontWeight: 600, color: '#52c41a' }}>{t('dayCount', { count: common.selectedDates.length })}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

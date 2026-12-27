@@ -65,6 +65,8 @@ export type MerchantScreen =
   | { key: 'promotionPaths'; orderNo: string; recordKeys?: string[]; date?: string; dateFrom?: string; dateTo?: string }
   /** 推广金明细：集团由首页解析后传入，避免详情页重复取数 */
   | { key: 'balanceDetail'; groupCode: string | null }
+  /** 可用赠送明细：门店由首页当前门店传入，所有查询收敛到同一门店 */
+  | { key: 'giftDetail'; storeId: number }
   /** 活动介绍页（图2 纯图）：卡片「購買廣告」进入，再点「購買廣告」进购买动线 */
   | { key: 'intro'; algoType: number; algoId: number; algoName: string; channel: number; algorithms?: AdAlgorithm[]; pricingId?: number }
   /** 非无敌星星类型的选购动线（第 3 批）：组件内部自管步骤，不占用导航栈 */

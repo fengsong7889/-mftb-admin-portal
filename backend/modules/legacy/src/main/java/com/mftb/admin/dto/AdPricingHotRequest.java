@@ -34,7 +34,13 @@ public class AdPricingHotRequest {
     /** 所属品牌: flashBee / mFood */
     private String brand;
 
-    /** 业务频道 */
+    /**
+     * 业务频道（1=首页 2=外卖 3=超市 4=团购到店）。
+     * <p>必填：人气商家定价与外卖/团购两侧购买入口全靠本字段切片，NULL 行会同时被
+     * 两侧列表过滤掉（广告销售侧按 channel 白名单筛选），表现为「后台已配置、APP 无入口」
+     * 的静默不一致，故在服务端口径上直接拦下。
+     */
+    @NotNull(message = "業務頻道不能為空")
     private Integer channel;
 
     /** 预售天数（今天起 N 天可售），缺省 30 */

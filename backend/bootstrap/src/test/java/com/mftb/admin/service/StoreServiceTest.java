@@ -45,6 +45,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -281,6 +282,49 @@ class StoreServiceTest {
         assertThat(vo.getContractNo()).isEqualTo("HT2026001");
         assertThat(vo.getContractPeriod()).isEqualTo("2026-01-01 ~ 2026-12-31");
         assertThat(vo.getAvgTicket7d()).isEqualByComparingTo("48.50");
+    }
+
+    /**
+     * 集团→门店下拉的数据范围口径（2026-12-26 修复赠送管理 403 时一并收敛）。
+     * <p>空集合必须「直接空返回」：MyBatis-Plus 的 in() 遇到空集合会被忽略，
+     * 不拦就是「未授权 = 全量可见」；null 才是不限制（超管）。
+     */
+    @Test
+    void shouldReturnEmptyWithoutQueryWhenStoreScopeIsEmpty() {
+        java.util.List<StoreVO> stores = storeService.listByGroupId(9L, java.util.List.of());
+
+        assertThat(stores).isEmpty();
+        verify(storeMapper, never()).selectList(any(Wrapper.class));
+    }
+
+    @Test
+    void shouldRestrictDropdownToAuthorizedStoreIds() {
+        when(storeMapper.selectList(any(Wrapper.class))).thenReturn(java.util.List.of(store(1L)));
+
+        storeService.listByGroupId(9L, java.util.List.of(1L, 13L));
+
+        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<BizStore> wrapper = captureDropdown();
+        assertThat(wrapper.getSqlSegment()).contains("id IN");
+        assertThat(wrapper.getParamNameValuePairs().values()).contains(1L, 13L);
+    }
+
+    /** null=不限制（超管）：拼上 id IN () 会让超管的下拉直接空掉 */
+    @Test
+    void shouldNotRestrictWhenStoreScopeIsNull() {
+        when(storeMapper.selectList(any(Wrapper.class))).thenReturn(java.util.List.of(store(1L)));
+
+        java.util.List<StoreVO> stores = storeService.listByGroupId(9L, null);
+
+        assertThat(captureDropdown().getSqlSegment()).doesNotContain("id IN");
+        assertThat(stores).hasSize(1);
+    }
+
+    /** 捕获下拉查询的条件构造器，断言拼进去的范围 */
+    @SuppressWarnings("unchecked")
+    private com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<BizStore> captureDropdown() {
+        ArgumentCaptor<Wrapper<BizStore>> captor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(storeMapper).selectList(captor.capture());
+        return (com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<BizStore>) captor.getValue();
     }
 
     /**
