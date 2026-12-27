@@ -24,12 +24,26 @@ afterEach(async () => {
   if (typeof window === 'undefined') return
   antdStatic ??= import('antd')
   const mod = await antdStatic as Record<string, unknown>
-  for (const member of ['message', 'notification'] as const) {
+  // Modal.confirm 全仓 260+ 文件在用，其静态容器同样是不被 RTL 跟踪的 root；
+  // 不随之 destroyAll，未落地的关闭 commit 会在 jsdom 销毁后触发，
+  // 表现为全量套件随机红测的 window is not defined / Should not already be working。
+  const statics: Array<[string, string]> = [
+    ['message', 'destroy'],
+    ['notification', 'destroy'],
+    ['Modal', 'destroyAll'],
+  ]
+  for (const [member, method] of statics) {
     try {
-      const api = mod[member] as { destroy?: () => void } | undefined
-      if (typeof api?.destroy === 'function') api.destroy()
+      const api = mod[member] as Record<string, unknown> | undefined
+      const fn = api?.[method]
+      if (typeof fn === 'function') (fn as () => void)()
     } catch { /* 该用例只局部 mock 了 antd，拿不到静态方法时跳过清理 */ }
   }
+  // destroyAll 走关闭动画，动画中的遮罩（pointer-events:none）会残留到下一用例、
+  // 干扰其点击；antd 挂在 body 的这些非 RTL 跟踪容器直接同步拔除，返回干净 DOM。
+  document.querySelectorAll('.ant-modal-root, .ant-modal-mask, .ant-modal-wrap').forEach((el) => el.remove())
+  // 已排入 React scheduler 的渲染在下一个宏任务里落到仍存活的 jsdom，避免拖到环境拆除后。
+  await new Promise((resolve) => { setTimeout(resolve, 0) })
 })
 
 // Mock localStorage
