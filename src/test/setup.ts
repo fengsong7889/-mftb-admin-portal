@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, configure } from '@testing-library/react'
+import { act } from 'react'
 import { afterEach, vi } from 'vitest'
 
 /*
@@ -42,8 +43,14 @@ afterEach(async () => {
   // destroyAll 走关闭动画，动画中的遮罩（pointer-events:none）会残留到下一用例、
   // 干扰其点击；antd 挂在 body 的这些非 RTL 跟踪容器直接同步拔除，返回干净 DOM。
   document.querySelectorAll('.ant-modal-root, .ant-modal-mask, .ant-modal-wrap').forEach((el) => el.remove())
-  // 已排入 React scheduler 的渲染在下一个宏任务里落到仍存活的 jsdom，避免拖到环境拆除后。
-  await new Promise((resolve) => { setTimeout(resolve, 0) })
+  // 已排入 React scheduler 的渲染必须在 jsdom 存活时落地：单个 setTimeout(0) 只能顶到
+  // 一层宏任务，scheduler 的 MessageChannel 队列会续排新任务，CI 仍有尾部 commit
+  // 拖到环境拆除后报 window is not defined。act() 会同步抽干当前全部待发工作，
+  // 比猜轮数可靠。IS_REACT_ACT_ENVIRONMENT 由 RTL 已置，重复赋 true 幂等。
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  await act(async () => {
+    await new Promise((resolve) => { setTimeout(resolve, 0) })
+  })
 })
 
 // Mock localStorage
