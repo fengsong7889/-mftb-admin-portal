@@ -116,9 +116,11 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
     ? brand
     : allowedBrands[0]?.value ?? null
   const backendBrand = activeBrand ? UI_TO_BACKEND_BRAND[activeBrand] : undefined
-  const { snapshot: scoreSnapshot } = useMerchantAppScoreData({ brand: backendBrand, channel,
+  const { snapshot: scoreSnapshot, loading: scoreLoading, failed: scoreFailed, businessEnabled: scoreEnabled } = useMerchantAppScoreData({ brand: backendBrand, channel,
     storeCode: currentStore?.storeCode, enabled: !!currentStore?.storeCode && !!backendBrand })
   const currentScore = scoreSnapshot.stores.find(item => item.storeCode === currentStore?.storeCode)
+  /** 分数链路就绪（非加载中／非失败／业务开启）才把「无数据」显示为 0；否则显示未知 `--`，避免伪造零 */
+  const scoreReady = !scoreLoading && !scoreFailed && scoreEnabled
   const rankTrend = useMerchantRankTrend(`${backendBrand ?? ''}:${channel}:${currentStore?.storeCode ?? ''}:${currentScore?.regionId ?? ''}`, currentScore?.regionRank)
   const { configs: displayConfigs, loading: displayLoading } = useAdDisplayConfigs(channel, backendBrand)
 
@@ -462,8 +464,8 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
               {t('merchantApp.metricWeightScore')} <RightOutlined className="ap-promo-metric-caret" />
             </span>
             <span className="ap-promo-metric-value">
-              <span className={`ap-promo-metric-num${currentScore?.totalScore == null ? ' is-empty' : ''}`}>
-                {currentScore?.totalScore?.toFixed(2) ?? '--'}
+              <span className={`ap-promo-metric-num${scoreReady ? '' : ' is-empty'}`}>
+                {scoreReady ? (currentScore?.totalScore ?? 0).toFixed(2) : '--'}
               </span>
             </span>
           </button>
@@ -477,8 +479,8 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
               {t('merchantApp.metricRegionRank')} <RightOutlined className="ap-promo-metric-caret" />
             </span>
             <span className="ap-promo-metric-value">
-              <span className={`ap-promo-metric-num${currentScore?.regionRank == null ? ' is-empty' : ''}`}>
-                {currentScore?.regionRank ?? '--'}
+              <span className={`ap-promo-metric-num${scoreReady ? '' : ' is-empty'}`}>
+                {scoreReady ? (currentScore?.regionRank ?? 0) : '--'}
               </span>
               {rankTrend != null && (
                 <span className={`ap-promo-metric-trend${rankTrend < 0 ? ' is-down' : ''}`}>
@@ -519,11 +521,32 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
             <span className="ap-promo-metric-label">
               {t('merchantApp.metricGiftDays')} <RightOutlined className="ap-promo-metric-caret" />
             </span>
-            <span className="ap-promo-metric-value">
-              <span className={`ap-promo-metric-num${giftSummary == null || giftSummary.totalDays <= 0 ? ' is-empty' : ''}`}>
-                {giftSummaryLoading ? <Spin size="small" /> : giftSummary == null ? '--' : giftSummary.totalDays > 0 ? giftSummary.totalDays : '無'}
-              </span>
-              {giftSummary != null && giftSummary.totalDays > 0 && <span className="ap-promo-metric-unit">{t('merchantApp.giftDayUnit')}</span>}
+            <span className={`ap-promo-metric-value${giftSummary != null && giftSummary.totalDays > 0 && giftSummary.totalExposures > 0 ? ' ap-promo-metric-value--dual' : ''}`}>
+              {giftSummaryLoading ? (
+                <span className="ap-promo-metric-num is-empty"><Spin size="small" /></span>
+              ) : giftSummary == null ? (
+                <span className="ap-promo-metric-num is-empty">--</span>
+              ) : giftSummary.totalDays <= 0 && giftSummary.totalExposures <= 0 ? (
+                <span className="ap-promo-metric-num">0</span>
+              ) : (
+                <>
+                  {giftSummary.totalDays > 0 && (
+                    <span className="ap-promo-metric-gift-part">
+                      <span className="ap-promo-metric-num">{giftSummary.totalDays}</span>
+                      <span className="ap-promo-metric-unit">{t('merchantApp.giftDayUnit')}</span>
+                    </span>
+                  )}
+                  {giftSummary.totalDays > 0 && giftSummary.totalExposures > 0 && (
+                    <span className="ap-promo-metric-sep" aria-hidden="true">·</span>
+                  )}
+                  {giftSummary.totalExposures > 0 && (
+                    <span className="ap-promo-metric-gift-part">
+                      <span className="ap-promo-metric-num">{giftSummary.totalExposures}</span>
+                      <span className="ap-promo-metric-unit">{t('merchantApp.giftExposureUnit')}</span>
+                    </span>
+                  )}
+                </>
+              )}
             </span>
           </button>
         </div>

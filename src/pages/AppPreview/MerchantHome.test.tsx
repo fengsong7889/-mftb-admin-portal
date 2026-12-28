@@ -148,7 +148,7 @@ describe('MerchantHome 广告卡片与购买入口', () => {
     render(<MerchantHome nav={nav as never} />)
     const account = document.querySelector('.ap-promo-account') as HTMLElement
     const gift = within(account).getByRole('button', { name: /可用贈送/ })
-    await waitFor(() => expect(gift).toHaveTextContent('無'))
+    await waitFor(() => expect(gift).toHaveTextContent('0'))
     fireEvent.click(gift)
     expect(state.push).toHaveBeenCalledWith({ key: 'giftDetail', storeId: 1 })
   })

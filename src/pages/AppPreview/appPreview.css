@@ -6615,6 +6615,11 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-promo-metric-trend { display: inline-flex; align-items: center; flex: none; gap: 1px; font-size: 11px; color: #52C41A; font-weight: 600; white-space: nowrap; }
 .ap-promo-metric-trend.is-down { color: #FF4D4F; }
 .ap-promo-metric-unit { font-size: 11px; font-weight: 500; color: #8C8C8C; }
+/* 可用赠送双值（天·次）：两种单位绝不相加，仅并列呈现 */
+.ap-promo-metric-gift-part { display: inline-flex; align-items: baseline; gap: 2px; min-width: 0; }
+.ap-promo-metric-sep { color: #BFBFBF; font-size: 13px; font-weight: 600; }
+.ap-promo-metric-value--dual .ap-promo-metric-num { font-size: 15px; }
+.ap-promo-metric-value--dual .ap-promo-metric-unit { font-size: 10px; }
 .ap-gift-summary-list { display: flex; flex-direction: column; }
 .ap-gift-summary-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 2px; border-bottom: 1px solid #F0F0F0; color: #595959; font-size: 13px; }
 .ap-gift-summary-row:last-child { border-bottom: none; }
