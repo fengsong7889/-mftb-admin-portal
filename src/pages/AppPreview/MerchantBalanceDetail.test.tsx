@@ -13,7 +13,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { FinDetail } from '@/api/finance'
-import { getFinDetailDisplay } from './finDetailDisplay'
+import { getFinDetailDisplay, getFinTradeTone } from './finDetailDisplay'
 
 /** 已知消费类型（后台把实际消费类型写进 changeType，而非「消費扣款」字面量） */
 const CONSUME_TYPES = new Set(['基礎套餐', '復蘇盤活', '無敵星星'])
@@ -46,8 +46,27 @@ const labels = (fields: { label: string }[]) => fields.map(f => f.label)
 const field = (display: ReturnType<typeof getFinDetailDisplay>, label: string) =>
   display.fields.find(f => f.label === label)
 
+describe('getFinTradeTone 推广金胶囊标签语义色', () => {
+  it.each([
+    ['充值', 'in'],
+    ['轉入', 'in'],
+    ['退款', 'refund'],
+    ['消費', 'consume'],
+    ['扣款', 'deduct'],
+    ['轉出', 'neutral'],
+  ] as const)('%s → %s', (tradeType, tone) => {
+    expect(getFinTradeTone(tradeType, tradeType === '充值' || tradeType === '轉入' || tradeType === '退款' ? 1 : -1)).toBe(tone)
+  })
+
+  it('未知类型按真实金额方向回落', () => {
+    expect(getFinTradeTone('未來類型', 1)).toBe('in')
+    expect(getFinTradeTone('未來類型', -1)).toBe('deduct')
+    expect(getFinTradeTone('未來類型', 0)).toBe('neutral')
+  })
+})
+
 describe('getFinDetailDisplay 推广金流水分类展示', () => {
-  it('消费：主标题=广告名称，标签【消費】，交易时间，展开门店/备注/明细ID', () => {
+  it('消费：主标题=广告名称，标签消費，交易时间，展开门店/备注/明细ID', () => {
     const d = getFinDetailDisplay(row({ tradeType: '消費', changeType: '無敵星星', storeName: '澳門總店' }), CONSUME_TYPES)
     expect(d).toMatchObject({ title: '無敵星星', tag: '消費', timeLabel: '交易時間' })
     expect(labels(d.fields)).toEqual(['門店名稱', '備註', '明細ID'])
@@ -55,19 +74,19 @@ describe('getFinDetailDisplay 推广金流水分类展示', () => {
     expect(field(d, '備註')?.value).toBe('測試備註')
   })
 
-  it('退款：主标题=退的广告名，标签【退款】，退款时间，展开门店/备注/明细ID', () => {
+  it('退款：主标题=退的广告名，标签退款，退款时间，展开门店/备注/明细ID', () => {
     const d = getFinDetailDisplay(row({ tradeType: '退款', changeType: '盤活復蘇', virtualChange: 100 }), CONSUME_TYPES)
     expect(d).toMatchObject({ title: '盤活復蘇', tag: '退款', timeLabel: '退款時間' })
     expect(labels(d.fields)).toEqual(['門店名稱', '備註', '明細ID'])
   })
 
-  it('充值：主标题=推廣金充值，标签【充值】，充值时间，仅明细ID', () => {
+  it('充值：主标题=推廣金充值，标签充值，充值时间，仅明细ID', () => {
     const d = getFinDetailDisplay(row({ tradeType: '充值', changeType: '充值', virtualChange: 5000 }), CONSUME_TYPES)
     expect(d).toMatchObject({ title: '推廣金充值', tag: '充值', timeLabel: '充值時間' })
     expect(labels(d.fields)).toEqual(['明細ID'])
   })
 
-  it.each([['轉入', '轉入時間'], ['轉出', '轉出時間']] as const)('%s：无主标题，标签【%s】，仅明细ID', (tradeType, timeLabel) => {
+  it.each([['轉入', '轉入時間'], ['轉出', '轉出時間']] as const)('%s：无主标题，标签%s，仅明细ID', (tradeType, timeLabel) => {
     const d = getFinDetailDisplay(row({ tradeType, changeType: tradeType === '轉入' ? '轉賬轉入' : '轉賬轉出' }), CONSUME_TYPES)
     expect(d).toMatchObject({ title: null, tag: tradeType, timeLabel })
     expect(labels(d.fields)).toEqual(['明細ID'])

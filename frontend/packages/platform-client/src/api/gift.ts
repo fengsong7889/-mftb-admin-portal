@@ -180,10 +180,10 @@ export async function fetchGiftAvailableSummary(storeId: number): Promise<GiftAv
   }
 }
 
-/** 消费明细列表 */
+/** 消费明细列表；tradeTypes 支持逗号分隔多类型精确筛选 */
 export async function fetchGiftConsume(params: {
   page?: number; size?: number; groupId?: number; storeId?: number; brand?: string
-  adType?: string; tradeType?: string; giftId?: string; orderNo?: string
+  adType?: string; tradeType?: string; tradeTypes?: string; giftId?: string; orderNo?: string
   algorithmId?: string; startDate?: string; endDate?: string
 }) {
   try {

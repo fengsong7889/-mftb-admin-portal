@@ -36,9 +36,9 @@ public interface GiftService {
     /** 扣除赠送天数 */
     void deductDays(Long id, GiftDeductRequest request);
 
-    /** 分页查询消费流水 */
+    /** 分页查询消费流水；tradeTypes 为逗号分隔的多类型筛选，tradeType 仍保留单值精确匹配 */
     PageResult<GiftConsumeVO> listConsume(long page, long size, Long groupId, Long storeId, String brand,
-                                          String adType, String tradeType, String giftId, String orderNo,
+                                          String adType, String tradeType, String tradeTypes, String giftId, String orderNo,
                                           String algorithmId, String startDate, String endDate);
 
     /** 门店在指定广告类型下的可用赠送天数合计（可用、未过期、有余额） */

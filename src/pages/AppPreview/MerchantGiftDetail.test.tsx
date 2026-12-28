@@ -87,7 +87,7 @@ function incomingRecord() {
   }
 }
 
-function consumeRecord() {
+function consumeRecord(overrides: Record<string, unknown> = {}) {
   return {
     id: 201,
     giftId: 'GIFT-001',
@@ -99,6 +99,7 @@ function consumeRecord() {
     changeDate: TODAY,
     orderNo: 'AD-20261226-001',
     remainingDays: 3,
+    ...overrides,
   }
 }
 
@@ -119,10 +120,9 @@ describe('MerchantGiftDetail 赠送账户与明细筛选', () => {
   it('顶部展示天数与曝光次数，曝光为零时显示 0', async () => {
     render(<MerchantGiftDetail storeId={7} />)
     await screen.findByText('可用贈送')
-    await waitFor(() => expect(api.consume).toHaveBeenCalledWith(expect.objectContaining({
-      storeId: 7,
-      tradeType: 'ad_purchase',
-    })))
+    await waitFor(() => expect(api.consume).toHaveBeenCalledWith(expect.objectContaining({ storeId: 7 })))
+    expect(api.consume.mock.calls[0]?.[0]?.tradeType).toBeUndefined()
+    expect(api.consume.mock.calls[0]?.[0]?.tradeTypes).toBeUndefined()
 
     const totals = [...document.querySelectorAll('.ap-gd-total b')].map((node) => node.textContent)
     expect(totals[0]).toContain('5')
@@ -153,7 +153,7 @@ describe('MerchantGiftDetail 赠送账户与明细筛选', () => {
     await waitFor(() => expect(document.querySelectorAll('.ap-bd-row')).toHaveLength(2))
 
     fireEvent.click(screen.getByRole('button', { name: /篩\s*選/ }))
-    const dialog = screen.getByRole('dialog', { name: '篩選贈送明細' })
+    const dialog = screen.getByRole('dialog', { name: '篩選額度明細' })
     expect(within(dialog).getByText('明細類型')).toBeInTheDocument()
     expect(within(dialog).getByText('廣告類型')).toBeInTheDocument()
     expect(within(dialog).getByText('交易日期')).toBeInTheDocument()
@@ -172,6 +172,66 @@ describe('MerchantGiftDetail 赠送账户与明细筛选', () => {
     await waitFor(() => expect(document.querySelectorAll('.ap-bd-row')).toHaveLength(0))
   })
 
+  it.each([
+    ['消費', 'ad_purchase', undefined],
+    ['扣除', 'manual_deduct', undefined],
+    ['過期', 'auto_expire', undefined],
+    ['退回', undefined, 'ad_refund_restore,ad_refund'],
+  ] as const)('快捷筛选 %s 传递对应交易类型条件', async (label, tradeType, tradeTypes) => {
+    render(<MerchantGiftDetail storeId={7} />)
+    const chip = await screen.findByRole('tab', { name: label })
+    fireEvent.click(chip)
+    await waitFor(() => expect(api.consume).toHaveBeenLastCalledWith(expect.objectContaining({
+      storeId: 7,
+      tradeType,
+      tradeTypes,
+    })))
+  })
+
+  it('筛选面板展示全部六类明细类型', async () => {
+    render(<MerchantGiftDetail storeId={7} />)
+    await waitFor(() => expect(document.querySelectorAll('.ap-bd-row')).toHaveLength(2))
+    fireEvent.click(screen.getByRole('button', { name: /篩\s*選/ }))
+    const dialog = screen.getByRole('dialog', { name: '篩選額度明細' })
+    const typeSection = within(dialog).getByText('明細類型').parentElement as HTMLElement
+    for (const label of ['全部', '贈送', '消費', '扣除', '過期', '退回']) {
+      expect(within(typeSection).getByRole('button', { name: label })).toBeInTheDocument()
+    }
+  })
+
+  it('展示消费、手动扣除、过期、退回四类流水标签与金额方向', async () => {
+    api.consume.mockResolvedValue({
+      records: [
+        consumeRecord(),
+        consumeRecord({ id: 202, tradeType: 'manual_deduct', balanceChange: -3, algorithmName: '手動扣除', remark: '手動扣除測試' }),
+        consumeRecord({ id: 203, tradeType: 'auto_expire', balanceChange: -5, algorithmName: '過期批次', remark: '過期失效' }),
+        consumeRecord({ id: 204, tradeType: 'ad_refund_restore', balanceChange: 1, algorithmName: '退款回補', orderNo: 'REFUND-1' }),
+      ],
+      total: 4,
+    })
+    const { container } = render(<MerchantGiftDetail storeId={7} />)
+    await waitFor(() => expect(container.querySelectorAll('.ap-bd-row')).toHaveLength(5))
+
+    expect(container.querySelector('.ap-ledger-tag.is-in')?.textContent).toBe('贈送')
+    expect(container.querySelector('.ap-ledger-tag.is-consume')?.textContent).toBe('消費')
+    expect(container.querySelector('.ap-ledger-tag.is-deduct')?.textContent).toBe('扣除')
+    expect(container.querySelector('.ap-ledger-tag.is-expire')?.textContent).toBe('過期')
+    expect(container.querySelector('.ap-ledger-tag.is-refund')?.textContent).toBe('退回')
+    expect(screen.getByText('-2 天')).toBeInTheDocument()
+    expect(screen.getByText('-3 天')).toBeInTheDocument()
+    expect(screen.getByText('-5 天')).toBeInTheDocument()
+    expect(screen.getByText('+1 天')).toBeInTheDocument()
+    const deductRow = container.querySelector('.ap-ledger-tag.is-deduct')?.closest('.ap-bd-row') as HTMLElement
+    const detailText = deductRow.querySelector('.ap-bd-detail')?.textContent ?? ''
+    expect(detailText).toContain('贈送編號')
+    expect(detailText).toContain('廣告類型')
+    expect(detailText).toContain('變動時間')
+    expect(deductRow.querySelectorAll('.ap-bd-detail > div')).toHaveLength(3)
+    expect(detailText).not.toContain('訂單編號')
+    expect(detailText).not.toContain('備註')
+    expect(detailText).not.toContain('變動後餘額')
+  })
+
   it('到账明细只展示商家关注的到账、到期与赠送编号', async () => {
     const { container } = render(<MerchantGiftDetail storeId={7} />)
     await waitFor(() => expect(container.querySelectorAll('.ap-bd-row')).toHaveLength(2))
@@ -182,5 +242,21 @@ describe('MerchantGiftDetail 赠送账户与明细筛选', () => {
     expect(incomingRow.querySelector('.ap-bd-detail')?.textContent).toContain(TODAY.replaceAll('-', '/'))
     expect(incomingRow.querySelector('.ap-bd-detail')?.textContent).toContain(SOON.replaceAll('-', '/'))
     expect(incomingRow.querySelectorAll('.ap-bd-detail > div')).toHaveLength(3)
+    expect(incomingRow.querySelector('.ap-bd-detail > div dt')?.textContent).toBe('贈送編號')
+  })
+
+  it('已过期的到账记录不再叠加已过期标签，避免与过期流水误导', async () => {
+    const expiredDay = dayjs().subtract(1, 'day').format('YYYY-MM-DD')
+    api.recordsByStore.mockImplementation(({ adType }: { adType: string }) => (
+      Promise.resolve(adType === 'popular_merchant'
+        ? [{ ...incomingRecord(), expireDate: expiredDay }]
+        : [])
+    ))
+    const { container } = render(<MerchantGiftDetail storeId={7} />)
+    await waitFor(() => expect(container.querySelectorAll('.ap-bd-row')).toHaveLength(2))
+    expect(screen.queryByText('已過期')).not.toBeInTheDocument()
+    const incomingRow = [...container.querySelectorAll('.ap-bd-row')]
+      .find((row) => row.querySelector('.ap-bd-title')?.textContent === '人氣商家') as HTMLElement
+    expect(incomingRow.querySelector('.ap-bd-summary')?.textContent).toContain('贈送')
   })
 })

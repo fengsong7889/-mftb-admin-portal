@@ -30,13 +30,14 @@ import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { adTypeName } from './adCatalog'
 import AppSegmentedControl from './AppSegmentedControl'
 import MerchantDateRangeSheet from './MerchantDateRangeSheet'
+import { getGiftTradeDisplay } from './giftLedgerDisplay'
 import './MerchantGiftDetail.css'
 
 /** 与确认订单赠送白名单一致；到账明细按这些类型逐笔读取，不在前端聚合余额。 */
 const GIFT_AD_TYPES = ['new_store', 'revival', 'popular_merchant', 'golden_signboard', 'traffic_ad'] as const
 type GiftAdType = typeof GIFT_AD_TYPES[number]
 type GiftFilter = 'all' | GiftAdType
-type TradeFilter = 'all' | 'incoming' | 'consume'
+type TradeFilter = 'all' | 'incoming' | 'consume' | 'deduct' | 'expire' | 'refund'
 type RangeDays = 7 | 30 | 'custom'
 
 const GIFT_AD_TYPE_TO_ALGO: Record<GiftAdType, AlgorithmType> = {
@@ -48,7 +49,7 @@ const GIFT_AD_TYPE_TO_ALGO: Record<GiftAdType, AlgorithmType> = {
 }
 
 const RANGE_VALUES: RangeDays[] = [7, 30, 'custom']
-const TRADE_VALUES: TradeFilter[] = ['all', 'incoming', 'consume']
+const TRADE_VALUES: TradeFilter[] = ['all', 'incoming', 'consume', 'deduct', 'expire', 'refund']
 const PAGE_SIZE = 20
 
 type LedgerEntry =
@@ -98,13 +99,14 @@ function isWithinDateRange(value: string | number | null | undefined, from: stri
   return date.isValid() && !date.isBefore(dayjs(from).startOf('day')) && !date.isAfter(dayjs(to).endOf('day'))
 }
 
-/** 到期标签复用后台赠送详情规则：gift_expire_remind_days，默认 15 天。 */
-function expiryTag(record: GiftRecordItem, remindDays: number): { labelKey: string; tone: 'soon' | 'urgent' | 'expired' } | null {
+/** 到期提醒标签复用后台赠送详情规则：gift_expire_remind_days，默认 15 天。 */
+function expiryTag(record: GiftRecordItem, remindDays: number): { labelKey: string; tone: 'soon' | 'urgent' } | null {
   if (!record.expireDate) return null
   const expiry = dayjs(record.expireDate).startOf('day')
   if (!expiry.isValid()) return null
   const days = expiry.diff(dayjs().startOf('day'), 'day')
-  if (days < 0) return { labelKey: 'giftExpired', tone: 'expired' }
+  // 已过账的到账记录不挂「已過期」：过期是独立的 auto_expire 流水，两者叠加会误导商家
+  if (days < 0) return null
   if ((record.remainingDays ?? 0) <= 0 || days > remindDays) return null
   if (days === 0) return { labelKey: 'giftExpiresToday', tone: 'urgent' }
   return { labelKey: 'giftExpiringSoon', tone: days <= 3 ? 'urgent' : 'soon' }
@@ -211,7 +213,10 @@ export default function MerchantGiftDetail({ storeId }: { storeId: number }) {
         page: nextPage,
         size: PAGE_SIZE,
         adType: selectedAdType === 'all' ? undefined : selectedAdType,
-        tradeType: 'ad_purchase',
+        tradeType: tradeFilter === 'consume' ? 'ad_purchase'
+          : tradeFilter === 'deduct' ? 'manual_deduct'
+            : tradeFilter === 'expire' ? 'auto_expire' : undefined,
+        tradeTypes: tradeFilter === 'refund' ? 'ad_refund_restore,ad_refund' : undefined,
         startDate: dateRange.from,
         endDate: dateRange.to,
       })
@@ -233,7 +238,7 @@ export default function MerchantGiftDetail({ storeId }: { storeId: number }) {
     } finally {
       if (seq === consumeRequestSeq.current) setConsumeLoading(false)
     }
-  }, [dateRange, selectedAdType, storeId])
+  }, [dateRange, selectedAdType, storeId, tradeFilter])
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE)
@@ -291,8 +296,11 @@ export default function MerchantGiftDetail({ storeId }: { storeId: number }) {
   }
   const tradeLabels: Record<TradeFilter, string> = {
     all: t('common.all', { ns: 'translation' }),
-    incoming: t('giftTradeIncoming'),
-    consume: t('giftTradeConsume'),
+    incoming: t('giftTagIncoming'),
+    consume: t('giftTagConsume'),
+    deduct: t('giftTagDeduct'),
+    expire: t('giftTagExpire'),
+    refund: t('giftTagRefund'),
   }
   const rangeLabel = rangeLabels[range]
   const tradeLabel = tradeLabels[tradeFilter]
@@ -486,7 +494,8 @@ export default function MerchantGiftDetail({ storeId }: { storeId: number }) {
                       <span className="ap-bd-summary-top">
                         <span className="ap-bd-row-head">
                           <span className="ap-bd-title">{giftTypeName(record.adType)}</span>
-                          {tag && <span className={`ap-gd-expiry-tag is-${tag.tone}`}>{t(tag.labelKey)}</span>}
+                          <span className="ap-ledger-tag is-in">{t('giftTagIncoming')}</span>
+                          {tag && <span className={`ap-ledger-tag ap-gd-expiry-tag is-${tag.tone}`}>{t(tag.labelKey)}</span>}
                         </span>
                         <span className="ap-bd-amount is-in">+{formatCount(record.totalDays)} {unitText(record.adType)}</span>
                       </span>
@@ -496,26 +505,30 @@ export default function MerchantGiftDetail({ storeId }: { storeId: number }) {
                       </span>
                     </summary>
                     <dl className="ap-bd-detail">
+                      <div><dt>{t('giftRecordNo')}</dt><dd>{record.giftId || '--'}</dd></div>
                       <div><dt>{t('giftArrivalTime')}</dt><dd>{formatDate(record.giftDate || record.createdAt)}</dd></div>
                       <div><dt>{t('giftExpireTime')}</dt><dd>{formatDate(record.expireDate)}</dd></div>
-                      <div><dt>{t('giftRecordNo')}</dt><dd>{record.giftId || '--'}</dd></div>
                     </dl>
                   </details>
                 )
               }
               const record = entry.record
+              const display = getGiftTradeDisplay(record.tradeType, record.balanceChange)
+              const change = Number(record.balanceChange ?? 0)
+              const amountTone = change > 0 ? 'is-in' : change < 0 ? 'is-out' : ''
+              const amountText = change > 0 ? `+${formatCount(change)}` : change < 0 ? `-${formatCount(Math.abs(change))}` : '0'
               return (
                 <details key={`consume-${record.id}`} className="ap-bd-row">
                   <summary className="ap-bd-summary">
                     <span className="ap-bd-summary-top">
                       <span className="ap-bd-row-head">
                         <span className="ap-bd-title">{record.algorithmName || giftTypeName(record.adType)}</span>
-                        <span className="ap-bd-tag is-out">{t('giftDeduction')}</span>
+                        <span className={`ap-ledger-tag is-${display.tone}`}>{t(display.tagKey)}</span>
                       </span>
-                      <span className="ap-bd-amount is-out">-{formatCount(Math.abs(record.balanceChange ?? 0))} {unitText(record.adType)}</span>
+                      <span className={`ap-bd-amount${amountTone ? ` ${amountTone}` : ''}`}>{amountText} {unitText(record.adType)}</span>
                     </span>
                     <span className="ap-bd-summary-bottom">
-                      <span className="ap-bd-time">{t('giftDeductedOn', { date: formatDate(record.changeDate || record.createdAt) })}</span>
+                      <span className="ap-bd-time">{t(display.timeOnKey, { date: formatDate(record.changeDate || record.createdAt) })}</span>
                       <span className="ap-bd-toggle">{t('giftDetailToggle')} <RightOutlined /></span>
                     </span>
                   </summary>
@@ -523,7 +536,6 @@ export default function MerchantGiftDetail({ storeId }: { storeId: number }) {
                     <div><dt>{t('giftRecordNo')}</dt><dd>{record.giftId || '--'}</dd></div>
                     <div><dt>{t('giftAdType')}</dt><dd>{giftTypeName(record.adType)}</dd></div>
                     <div><dt>{t('giftDeductionTime')}</dt><dd>{formatDate(record.changeDate || record.createdAt)}</dd></div>
-                    <div><dt>{t('giftOrderNo')}</dt><dd>{record.orderNo || '--'}</dd></div>
                   </dl>
                 </details>
               )

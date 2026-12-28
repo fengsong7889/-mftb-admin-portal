@@ -121,12 +121,13 @@ public class GiftController {
             @RequestParam(required = false) String brand,
             @RequestParam(required = false) String adType,
             @RequestParam(required = false) String tradeType,
+            @RequestParam(required = false) String tradeTypes,
             @RequestParam(required = false) String giftId,
             @RequestParam(required = false) String orderNo,
             @RequestParam(required = false) String algorithmId,
             @RequestParam(required = false) String startDate,
             @RequestParam(required = false) String endDate) {
         return Result.success(giftService.listConsume(page, size, groupId, storeId, brand, adType,
-                tradeType, giftId, orderNo, algorithmId, startDate, endDate));
+                tradeType, tradeTypes, giftId, orderNo, algorithmId, startDate, endDate));
     }
 }

@@ -62,6 +62,27 @@ export interface FinDetailDisplay {
   fields: FinDetailDisplayField[]
 }
 
+/** 推广金流水胶囊标签的语义色；未知类型按真实金额方向回落，不猜业务。 */
+export type FinTradeTone = 'in' | 'consume' | 'deduct' | 'refund' | 'neutral'
+
+export function getFinTradeTone(tradeType: string, amount: number): FinTradeTone {
+  switch (tradeType) {
+    case '充值':
+    case '轉入':
+      return 'in'
+    case '退款':
+      return 'refund'
+    case '消費':
+      return 'consume'
+    case '扣款':
+      return 'deduct'
+    case '轉出':
+      return 'neutral'
+    default:
+      return amount > 0 ? 'in' : amount < 0 ? 'deduct' : 'neutral'
+  }
+}
+
 /** 仅决定展示字段，不改交易分类、金额、权限或接口过滤条件。 */
 export function getFinDetailDisplay(row: FinDetail, consumeTypes: ReadonlySet<string>): FinDetailDisplay {
   const detailId: FinDetailDisplayField = { label: '明細ID', value: detailText(row.detailId) }

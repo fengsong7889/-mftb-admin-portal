@@ -6878,6 +6878,13 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-bd-tag { flex: none; padding: 2px 7px; border-radius: 7px; font-size: 10px; font-weight: 600; }
 .ap-bd-tag.is-in { color: #52C41A; background: #F6FFED; }
 .ap-bd-tag.is-out { color: #E8720C; background: #FFF7E6; }
+/* 额度流水统一胶囊标签：赠送/消费/扣除/过期/退回按语义分色 */
+.ap-ledger-tag { flex: none; display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 16px; white-space: nowrap; }
+.ap-ledger-tag.is-in { color: #52C41A; background: #F6FFED; }
+.ap-ledger-tag.is-consume, .ap-ledger-tag.is-soon { color: #D46B08; background: #FFF7E6; }
+.ap-ledger-tag.is-deduct, .ap-ledger-tag.is-urgent { color: #CF1322; background: #FFF1F0; }
+.ap-ledger-tag.is-expire, .ap-ledger-tag.is-expired, .ap-ledger-tag.is-neutral { color: #8C8C8C; background: #F5F5F5; }
+.ap-ledger-tag.is-refund { color: #1890FF; background: #E6F7FF; }
 .ap-bd-store { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #8C8C8C; }
 .ap-bd-remark { margin-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.4; color: #262626; }
 .ap-bd-time { min-width: 0; overflow-wrap: anywhere; font-size: 11px; color: #8C8C8C; }

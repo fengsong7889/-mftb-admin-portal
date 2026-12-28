@@ -30,7 +30,7 @@ import { PURCHASABLE_TYPES, adTypeName } from './adCatalog'
 import { useMerchant } from './merchantContext'
 import AppSegmentedControl from './AppSegmentedControl'
 import MerchantDateRangeSheet from './MerchantDateRangeSheet'
-import { getFinDetailDisplay, detailText, CONSUME_DEDUCT_TYPES, CONSUME_DEDUCT_LABEL_KEYS } from './finDetailDisplay'
+import { getFinDetailDisplay, getFinTradeTone, detailText, CONSUME_DEDUCT_TYPES, CONSUME_DEDUCT_LABEL_KEYS } from './finDetailDisplay'
 
 /** 时间范围：近 7 天 / 近 30 天 / 自定义 */
 type RangeDays = 7 | 30 | 'custom'
@@ -514,7 +514,7 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
                     <span className="ap-bd-summary-top">
                       <span className="ap-bd-row-head">
                         {display.title && <span className="ap-bd-title">{display.title}</span>}
-                        <span className={`ap-bd-tag${positive ? ' is-in' : ' is-out'}`}>【{display.tag}】</span>
+                        <span className={`ap-ledger-tag is-${getFinTradeTone(row.tradeType, amount)}`}>{display.tag}</span>
                       </span>
                       <span className={`ap-bd-amount${positive ? ' is-in' : ' is-out'}`}>{formatAmount(amount)}</span>
                     </span>

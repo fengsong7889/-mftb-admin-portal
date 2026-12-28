@@ -61,6 +61,9 @@ public class GiftServiceImpl implements GiftService {
     private static final String LIMIT_RULE_PREFIX = "gift_limit_";
     /** 记录状态：1=可用 2=已用完 3=已过期（与 biz_gift_record.status 注释一致） */
     private static final int STATUS_USABLE = 1;
+    /** 多类型筛选上限，避免逗号串被滥用为超大批量条件 */
+    private static final int MAX_TRADE_TYPE_FILTERS = 10;
+    private static final int MAX_TRADE_TYPE_LENGTH = 32;
 
     private final BizGiftRecordMapper giftRecordMapper;
     private final BizGiftConsumeMapper giftConsumeMapper;
@@ -310,7 +313,7 @@ public class GiftServiceImpl implements GiftService {
 
     @Override
     public PageResult<GiftConsumeVO> listConsume(long page, long size, Long groupId, Long storeId,
-                                                  String brand, String adType, String tradeType,
+                                                  String brand, String adType, String tradeType, String tradeTypes,
                                                   String giftId, String orderNo, String algorithmId,
                                                   String startDate, String endDate) {
         page = PageResult.normalizePage(page);
@@ -321,6 +324,8 @@ public class GiftServiceImpl implements GiftService {
         if (StringUtils.hasText(brand)) wrapper.eq(BizGiftConsume::getBrand, brand);
         if (StringUtils.hasText(adType)) wrapper.eq(BizGiftConsume::getAdType, adType);
         if (StringUtils.hasText(tradeType)) wrapper.eq(BizGiftConsume::getTradeType, tradeType);
+        List<String> normalizedTradeTypes = parseTradeTypes(tradeTypes);
+        if (!normalizedTradeTypes.isEmpty()) wrapper.in(BizGiftConsume::getTradeType, normalizedTradeTypes);
         if (StringUtils.hasText(giftId)) wrapper.like(BizGiftConsume::getGiftId, giftId);
         if (StringUtils.hasText(orderNo)) wrapper.like(BizGiftConsume::getOrderNo, orderNo);
         if (StringUtils.hasText(algorithmId)) wrapper.like(BizGiftConsume::getAlgorithmId, algorithmId);
@@ -334,6 +339,25 @@ public class GiftServiceImpl implements GiftService {
                 .toList();
         enrichConsumeGroupStore(records);
         return new PageResult<>(records, pageResult.getTotal());
+    }
+
+    /** 解析逗号分隔的交易类型白名单输入；空项忽略，超量/超长 fail closed。 */
+    private List<String> parseTradeTypes(String tradeTypes) {
+        if (!StringUtils.hasText(tradeTypes)) return List.of();
+        String[] parts = tradeTypes.split(",", -1);
+        if (parts.length > MAX_TRADE_TYPE_FILTERS) {
+            throw new BusinessException(422, "交易类型筛选数量过多");
+        }
+        List<String> types = new ArrayList<>();
+        for (String part : parts) {
+            String type = part.trim();
+            if (type.isEmpty()) continue;
+            if (type.length() > MAX_TRADE_TYPE_LENGTH) {
+                throw new BusinessException(422, "交易类型筛选值过长");
+            }
+            if (!types.contains(type)) types.add(type);
+        }
+        return types;
     }
 
     @Override
