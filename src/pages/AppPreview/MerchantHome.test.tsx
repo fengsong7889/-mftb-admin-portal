@@ -139,7 +139,10 @@ describe('MerchantHome 广告卡片与购买入口', () => {
     await waitFor(() => expect(gift).toHaveTextContent('5'))
     expect(gift).toHaveTextContent('天')
     fireEvent.click(gift)
-    expect(state.push).toHaveBeenCalledWith({ key: 'giftDetail', storeId: 1 })
+    // 可用赠送的取数与详情入口都必须带上当前频道对应的业务（1=外賣到家 / 2=團購到店），
+    // 两个商户通入口共享同一门店时不能互报对方的额度
+    expect(api.fetchGiftAvailableSummary).toHaveBeenCalledWith(1, channel)
+    expect(state.push).toHaveBeenCalledWith({ key: 'giftDetail', storeId: 1, businessType: channel })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
@@ -150,7 +153,8 @@ describe('MerchantHome 广告卡片与购买入口', () => {
     const gift = within(account).getByRole('button', { name: /可用贈送/ })
     await waitFor(() => expect(gift).toHaveTextContent('0'))
     fireEvent.click(gift)
-    expect(state.push).toHaveBeenCalledWith({ key: 'giftDetail', storeId: 1 })
+    // 默认频道是外賣到家，详情入口必须带 businessType=1
+    expect(state.push).toHaveBeenCalledWith({ key: 'giftDetail', storeId: 1, businessType: 1 })
   })
 
   it('赠送汇总加载失败时显示未知而非伪造零', async () => {

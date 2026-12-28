@@ -119,6 +119,7 @@ class GiftApprovalFlowTest {
         when(giftApprovalSupport.buildExtra(any(), any(), any())).thenReturn(new LinkedHashMap<>());
         when(giftApprovalSupport.commandFromRequest(any(), any()))
                 .thenReturn(new GiftApprovalSupport.Command(GROUP_ID, STORE_ID, "mFood", "new_store",
+                        com.mftb.admin.service.support.GiftBusiness.DELIVERY,
                         10, 90, "新店支持", List.of(), null, "張三(MF00002)", LocalDateTime.now()));
     }
 
@@ -467,7 +468,8 @@ class GiftApprovalFlowTest {
                 mock(BizSeqService.class), mock(OperatorResolver.class));
 
         assertThrows(BusinessException.class, () -> support.insertApproved(
-                new GiftApprovalSupport.Command(GROUP_ID, null, "mFood", "new_store", 10, 90, "新店支持",
+                new GiftApprovalSupport.Command(GROUP_ID, null, "mFood", "new_store",
+                        com.mftb.admin.service.support.GiftBusiness.DELIVERY, 10, 90, "新店支持",
                         List.of(), FLOW_NO, "張三", LocalDateTime.now())));
         verify(giftRecordMapper, never()).insert(any(BizGiftRecord.class));
     }

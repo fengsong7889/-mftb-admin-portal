@@ -194,7 +194,7 @@ class AdSalesSignboardSceneTest {
                 """);
         when(algorithmMapper.selectById(10L)).thenReturn(legacyAlgo);
         when(pricingService.detail(99L)).thenReturn(pricing);
-        when(orderSupport.calcGiftDeduction(anyString(), any(), anyInt(), anyInt(), any())).thenReturn(BigDecimal.ZERO);
+        when(orderSupport.calcGiftDeduction(anyString(), anyInt(), any(), anyInt(), anyInt(), any())).thenReturn(BigDecimal.ZERO);
 
         AdSignboardInventoryVO inventory = service.inventory(10L, "S1", "G1", 2, 99L);
         assertEquals("all_macau", inventory.getLabels().get(0).getScenario());

@@ -47,6 +47,10 @@ public class BizGiftConsume {
     /** 广告类型 */
     private String adType;
 
+    /** 业务分类快照: 1=外卖到家 2=团购到店，随原权益记录一并落流水，
+     *  保证「流水按业务看」不依赖原记录是否还在。 */
+    private Integer businessType;
+
     /** 交易类型 */
     private String tradeType;
 

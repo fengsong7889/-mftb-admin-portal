@@ -11,7 +11,9 @@ import { applyGiftRecord } from '@/api/gift'
 import { getSystemRuleValue } from '@/hooks/useSystemRules'
 import { getBrandLabel } from '@/constants/brand'
 import BrandTag from '@/components/BrandTag'
-import { createGiftAdTypeOptions } from './components/shared'
+import {
+  createGiftAdTypeOptionsByBusiness, GIFT_BUSINESS_VALUE, parseGiftBusinessTab,
+} from './components/shared'
 
 const { TextArea } = Input
 
@@ -29,8 +31,7 @@ export default function GiftAdd() {
   const [searchParams] = useSearchParams()
   const [form] = Form.useForm()
 
-  /** 廣告類型（與列表篩選、後端贈送ID編號規則共用同一份類型口徑） */
-  const adTypeOptions = createGiftAdTypeOptions(t)
+  /** 廣告類型候选由下方「業務分類」联动，见 adTypeOptions */
   const [successVisible, setSuccessVisible] = useState(false)
   const [countdown, setCountdown] = useState(5)
   const [submitting, setSubmitting] = useState(false)
@@ -47,6 +48,18 @@ export default function GiftAdd() {
 
   // 监控广告类型选择，动态读取规则配置
   const selectedAdType = Form.useWatch('adType', form) as string | undefined
+
+  /**
+   * 业务分类（外賣到家 / 團購到店）：唯一来源是列表页的业务 Tab（URL `?biz=`），
+   * 表单不再提供选择控件——两处都能选必然出现「Tab 在团购、表单填外卖」的分裂口径。
+   * <p>赠送天数与投流曝光次数按业务分别入账，商家端「到家商户通」只读外卖额度、
+   * 「到店商户通」只读团购额度，因此发放侧的业务必须跟随入口。
+   */
+  const bizTab = parseGiftBusinessTab(searchParams.get('biz'))
+  const businessType = GIFT_BUSINESS_VALUE[bizTab]
+  const bizLabel = bizTab === 'groupBuy' ? t('waterfall:bizGroupBuy') : t('waterfall:bizDelivery')
+  const bizFieldLabel = t('bizType')
+  const adTypeOptions = createGiftAdTypeOptionsByBusiness(t, bizTab)
 
   /** 投流廣告賣的是曝光次數：贈送名額口徑為「贈送曝光次數」，其餘廣告類型仍為「贈送天數」 */
   const isTrafficAd = selectedAdType === 'traffic_ad'
@@ -189,6 +202,11 @@ export default function GiftAdd() {
                 <span className="confirm-info-label">{t('adType')}</span>
                 <span className="confirm-info-value">{adLabel}</span>
               </div>
+              {/* 業務分類：额度分业务入账，审批人必须看到发往哪一侧才能判断合理性 */}
+              <div className="confirm-info-row">
+                <span className="confirm-info-label">{bizFieldLabel}</span>
+                <span className="confirm-info-value">{bizLabel}</span>
+              </div>
               <div className="confirm-info-row">
                 <span className="confirm-info-label">{isTrafficAd ? '贈送曝光次數' : t('giftDays')}</span>
                 <span className="confirm-info-value highlight">{values.giftDays} {isTrafficAd ? '次' : t('dayUnit')}</span>
@@ -220,6 +238,7 @@ export default function GiftAdd() {
               storeId: values.storeId,
               brand: values.brand,
               adType: values.adType,
+              businessType,
               giftDays: values.giftDays,
               validDays: values.validDays,
               reason: values.reason,
@@ -276,6 +295,10 @@ export default function GiftAdd() {
                 {isGiftMode ? t('giftAdDays') : t('addGift')}
               </h2>
               <Tag style={{ fontSize: 11, color: '#722ED1', borderColor: '#722ED1' }}>{t('approvalCenter:typeGift')}</Tag>
+              {/* 業務分類只读展示：口径来自列表 Tab，本页不再给第二处入口，仅告知额度发往哪一侧 */}
+              <Tag style={{ fontSize: 11, color: bizTab === 'groupBuy' ? '#CF1322' : '#E8720C', borderColor: bizTab === 'groupBuy' ? '#CF1322' : '#E8720C' }}>
+                {bizFieldLabel}：{bizLabel}
+              </Tag>
               {isGiftMode && (
                 <div style={{
                   display: 'flex', alignItems: 'center', gap: 6,

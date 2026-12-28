@@ -9,6 +9,7 @@ package com.mftb.admin.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.service.support.GiftBusiness;
 import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.AdPricingTimeSlotVO;
@@ -156,9 +157,9 @@ public class AdSalesTimeSlotServiceImpl implements AdSalesTimeSlotService {
             }
         }
 
-        // 9. 扣減贈送天數
-        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName());
-        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName(),brand);
+        // 9. 扣減贈送天數（與本單同業務）
+        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,GiftBusiness.fromChannel(channel),store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName());
+        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,GiftBusiness.fromChannel(channel),store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName(),brand);
 
         // 10. 扣款 + 寫消費明細
         String finChannel = channel != null && channel == 4 ? "團購" : "外賣";
@@ -223,8 +224,10 @@ public class AdSalesTimeSlotServiceImpl implements AdSalesTimeSlotService {
         BigDecimal discounted=AdCalcRound.round2(subtotal.multiply(factor));
         BizStore store=orderSupport.findStore(request.getStoreCode());
         int days=request.getGiftDays()==null?0:request.getGiftDays();
-        BigDecimal gift=request.getResolvedContext()==null?orderSupport.calcGiftDeduction(GIFT_AD_TYPE,store,days,cellCount,discounted)
-            :orderSupport.calcBillingGift(request,GIFT_AD_TYPE,store,days,cellCount,discounted,brand);
+        // 赠送抵扣只认同业务发放的额度（频道 4=團購到店 → 业务 2）
+        int giftBusiness=GiftBusiness.fromChannel(channel);
+        BigDecimal gift=request.getResolvedContext()==null?orderSupport.calcGiftDeduction(GIFT_AD_TYPE,giftBusiness,store,days,cellCount,discounted)
+            :orderSupport.calcBillingGift(request,GIFT_AD_TYPE,giftBusiness,store,days,cellCount,discounted,brand);
         return new PreparedOrder(pricing,brand,channel,slotMap,slotDates,cellCount,factor,original,discounted,store,days,gift,discounted.subtract(gift));
     }
 

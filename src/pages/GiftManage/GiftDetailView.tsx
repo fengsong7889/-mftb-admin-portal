@@ -23,7 +23,7 @@ import { fetchGiftRecordDetail, fetchGiftRecordsByStore, deductGiftDays } from '
 import { fillGiftApprovalNoFallback } from '@/utils/approvalStore'
 import { getSystemRuleValue } from '@/hooks/useSystemRules'
 import { useCountUp } from '@/hooks/useCountUp'
-import { adTypeColorMap, createAdTypeMap } from './components/shared'
+import { adTypeColorMap, createAdTypeMap, GIFT_BUSINESS_VALUE, parseGiftBusinessTab } from './components/shared'
 
 const { RangePicker } = DatePicker
 
@@ -89,11 +89,16 @@ function getDaysToExpire(r: GiftRecord): number | null {
 
 export default function GiftDetailView() {
   const { t } = useTranslation('giftDetailView')
+  const { t: tc } = useTranslation()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const recordId = searchParams.get('id')
   const storeIdParam = searchParams.get('storeId')
   const adTypeParam = searchParams.get('adType')
+  /** 业务分类：同一门店同一广告类型在外卖/团购两侧各自持有额度，明细必须按业务隔离 */
+  const bizTab = parseGiftBusinessTab(searchParams.get('biz'))
+  const businessType = GIFT_BUSINESS_VALUE[bizTab]
+  const bizLabel = bizTab === 'groupBuy' ? tc('waterfall:bizGroupBuy') : tc('waterfall:bizDelivery')
 
   const adTypeMap: Record<string, string> = createAdTypeMap(t)
 
@@ -132,7 +137,8 @@ export default function GiftDetailView() {
       }
       if (!sid || !adType) { setLoading(false); return }
 
-      const list = await fetchGiftRecordsByStore({ storeId: sid, adType })
+      // 逐笔记录按业务在后端切片（同一门店同一广告类型两侧各自持有额度）
+      const list = await fetchGiftRecordsByStore({ storeId: sid, adType, businessType })
       // 存量记录未写入流程编号时，以本地已通过审批流程兜底展示
       const flowMap = fillGiftApprovalNoFallback(list)
       if (list.length > 0) {
@@ -154,7 +160,7 @@ export default function GiftDetailView() {
     } finally {
       setLoading(false)
     }
-  }, [recordId, storeIdParam, adTypeParam])
+  }, [recordId, storeIdParam, adTypeParam, businessType])
 
   useEffect(() => {
     loadData()
@@ -273,7 +279,7 @@ export default function GiftDetailView() {
       {/* 頁面標題（全局詳情頁統一規範：紫色頂條 + 橙色返回；無編輯頁，不展示編輯按鈕） */}
       <DetailPageHeader
         title={t('pageTitle')}
-        onBack={() => navigate('/gift-detail')}
+        onBack={() => navigate(`/gift-detail?biz=${bizTab}`)}
       />
 
       {/* 商家基本信息 */}
@@ -332,6 +338,8 @@ export default function GiftDetailView() {
           }}>
             {adTypeMap[merchantInfo.adType] || merchantInfo.adType}
           </Tag>
+          {/* 業務分類：保证从列表切了 Tab 再进明细时能看出当前看的是哪一侧额度 */}
+          <Tag style={{ fontSize: 13, padding: '2px 12px', margin: 0 }}>{bizLabel}</Tag>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
           {statCards.map(c => (
@@ -484,7 +492,7 @@ export default function GiftDetailView() {
                       </Button>
                       <Button
                         type="link" icon={<EyeOutlined />}
-                        onClick={() => navigate(`/gift-consume-detail?giftId=${record.giftId}`)}
+                        onClick={() => navigate(`/gift-consume-detail?giftId=${record.giftId}&biz=${bizTab}`)}
                         style={{ color: '#E8720C', padding: '4px 8px', borderRadius: 4, fontSize: 13, fontWeight: 500 }}
                       >
                         {t('viewDetail')}
@@ -573,7 +581,7 @@ export default function GiftDetailView() {
       }}>
         <Button
           size="large" icon={<ArrowLeftOutlined />}
-          onClick={() => navigate('/gift-detail')}
+          onClick={() => navigate(`/gift-detail?biz=${bizTab}`)}
           style={{ height: 38, minWidth: 96, borderRadius: 8 }}
         >
           {t('backToList')}

@@ -25,6 +25,7 @@ import {
 import { useNavigate } from 'react-router-dom'
 import GradientDiscountBanner from './GradientDiscountBanner'
 import AdRefundEntry from '../_shared/ad-promotion/AdRefundEntry'
+import { GIFT_BUSINESS } from '../_shared/ad-promotion/adPromotionConstants'
 import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import SkinTemplatePreview from '../Recommend/WaterfallAdd/SkinTemplatePreview'
 import {
@@ -376,8 +377,11 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
   }, [inventoryData])
   // 退款開關（來自定價配置）
   const currentAlgorithmRefundEnabled = inventoryData ? inventoryData.refundEnabled === 1 : null
-  // 贈送天數每日現金價值（來自定價配置，0 或未配置時視為未啟用）
-  const giftCashValue = inventoryData?.giftCashValue ?? 0
+  // 2026-12-28 暂时停用「赠送天数现金价值」口径：商家侧统一按 1 天赠送额度抵 1 天购买天数。
+  // 保留 inventoryData.giftCashValue 契约与下方分支，恢复时把此行换回 `inventoryData?.giftCashValue ?? 0` 即可。
+  // 下面基于 giftCashValue 的自动取消选择/disable/skinExceedCashValue 校验、每日抵扣与补差价展示均短路；
+  // 后端 AdSalesHotServiceImpl 已同步屏蔽 cashValue 分支，团购频道与外卖频道口径一致。
+  const giftCashValue: number = 0
 
   // 皮膚真實價格映射（來自庫存 API）
   const skinPriceMap = useMemo(() => {
@@ -508,7 +512,8 @@ export default function PopularSkinPickerGb({ storeMode, viewOrdersUrl }: { stor
       return
     }
     const store = storeMap[searchStoreName]
-    fetchGiftAvailableDays(store.id, GIFT_AD_TYPE_POPULAR).then(setGiftDaysBalance).catch(() => setGiftDaysBalance(0))
+    // 本页卖的是團購到店定价，余额必须取团购侧额度（与后端下单按频道裁剪的业务一致）
+    fetchGiftAvailableDays(store.id, GIFT_AD_TYPE_POPULAR, GIFT_BUSINESS.GROUP_BUY).then(setGiftDaysBalance).catch(() => setGiftDaysBalance(0))
     setGiftDaysUsed(0)
   }, [searchStoreName, storeMap])
 

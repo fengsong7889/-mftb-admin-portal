@@ -21,6 +21,7 @@ import { fetchStores, type StoreItem } from '@/api/store'
 import { fetchGiftAvailableDays } from '@/api/gift'
 import { fetchFinAccountBalance } from '@/api/finance'
 import { UI_TO_BACKEND_BRAND, ALL_TRAFFIC_BIZ_CHANNELS } from '../_shared/ad-promotion/gridConstants'
+import { GIFT_BUSINESS } from '../_shared/ad-promotion/adPromotionConstants'
 import { MEAL_SLOT_KEYS, MEAL_SLOT_LABELS, getMealSlotWindow } from '../_shared/ad-promotion/mealSlotWindows'
 import NoPricingOption from '../_shared/ad-promotion/components/NoPricingOption'
 import { AdPurchaseDiscountBadge, AdPurchaseDiscountDate } from './components/pickerShared'
@@ -317,7 +318,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
     setHasSearched(true)
   }
 
-  /** 門店變更：帶出BD與贈送曝光次數餘額（真實數據，不再使用固定值） */
+  /** 門店變更：帶出BD（真實數據，不再使用固定值）；赠送余额由下方按业务的 effect 统一取 */
   const handleStoreChange = (value: string | null) => {
     setSearchStoreName(value)
     setTimingPickerOpen(false)
@@ -327,11 +328,23 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
     const bds = (store?.bdList ?? []).map(b => ({ label: b.bdName || b.bdEmpId, value: b.bdEmpId }))
     setBdOptions(bds)
     setSearchBD(bds[0]?.value ?? null)
+    if (!store) setGiftExposureBalance(0)
+  }
+
+  /**
+   * 赠送曝光余额按业务取数：频道 3=團購到店 → 业务 2，否则归外卖；未选频道时跟入口 Tab。
+   * <p>服务端下单时会按定价频道再裁一次，这里不同步就会显示「有额度却抵扣不了」。
+   */
+  useEffect(() => {
+    const store = searchStoreName ? storeMap[searchStoreName] : undefined
     if (!store) { setGiftExposureBalance(0); return }
-    fetchGiftAvailableDays(store.id, GIFT_AD_TYPE_TRAFFIC)
+    const business = searchChannel != null
+      ? (String(searchChannel) === BIZ_CHANNEL.GROUP_BUY ? GIFT_BUSINESS.GROUP_BUY : GIFT_BUSINESS.DELIVERY)
+      : (entryLine === 'groupBuy' ? GIFT_BUSINESS.GROUP_BUY : GIFT_BUSINESS.DELIVERY)
+    fetchGiftAvailableDays(store.id, GIFT_AD_TYPE_TRAFFIC, business)
       .then(setGiftExposureBalance)
       .catch(() => setGiftExposureBalance(0))
-  }
+  }, [searchStoreName, searchChannel, entryLine, storeMap])
 
   const handleReset = () => {
     setSearchAlgorithm(null)

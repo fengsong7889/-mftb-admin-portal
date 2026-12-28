@@ -2,6 +2,7 @@ package com.mftb.admin.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.service.support.GiftBusiness;
 import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.constant.StoreCategory;
 import com.mftb.admin.dto.AdOrderVO;
@@ -307,10 +308,11 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
                     AdCalcUtils.round2(price.multiply(dp).divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP)));
         }
 
-        // 5. 赠送天数抵扣
+        // 5. 赠送天数抵扣（只抵同业务发放的额度：频道 4=團購到店 → 业务 2）
         int giftDays = request.getGiftDays() == null ? 0 : request.getGiftDays();
-        BigDecimal giftDeduction = request.getResolvedContext()==null?orderSupport.calcGiftDeduction(GIFT_AD_TYPE,store,giftDays,request.getCells().size(),discountedTotal)
-            :orderSupport.calcBillingGift(request,GIFT_AD_TYPE,store,giftDays,request.getCells().size(),discountedTotal,brand);
+        int giftBusiness = GiftBusiness.fromChannel(channel);
+        BigDecimal giftDeduction = request.getResolvedContext()==null?orderSupport.calcGiftDeduction(GIFT_AD_TYPE,giftBusiness,store,giftDays,request.getCells().size(),discountedTotal)
+            :orderSupport.calcBillingGift(request,GIFT_AD_TYPE,giftBusiness,store,giftDays,request.getCells().size(),discountedTotal,brand);
         BigDecimal actualTotal = discountedTotal.subtract(giftDeduction);
         BigDecimal discountAmount = originalTotal.subtract(actualTotal);
 
@@ -417,9 +419,9 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
             itemMapper.insert(item);
         }
 
-        // 9. 扣减赠送天数
-        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName());
-        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName(),brand);
+        // 9. 扣减赠送天数（与本单同业务）
+        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,GiftBusiness.fromChannel(channel),store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName());
+        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,GiftBusiness.fromChannel(channel),store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName(),brand);
 
         // 10. 扣款 + 写消费明细
         String changeType = "金字招牌";

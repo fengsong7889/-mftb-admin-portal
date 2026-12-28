@@ -372,6 +372,9 @@ export default function PopularSkinPricing() {
               onChange={(value) => setPresaleDays(value || 7)} addonAfter={t('recommend.popularSkin.dayAddon')} style={{ width: 160 }} />
             <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 8 }}>{t('recommend.popularSkin.presaleDaysHint', { days: presaleDays })}</span>
           </div>
+          {/* 2026-12-28 暂时停用「赠送天数现金价值」业务口径（商家侧统一按 1 天赠送额度抵 1 天购买天数）。
+              保留 useState / 回填 / payload 提交、DB 列、DTO/VO 契约与 i18n key，便于后续一键恢复：
+              新增记录写入默认值，编辑记录原样回填保存旧值，不影响历史数据与接口兼容。
           <div style={{ display: 'flex', alignItems: 'center', gap: 1, marginTop: 16 }}>
             <span style={{ fontSize: 13, color: 'var(--text-2)', minWidth: 80 }}>{t('recommend.popularSkin.giftCashValueLabel')}</span>
             <InputNumber min={0} max={9999} precision={0} value={giftCashValue} disabled={isDetailMode}
@@ -379,6 +382,7 @@ export default function PopularSkinPricing() {
               addonAfter={`${t('recommend.popularSkin.mopUnit')}/${t('recommend.popularSkin.dayUnit')}`} style={{ width: 160 }} />
             <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 8 }}>{t('recommend.popularSkin.giftCashValueHint', { value: giftCashValue })}</span>
           </div>
+          */}
         </div>
 
         {/* 皮膚列表（新版组件） */}

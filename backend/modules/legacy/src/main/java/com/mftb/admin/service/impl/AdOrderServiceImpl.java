@@ -44,6 +44,7 @@ import com.mftb.admin.service.AdCellQuotaService;
 import com.mftb.admin.service.AdOrderService;
 import com.mftb.admin.service.GroupbuyCatalogService;
 import com.mftb.admin.service.SysConfigService;
+import com.mftb.admin.service.support.GiftBusiness;
 import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.service.support.MealSlotWindow;
 import com.mftb.admin.service.DataScopeService;
@@ -1809,7 +1810,11 @@ public class AdOrderServiceImpl implements AdOrderService {
         if (store == null) {
             return;
         }
-        int restored = giftService.restoreForOrder(store.getId(), adType, days, order.getOrderNo(),
+        int restored = giftService.restoreForOrder(store.getId(), adType,
+                // 回补必须回到下单时同一业务的批次：订单频道 4=團購到店 → 业务 2，
+                // 跨业务回补会把外卖余额充成团购余额（与扣减口径同源于 GiftBusiness）。
+                GiftBusiness.fromChannel(order.getChannel()),
+                days, order.getOrderNo(),
                 order.getAlgoCode(), order.getAlgoName());
         if (restored > 0) {
             log.info("訂單 {} 退款回補贈送權益 {}（adType={}, 申請 {}）", order.getOrderNo(), restored, adType, days);

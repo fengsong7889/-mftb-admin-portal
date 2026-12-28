@@ -90,7 +90,7 @@ class GiftRemainingDaysExpiryTest {
         when(giftRecordMapper.selectList(any(Wrapper.class))).thenReturn(List.of(
                 record(1L, 1, 0, 1, LocalDate.now().minusDays(1), 1)));
 
-        GiftRecordVO vo = giftService.listRecords(1, 10, null, null, null, null).getRecords().get(0);
+        GiftRecordVO vo = giftService.listRecords(1, 10, null, null, null, null, null).getRecords().get(0);
 
         assertEquals(0, vo.getRemainingDays().intValue(), "过期就等于没有，列表不能报 1 天");
         assertEquals(1, vo.getTotalDays().intValue(), "总天数是历史累计，不因过期而改写");
@@ -104,7 +104,7 @@ class GiftRemainingDaysExpiryTest {
         when(giftRecordMapper.selectList(any(Wrapper.class))).thenReturn(List.of(
                 record(2L, 3, 0, 3, LocalDate.now(), 1)));
 
-        GiftRecordVO vo = giftService.listRecords(1, 10, null, null, null, null).getRecords().get(0);
+        GiftRecordVO vo = giftService.listRecords(1, 10, null, null, null, null, null).getRecords().get(0);
 
         assertEquals(3, vo.getRemainingDays().intValue());
     }
@@ -121,7 +121,7 @@ class GiftRemainingDaysExpiryTest {
                 record(6L, 4, 0, 4, today.plusDays(20), 3),    // 标记已过期
                 record(7L, 2, 0, 2, today.plusDays(20), 1)));   // 可用
 
-        GiftRecordVO vo = giftService.listRecords(1, 10, null, null, null, null).getRecords().get(0);
+        GiftRecordVO vo = giftService.listRecords(1, 10, null, null, null, null, null).getRecords().get(0);
 
         assertEquals(8, vo.getRemainingDays().intValue(), "6+2 可用，过期/已用完/已作废都不算");
         assertEquals(29, vo.getTotalDays().intValue());
@@ -138,7 +138,7 @@ class GiftRemainingDaysExpiryTest {
         when(giftRecordMapper.selectList(any(Wrapper.class))).thenReturn(List.of(
                 record(8L, 6, 0, 6, null, 1)));
 
-        GiftRecordVO vo = giftService.listRecords(1, 10, null, null, null, null).getRecords().get(0);
+        GiftRecordVO vo = giftService.listRecords(1, 10, null, null, null, null, null).getRecords().get(0);
 
         assertEquals(0, vo.getRemainingDays().intValue());
     }

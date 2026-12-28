@@ -10,6 +10,7 @@ package com.mftb.admin.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.dto.GiftAvailableSummaryVO;
 import com.mftb.admin.entity.BizGiftRecord;
 import com.mftb.admin.mapper.BizGiftConsumeMapper;
@@ -18,6 +19,7 @@ import com.mftb.admin.mapper.BizMerchantGroupMapper;
 import com.mftb.admin.mapper.BizStoreMapper;
 import com.mftb.admin.security.StoreScopeGuard;
 import com.mftb.admin.service.impl.GiftServiceImpl;
+import com.mftb.admin.service.support.GiftBusiness;
 import com.mftb.admin.service.support.GiftApprovalSupport;
 import com.mftb.admin.util.OperatorResolver;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -30,6 +32,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -64,7 +68,7 @@ class GiftAvailableSummaryTest {
                 record("new_store", 5),
                 record("traffic_ad", 100)));
 
-        GiftAvailableSummaryVO summary = giftService.availableSummary(1L);
+        GiftAvailableSummaryVO summary = giftService.availableSummary(1L, GiftBusiness.DELIVERY);
 
         assertEquals(10, summary.getTotalDays());
         assertEquals(100, summary.getTotalExposures());
@@ -83,7 +87,8 @@ class GiftAvailableSummaryTest {
     void reusesOrderDeductionAvailabilityPredicate() {
         when(giftRecordMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
 
-        giftService.availableSummary(1L);
+        // 商家端「到店商户通」取团购额度：可用性谓词必须多一道业务等条件，否则两侧余额会互相耗用
+        giftService.availableSummary(1L, GiftBusiness.GROUP_BUY);
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Wrapper<BizGiftRecord>> captor = ArgumentCaptor.forClass(Wrapper.class);
@@ -94,11 +99,30 @@ class GiftAvailableSummaryTest {
         assertTrue(sql.contains("remaining_days"), "必须排除零余额");
         assertTrue(sql.contains("expire_date"), "必须排除过期与空有效期");
         assertTrue(sql.contains("currency_code"), "必须与下单 legacy_mop 口径一致");
+        assertTrue(sql.contains("business_type"), "必须按业务切片，团购入口不得读到外卖额度");
+    }
+
+    @Test
+    void nullBusinessAggregatesAcrossBothSides() {
+        when(giftRecordMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
+
+        giftService.availableSummary(1L, null);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Wrapper<BizGiftRecord>> captor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(giftRecordMapper).selectList(captor.capture());
+        // 不传业务是给后台「跨业务合计」留的口径：不得默然回落成外卖，否则两边数字永远对不上
+        assertFalse(captor.getValue().getSqlSegment().contains("business_type"));
+    }
+
+    @Test
+    void illegalBusinessIsRejectedNotGuessed() {
+        assertThrows(BusinessException.class, () -> giftService.availableSummary(1L, 9));
     }
 
     @Test
     void nullStoreReturnsEmptySummaryWithoutQuery() {
-        GiftAvailableSummaryVO summary = giftService.availableSummary(null);
+        GiftAvailableSummaryVO summary = giftService.availableSummary(null, GiftBusiness.DELIVERY);
         assertEquals(0, summary.getTotalDays());
         assertEquals(0, summary.getTotalExposures());
         assertTrue(summary.getItems().isEmpty());

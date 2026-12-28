@@ -117,6 +117,14 @@ public class BizDataInitializer implements CommandLineRunner {
     /** 存量贈送審批流程的 group_code 歸一（數字主鍵 → 集團業務編碼） */
     private static final String V_GIFT_APPROVAL_GROUP_CODE = "biz:gift-approval-group-code-v1";
 
+    /**
+     * 赠送记录与消费流水補業務分類列（business_type）。
+     * <p>赠送天数与投流曝光次数改为按业务分别入账后，商家端「到家商户通」只能取外卖额度、
+     * 「到店商户通」只能取团购额度；没有这一列就无法区分存量批次归属。
+     * 参考脚本 backend/sql/409_gift_business_type.sql。
+     */
+    private static final String V_GIFT_BUSINESS_TYPE = "biz:gift-business-type-v1";
+
     /** 演示数据时间字面量格式 */
     private static final DateTimeFormatter DEMO_TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -235,6 +243,11 @@ public class BizDataInitializer implements CommandLineRunner {
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce(V_GROUPBUY_VERIFICATION_STORE, this::addGroupbuyVerificationStoreColumns,
                         this::verifyGroupbuyVerificationStoreColumns));
+        // 贈送记录/流水補業務分類列：實體已帶 businessType，缺列會讓下單抵扣與贈送列表直接 Unknown column；
+        // 兩條路徑收斂到同一狀態：新庫由 createGift*TableIfAbsent 的 DDL 寫入，存量庫由本遷移補列。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_GIFT_BUSINESS_TYPE, this::addGiftBusinessTypeColumns,
+                        this::verifyGiftBusinessTypeColumns));
         // 商家中台批次4 超市百貨：依赖批次2 的到家表已建好，只补 channel=2 的演示行。
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce(V_SUPERMARKET_DEMO, this::seedSupermarketDemo,
@@ -717,6 +730,7 @@ public class BizDataInitializer implements CommandLineRunner {
                         + "store_name VARCHAR(128) NULL COMMENT '门店名称快照', "
                         + "brand VARCHAR(32) NULL COMMENT '品牌', "
                         + "ad_type VARCHAR(32) NOT NULL COMMENT '广告类型: new_store/revival/exclusive/gold/ka', "
+                        + "business_type TINYINT NOT NULL DEFAULT 1 COMMENT '业务分类: 1=外卖到家 2=团购到店', "
                         + "total_days INT NOT NULL COMMENT '赠送总天数', "
                         + "valid_days INT NOT NULL COMMENT '有效天数', "
                         + "used_days INT DEFAULT 0 COMMENT '已使用天数', "
@@ -758,6 +772,7 @@ public class BizDataInitializer implements CommandLineRunner {
                         + "store_name VARCHAR(128) NULL COMMENT '门店名称快照', "
                         + "brand VARCHAR(32) NULL COMMENT '品牌', "
                         + "ad_type VARCHAR(32) NULL COMMENT '广告类型', "
+                        + "business_type TINYINT NOT NULL DEFAULT 1 COMMENT '业务分类快照: 1=外卖到家 2=团购到店', "
                         + "trade_type VARCHAR(32) NOT NULL COMMENT '交易类型: ad_purchase/ad_refund/manual_deduct/auto_expire', "
                         + "balance_change INT NOT NULL COMMENT '余额变动（正=增加，负=减少）', "
                         + "change_date DATE NULL COMMENT '变动日期', "
@@ -1983,7 +1998,33 @@ public class BizDataInitializer implements CommandLineRunner {
     }
 
     /**
-     * 存量贈送審批流程的 group_code 歸一：把历史写入的集團主鍵换成集團業務編碼。
+     * 贈送记录与消费流水補業務分類列（冪等）。
+     * <p>NOT NULL DEFAULT 1：MySQL 给存量行回填 1，即「存量一律归外卖到家」——与商家端
+     * 「到家商户通取外卖额度」的口径一致，不需要人工逐笔改判（用户 2026-12-28 定版）。
+     * <p>列存在性探测与 ALTER 沿用 addColumnIfMissing 的口径：不用 INFORMATION_SCHEMA + DATABASE()
+     * （H2 下恒判缺列会每次启动重复 ALTER），ALTER 不 catch，失败必须让启动暴露。
+     */
+    private void addGiftBusinessTypeColumns() {
+        addColumnIfMissing("biz_gift_record", "business_type",
+                "TINYINT NOT NULL DEFAULT 1 COMMENT '业务分类: 1=外卖到家 2=团购到店'");
+        addColumnIfMissing("biz_gift_consume", "business_type",
+                "TINYINT NOT NULL DEFAULT 1 COMMENT '业务分类快照: 1=外卖到家 2=团购到店'");
+    }
+
+    /** 后置校验：两表的业务分类列都必须就绪；表未建（未播种）不算失败。 */
+    private void verifyGiftBusinessTypeColumns() {
+        for (String table : List.of("biz_gift_record", "biz_gift_consume")) {
+            if (!tableExistsByProbe(table)) {
+                continue;
+            }
+            if (!columnExistsByProbe(table, "business_type")) {
+                throw new IllegalStateException(table + " 缺列 business_type，赠送额度按业务隔离未就绪");
+            }
+        }
+    }
+
+    /**
+     * 存量赠送审批流程的 group_code 归一：把历史写入的集團主键换成集團業務編碼。
      * <p>为什么必须改：审批中心列表与详情都按数据范围过滤 group_code
      * （sys_data_authorization.group_code 存的是 JT 编码），而赠送服务早先写的是 biz_merchant_group.id。
      * 结果是除超管外没有任何节点审批人看得到赠送流程（生产事件 ZS202612250000）。

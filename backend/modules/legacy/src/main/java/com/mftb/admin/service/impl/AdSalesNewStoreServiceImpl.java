@@ -1,5 +1,6 @@
 package com.mftb.admin.service.impl;
 
+import com.mftb.admin.service.support.GiftBusiness;
 import com.mftb.admin.service.support.AdStarAlgorithmParams;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -63,12 +64,15 @@ public class AdSalesNewStoreServiceImpl implements AdSalesNewStoreService {
     public AdNewStoreInventoryVO inventory(Long algoId, String storeCode) {
         AdAlgorithm algorithm = requireActiveAlgorithm(algoId);
         BizStore store = requireStore(storeCode);
+        // 余额口径必须与下单抵扣同一个业务：商家端从哪个入口进来看哪个业务的剩余天数
+        int giftBusiness = GiftBusiness.fromChannel(algorithm.getChannel());
 
-        // 查询该门店在该广告类型下的全部赠送记录
+        // 查询该门店在该广告类型+业务下的全部赠送记录
         List<BizGiftRecord> allRecords = giftRecordMapper.selectList(
                 new LambdaQueryWrapper<BizGiftRecord>()
                         .eq(BizGiftRecord::getStoreId, store.getId())
-                        .eq(BizGiftRecord::getAdType, GIFT_AD_TYPE));
+                        .eq(BizGiftRecord::getAdType, GIFT_AD_TYPE)
+                        .eq(BizGiftRecord::getBusinessType, giftBusiness));
 
         int totalGiftDays = allRecords.stream()
                 .mapToInt(r -> r.getTotalDays() == null ? 0 : r.getTotalDays()).sum();
@@ -76,7 +80,7 @@ public class AdSalesNewStoreServiceImpl implements AdSalesNewStoreService {
                 .mapToInt(r -> r.getUsedDays() == null ? 0 : r.getUsedDays()).sum();
 
         // 可用天数（状态=可用、未过期、有余额）
-        int remainingGiftDays = giftService.availableDays(store.getId(), GIFT_AD_TYPE);
+        int remainingGiftDays = giftService.availableDays(store.getId(), GIFT_AD_TYPE, giftBusiness);
 
         // 有效期止: 可用记录中最晚的到期日
         String expireDate = allRecords.stream()
@@ -115,10 +119,12 @@ public class AdSalesNewStoreServiceImpl implements AdSalesNewStoreService {
         }
         BizStore store = requireStore(request.getStoreCode());
         String brand = algorithm.getBrand();
+        // 赠送抵扣只认同业务发放的额度（频道 4=團購到店 → 业务 2）
+        int giftBusiness = GiftBusiness.fromChannel(algorithm.getChannel());
 
         // 1. 查询赠送天数余额
-        int available=request.getResolvedContext()==null?giftService.availableDays(store.getId(),GIFT_AD_TYPE)
-            :giftService.availableDays(store.getId(),GIFT_AD_TYPE,request.billingCurrency(),brand);
+        int available=request.getResolvedContext()==null?giftService.availableDays(store.getId(),GIFT_AD_TYPE,giftBusiness)
+            :giftService.availableDays(store.getId(),GIFT_AD_TYPE,giftBusiness,request.billingCurrency(),brand);
 
         // 2. 日期去重 + 校验
         LocalDate today = LocalDate.now();
@@ -143,6 +149,7 @@ public class AdSalesNewStoreServiceImpl implements AdSalesNewStoreService {
         // 3. 有效期校验
         var expiryQuery=new LambdaQueryWrapper<BizGiftRecord>().eq(BizGiftRecord::getStoreId,store.getId())
             .eq(BizGiftRecord::getAdType,GIFT_AD_TYPE).eq(BizGiftRecord::getCurrencyCode,request.billingCurrency())
+            .eq(BizGiftRecord::getBusinessType,giftBusiness)
             .eq(BizGiftRecord::getStatus,1).gt(BizGiftRecord::getRemainingDays,0)
             .ge(BizGiftRecord::getExpireDate,today).orderByDesc(BizGiftRecord::getExpireDate).last("LIMIT 1");
         if (request.getResolvedContext()!=null) expiryQuery.eq(BizGiftRecord::getBrand,brand);
@@ -205,8 +212,8 @@ public class AdSalesNewStoreServiceImpl implements AdSalesNewStoreService {
         }
 
         // 6. 扣减赠送天数余额并写消费流水（与订单同事务）
-        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,store,giftDays,orderNo,algorithm.getAlgoCode(),algorithm.getAlgoName());
-        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,store,giftDays,orderNo,algorithm.getAlgoCode(),algorithm.getAlgoName(),brand);
+        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,giftBusiness,store,giftDays,orderNo,algorithm.getAlgoCode(),algorithm.getAlgoName());
+        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,giftBusiness,store,giftDays,orderNo,algorithm.getAlgoCode(),algorithm.getAlgoName(),brand);
 
         // 7. 不调用 finWriteChainService（实付为 0，无推广金变动）
         return AdOrderVO.from(order);

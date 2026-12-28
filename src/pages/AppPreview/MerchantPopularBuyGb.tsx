@@ -32,6 +32,7 @@ import { useTranslation } from 'react-i18next'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { fetchFinAccountBalance } from '@/api/finance'
 import { fetchGiftAvailableDays } from '@/api/gift'
+import { GIFT_BUSINESS } from '../_shared/ad-promotion/adPromotionConstants'
 import { useBillingCurrency } from '@/contexts/useBillingCurrency'
 import { usePaymentRule } from '@/hooks/usePaymentRule'
 import {
@@ -258,7 +259,8 @@ export default function MerchantPopularBuyGb({ algoId, algoName, channel, pricin
     }
     const [balanceResult, giftResult] = await Promise.allSettled([
       fetchFinAccountBalance(store.groupCode, backendBrand),
-      fetchGiftAvailableDays(store.id, GB_GIFT_AD_TYPE),
+      // 本页是團購到店（到店商户通）副本：只能取团购侧发放的人氣商家天数
+      fetchGiftAvailableDays(store.id, GB_GIFT_AD_TYPE, GIFT_BUSINESS.GROUP_BUY),
     ])
     setBalance(balanceResult.status === 'fulfilled' && balanceResult.value
       ? Number(balanceResult.value.virtualBalance)
@@ -437,8 +439,10 @@ export default function MerchantPopularBuyGb({ algoId, algoName, channel, pricin
   const discounted = quote?.discounted ?? 0
   const giftAmount = quote?.gift ?? 0
   const payable = quote?.payable ?? 0
-  /** 後台銷售策略「贈送天數現金價值」（MOP/天）；0/NULL 表示未配置，後端按折後總價等比折算 */
-  const giftCashValue = Number(inventory?.giftCashValue ?? selectedPricing?.giftCashValue ?? 0) || 0
+  /** 2026-12-28 暂时停用「赠送天数现金价值」口径：商家侧统一按 1 天赠送额度抵 1 天购买天数。
+   *  保留下方 AdGiftDaysCard 的 cashValue 传参，传 0 时组件内部短路不渲染 MOP/天 与封顶说明；
+   *  后端 AdSalesHotServiceImpl 已同步屏蔽 cashValue 分支，团购频道与外卖频道口径一致，恢复时把此行换回读 inventory/selectedPricing 即可。*/
+  const giftCashValue: number = 0
   const canSubmit = days > 0 && !quoteLoading && !!quote && !quoteError && !balanceInsufficient && !giftInsufficient
 
   const applyPlan = (id: number) => {

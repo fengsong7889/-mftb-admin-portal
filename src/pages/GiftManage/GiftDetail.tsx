@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from 'react'
 import { Button, Space, Input, Table, Modal, Form, InputNumber, message } from 'antd'
 import type { TableColumnsType } from 'antd'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import {
   SearchOutlined,
@@ -16,12 +16,14 @@ import type { GiftRecordItem } from '@/api/gift'
 import { fetchGiftRecords, deductGiftDays } from '@/api/gift'
 import { getApprovalRecords } from '@/utils/approvalStore'
 import {
-  createAdTypeOptions, createAdTypeMap,
+  createAdTypeMap,
   brandOptions,
   useGroupStoreSearch,
   createHandleTableChange, createHandleExport,
   renderGroupInfoColumn, renderStoreInfoColumn, renderBrandColumn,
   renderRemainingDaysColumn,
+  GiftBusinessTabs, createAdTypeOptionsByBusiness,
+  GIFT_BUSINESS_VALUE, parseGiftBusinessTab, resolveGiftBusiness,
 } from './components/shared'
 import GiftSearchFields from './components/GiftSearchFields'
 
@@ -31,8 +33,13 @@ export default function GiftDetail() {
   // 菜单权限：gift-detail
   const { hasPermission } = useAuth()
 
-  /** 廣告類型 */
-  const adTypeOptions = createAdTypeOptions(t)
+  /** 业务分类（外賣到家 / 團購到店）：URL 是唯一来源，刷新与前进后退都能停在原业务 Tab */
+  const [searchParams, setSearchParams] = useSearchParams()
+  const bizTab = parseGiftBusinessTab(searchParams.get('biz'))
+  const businessType = GIFT_BUSINESS_VALUE[bizTab]
+
+  /** 廣告類型：候选随业务收窄，团购侧不展示尚未在售的类型 */
+  const adTypeOptions = createAdTypeOptionsByBusiness(t, bizTab)
   const adTypeMap = createAdTypeMap(t)
   const [form] = Form.useForm()
   const [deductModalVisible, setDeductModalVisible] = useState(false)
@@ -87,7 +94,9 @@ export default function GiftDetail() {
         storeId: storeId || undefined,
         brand: brand || undefined,
         adType: adType || undefined,
+        businessType,
       })
+      // 业务切片在服务端完成（分页前过滤），前端不再二次过滤，避免页内缺行与总数不一致
       setDataSource(res.records || [])
       setTotal(res.total || 0)
     } catch {
@@ -95,7 +104,7 @@ export default function GiftDetail() {
     } finally {
       setLoading(false)
     }
-  }, [page, size, groupId, storeId, brand, adType])
+  }, [page, size, groupId, storeId, brand, adType, businessType])
 
   useEffect(() => {
     loadData()
@@ -122,16 +131,29 @@ export default function GiftDetail() {
     setPage(1)
   }
 
+  /** 切换业务 Tab：广告类型筛选可能在新业务下不可选，必须一并清掉，否则会出现「筛不出数据却看不到原因」 */
+  const handleBizChange = (next: typeof bizTab) => {
+    const allowed = createAdTypeOptionsByBusiness(t, next).map(option => option.value)
+    if (searchAdType && !allowed.includes(searchAdType)) {
+      setSearchAdType('')
+      form.setFieldsValue({ adType: undefined })
+    }
+    setAdType('')
+    setPage(1)
+    setSearchParams(next === 'delivery' ? {} : { biz: next })
+  }
+
   const handleExport = createHandleExport(t)
   const handleTableChange = createHandleTableChange(setPage, setSize)
 
   const handleViewDetail = (record: GiftRecordItem) => {
-    // 列表按门店+广告类型聚合，明细页以 storeId+adType 加载逐笔记录
-    navigate(`/gift-detail-view?storeId=${record.storeId}&adType=${record.adType}`)
+    // 列表按门店+广告类型聚合，明细页以 storeId+adType 加载逐笔记录，业务以记录自身为准下传
+    const recordBiz = resolveGiftBusiness(record.businessType) === 2 ? 'groupBuy' : 'delivery'
+    navigate(`/gift-detail-view?storeId=${record.storeId}&adType=${record.adType}&biz=${recordBiz}`)
   }
 
   const handleAdd = () => {
-    navigate('/gift-add')
+    navigate(`/gift-add?biz=${bizTab}`)
   }
 
   const handleGift = (record: GiftRecordItem) => {
@@ -141,6 +163,8 @@ export default function GiftDetail() {
       store: `${record.storeId}`,
       brand: record.brand,
       adType: record.adType,
+      // 以记录自身的业务为准（不依赖当前 Tab），后端落业务列后两边才会一致
+      biz: resolveGiftBusiness(record.businessType) === 2 ? 'groupBuy' : 'delivery',
     })
     navigate(`/gift-add?${params.toString()}`)
   }
@@ -244,6 +268,9 @@ export default function GiftDetail() {
 
   return (
     <div className="content-area">
+      {/* 業務分類：赠送天数与投流次数按业务分别入账，Tab 即整页口径，紧贴搜索区 */}
+      <GiftBusinessTabs tab={bizTab} onChange={handleBizChange} />
+
       {/* 搜索區域 */}
       <div className="search-section">
         <Form form={form} layout="inline" style={{ width: '100%' }}>

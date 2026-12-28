@@ -36,6 +36,7 @@ import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
 import MerchantDiscountBadge, { MerchantDiscountDate } from './MerchantDiscount'
 import { adBusinessChannel, adBusinessChannelCode, adIdSuffix, adTypeName } from './adCatalog'
 import { useMerchantPurchaseText } from './useMerchantPurchaseText'
+import { giftBusinessOfAdChannel } from '../_shared/ad-promotion/adPromotionConstants'
 import { channelClosedMessage, closedStoreChannelLabel, readableRequestError } from './merchantPurchaseGuards'
 import { useMerchant } from './merchantContext'
 import { readCurrentStore } from './MerchantStorePicker'
@@ -335,7 +336,8 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
     }
     const [balanceResult, giftResult] = await Promise.allSettled([
       fetchFinAccountBalance(store.groupCode, backendBrand),
-      fetchGiftAvailableDays(store.id, GIFT_AD_TYPE_TRAFFIC),
+      // 投流两侧都卖：可用赠送必须跟入口频道取对应业务，团购入口不能读也不能动外卖曝光次数
+      fetchGiftAvailableDays(store.id, GIFT_AD_TYPE_TRAFFIC, giftBusinessOfAdChannel(channel)),
     ])
     setBalance(balanceResult.status === 'fulfilled' && balanceResult.value
       ? Number(balanceResult.value.virtualBalance)

@@ -283,7 +283,7 @@ describe('MerchantPopularBuy 人气商家购买页', () => {
     expect(within(dialog).queryByRole('spinbutton')).toBeNull()
   })
 
-  it('赠送天数可手动选择，卡片不重复显示抵扣金额且按订单封顶说明', async () => {
+  it('赠送天数可手动选择，停用现金价值口径后不再展示折算与封顶说明', async () => {
     paymentRule.mode = 'mixed'
     gift.fetchGiftAvailableDays.mockResolvedValue(3)
     api.fetchAdHotInventory.mockResolvedValue(inventoryOf(95, '活力紅', { giftCashValue: 10 }))
@@ -319,8 +319,10 @@ describe('MerchantPopularBuy 人气商家购买页', () => {
       expect.objectContaining({ giftDays: 1 }), expect.any(AbortSignal),
     ))
     await waitFor(() => expect(within(dialog).getByText('用後剩餘 2 天')).toBeInTheDocument())
-    expect(within(dialog).getByText('每份贈送折算 MOP 10/天')).toBeInTheDocument()
-    expect(within(dialog).getByText('按訂單應付金額封頂抵扣')).toBeInTheDocument()
+    // 2026-12-28 停用现金价值口径：卡片不再展示 MOP/天 与封顶说明（前端传 cashValue=0），
+    // 实际抵扣金额仍以后端报价为准（本例 mock 命中 giftAmount=10）。
+    expect(within(dialog).queryByText('每份贈送折算 MOP 10/天')).toBeNull()
+    expect(within(dialog).queryByText('按訂單應付金額封頂抵扣')).toBeNull()
     expect(within(dialog).getByText('- MOP 10.00')).toBeInTheDocument()
 
     fireEvent.change(input, { target: { value: '0' } })

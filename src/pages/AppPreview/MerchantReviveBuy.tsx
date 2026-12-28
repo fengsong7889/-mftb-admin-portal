@@ -23,6 +23,7 @@ import {
 } from '@/api/adPromotion'
 import { fetchFinAccountBalance } from '@/api/finance'
 import { fetchGiftAvailableDays } from '@/api/gift'
+import { GIFT_BUSINESS } from '../_shared/ad-promotion/adPromotionConstants'
 import { usePaymentRule } from '@/hooks/usePaymentRule'
 import { getSystemRuleValue } from '@/hooks/useSystemRules'
 import { AlgorithmType, REGION_LABEL_KEY } from '@mftb/contracts/recommendConstants'
@@ -185,7 +186,8 @@ export default function MerchantReviveBuy({ nav, channel, algoId, algoName }: Me
     }
     const [balanceResult, giftResult] = await Promise.allSettled([
       fetchFinAccountBalance(store.groupCode, backendBrand),
-      fetchGiftAvailableDays(store.id, GIFT_AD_TYPE),
+      // 盘活复苏只在卖外卖到家：取外卖侧额度（与后端按频道推导的口径一致）
+      fetchGiftAvailableDays(store.id, GIFT_AD_TYPE, GIFT_BUSINESS.DELIVERY),
     ])
     setBalance(balanceResult.status === 'fulfilled' && balanceResult.value
       ? Number(balanceResult.value.virtualBalance)

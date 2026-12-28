@@ -106,7 +106,7 @@ class GiftConsumeTradeTypeFilterTest {
 
     private void query(String tradeType, String tradeTypes) {
         giftService.listConsume(1, 20, null, 1L, null, null,
-                tradeType, tradeTypes, null, null, null, null, null);
+                tradeType, tradeTypes, null, null, null, null, null, null);
     }
 
     @SuppressWarnings("unchecked")

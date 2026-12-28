@@ -19,6 +19,7 @@ import { AlgorithmType, REGION_LABEL_KEY } from '@mftb/contracts/recommendConsta
 import { useBillingCurrency } from '@/contexts/useBillingCurrency'
 import { fetchFinAccountBalance } from '@/api/finance'
 import { fetchGiftAvailableDays } from '@/api/gift'
+import { GIFT_BUSINESS } from '../_shared/ad-promotion/adPromotionConstants'
 import { usePaymentRule } from '@/hooks/usePaymentRule'
 import {
   fetchAdSignboardInventory,
@@ -336,7 +337,8 @@ export default function MerchantGoldenSignboardBuy({ algoId, algoName, channel, 
     let alive = true
     Promise.allSettled([
       fetchFinAccountBalance(store.groupCode, backendBrand),
-      fetchGiftAvailableDays(store.id, GIFT_AD_TYPE_SIGNBOARD),
+      // 金字招牌只在卖外卖到家：取外卖侧额度（与后端按频道推导的口径一致）
+      fetchGiftAvailableDays(store.id, GIFT_AD_TYPE_SIGNBOARD, GIFT_BUSINESS.DELIVERY),
     ]).then(([balanceResult, giftResult]) => {
       if (!alive) return
       setBalance(balanceResult.status === 'fulfilled' && balanceResult.value

@@ -1625,6 +1625,11 @@ export default function ApprovalDetail() {
                   <span className="approval-info-label">{t('approvalDetail.adType')}</span>
                   <span className="approval-info-value approval-gift-highlight">{giftAdTypeLabelMapKeys[data.giftAdType ?? ''] ? t(giftAdTypeLabelMapKeys[data.giftAdType ?? '']) : data.giftAdType}</span>
                 </div>
+                {/* 業務分類：赠送额度按业务分别入账，审批时看不出侧别就无法判断合理性 */}
+                <div className="approval-info-item">
+                  <span className="approval-info-label">{t('approvalDetail.giftBizType')}</span>
+                  <span className="approval-info-value">{data.giftBusinessType === 2 ? t('waterfall.bizGroupBuy') : t('waterfall.bizDelivery')}</span>
+                </div>
                 <div className="approval-info-item">
                   <span className="approval-info-label">{t('approvalDetail.giftDays')}</span>
                   <span className="approval-info-value approval-gift-highlight">{data.giftDays} {t('approvalDetail.days')}</span>

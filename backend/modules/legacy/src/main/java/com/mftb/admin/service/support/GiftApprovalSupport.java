@@ -61,6 +61,8 @@ public class GiftApprovalSupport {
     public static final String KEY_STORE_NAME = "storeName";
     public static final String KEY_BRAND = "brand";
     public static final String KEY_AD_TYPE = "adType";
+    /** 业务分类（1=外卖到家 2=团购到店）：额度按业务入账，审批人必须看得出发往哪一侧 */
+    public static final String KEY_BUSINESS_TYPE = "businessType";
     public static final String KEY_GIFT_DAYS = "giftDays";
     public static final String KEY_VALID_DAYS = "validDays";
     public static final String KEY_REASON = "reason";
@@ -96,6 +98,7 @@ public class GiftApprovalSupport {
         extra.put(KEY_STORE_NAME, store.getStoreName());
         extra.put(KEY_BRAND, request.getBrand());
         extra.put(KEY_AD_TYPE, request.getAdType());
+        extra.put(KEY_BUSINESS_TYPE, GiftBusiness.normalize(request.getBusinessType()));
         extra.put(KEY_GIFT_DAYS, request.getGiftDays());
         extra.put(KEY_VALID_DAYS, request.getValidDays());
         extra.put(KEY_REASON, request.getReason());
@@ -107,6 +110,7 @@ public class GiftApprovalSupport {
     /** 审批停用（直接入账）路径：申请内容 → 入账命令，申请人/申请时间取当前操作人与当下时刻 */
     public Command commandFromRequest(GiftRecordRequest request, String approvalNo) {
         return new Command(request.getGroupId(), request.getStoreId(), request.getBrand(), request.getAdType(),
+                GiftBusiness.normalize(request.getBusinessType()),
                 request.getGiftDays(), request.getValidDays(), request.getReason(), request.getCredentials(),
                 approvalNo, operatorResolver.currentOperatorName(), LocalDateTime.now());
     }
@@ -120,6 +124,9 @@ public class GiftApprovalSupport {
         Map<String, Object> extra = JsonUtils.parseMap(approval.getExtra());
         return new Command(nullableLong(extra.get(KEY_GROUP_ID)), nullableLong(extra.get(KEY_STORE_ID)),
                 text(extra.get(KEY_BRAND)), text(extra.get(KEY_AD_TYPE)),
+                // 改造上线前已提交的流程 extra 里没有业务分类，回落外卖到家与存量列同义；
+                // 不能抛错，否则在途的赠送流程全部入不了账。
+                intOf(extra.get(KEY_BUSINESS_TYPE)),
                 intOf(extra.get(KEY_GIFT_DAYS)), intOf(extra.get(KEY_VALID_DAYS)),
                 text(extra.get(KEY_REASON)), stringList(extra.get(KEY_CREDENTIALS)),
                 approval.getFlowNo(), approval.getApplicant(), approval.getApplyTime());
@@ -155,6 +162,7 @@ public class GiftApprovalSupport {
         record.setStoreName(store.getStoreName());
         record.setBrand(cmd.brand());
         record.setAdType(cmd.adType());
+        record.setBusinessType(cmd.requireBusinessType());
         record.setTotalDays(cmd.giftDays());
         record.setValidDays(cmd.validDays());
         record.setUsedDays(0);
@@ -228,12 +236,18 @@ public class GiftApprovalSupport {
     /**
      * 赠送入账命令：提交与审批两条链路共用的中间结构。
      *
+     * @param businessType 业务分类（1=外卖到家 2=团购到店），旧流程快照为 null 时按外卖回落
      * @param applicant 申请人签名（姓名(工号)），审批入账时取流程申请人而非审批人
      * @param applyTime 申请时间，入账记录的有效期从「入账日」起算，但台账时间仍按申请日可追溯
      */
-    public record Command(Long groupId, Long storeId, String brand, String adType,
+    public record Command(Long groupId, Long storeId, String brand, String adType, Integer businessType,
                           Integer giftDays, Integer validDays, String reason, List<String> credentials,
                           String approvalNo, String applicant, LocalDateTime applyTime) {
+
+        /** 入账使用的业务分类：缺省一律按外卖到家（与存量列的 DEFAULT 1 同义） */
+        public int requireBusinessType() {
+            return GiftBusiness.normalize(businessType);
+        }
 
         /** 入账前的硬校验：天数与有效期必须为正，否则 expireDate 会算出过去日期、额度永久不可用 */
         void requireValid() {

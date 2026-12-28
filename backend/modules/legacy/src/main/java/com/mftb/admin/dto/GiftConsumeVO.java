@@ -25,6 +25,8 @@ public class GiftConsumeVO {
     private String storeName;
     private String brand;
     private String adType;
+    /** 业务分类快照: 1=外卖到家 2=团购到店 */
+    private Integer businessType;
     private String tradeType;
     private Integer balanceChange;
     private LocalDate changeDate;
@@ -46,6 +48,7 @@ public class GiftConsumeVO {
         vo.setStoreName(consume.getStoreName());
         vo.setBrand(consume.getBrand());
         vo.setAdType(consume.getAdType());
+        vo.setBusinessType(consume.getBusinessType());
         vo.setTradeType(consume.getTradeType());
         vo.setBalanceChange(consume.getBalanceChange());
         vo.setChangeDate(consume.getChangeDate());

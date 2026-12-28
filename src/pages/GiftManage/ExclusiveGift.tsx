@@ -220,6 +220,13 @@ function buildColumns(t: TFunction, unit: BenefitUnit, onDetail: (row: Exclusive
 export default function ExclusiveGift() {
   const { t } = useTranslation('giftExclusive')
   const navigate = useNavigate()
+  /*
+   * 本页暂不分「外賣到家 / 團購到店」：专属赠送的两种算法（品牌商家 KA=11、聯盟商家=4）
+   * 目前只存在于算法库的外卖 Tab（见 Recommend/Algorithm 的 TAB_ALGORITHM_MAP 与
+   * _shared/ad-promotion/adPromotionConstants 的 GROUP_BUY_CARD_TYPES），团购侧还没有对应算法，
+   * 先开团购 Tab 只会留一个恒为空的入口。团购开放这两类算法时，直接沿用
+   * components/shared 的 GiftBusinessTabs 接入（URL 参数口径已定为 ?biz=delivery|groupBuy）。
+   */
   const [algoType, setAlgoType] = useState<ExclusiveAlgoType>('ka')
   const [draft, setDraft] = useState<Filters>(DEFAULT_FILTERS)
   const [applied, setApplied] = useState<Filters>(DEFAULT_FILTERS)

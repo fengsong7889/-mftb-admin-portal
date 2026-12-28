@@ -2,6 +2,7 @@ package com.mftb.admin.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.service.support.GiftBusiness;
 import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.dto.AdHotInventoryVO;
 import com.mftb.admin.dto.AdHotOrderRequest;
@@ -200,8 +201,8 @@ public class AdSalesHotServiceImpl implements AdSalesHotService {
         }
 
         // 8. 扣减赠送天数余额并写消费流水（与订单同事务）
-        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName());
-        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName(),brand);
+        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,GiftBusiness.fromChannel(channel),store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName());
+        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,GiftBusiness.fromChannel(channel),store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName(),brand);
 
         // 9. 扣款 + 写消费明细（财务写入链: 按充值批次 FIFO 拆分挂批次号, 变动类别=广告类型）
         String changeType = "人氣商家";
@@ -275,25 +276,26 @@ public class AdSalesHotServiceImpl implements AdSalesHotService {
         BigDecimal discounted = original.multiply(percent).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
         int giftDays = request.getGiftDays() == null ? 0 : request.getGiftDays();
         if (giftDays < 0 || giftDays > dates.size()) throw new BusinessException("贈送抵扣天數無效");
-        // 赠送现金价值按「赠送天数 × 每日现金价值」形成订单级抵扣上限，
-        // 实际抵扣不超过订单折后总额；未配置(0/NULL)沿用历史等比抵扣，不改存量定价行为。
-        Integer cashValue = pricing.getGiftCashValue();
+        // 人氣商家在外賣到家與團購到店两侧同表共存（按 channel 隔离），赠送余额必须按定价频道取对应业务，
+        // 否则团购订单会扣到外卖侧发放的天数。
+        int giftBusiness = GiftBusiness.fromChannel(pricing.getChannel());
+        // 2026-12-28 暂时停用「赠送天数现金价值」折算口径（用户口径：1 天赠送额度抵 1 天购买天数）。
+        // 保留 pricing.getGiftCashValue() 字段、DTO/VO 契约与 AdOrderPricingSnapshot 快照，方便后续一键恢复；
+        // 期间即便 DB 里仍存非零值，报价与下单也不再读取，两端口径统一走 calcGiftDeduction/calcBillingGift 等比折算。
+        // 三条强校验仍在下方保留：门店必填、余额不足、抵扣天数 > 购买格子数（giftDays > dates.size() 已前置拦截）。
         BigDecimal gift;
         if (giftDays > 0) {
             if (store == null) throw new BusinessException("請選擇門店後再使用贈送天數抵扣");
             int available = request.getResolvedContext() == null
-                    ? orderSupport.availableGiftDays(store, GIFT_AD_TYPE)
-                    : orderSupport.availableGiftDays(store, GIFT_AD_TYPE, request.billingCurrency(),
+                    ? orderSupport.availableGiftDays(store, GIFT_AD_TYPE, giftBusiness)
+                    : orderSupport.availableGiftDays(store, GIFT_AD_TYPE, giftBusiness, request.billingCurrency(),
                             request.getResolvedContext().brand());
             if (available < giftDays) throw new BusinessException("贈送天數餘額不足，當前可用 " + available + " 天");
-            if (cashValue != null && cashValue > 0) {
-                BigDecimal cap = BigDecimal.valueOf(cashValue).multiply(BigDecimal.valueOf(giftDays));
-                gift = AdCalcUtils.round2(cap.min(discounted));
-            } else {
-                gift = request.getResolvedContext() == null
-                        ? orderSupport.calcGiftDeduction(GIFT_AD_TYPE, store, giftDays, dates.size(), discounted)
-                        : orderSupport.calcBillingGift(request, GIFT_AD_TYPE, store, giftDays, dates.size(), discounted, request.getResolvedContext().brand());
-            }
+            // 停用分支：Integer cashValue = pricing.getGiftCashValue();
+            //         if (cashValue != null && cashValue > 0) { gift = round2(min(cashValue*giftDays, discounted)); }
+            gift = request.getResolvedContext() == null
+                    ? orderSupport.calcGiftDeduction(GIFT_AD_TYPE, giftBusiness, store, giftDays, dates.size(), discounted)
+                    : orderSupport.calcBillingGift(request, GIFT_AD_TYPE, giftBusiness, store, giftDays, dates.size(), discounted, request.getResolvedContext().brand());
         } else {
             gift = BigDecimal.ZERO;
         }

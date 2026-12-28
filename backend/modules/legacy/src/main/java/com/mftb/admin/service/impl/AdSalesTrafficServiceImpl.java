@@ -2,6 +2,7 @@ package com.mftb.admin.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.service.support.GiftBusiness;
 import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.AdTrafficOrderRequest;
@@ -139,11 +140,14 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         validatePromoStartAt(promoStartAt, promoStartDate, deliverySlot, LocalDateTime.now(BUSINESS_ZONE));
 
         // 3. 赠送曝光次数抵扣：按订单折后单价折算（与其它广告类型的「按份数分摊」同一算法，但文案按次数）
+        // 投流在外卖到家与团购到店两侧都卖，余额与扣减都必须按定价频道取对应业务，
+        // 否则团购单会扣掉商家拿到的外卖曝光次数。
+        int giftBusiness = giftBusiness(pricing);
         int giftImpressions = request.getGiftImpressions() == null ? 0 : request.getGiftImpressions();
         BigDecimal giftDeduction = BigDecimal.ZERO;
         if (giftImpressions > 0) {
-            int available = request.getResolvedContext()==null?giftService.availableDays(store.getId(),GIFT_AD_TYPE)
-                :giftService.availableDays(store.getId(),GIFT_AD_TYPE,request.billingCurrency(),request.getResolvedContext().brand());
+            int available = request.getResolvedContext()==null?giftService.availableDays(store.getId(),GIFT_AD_TYPE,giftBusiness)
+                :giftService.availableDays(store.getId(),GIFT_AD_TYPE,giftBusiness,request.billingCurrency(),request.getResolvedContext().brand());
             if (available < giftImpressions) {
                 throw new BusinessException("贈送曝光次數餘額不足，當前可用 " + available + " 次");
             }
@@ -255,8 +259,9 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         itemMapper.insert(item);
 
         // 6. 扣减赠送天数余额并写消费流水（与订单同事务）
-        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,store,giftImpressions,orderNo,pricing.getPricingNo(),pricing.getAlgoName());
-        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,store,giftImpressions,orderNo,pricing.getPricingNo(),pricing.getAlgoName(),brand);
+        int giftBusiness = giftBusiness(pricing);
+        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,giftBusiness,store,giftImpressions,orderNo,pricing.getPricingNo(),pricing.getAlgoName());
+        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,giftBusiness,store,giftImpressions,orderNo,pricing.getPricingNo(),pricing.getAlgoName(),brand);
 
         // 7. 扣款 + 写消费明细（财务写入链: 按充值批次 FIFO 拆分挂批次号, 变动类别=投流广告）
         String changeType = "投流廣告";
@@ -267,6 +272,14 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
     }
 
     /* ==================== 内部方法 ==================== */
+
+    /**
+     * 投流定价 → 赠送业务分类：报价与下单两处共用一份推导，避免两处各写一遍映射后漂移。
+     * <p>投流是少数在两侧都售的广告类型，错误映射会让团购单扣掉外卖侧的曝光次数。
+     */
+    private static int giftBusiness(AdPricingTraffic pricing) {
+        return GiftBusiness.fromChannel(trafficOrderChannel(pricing.getBizChannel()));
+    }
 
     /** 入口业务线允许售卖的业务频道（与前端广告销售两个 Tab 同一口径） */
     private static final Map<String, List<Integer>> ENTRY_LINE_CHANNELS = Map.of(

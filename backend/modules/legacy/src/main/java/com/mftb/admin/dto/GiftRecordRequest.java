@@ -26,6 +26,12 @@ public class GiftRecordRequest {
     @NotBlank(message = "廣告類型不能為空")
     private String adType;
 
+    /**
+     * 业务分类: 1=外卖到家 2=团购到店（与 GiftBusiness 同取值）。
+     * <p>不传按外卖到家回落（存量语义）；非 1/2 的取值由服务层拒绝，不得猜业务入账。
+     */
+    private Integer businessType;
+
     @NotNull(message = "贈送天數不能為空")
     @Min(value = 1, message = "贈送數量必須大於 0")
     private Integer giftDays;

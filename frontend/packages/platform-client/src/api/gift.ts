@@ -14,6 +14,8 @@ export interface GiftRecordItem {
   storeName: string
   brand: string
   adType: string
+  /** 业务分类：1=外卖到家 2=团购到店（与瀑布流 business_type 同口径；后端落列前旧响应为空，读侧按外卖回落） */
+  businessType?: number
   totalDays: number
   validDays: number
   usedDays: number
@@ -44,6 +46,8 @@ export interface GiftRecordPayload {
   storeId: number
   brand: string
   adType: string
+  /** 业务分类：1=外卖到家 2=团购到店；赠送额度按业务分别入账，下单抵扣只认同业务的批次 */
+  businessType?: number
   giftDays: number
   validDays: number
   reason: string
@@ -81,6 +85,8 @@ export interface GiftConsumeItem {
   storeName: string
   brand: string
   adType: string
+  /** 业务分类快照（1=外卖到家 2=团购到店），随来源记录一并落流水 */
+  businessType?: number
   tradeType: string
   balanceChange: number
   changeDate: string
@@ -104,6 +110,7 @@ const SILENT = { headers: { [SILENT_HEADER]: '1' } }
 /** 推广赠送列表 */
 export async function fetchGiftRecords(params: {
   page?: number; size?: number; groupId?: number; storeId?: number; brand?: string; adType?: string
+  businessType?: number
 }) {
   try {
     return await request.get<unknown, GiftRecordPageResult>('/gifts', { params, ...SILENT })
@@ -132,8 +139,8 @@ export async function fetchGiftRecordDetail(id: number) {
   return request.get<unknown, GiftRecordItem>(`/gifts/${id}`)
 }
 
-/** 指定门店+广告类型的逐笔赠送记录（赠送明细页） */
-export async function fetchGiftRecordsByStore(params: { storeId: number; adType: string }) {
+/** 指定门店+广告类型的逐笔赠送记录（赠送明细页）；businessType 不传为不限业务 */
+export async function fetchGiftRecordsByStore(params: { storeId: number; adType: string; businessType?: number }) {
   try {
     return await request.get<unknown, GiftRecordItem[]>('/gifts/records', { params, ...SILENT })
   } catch (err) {
@@ -147,10 +154,13 @@ export async function deductGiftDays(id: number, data: GiftDeductPayload) {
   return request.post<unknown, void>(`/gifts/${id}/deduct`, data)
 }
 
-/** 可用赠送天数合计（广告销售下单前展示抵扣余额；后端不可用时返回 0，不降级 Mock） */
-export async function fetchGiftAvailableDays(storeId: number, adType: string): Promise<number> {
+/**
+ * 可用赠送天数合计（广告销售下单前展示抵扣余额；后端不可用时返回 0，不降级 Mock）。
+ * <p>businessType 决定取哪一侧额度：1=外卖到家（到家商户通）、2=团购到店（到店商户通），不传按外卖回落。
+ */
+export async function fetchGiftAvailableDays(storeId: number, adType: string, businessType?: number): Promise<number> {
   try {
-    return await request.get<unknown, number>('/gifts/available-days', { params: { storeId, adType }, ...SILENT })
+    return await request.get<unknown, number>('/gifts/available-days', { params: { storeId, adType, businessType }, ...SILENT })
   } catch (err) {
     if (isBackendUnavailable(err)) return 0
     throw err
@@ -170,10 +180,13 @@ export interface GiftAvailableSummary {
   items: GiftAvailableSummaryItem[]
 }
 
-/** 门店全广告类型可用赠送汇总；后端不可用时返回 null，首页显示未知而非伪造零 */
-export async function fetchGiftAvailableSummary(storeId: number): Promise<GiftAvailableSummary | null> {
+/**
+ * 门店可用赠送汇总；后端不可用时返回 null，首页显示未知而非伪造零。
+ * <p>businessType 必传：商家端两个入口各自只读本业务额度，不传则跨业务合计。
+ */
+export async function fetchGiftAvailableSummary(storeId: number, businessType?: number): Promise<GiftAvailableSummary | null> {
   try {
-    return await request.get<unknown, GiftAvailableSummary>('/gifts/available-summary', { params: { storeId }, ...SILENT })
+    return await request.get<unknown, GiftAvailableSummary>('/gifts/available-summary', { params: { storeId, businessType }, ...SILENT })
   } catch (err) {
     if (isBackendUnavailable(err)) return null
     throw err
@@ -184,7 +197,7 @@ export async function fetchGiftAvailableSummary(storeId: number): Promise<GiftAv
 export async function fetchGiftConsume(params: {
   page?: number; size?: number; groupId?: number; storeId?: number; brand?: string
   adType?: string; tradeType?: string; tradeTypes?: string; giftId?: string; orderNo?: string
-  algorithmId?: string; startDate?: string; endDate?: string
+  algorithmId?: string; startDate?: string; endDate?: string; businessType?: number
 }) {
   try {
     return await request.get<unknown, GiftConsumePageResult>('/gifts/consume', { params, ...SILENT })

@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AdAlgorithm, AdOrder } from '@/api/adPromotion'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
+import type { GiftBusinessValue } from '../_shared/ad-promotion/adPromotionConstants'
 
 export type MerchantOrderSection = 'order' | 'promotion'
 export type MerchantPromotionView = 'chart' | 'list'
@@ -65,8 +66,9 @@ export type MerchantScreen =
   | { key: 'promotionPaths'; orderNo: string; recordKeys?: string[]; date?: string; dateFrom?: string; dateTo?: string }
   /** 推广金明细：集团由首页解析后传入，避免详情页重复取数 */
   | { key: 'balanceDetail'; groupCode: string | null }
-  /** 可用赠送明细：门店由首页当前门店传入，所有查询收敛到同一门店 */
-  | { key: 'giftDetail'; storeId: number }
+  /** 可用赠送明细：门店由首页当前门店传入，所有查询收敛到同一门店；
+   *  businessType 由入口决定（到家商户通=外賣到家、到店商户通=團購到店），两侧额度互不相通 */
+  | { key: 'giftDetail'; storeId: number; businessType?: GiftBusinessValue }
   /** 活动介绍页（图2 纯图）：卡片「購買廣告」进入，再点「購買廣告」进购买动线 */
   | { key: 'intro'; algoType: number; algoId: number; algoName: string; channel: number; algorithms?: AdAlgorithm[]; pricingId?: number }
   /** 非无敌星星类型的选购动线（第 3 批）：组件内部自管步骤，不占用导航栈 */

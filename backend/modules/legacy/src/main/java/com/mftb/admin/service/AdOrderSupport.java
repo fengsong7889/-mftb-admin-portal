@@ -48,13 +48,13 @@ public class AdOrderSupport {
         order.setCurrencySnapshotSource(1);
     }
 
-    public BigDecimal calcBillingGift(BillingTradeRequest request, String adType, BizStore store, int giftDays,
-                                      int cellCount, BigDecimal discountedTotal, String brand) {
-        if (request.getResolvedContext()==null) return calcGiftDeduction(adType,store,giftDays,cellCount,discountedTotal);
+    public BigDecimal calcBillingGift(BillingTradeRequest request, String adType, int businessType, BizStore store,
+                                      int giftDays, int cellCount, BigDecimal discountedTotal, String brand) {
+        if (request.getResolvedContext()==null) return calcGiftDeduction(adType,businessType,store,giftDays,cellCount,discountedTotal);
         if (giftDays<0 || giftDays>cellCount) throw new BillingException(422,"GIFT_QUANTITY_INVALID","贈送抵扣數量無效");
         if (giftDays==0) return BigDecimal.ZERO;
         if (store==null) throw new BillingException(422,"STORE_REQUIRED","使用贈送權益必須指定門店");
-        int available=giftService.availableDays(store.getId(),adType,request.billingCurrency(),brand);
+        int available=giftService.availableDays(store.getId(),adType,businessType,request.billingCurrency(),brand);
         if (available<giftDays) throw new BillingException(422,"GIFT_BALANCE_INSUFFICIENT","本幣贈送權益餘額不足");
         return AdCalcUtils.round2(discountedTotal.multiply(BigDecimal.valueOf(giftDays))
                 .divide(BigDecimal.valueOf(cellCount),2,RoundingMode.HALF_UP)).min(discountedTotal);
@@ -69,10 +69,10 @@ public class AdOrderSupport {
             throw new BillingException(422,"WALLET_BALANCE_INSUFFICIENT","本幣推廣金餘額不足");
     }
 
-    public void deductBillingGift(BillingTradeRequest request, String adType, BizStore store, int days, String orderNo,
-                                  String algorithmId, String algorithmName, String brand) {
-        if (request.getResolvedContext()==null) { deductGiftDays(adType,store,days,orderNo,algorithmId,algorithmName); return; }
-        if (days>0 && store!=null) giftService.deductForOrder(store.getId(),adType,days,orderNo,algorithmId,algorithmName,request.billingCurrency(),brand);
+    public void deductBillingGift(BillingTradeRequest request, String adType, int businessType, BizStore store, int days,
+                                  String orderNo, String algorithmId, String algorithmName, String brand) {
+        if (request.getResolvedContext()==null) { deductGiftDays(adType,businessType,store,days,orderNo,algorithmId,algorithmName); return; }
+        if (days>0 && store!=null) giftService.deductForOrder(store.getId(),adType,businessType,days,orderNo,algorithmId,algorithmName,request.billingCurrency(),brand);
     }
 
     /** 分组名称解析: 集团存在取其名称, 否则回退使用集团编码 */
@@ -109,13 +109,14 @@ public class AdOrderSupport {
      * （赠送部分不走推广金, 退款不返还; 抵扣天数不能超过购买格子数）
      *
      * @param adType          赠送天数的广告类型标识（各模块常量, 如 popular_merchant）
+     * @param businessType    业务分类（1=外卖到家 2=团购到店）: 只能抵同业务发放的额度
      * @param store           门店（使用抵扣时必填）
      * @param giftDays        申请抵扣天数
      * @param cellCount       购买格子数
      * @param discountedTotal 折后总额
      * @return 实际抵扣金额（giftDays<=0 时为 0）
      */
-    public BigDecimal calcGiftDeduction(String adType, BizStore store, int giftDays,
+    public BigDecimal calcGiftDeduction(String adType, int businessType, BizStore store, int giftDays,
                                         int cellCount, BigDecimal discountedTotal) {
         if (giftDays <= 0) {
             return BigDecimal.ZERO;
@@ -123,7 +124,7 @@ public class AdOrderSupport {
         if (store == null) {
             throw new BusinessException("請選擇門店後再使用贈送天數抵扣");
         }
-        int available = giftService.availableDays(store.getId(), adType);
+        int available = giftService.availableDays(store.getId(), adType, businessType);
         if (available < giftDays) {
             throw new BusinessException("贈送天數餘額不足，當前可用 " + available + " 天");
         }
@@ -137,13 +138,13 @@ public class AdOrderSupport {
     }
 
     /** 赠送余额查询（与下单扣减同源账本），供定价侧按现金价值抵扣时先行校验 */
-    public int availableGiftDays(BizStore store, String adType) {
-        return giftService.availableDays(store.getId(), adType);
+    public int availableGiftDays(BizStore store, String adType, int businessType) {
+        return giftService.availableDays(store.getId(), adType, businessType);
     }
 
     /** v2 计费链路口径：本币+品牌维度的赠送可用余额 */
-    public int availableGiftDays(BizStore store, String adType, String currencyCode, String brand) {
-        return giftService.availableDays(store.getId(), adType, currencyCode, brand);
+    public int availableGiftDays(BizStore store, String adType, int businessType, String currencyCode, String brand) {
+        return giftService.availableDays(store.getId(), adType, businessType, currencyCode, brand);
     }
 
     /** 推广金余额校验（仅实际需要推广金时才检查账户状态与余额） */
@@ -159,10 +160,10 @@ public class AdOrderSupport {
     }
 
     /** 扣减赠送天数余额并写消费流水（与订单同事务; 无抵扣或无门店时跳过） */
-    public void deductGiftDays(String adType, BizStore store, int giftDays, String orderNo,
+    public void deductGiftDays(String adType, int businessType, BizStore store, int giftDays, String orderNo,
                                String algoCode, String algoName) {
         if (giftDays > 0 && store != null) {
-            giftService.deductForOrder(store.getId(), adType, giftDays, orderNo, algoCode, algoName);
+            giftService.deductForOrder(store.getId(), adType, businessType, giftDays, orderNo, algoCode, algoName);
         }
     }
 

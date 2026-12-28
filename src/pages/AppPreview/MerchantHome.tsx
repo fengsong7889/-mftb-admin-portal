@@ -201,12 +201,14 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
     if (currentStore?.id == null) { setGiftSummary(null); setGiftSummaryLoading(false); return }
     let alive = true
     setGiftSummaryLoading(true)
-    fetchGiftAvailableSummary(currentStore.id)
+    // 可用赠送按入口业务取数：channel 就是业务分类（1=外賣到家 2=團購到店），
+    // 到家商户通与到店商户通看到的数字必须各自独立，否则两个入口会互报对方的额度。
+    fetchGiftAvailableSummary(currentStore.id, channel)
       .then((result) => { if (alive) setGiftSummary(result) })
       .catch(() => { if (alive) setGiftSummary(null) })
       .finally(() => { if (alive) setGiftSummaryLoading(false) })
     return () => { alive = false }
-  }, [currentStore?.id])
+  }, [currentStore?.id, channel])
 
   const loadAlgos = useCallback(async () => {
     if (!backendBrand) {
@@ -515,7 +517,7 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
                 showToast('未找到當前門店，請重新登入並選擇門店', 'fail')
                 return
               }
-              nav.push({ key: 'giftDetail', storeId: currentStore.id })
+              nav.push({ key: 'giftDetail', storeId: currentStore.id, businessType: channel })
             }}
           >
             <span className="ap-promo-metric-label">

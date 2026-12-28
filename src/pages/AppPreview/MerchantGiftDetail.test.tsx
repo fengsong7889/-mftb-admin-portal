@@ -132,6 +132,20 @@ describe('MerchantGiftDetail 赠送账户与明细筛选', () => {
     expect(screen.getByText('推廣測試訂單')).toBeInTheDocument()
   })
 
+  it('团购入口（businessType=2）三处取数都带业务，且只查团购在售的广告类型', async () => {
+    render(<MerchantGiftDetail storeId={7} businessType={2} />)
+    await screen.findByText('可用贈送')
+
+    // 可用赠送汇总、逐笔到账、消费流水必须全部按业务取数：否则「到店商户通」会报出外卖侧的额度
+    expect(api.availableSummary).toHaveBeenCalledWith(7, 2)
+    await waitFor(() => expect(api.recordsByStore).toHaveBeenCalled())
+    const queriedAdTypes = api.recordsByStore.mock.calls.map(([params]) => params.adType)
+    expect(queriedAdTypes).toEqual(expect.arrayContaining(['popular_merchant', 'traffic_ad']))
+    expect(queriedAdTypes).toHaveLength(2)
+    expect(api.recordsByStore.mock.calls.every(([params]) => params.businessType === 2)).toBe(true)
+    await waitFor(() => expect(api.consume).toHaveBeenCalledWith(expect.objectContaining({ storeId: 7, businessType: 2 })))
+  })
+
   it('点击广告账户只展示该账户明细，再次点击恢复全部', async () => {
     render(<MerchantGiftDetail storeId={7} />)
     const traffic = await screen.findByRole('tab', { name: /投流廣告/ })

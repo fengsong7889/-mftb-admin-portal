@@ -14,6 +14,7 @@ import {
 import { useNavigate } from 'react-router-dom'
 import AdRefundEntry from '../_shared/ad-promotion/AdRefundEntry'
 import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
+import { GIFT_BUSINESS } from '../_shared/ad-promotion/adPromotionConstants'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 import { fetchGiftAvailableDays } from '@/api/gift'
@@ -425,9 +426,9 @@ export default function GoldenSignboardLabelPicker({ storeMode, viewOrdersUrl, a
       .then(bal => setMerchantBalance(bal ? Number(bal.virtualBalance) : null))
       .catch(() => setMerchantBalance(null))
 
-    // 贈送天數餘額
+    // 贈送天數餘額：金字招牌只在到家侧出售（团购卡片名单不含它），取外卖额度
     const storeIdNum = store?.id ?? 0
-    fetchGiftAvailableDays(storeIdNum, GIFT_AD_TYPE_SIGNBOARD)
+    fetchGiftAvailableDays(storeIdNum, GIFT_AD_TYPE_SIGNBOARD, GIFT_BUSINESS.DELIVERY)
       .then(days => setGiftDaysBalance(days))
       .catch(() => setGiftDaysBalance(0))
   }

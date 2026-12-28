@@ -1,5 +1,6 @@
 package com.mftb.admin.service.impl;
 
+import com.mftb.admin.service.support.GiftBusiness;
 import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.service.support.AdStarAlgorithmParams;
 
@@ -229,8 +230,10 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
         }
 
         // 8. 扣减赠送天数余额并写消费流水（与订单同事务）
-        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,store,giftDays,orderNo,algorithm.getAlgoCode(),algorithm.getAlgoName());
-        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,store,giftDays,orderNo,algorithm.getAlgoCode(),algorithm.getAlgoName(),brand);
+        // 盘活复苏当前只在卖外卖到家，仍按频道取业务而不是写死外卖：频道才是额度归属的真值，以后开放团购不会漏改
+        int giftBusiness = GiftBusiness.fromChannel(pricing.getChannel() != null ? pricing.getChannel() : algorithm.getChannel());
+        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,giftBusiness,store,giftDays,orderNo,algorithm.getAlgoCode(),algorithm.getAlgoName());
+        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,giftBusiness,store,giftDays,orderNo,algorithm.getAlgoCode(),algorithm.getAlgoName(),brand);
 
         // 9. 扣款 + 写消费明细（财务写入链: 按充值批次 FIFO 拆分挂批次号, 变动类别=广告类型）
         String changeType = AdAlgoTypeNames.of(algorithm.getAlgoType());
@@ -287,8 +290,10 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
         BigDecimal discounted=AdCalcUtils.round2(original.multiply(percent).divide(BigDecimal.valueOf(100),RoundingMode.HALF_UP));
         int days=request.getGiftDays()==null?0:request.getGiftDays();
         BizStore store=orderSupport.findStore(request.getStoreCode());
-        BigDecimal gift=request.getResolvedContext()==null?orderSupport.calcGiftDeduction(GIFT_AD_TYPE,store,days,request.getCells().size(),discounted)
-            :orderSupport.calcBillingGift(request,GIFT_AD_TYPE,store,days,request.getCells().size(),discounted,algorithm.getBrand());
+        // 赠送抵扣只认同业务发放的额度（频道 4=團購到店 → 业务 2）
+        int giftBusiness=GiftBusiness.fromChannel(pricing.getChannel()!=null?pricing.getChannel():algorithm.getChannel());
+        BigDecimal gift=request.getResolvedContext()==null?orderSupport.calcGiftDeduction(GIFT_AD_TYPE,giftBusiness,store,days,request.getCells().size(),discounted)
+            :orderSupport.calcBillingGift(request,GIFT_AD_TYPE,giftBusiness,store,days,request.getCells().size(),discounted,algorithm.getBrand());
         return new PreparedOrder(algorithm,pricing,today,end,limits,prices,percent,original,discounted,store,days,gift,discounted.subtract(gift));
     }
 

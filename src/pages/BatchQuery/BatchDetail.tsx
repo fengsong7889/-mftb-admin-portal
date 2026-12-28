@@ -342,7 +342,7 @@ export default function BatchDetail() {
     /** 實收賬戶充值金額（非實收批次為 null，展示 --） */
     const actualAmount = record.actualAmount === null || record.actualAmount === undefined
       ? null : Number(record.actualAmount)
-    /** 優惠金額：記錄有值優先，否則按 虛擬到賬 - 實收 推導 */
+    /** 贈送金額：記錄有值優先，否則按 虛擬到賬 - 實收 推導 */
     const discountAmount = record.discountAmount === null || record.discountAmount === undefined
       ? (actualAmount !== null ? Math.max(virtualAmount - actualAmount, 0) : 0)
       : Number(record.discountAmount)

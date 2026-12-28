@@ -618,7 +618,10 @@ class AdOrderPricingSnapshotRefundTest {
 
         service.refund(ORDER_NO);
         // 未投放 3 格 ≥ 赠送 2 份 → 回补 min(giftDays=2, 未来格=3) = 2
-        verify(giftService).restoreForOrder(eq(77L), any(), eq(2), eq(ORDER_NO), any(), any());
+        // 第 3 参是业务分类：回补必须回到下单时同一业务的批次，不能充到另一侧余额上。
+        // 本单快照 channel=4（團購到店）→ 业务 2，正好把频道→业务的映射钉在用例里
+        verify(giftService).restoreForOrder(eq(77L), any(), eq(com.mftb.admin.service.support.GiftBusiness.GROUP_BUY),
+                eq(2), eq(ORDER_NO), any(), any());
         // 未来三格实付分摊 150 × (100-15)% = 127.50
         assertEquals(new BigDecimal("127.50"), capturedRefundTotal());
     }

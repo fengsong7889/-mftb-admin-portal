@@ -18,6 +18,9 @@ import { CloseOutlined, FilterOutlined, GiftOutlined, RightOutlined } from '@ant
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
 import {
+  giftableAdTypesOfBusiness, type GiftBusinessValue,
+} from '../_shared/ad-promotion/adPromotionConstants'
+import {
   fetchGiftAvailableSummary,
   fetchGiftConsume,
   fetchGiftRecordsByStore,
@@ -138,8 +141,17 @@ function EmptyRows({ title, description }: { title: string; description: string 
   )
 }
 
-export default function MerchantGiftDetail({ storeId }: { storeId: number }) {
+export default function MerchantGiftDetail({
+  storeId, businessType,
+}: { storeId: number; businessType?: GiftBusinessValue }) {
   const { t } = useTranslation('merchantApp')
+  /** 当前入口的业务分类：不传时后端按跨业务合计回落，传了则两侧额度各自独立 */
+  const visibleAdTypes = useMemo(
+    () => businessType == null
+      ? GIFT_AD_TYPES
+      : GIFT_AD_TYPES.filter(adType => (giftableAdTypesOfBusiness(businessType) as readonly string[]).includes(adType)),
+    [businessType],
+  )
   const expiringRemindDays = getSystemRuleValue<number>('gift_expire_remind_days') || 15
   const [summary, setSummary] = useState<GiftAvailableSummary | null>(null)
   const [summaryLoading, setSummaryLoading] = useState(true)
@@ -176,29 +188,30 @@ export default function MerchantGiftDetail({ storeId }: { storeId: number }) {
     let alive = true
     setSummaryLoading(true)
     setSummaryFailed(false)
-    fetchGiftAvailableSummary(storeId)
+    fetchGiftAvailableSummary(storeId, businessType)
       .then((result) => { if (alive) setSummary(result) })
       .catch(() => { if (alive) { setSummary(null); setSummaryFailed(true) } })
       .finally(() => { if (alive) setSummaryLoading(false) })
     return () => { alive = false }
-  }, [storeId, summaryReload])
+  }, [storeId, businessType, summaryReload])
 
   useEffect(() => {
     let alive = true
     setIncomingLoading(true)
     setIncomingFailed(false)
-    Promise.allSettled(GIFT_AD_TYPES.map((adType) => fetchGiftRecordsByStore({ storeId, adType })))
+    // 逐笔到账只读本业务可赠的类型：团购入口不会列出从未发放过的新店广告
+    Promise.allSettled(visibleAdTypes.map((adType) => fetchGiftRecordsByStore({ storeId, adType, businessType })))
       .then((results) => {
         if (!alive) return
         const records = results.flatMap((result, index) => result.status === 'fulfilled'
-          ? result.value.map((record) => ({ ...record, adType: record.adType || GIFT_AD_TYPES[index] }))
+          ? result.value.map((record) => ({ ...record, adType: record.adType || visibleAdTypes[index] }))
           : [])
         setIncoming(records)
         setIncomingFailed(results.every((result) => result.status === 'rejected'))
       })
       .finally(() => { if (alive) setIncomingLoading(false) })
     return () => { alive = false }
-  }, [storeId, incomingReload])
+  }, [storeId, businessType, visibleAdTypes, incomingReload])
 
   const dateRange = useMemo(() => resolveDateRange(range, customFrom, customTo), [range, customFrom, customTo])
 
@@ -210,6 +223,7 @@ export default function MerchantGiftDetail({ storeId }: { storeId: number }) {
     try {
       const result = await fetchGiftConsume({
         storeId,
+        businessType,
         page: nextPage,
         size: PAGE_SIZE,
         adType: selectedAdType === 'all' ? undefined : selectedAdType,
@@ -238,7 +252,7 @@ export default function MerchantGiftDetail({ storeId }: { storeId: number }) {
     } finally {
       if (seq === consumeRequestSeq.current) setConsumeLoading(false)
     }
-  }, [dateRange, selectedAdType, storeId, tradeFilter])
+  }, [dateRange, selectedAdType, storeId, businessType, tradeFilter])
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE)
@@ -309,7 +323,8 @@ export default function MerchantGiftDetail({ storeId }: { storeId: number }) {
   const unitText = (adType: string) => giftUnit(adType) === 'exposure' ? t('giftExposureUnit') : t('giftDayUnit')
   const accountItems = useMemo(() => {
     const itemByType = new Map(summary?.items.map((item) => [item.adType, item]) ?? [])
-    return GIFT_AD_TYPES.map((adType) => {
+    // 额度格只列本业务可赠的类型，团购入口不得展示从未发放过的外卖广告
+    return visibleAdTypes.map((adType) => {
       const item = itemByType.get(adType)
       const available = item?.available ?? 0
       const unit = item?.unit ?? giftUnit(adType)
@@ -320,7 +335,7 @@ export default function MerchantGiftDetail({ storeId }: { storeId: number }) {
         zero: available <= 0,
       }
     })
-  }, [summary, t])
+  }, [summary, visibleAdTypes, t])
 
   const openFilter = () => {
     setDraftTradeFilter(tradeFilter)
@@ -593,7 +608,7 @@ export default function MerchantGiftDetail({ storeId }: { storeId: number }) {
                   <button type="button" className={`ap-fin-panel-option${draftAdType === 'all' ? ' is-active' : ''}`} onClick={() => setDraftAdType('all')}>
                     {t('common.all', { ns: 'translation' })}
                   </button>
-                  {GIFT_AD_TYPES.map((adType) => (
+                  {visibleAdTypes.map((adType) => (
                     <button
                       key={adType}
                       type="button"

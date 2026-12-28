@@ -20,6 +20,7 @@ import com.mftb.admin.mapper.AdOrderItemHotMapper;
 import com.mftb.admin.mapper.AdOrderMapper;
 import com.mftb.admin.mapper.BizMerchantGroupMapper;
 import com.mftb.admin.service.impl.AdSalesHotServiceImpl;
+import com.mftb.admin.service.support.GiftBusiness;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,9 +35,16 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-class AdSalesHotGiftCapTest {
+/**
+ * 人气商家赠送天数抵扣口径回归测试。
+ * <p>2026-12-28 停用「赠送天数现金价值」折算：即便 DB 里 {@code biz_ad_pricing_hot.gift_cash_value}
+ * 仍存非零值, 报价与下单也必须统一走 {@link AdOrderSupport#calcGiftDeduction} 的等比折算路径,
+ * 即「1 天赠送额度抵 1 天购买天数」。字段、DTO/VO 契约、快照序列化都保留, 便于后续一键恢复。
+ */
+class AdSalesHotGiftDeductionTest {
 
     private final AdOrderMapper orderMapper = mock(AdOrderMapper.class);
     private final AdOrderItemHotMapper itemMapper = mock(AdOrderItemHotMapper.class);
@@ -82,38 +90,57 @@ class AdSalesHotGiftCapTest {
         when(orderSupport.findStore("S1")).thenReturn(store);
         when(dataScopeService.resolveAuthorizedGroupCodes()).thenReturn(Set.of("G1"));
         when(orderMapper.selectList(any())).thenReturn(List.of());
-        when(orderSupport.availableGiftDays(store, AdSalesHotServiceImpl.GIFT_AD_TYPE)).thenReturn(30);
+        // 人气商家按定价频道取赠送业务（channel=2 美食外卖 → 业务 1），测试里必须同步该口径
+        when(orderSupport.availableGiftDays(store, AdSalesHotServiceImpl.GIFT_AD_TYPE, GiftBusiness.DELIVERY))
+                .thenReturn(30);
     }
 
+    /**
+     * 场景 A（等价低单价高价值）：定价 giftCashValue=10 但已停用, 报价仍走等比折算。
+     * 皮肤日价 1、买 2 天、抵扣 1 天 → discounted=2.00, calcGiftDeduction 返回 2.00 × 1/2 = 1.00。
+     */
     @Test
-    void cashValueUsesOrderLevelCapInsteadOfDailyMinimum() {
+    void configuredCashValueFallsBackToProportionalDeduction() {
         skin("1");
         pricing.setGiftCashValue(10);
+        when(orderSupport.calcGiftDeduction(AdSalesHotServiceImpl.GIFT_AD_TYPE, GiftBusiness.DELIVERY,
+                store, 1, 2, new BigDecimal("2.00"))).thenReturn(new BigDecimal("1.00"));
 
         AdHotQuoteVO quote = service.quote(request(2, 1));
 
         assertEquals(new BigDecimal("2.00"), quote.originalAmount());
-        // 1 份赠送现金价值 10，订单总额仅 2：按方案 B 应整单抵扣，而不是只抵 1 天日价。
-        assertEquals(new BigDecimal("2.00"), quote.giftAmount());
-        assertEquals(new BigDecimal("0.00"), quote.actualAmount());
+        assertEquals(new BigDecimal("1.00"), quote.giftAmount());
+        assertEquals(new BigDecimal("1.00"), quote.actualAmount());
+        // 显式断言: 报价路径必须走 calcGiftDeduction, 不再读取 pricing.getGiftCashValue() 上限
+        verify(orderSupport).calcGiftDeduction(AdSalesHotServiceImpl.GIFT_AD_TYPE, GiftBusiness.DELIVERY,
+                store, 1, 2, new BigDecimal("2.00"));
     }
 
+    /**
+     * 场景 B（旧口径下会命中现金价值上限）：皮肤日价 20、买 2 天、抵扣 1 天, 旧上限 = 10×1=10;
+     * 停用后走等比: 40 × 1/2 = 20。
+     */
     @Test
-    void cashValueCapCoversHighPriceOrderAndPromoFundsPayDifference() {
+    void giftDeductionUsesDiscountedTotalRatioInsteadOfCashValueCap() {
         skin("20");
         pricing.setGiftCashValue(10);
+        when(orderSupport.calcGiftDeduction(AdSalesHotServiceImpl.GIFT_AD_TYPE, GiftBusiness.DELIVERY,
+                store, 1, 2, new BigDecimal("40.00"))).thenReturn(new BigDecimal("20.00"));
 
         AdHotQuoteVO quote = service.quote(request(2, 1));
 
         assertEquals(new BigDecimal("40.00"), quote.originalAmount());
-        assertEquals(new BigDecimal("10.00"), quote.giftAmount());
-        assertEquals(new BigDecimal("30.00"), quote.actualAmount());
+        assertEquals(new BigDecimal("20.00"), quote.giftAmount());
+        assertEquals(new BigDecimal("20.00"), quote.actualAmount());
     }
 
+    /** 边界：抵扣天数 = 购买天数时, 全额赠送覆盖订单, 实付 0。 */
     @Test
-    void giftAmountNeverExceedsDiscountedOrderTotal() {
+    void fullGiftDaysCoverEntireOrderUnderProportionalModel() {
         skin("1");
         pricing.setGiftCashValue(10);
+        when(orderSupport.calcGiftDeduction(AdSalesHotServiceImpl.GIFT_AD_TYPE, GiftBusiness.DELIVERY,
+                store, 5, 5, new BigDecimal("5.00"))).thenReturn(new BigDecimal("5.00"));
 
         AdHotQuoteVO quote = service.quote(request(5, 5));
 
@@ -121,12 +148,13 @@ class AdSalesHotGiftCapTest {
         assertEquals(new BigDecimal("0.00"), quote.actualAmount());
     }
 
+    /** 未配置现金价值 (0) 时同样走等比, 保证恢复前/后行为一致。 */
     @Test
     void unconfiguredCashValueKeepsLegacyProportionalDeduction() {
         skin("20");
         pricing.setGiftCashValue(0);
-        when(orderSupport.calcGiftDeduction(AdSalesHotServiceImpl.GIFT_AD_TYPE, store, 1, 2,
-                new BigDecimal("40.00"))).thenReturn(new BigDecimal("20.00"));
+        when(orderSupport.calcGiftDeduction(AdSalesHotServiceImpl.GIFT_AD_TYPE, GiftBusiness.DELIVERY,
+                store, 1, 2, new BigDecimal("40.00"))).thenReturn(new BigDecimal("20.00"));
 
         AdHotQuoteVO quote = service.quote(request(2, 1));
 

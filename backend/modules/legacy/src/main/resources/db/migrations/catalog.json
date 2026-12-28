@@ -5960,6 +5960,20 @@
       "intent": "存量贈送審批流程的 group_code 歸一：把歷史寫入的集團主鍵换成集團業務編碼（JTxxxxxx）",
       "author": "Qoder",
       "comment": "生產事件 ZS202612250000：審批中心列表與詳情都經 FinReadAccess.constrain 按 group_code IN (sys_data_authorization.group_code) 過濾，而赠送服务写入的是 biz_merchant_group.id，结果除超管外没有任何節點審批人看得到赠送流程。口径：只碰 approval_type='gift' 的行，只改纯数字且能命中现有集團的行；命中不到集團的保原值並 WARN（猜一個編碼会把額度挂到别家）。全程单列强類型查询，不读列名 Map（H2 回列名大写、MySQL 小写）。表不存在（未播種）跳過不算失败；校验只断言不再残留能命中集團主鍵的纯数字值，与守衛同口径。回滾=按日志打印的旧值→新编码清单反查 flow_no 回填，禁止 DROP。參考 SQL: sql/408_gift_approval_group_code.sql"
+    },
+    {
+      "versionKey": "biz:gift-business-type-v1",
+      "module": "biz",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "bizDataInitializer",
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "409_gift_business_type.sql"
+      ],
+      "intent": "推廣贈送按業務分類拆分：biz_gift_record / biz_gift_consume 補 business_type 列（1=外賣到家 2=團購到店）",
+      "author": "fengsong7889",
+      "comment": "赠送额度此前只按「门店 × 广告类型」记账，移动 APP 商家端「到家商户通」与「到店商户通」读到同一份可用赠送，无法各自只取本业务额度，团购订单还可能扣掉外卖侧发放的天数/曝光。列取值与 biz_ad_waterfall.business_type、前端 AdBusinessType 同口径；NOT NULL DEFAULT 1 让 MySQL 给存量行回填 1，即「存量一律归外卖到家」（2026-12-28 用户定版），因此不提供批量改判入口，外卖侧行为与改造前完全一致。列存在性探测用「SELECT 该列 WHERE 1=0」，不用 INFORMATION_SCHEMA + DATABASE()（后者在 H2 下恒判缺列、会每次启动重复 ALTER）；ALTER 不 catch，失败必须让启动暴露。后置校验断言两表 business_type 均就绪，表未播种跳过不算失败，与守卫同口径。新库由 BizDataInitializer 的 createGift*TableIfAbsent DDL 直接带列，两条路径收敛到同一状态。回滚=回退代码并保留列（读取侧回落外卖不报错），禁止 DROP COLUMN。參考 SQL: sql/409_gift_business_type.sql"
     }
   ]
 }

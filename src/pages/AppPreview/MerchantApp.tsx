@@ -222,7 +222,7 @@ function MerchantShell({ onLoggedOut, onSwitchStore }: {
       case 'orderDetail': return <OrderDetailScreen key={`order-${current.orderNo}`} nav={nav} orderNo={current.orderNo}
         initialSection={current.section} initialPromotionView={current.promotionView} initialPromotionDate={current.promotionDate} initialPromotionPeriod={current.promotionPeriod} />
       case 'balanceDetail': return <MerchantBalanceDetail groupCode={current.groupCode} />
-      case 'giftDetail': return <MerchantGiftDetail key={`gift-${current.storeId}`} storeId={current.storeId} />
+      case 'giftDetail': return <MerchantGiftDetail key={`gift-${current.storeId}-${current.businessType ?? 'all'}`} storeId={current.storeId} businessType={current.businessType} />
       case 'intro': return (
         <MerchantIntro
           nav={nav}

@@ -24,6 +24,7 @@ import com.mftb.admin.service.GiftService;
 import com.mftb.admin.service.SysConfigService;
 import com.mftb.admin.service.WorkflowConfigService;
 import com.mftb.admin.service.support.GiftApprovalSupport;
+import com.mftb.admin.service.support.GiftBusiness;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
 import lombok.RequiredArgsConstructor;
@@ -77,12 +78,14 @@ public class GiftServiceImpl implements GiftService {
     private final FinApprovalService finApprovalService;
 
     @Override
-    public PageResult<GiftRecordVO> listRecords(long page, long size, Long groupId, Long storeId, String brand, String adType) {
+    public PageResult<GiftRecordVO> listRecords(long page, long size, Long groupId, Long storeId, String brand,
+                                                String adType, Integer businessType) {
         page = PageResult.normalizePage(page);
         size = PageResult.normalizeSize(size);
 
-        // 同一门店+同一广告类型的多笔赠送聚合为一行，逐笔记录在明细页查看
-        List<GiftRecordVO> grouped = groupByStoreAdType(queryRecords(groupId, storeId, brand, adType));
+        // 同一门店+同一广告类型+同一业务的几笔赠送聚合为一行，逐笔记录在明细页查看
+        List<GiftRecordVO> grouped = groupByStoreAdType(
+                queryRecords(groupId, storeId, brand, adType, GiftBusiness.normalizeOrNull(businessType)));
 
         int total = grouped.size();
         int from = (int) Math.min((page - 1) * size, total);
@@ -93,11 +96,12 @@ public class GiftServiceImpl implements GiftService {
     }
 
     @Override
-    public List<GiftRecordVO> listRecordsByStore(Long storeId, String adType) {
+    public List<GiftRecordVO> listRecordsByStore(Long storeId, String adType, Integer businessType) {
         List<BizGiftRecord> records = giftRecordMapper.selectList(
                 new LambdaQueryWrapper<BizGiftRecord>()
                         .eq(BizGiftRecord::getStoreId, storeId)
                         .eq(BizGiftRecord::getAdType, adType)
+                        .eq(businessType != null, BizGiftRecord::getBusinessType, businessType)
                         .orderByDesc(BizGiftRecord::getId));
         List<GiftRecordVO> vos = records.stream().map(GiftRecordVO::from).toList();
         enrichRecordGroupStore(vos);
@@ -105,12 +109,15 @@ public class GiftServiceImpl implements GiftService {
     }
 
     /** 按筛选条件查询全部赠送记录（最新在前） */
-    private List<BizGiftRecord> queryRecords(Long groupId, Long storeId, String brand, String adType) {
+    private List<BizGiftRecord> queryRecords(Long groupId, Long storeId, String brand, String adType,
+                                             Integer businessType) {
         LambdaQueryWrapper<BizGiftRecord> wrapper = new LambdaQueryWrapper<>();
         if (groupId != null) wrapper.eq(BizGiftRecord::getGroupId, groupId);
         if (storeId != null) wrapper.eq(BizGiftRecord::getStoreId, storeId);
         if (StringUtils.hasText(brand)) wrapper.eq(BizGiftRecord::getBrand, brand);
         if (StringUtils.hasText(adType)) wrapper.eq(BizGiftRecord::getAdType, adType);
+        // 业务分类在分页前过滤：两侧额度同表共存，不切片会把团购行挤进外卖 Tab
+        if (businessType != null) wrapper.eq(BizGiftRecord::getBusinessType, businessType);
         wrapper.orderByDesc(BizGiftRecord::getId);
         return giftRecordMapper.selectList(wrapper);
     }
@@ -125,7 +132,8 @@ public class GiftServiceImpl implements GiftService {
     private List<GiftRecordVO> groupByStoreAdType(List<BizGiftRecord> records) {
         Map<String, List<BizGiftRecord>> groups = new LinkedHashMap<>();
         for (BizGiftRecord record : records) {
-            groups.computeIfAbsent(record.getStoreId() + "|" + record.getAdType() + "|" + record.getBrand() + "|" + record.getCurrencyCode(), k -> new ArrayList<>())
+            groups.computeIfAbsent(record.getStoreId() + "|" + record.getAdType() + "|" + record.getBusinessType()
+                    + "|" + record.getBrand() + "|" + record.getCurrencyCode(), k -> new ArrayList<>())
                     .add(record);
         }
         LocalDate today = LocalDate.now();
@@ -173,6 +181,8 @@ public class GiftServiceImpl implements GiftService {
     public GiftApplyVO apply(GiftRecordRequest request) {
         BizMerchantGroup group = requireGroup(request.getGroupId());
         BizStore store = requireStore(request.getStoreId(), group);
+        // 业务开通校验：不能给未开通团购的门店发团购额度（否则发得出、用不了，还会干扰两侧余额口径）
+        requireBusinessEnabled(store, GiftBusiness.normalize(request.getBusinessType()));
         // 编号规则与上限先校验：不能等流程建好、审批走完了才发现生成不了赠送ID或额度超限
         requireGiftRule(request);
         requireWithinLimit(request);
@@ -199,6 +209,7 @@ public class GiftServiceImpl implements GiftService {
         }
         BizMerchantGroup group = requireGroup(request.getGroupId());
         BizStore store = requireStore(request.getStoreId(), group);
+        requireBusinessEnabled(store, GiftBusiness.normalize(request.getBusinessType()));
         requireGiftRule(request);
         requireWithinLimit(request);
         BizGiftRecord record = giftApprovalSupport.insertApproved(
@@ -229,6 +240,25 @@ public class GiftServiceImpl implements GiftService {
     private void requireGiftRule(GiftRecordRequest request) {
         if (BizSeqService.giftRuleKey(request.getAdType()) == null) {
             throw new BusinessException("未知廣告類型，無法生成贈送ID: " + request.getAdType());
+        }
+    }
+
+    /**
+     * 发放侧的业务开通校验（真值取 biz_store.biz_channel：1=美食外卖 2=超市百货 3=团购到店）。
+     * <p>只拦团购一侧：外卖到家是存量默认业务，大量种子门店的 biz_channel 为空，
+     * 对它做强校验会把现有发放链路全部打断；而「未开通团购却能领团购额度」是新增能力
+     * 独有的越权面，必须在服务端拦住（前端 Tab 收窄只是体验，不是边界）。
+     * <p>口径与商家端权重分一致（{@code MerchantStoreScoreService.supportsBusiness}）。
+     */
+    private void requireBusinessEnabled(BizStore store, int businessType) {
+        if (businessType != GiftBusiness.GROUP_BUY) {
+            return;
+        }
+        String raw = store.getBizChannel();
+        boolean opened = raw != null && java.util.Arrays.stream(raw.split(","))
+                .map(String::trim).anyMatch("3"::equals);
+        if (!opened) {
+            throw new BusinessException("門店「" + store.getStoreName() + "」未開通團購到店業務，無法發放團購額度");
         }
     }
 
@@ -303,6 +333,7 @@ public class GiftServiceImpl implements GiftService {
         consume.setStoreName(record.getStoreName());
         consume.setBrand(record.getBrand());
         consume.setAdType(record.getAdType());
+        consume.setBusinessType(record.getBusinessType());
         consume.setTradeType("manual_deduct");
         consume.setBalanceChange(-request.getDeductDays());
         consume.setChangeDate(LocalDate.now());
@@ -315,7 +346,7 @@ public class GiftServiceImpl implements GiftService {
     public PageResult<GiftConsumeVO> listConsume(long page, long size, Long groupId, Long storeId,
                                                   String brand, String adType, String tradeType, String tradeTypes,
                                                   String giftId, String orderNo, String algorithmId,
-                                                  String startDate, String endDate) {
+                                                  String startDate, String endDate, Integer businessType) {
         page = PageResult.normalizePage(page);
         size = PageResult.normalizeSize(size);
         LambdaQueryWrapper<BizGiftConsume> wrapper = new LambdaQueryWrapper<>();
@@ -323,6 +354,9 @@ public class GiftServiceImpl implements GiftService {
         if (storeId != null) wrapper.eq(BizGiftConsume::getStoreId, storeId);
         if (StringUtils.hasText(brand)) wrapper.eq(BizGiftConsume::getBrand, brand);
         if (StringUtils.hasText(adType)) wrapper.eq(BizGiftConsume::getAdType, adType);
+        // 流水按业务切片：分页页大且不可控，靠前端过滤会让某一侧 Tab 看起来缺行
+        Integer normalizedBusiness = GiftBusiness.normalizeOrNull(businessType);
+        if (normalizedBusiness != null) wrapper.eq(BizGiftConsume::getBusinessType, normalizedBusiness);
         if (StringUtils.hasText(tradeType)) wrapper.eq(BizGiftConsume::getTradeType, tradeType);
         List<String> normalizedTradeTypes = parseTradeTypes(tradeTypes);
         if (!normalizedTradeTypes.isEmpty()) wrapper.in(BizGiftConsume::getTradeType, normalizedTradeTypes);
@@ -361,23 +395,23 @@ public class GiftServiceImpl implements GiftService {
     }
 
     @Override
-    public int availableDays(Long storeId, String adType) {
-        return availableDays(storeId, adType, com.mftb.admin.service.support.BillingMoney.LEGACY_MOP, null);
+    public int availableDays(Long storeId, String adType, int businessType) {
+        return availableDays(storeId, adType, businessType, com.mftb.admin.service.support.BillingMoney.LEGACY_MOP, null);
     }
 
     @Override
-    public int availableDays(Long storeId, String adType, String currencyCode, String brand) {
-        return usableRecords(storeId, adType, currencyCode, brand, false).stream()
+    public int availableDays(Long storeId, String adType, int businessType, String currencyCode, String brand) {
+        return usableRecords(storeId, adType, businessType, currencyCode, brand, false).stream()
                 .mapToInt(r -> r.getRemainingDays() == null ? 0 : r.getRemainingDays())
                 .sum();
     }
 
     @Override
-    public GiftAvailableSummaryVO availableSummary(Long storeId) {
+    public GiftAvailableSummaryVO availableSummary(Long storeId, Integer businessType) {
         GiftAvailableSummaryVO summary = new GiftAvailableSummaryVO();
         if (storeId == null) return summary;
         Map<String, Integer> amounts = new LinkedHashMap<>();
-        for (BizGiftRecord record : usableRecordsByStore(storeId)) {
+        for (BizGiftRecord record : usableRecordsByStore(storeId, businessType)) {
             int remaining = record.getRemainingDays() == null ? 0 : record.getRemainingDays();
             amounts.merge(record.getAdType(), remaining, Integer::sum);
         }
@@ -398,19 +432,20 @@ public class GiftServiceImpl implements GiftService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void deductForOrder(Long storeId, String adType, int days, String orderNo,
+    public void deductForOrder(Long storeId, String adType, int businessType, int days, String orderNo,
                                String algorithmId, String algorithmName) {
-        deductForOrder(storeId, adType, days, orderNo, algorithmId, algorithmName, com.mftb.admin.service.support.BillingMoney.LEGACY_MOP, null);
+        deductForOrder(storeId, adType, businessType, days, orderNo, algorithmId, algorithmName,
+                com.mftb.admin.service.support.BillingMoney.LEGACY_MOP, null);
     }
 
     @Override
     @Transactional(rollbackFor=Exception.class)
-    public void deductForOrder(Long storeId, String adType, int days, String orderNo,
+    public void deductForOrder(Long storeId, String adType, int businessType, int days, String orderNo,
                                String algorithmId, String algorithmName, String currencyCode, String brand) {
         if (storeId == null || !StringUtils.hasText(adType) || days <= 0) {
             return;
         }
-        List<BizGiftRecord> records = usableRecords(storeId, adType, currencyCode, brand, true);
+        List<BizGiftRecord> records = usableRecords(storeId, adType, businessType, currencyCode, brand, true);
         int total = records.stream().mapToInt(r -> r.getRemainingDays() == null ? 0 : r.getRemainingDays()).sum();
         if (total < days) {
             throw new BusinessException("贈送天數餘額不足，當前可用 " + total + " 天");
@@ -445,6 +480,7 @@ public class GiftServiceImpl implements GiftService {
             consume.setCurrencyCode(record.getCurrencyCode());
             consume.setBillingTerritoryCode(record.getBillingTerritoryCode());
             consume.setAdType(record.getAdType());
+            consume.setBusinessType(record.getBusinessType());
             consume.setTradeType("ad_purchase");
             consume.setBalanceChange(-deduct);
             consume.setChangeDate(LocalDate.now());
@@ -465,7 +501,7 @@ public class GiftServiceImpl implements GiftService {
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public int restoreForOrder(Long storeId, String adType, int days, String orderNo,
+    public int restoreForOrder(Long storeId, String adType, int businessType, int days, String orderNo,
                                String algorithmId, String algorithmName) {
         if (storeId == null || !StringUtils.hasText(adType) || days <= 0 || !StringUtils.hasText(orderNo)) {
             return 0;
@@ -485,7 +521,10 @@ public class GiftServiceImpl implements GiftService {
         java.util.Set<Long> recordIds = purchases.stream()
                 .map(BizGiftConsume::getGiftRecordId).filter(java.util.Objects::nonNull)
                 .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
-        List<BizGiftRecord> records = giftRecordMapper.selectBatchIds(recordIds);
+        List<BizGiftRecord> records = giftRecordMapper.selectBatchIds(recordIds).stream()
+                // 只回补本业务的批次：跨业务回补会把外卖额度充进团购余额
+                .filter(record -> GiftBusiness.normalize(record.getBusinessType()) == businessType)
+                .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
         // 到期日降序=后扣先回；仅未过期批次，不顺延效期、不新建批次、不折现
         records.sort(Comparator.comparing(BizGiftRecord::getExpireDate,
                 Comparator.nullsLast(Comparator.reverseOrder())));
@@ -519,6 +558,7 @@ public class GiftServiceImpl implements GiftService {
             consume.setCurrencyCode(record.getCurrencyCode());
             consume.setBillingTerritoryCode(record.getBillingTerritoryCode());
             consume.setAdType(record.getAdType());
+            consume.setBusinessType(record.getBusinessType());
             consume.setTradeType("ad_refund_restore");
             consume.setBalanceChange(restore);
             consume.setChangeDate(today);
@@ -533,15 +573,14 @@ public class GiftServiceImpl implements GiftService {
         return restored;
     }
 
-    /** 门店在指定广告类型下可用赠送记录（可用、未过期、有余额），按到期时间升序（FIFO） */
-    private List<BizGiftRecord> usableRecords(Long storeId, String adType) {
-        return usableRecords(storeId, adType, com.mftb.admin.service.support.BillingMoney.LEGACY_MOP, null, false);
-    }
-
-    private List<BizGiftRecord> usableRecords(Long storeId, String adType, String currencyCode, String brand, boolean lock) {
+    /** 门店在指定广告类型+业务下可用赠送记录（可用、未过期、有余额），按到期时间升序（FIFO） */
+    private List<BizGiftRecord> usableRecords(Long storeId, String adType, int businessType,
+                                              String currencyCode, String brand, boolean lock) {
         com.mftb.admin.service.BillingMetadataService.validateCurrencyCode(currencyCode);
         var query = new LambdaQueryWrapper<BizGiftRecord>().eq(BizGiftRecord::getStoreId, storeId)
                 .eq(BizGiftRecord::getAdType, adType).eq(BizGiftRecord::getCurrencyCode, currencyCode)
+                // 业务隔离：只有同业务的批次才能被本单抵扣，NULL（未迁移脏数据）按外卖回落
+                .eq(BizGiftRecord::getBusinessType, GiftBusiness.normalize(businessType))
                 .eq(BizGiftRecord::getStatus, 1).gt(BizGiftRecord::getRemainingDays, 0)
                 .ge(BizGiftRecord::getExpireDate, LocalDate.now()).orderByAsc(BizGiftRecord::getExpireDate)
                 .orderByAsc(BizGiftRecord::getId);
@@ -550,13 +589,15 @@ public class GiftServiceImpl implements GiftService {
         return giftRecordMapper.selectList(query);
     }
 
-    /** 门店全广告类型可用记录：与 availableDays/下单扣减共用 status/remaining/expire 谓词 */
-    private List<BizGiftRecord> usableRecordsByStore(Long storeId) {
+    /** 门店全广告类型可用记录：与 availableDays/下单扣减共用 status/remaining/expire 谓词；businessType 为 null 时跨业务汇总 */
+    private List<BizGiftRecord> usableRecordsByStore(Long storeId, Integer businessType) {
         var query = new LambdaQueryWrapper<BizGiftRecord>().eq(BizGiftRecord::getStoreId, storeId)
                 .eq(BizGiftRecord::getCurrencyCode, com.mftb.admin.service.support.BillingMoney.LEGACY_MOP)
                 .eq(BizGiftRecord::getStatus, STATUS_USABLE).gt(BizGiftRecord::getRemainingDays, 0)
                 .ge(BizGiftRecord::getExpireDate, LocalDate.now()).orderByAsc(BizGiftRecord::getExpireDate)
                 .orderByAsc(BizGiftRecord::getId);
+        Integer normalized = GiftBusiness.normalizeOrNull(businessType);
+        if (normalized != null) query.eq(BizGiftRecord::getBusinessType, normalized);
         return giftRecordMapper.selectList(query);
     }
 

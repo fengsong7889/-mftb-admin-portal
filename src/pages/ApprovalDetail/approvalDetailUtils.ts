@@ -82,6 +82,8 @@ export interface ApprovalDetailData {
   giftStoreName?: string
   giftBrand?: string
   giftAdType?: string
+  /** 业务分类（1=外卖到家 2=团购到店）：赠送额度按业务入账，审批人必须看得到发往哪一侧 */
+  giftBusinessType?: number
   giftDays?: number
   giftValidDays?: number
   // AI 申请
@@ -578,6 +580,8 @@ export function toDetailData(record: FinApproval, t?: (key: string) => string): 
       giftStoreName: str(extra.storeName),
       giftBrand: brand,
       giftAdType: adType,
+      // 改造上线前的在途流程 extra 不带业务分类，按外卖到家展示（与后端入账回落同口径）
+      giftBusinessType: num(extra.businessType) || 1,
       giftDays: num(extra.giftDays),
       giftValidDays: num(extra.validDays),
       notes: str(extra.reason) || str(extra.remark),

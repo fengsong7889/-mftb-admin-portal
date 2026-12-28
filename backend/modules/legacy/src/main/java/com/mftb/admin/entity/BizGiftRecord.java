@@ -45,6 +45,10 @@ public class BizGiftRecord {
     /** 广告类型 */
     private String adType;
 
+    /** 业务分类: 1=外卖到家 2=团购到店（GiftBusiness）。额度按业务分别入账与扣减，
+     *  同一门店同一广告类型在两侧各自持有余额。 */
+    private Integer businessType;
+
     /** 赠送总天数 */
     private Integer totalDays;
 

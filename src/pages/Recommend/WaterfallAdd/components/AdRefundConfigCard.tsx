@@ -77,7 +77,8 @@ export default function AdRefundConfigCard({
   policy,
   onPolicyChange,
   hasDiscount = false,
-  giftCashValue,
+  // 2026-12-28 暂时停用「赠送天数现金价值」折算：不向下层透传，prop 定义保留在
+  // AdRefundConfigCardProps 里，恢复时只需重新 destructuring 并把 giftCashValue={0} 换回本变量。
   disabled = false,
 }: AdRefundConfigCardProps) {
   const { t } = useTranslation()
@@ -240,13 +241,16 @@ export default function AdRefundConfigCard({
           <SettingOutlined className="ad-refund-card__icon" />
         </div>
         <span className="ad-refund-card__title">訂單退款與扣費規則配置</span>
+        {/* 2026-12-28 暂时停用「赠送天数现金价值」折算：试算固定传 0，下层 coverGiftDay 自然短路为
+            “1 天抵 1 天”，supplementPerDay 归零，与后端报价口径一致；恢复时把下方 giftCashValue={0}
+            换回 giftCashValue={giftCashValue} 即可，prop 签名保持不变。 */}
         <AdRefundTrial
           preset={preset}
           refundEnabled={refundEnabled}
           preStartRules={preStartRules}
           policy={policy}
           hasDiscount={hasDiscount}
-          giftCashValue={giftCashValue}
+          giftCashValue={0}
         />
         <HelpPopover
           title="退款金額如何計算"
@@ -255,7 +259,7 @@ export default function AdRefundConfigCard({
             { label: '比例含義', body: '填寫的是扣費比例，而非退款比例。例如扣費 20% 即退回可退付費本金的 80%。推廣前按距首次投放日匹配取消梯度，推廣中按剩餘付費本金扣費。', tone: 'info' },
             { label: '起投時間邊界', body: '先比較退款時間與首次投放開始時間：開始前只匹配取消梯度，到達或超過開始時間只使用推廣中標準。不能用日曆日期相減的「剩餘 0 天」判斷；1 天內表示起投前 24 小時內。僅有日期的日計費廣告以投放日 00:00 為界；時段廣告以首個時段開始時間為界。投流未起投／0 曝光消耗取消免手續費。', tone: 'info' },
             { label: '結算順序', body: isHot
-              ? '先消耗全額付費日，再消耗贈送抵扣＋推廣金補差日。每份贈送對應一個推廣日，按該日價格與贈送現金價值的較小值抵扣，不集中兌換小數推廣天數。退款包含未投放日的付費及補差，未消耗贈送按原效期回補。'
+              ? '先消耗全額付費日，再消耗贈送抵扣日（1 天抵 1 天，已停用「現金價值上限」）。每份贈送對應一個推廣日，抵扣額＝該日折後價 × 1，不集中兌換小數推廣天數。退款包含未投放全額付費日与赠送日对应的折后价，未消耗贈送按原效期回補。'
               : '① 判定是否已起投並校驗退款範圍與剩餘量門檻 → ② 保留基礎成交單價，按保留購買量重算數量優惠 → ③ 付費優先消耗，核算未消耗付費本金並扣費。未消耗贈送按原有效期回補，不折現。', tone: 'neutral' },
             { label: '責任區分', body: '本區配置商家主動退訂規則。平台未履約、依法應退等情形另行核驗，不因商家退款開關關閉而被排除。', tone: 'warn' },
           ]}
@@ -424,21 +428,21 @@ export default function AdRefundConfigCard({
                     <span className="ad-refund-card__row-label">混合支付消耗：</span>
                     <div className="ad-refund-card__row-control">
                       <span className="ad-refund-card__radio-title">
-                        {isHot ? '先消耗全額付費日，再消耗贈送抵扣＋補差日' : `先消耗付費推廣金，再消耗${giftUnitLabel}`}
+                        {isHot ? '先消耗全額付費日，再消耗贈送抵扣日' : `先消耗付費推廣金，再消耗${giftUnitLabel}`}
                       </span>
                       {isHot ? (
                         <>
+                          {/* 2026-12-28 暂时停用「赠送天数现金价值」折算：人气商家商家侧统一按 1 天赠送额度抵 1 天购买天数，
+                              不再展示 giftCashValue（字段与 prop 保留，恢复时无需修改父级传入）。*/}
                           <span className="ad-refund-card__radio-desc">
-                            當前每份贈送的現金抵扣上限：{giftCashValue == null ? '尚未取得' : `${giftCashValue} MOP / 天`}。
-                            每份贈送只對應一個推廣日，抵扣額＝min(該日折後價格, 現金價值)，超出部分由推廣金補差。
-                            配置為 0 時沿用「未啟用現金上限」口徑，單份贈送抵扣該日全部價格。
+                            每份贈送只對應一個推廣日，抵扣額＝該日折後價格 × 1，舆购买天数等量；已停用「現金價值上限」口径。
                           </span>
                           <span className="ad-refund-card__radio-desc">
-                            先投放「總天數－使用贈送天數」的全額付費日，後投放贈送＋補差日；不能按實付 ÷ 全額付費日推算單價。
-                            例如買 10 天旗艦（日價 20、贈送價值 10），使用 5 天贈送，實付 150；已推 5 天，可退付費本金 50、未使用贈送 5 天（未扣手續費）。
+                            先投放「總天數－使用贈送天數」的全額付費日，後投放贈送抵扣日；不能按實付 ÷ 全額付費日推算單價。
+                            例如買 10 天旗艦（日折後價 20），使用 5 天贈送，赠送抵扣 100、實付推廣金 100；已推 5 天（全額付費日），可退未投放全額付費日本金舆未使用贈送天数。
                           </span>
                           <span className="ad-refund-card__radio-desc">
-                            退款基數包括未投放的全額付費日及贈送日補差；有購買量折扣時先重算保留日價格、抵扣上限與補差，不倒追補款。
+                            退款基數包括未投放的全額付費日舆赠送日对应的折后价；有购买量折扣时先重算保留日价格与抵扣额，不倒追补款。
                           </span>
                         </>
                       ) : (

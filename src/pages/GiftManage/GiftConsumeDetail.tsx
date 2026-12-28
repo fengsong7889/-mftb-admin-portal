@@ -17,13 +17,15 @@ import type { GiftConsumeItem } from '@/api/gift'
 import { fetchGiftConsume } from '@/api/gift'
 import dayjs from 'dayjs'
 import {
-  createAdTypeOptions, createAdTypeMap,
+  createAdTypeMap,
   createTradeTypeOptions, createTradeTypeMap,
   brandOptions,
   useGroupStoreSearch,
   createHandleTableChange, createHandleExport,
   renderGroupInfoColumn, renderStoreInfoColumn, renderBrandColumn,
   renderAdTypeColumn, renderTradeTypeColumn, renderRemainingDaysColumn,
+  GiftBusinessTabs, createAdTypeOptionsByBusiness,
+  GIFT_BUSINESS_VALUE, parseGiftBusinessTab,
 } from './components/shared'
 import GiftSearchFields from './components/GiftSearchFields'
 
@@ -35,14 +37,18 @@ export default function GiftConsumeDetail() {
   const { t } = useTranslation('giftConsumeDetail')
   const [form] = Form.useForm()
 
-  /** 廣告類型 */
-  const adTypeOptions = createAdTypeOptions(t)
+  /** 业务分类（外賣到家 / 團購到店）：与推廣贈送同一份 URL 口径，流水只能在本业务内看 */
+  const [searchParams, setSearchParams] = useSearchParams()
+  const bizTab = parseGiftBusinessTab(searchParams.get('biz'))
+  const businessType = GIFT_BUSINESS_VALUE[bizTab]
+
+  /** 廣告類型：候选随业务收窄 */
+  const adTypeOptions = createAdTypeOptionsByBusiness(t, bizTab)
   const adTypeMap = createAdTypeMap(t)
 
   /** 交易類型 */
   const tradeTypeOptions = createTradeTypeOptions(t)
   const tradeTypeMap = createTradeTypeMap(t)
-  const [searchParams] = useSearchParams()
   const [loading, setLoading] = useState(false)
   const [dataSource, setDataSource] = useState<GiftConsumeItem[]>([])
   const [total, setTotal] = useState(0)
@@ -97,7 +103,9 @@ export default function GiftConsumeDetail() {
       const res = await fetchGiftConsume({
         page, size,
         ...filters,
+        businessType,
       })
+      // 流水按业务在 SQL 层切片（分页口径一致），前端不再二次过滤
       setDataSource(res.records || [])
       setTotal(res.total || 0)
     } catch {
@@ -105,7 +113,7 @@ export default function GiftConsumeDetail() {
     } finally {
       setLoading(false)
     }
-  }, [page, size, filters])
+  }, [page, size, filters, businessType])
 
   useEffect(() => {
     loadData()
@@ -144,6 +152,18 @@ export default function GiftConsumeDetail() {
 
   const handleExport = createHandleExport(t)
   const handleTableChange = createHandleTableChange(setPage, setSize)
+
+  /** 切换业务 Tab：不适用于新业务的广告类型筛选一并清除，分页回到第一页 */
+  const handleBizChange = (next: typeof bizTab) => {
+    const allowed = createAdTypeOptionsByBusiness(t, next).map(option => option.value)
+    if (searchAdType && !allowed.includes(searchAdType)) {
+      setSearchAdType('')
+      form.setFieldsValue({ adType: undefined })
+    }
+    setFilters(prev => ({ ...prev, adType: undefined }))
+    setPage(1)
+    setSearchParams(next === 'delivery' ? {} : { biz: next })
+  }
 
   const handleSelectChange = (keys: React.Key[], rows: GiftConsumeItem[]) => {
     setSelectedRowKeys(keys)
@@ -282,6 +302,9 @@ export default function GiftConsumeDetail() {
 
   return (
     <div className="content-area">
+      {/* 業務分類：赠送天数与投流次数分业务入账，流水也必须分业务看 */}
+      <GiftBusinessTabs tab={bizTab} onChange={handleBizChange} />
+
       {/* 搜索區域 */}
       <div className="search-section">
         <Form form={form} layout="inline" style={{ width: '100%' }}>

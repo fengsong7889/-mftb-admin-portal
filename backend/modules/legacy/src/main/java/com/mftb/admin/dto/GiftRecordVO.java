@@ -26,6 +26,8 @@ public class GiftRecordVO {
     private String storeName;
     private String brand;
     private String adType;
+    /** 业务分类: 1=外卖到家 2=团购到店（存量记录固定为 1） */
+    private Integer businessType;
     private Integer totalDays;
     private Integer validDays;
     private Integer usedDays;
@@ -53,6 +55,7 @@ public class GiftRecordVO {
         vo.setStoreName(record.getStoreName());
         vo.setBrand(record.getBrand());
         vo.setAdType(record.getAdType());
+        vo.setBusinessType(record.getBusinessType());
         vo.setTotalDays(record.getTotalDays());
         vo.setValidDays(record.getValidDays());
         vo.setUsedDays(record.getUsedDays());

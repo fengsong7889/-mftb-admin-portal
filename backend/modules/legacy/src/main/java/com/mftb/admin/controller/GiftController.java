@@ -10,6 +10,7 @@ import com.mftb.admin.dto.GiftRecordRequest;
 import com.mftb.admin.dto.GiftRecordVO;
 import com.mftb.admin.dto.PageResult;
 import com.mftb.admin.service.GiftService;
+import com.mftb.admin.service.support.GiftBusiness;
 import com.mftb.admin.security.StoreScopeGuard;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -34,7 +35,7 @@ public class GiftController {
     private final GiftService giftService;
     private final StoreScopeGuard storeScopeGuard;
 
-    /** 推广赠送列表（分页） */
+    /** 推广赠送列表（分页）；businessType 1=外卖到家 2=团购到店，不传为不限业务 */
     @GetMapping
     @RequirePermission(menu = "gift-detail")
     public Result<PageResult<GiftRecordVO>> listRecords(
@@ -43,8 +44,9 @@ public class GiftController {
             @RequestParam(required = false) Long groupId,
             @RequestParam(required = false) Long storeId,
             @RequestParam(required = false) String brand,
-            @RequestParam(required = false) String adType) {
-        return Result.success(giftService.listRecords(page, size, groupId, storeId, brand, adType));
+            @RequestParam(required = false) String adType,
+            @RequestParam(required = false) Integer businessType) {
+        return Result.success(giftService.listRecords(page, size, groupId, storeId, brand, adType, businessType));
     }
 
     /**
@@ -69,13 +71,14 @@ public class GiftController {
         return Result.success("贈送額度已入賬", giftService.createRecord(request));
     }
 
-    /** 指定门店+广告类型的逐笔赠送记录（赠送明细页） */
+    /** 指定门店+广告类型的逐笔赠送记录（赠送明细页）；businessType 不传为不限业务 */
     @GetMapping("/records")
     @RequirePermission(menu = "gift-detail")
     public Result<List<GiftRecordVO>> listRecordsByStore(
             @RequestParam Long storeId,
-            @RequestParam String adType) {
-        return Result.success(giftService.listRecordsByStore(storeId, adType));
+            @RequestParam String adType,
+            @RequestParam(required = false) Integer businessType) {
+        return Result.success(giftService.listRecordsByStore(storeId, adType, businessType));
     }
 
     /** 赠送明细详情 */
@@ -93,21 +96,26 @@ public class GiftController {
         return Result.success();
     }
 
-    /** 可用赠送天数合计（广告销售 / 店铺随心推下单前展示抵扣余额） */
+    /**
+     * 可用赠送天数合计（广告销售 / 店铺随心推下单前展示抵扣余额）。
+     * <p>businessType 必传：商家端「到家商户通」传 1、「到店商户通」传 2，两侧余额互不相通。
+     */
     @GetMapping("/available-days")
     @RequirePermission(menu = "gift-detail", anyOf = {"ad-sales", "promotion-sales-config"})
-    public Result<Integer> availableDays(@RequestParam Long storeId, @RequestParam String adType) {
+    public Result<Integer> availableDays(@RequestParam Long storeId, @RequestParam String adType,
+            @RequestParam(required = false) Integer businessType) {
         // 赠送余额按门店归属收敛：非授权门店一律 403，避免跨门店探测他人赠送额度
         storeScopeGuard.assertStoreIdAllowed(storeId);
-        return Result.success(giftService.availableDays(storeId, adType));
+        return Result.success(giftService.availableDays(storeId, adType, GiftBusiness.normalize(businessType)));
     }
 
-    /** 门店全广告类型可用赠送汇总（APP 首页；与下单抵扣同口径） */
+    /** 门店可用赠送汇总（APP 首页；与下单抵扣同口径）；businessType 不传为跨业务汇总 */
     @GetMapping("/available-summary")
     @RequirePermission(menu = "gift-detail", anyOf = {"ad-sales", "promotion-sales-config"})
-    public Result<GiftAvailableSummaryVO> availableSummary(@RequestParam Long storeId) {
+    public Result<GiftAvailableSummaryVO> availableSummary(@RequestParam Long storeId,
+            @RequestParam(required = false) Integer businessType) {
         storeScopeGuard.assertStoreIdAllowed(storeId);
-        return Result.success(giftService.availableSummary(storeId));
+        return Result.success(giftService.availableSummary(storeId, GiftBusiness.normalizeOrNull(businessType)));
     }
 
     /** 消费明细列表（分页） */
@@ -126,8 +134,9 @@ public class GiftController {
             @RequestParam(required = false) String orderNo,
             @RequestParam(required = false) String algorithmId,
             @RequestParam(required = false) String startDate,
-            @RequestParam(required = false) String endDate) {
+            @RequestParam(required = false) String endDate,
+            @RequestParam(required = false) Integer businessType) {
         return Result.success(giftService.listConsume(page, size, groupId, storeId, brand, adType,
-                tradeType, tradeTypes, giftId, orderNo, algorithmId, startDate, endDate));
+                tradeType, tradeTypes, giftId, orderNo, algorithmId, startDate, endDate, businessType));
     }
 }

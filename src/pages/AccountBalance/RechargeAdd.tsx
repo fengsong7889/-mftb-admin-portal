@@ -585,7 +585,7 @@ export default function RechargeAdd() {
                   </div>
                 )}
 
-                {/* 優惠金額展示 */}
+                {/* 贈送金額展示 */}
                 {discountAmount > 0 && (
                   <div style={{
                     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12,
