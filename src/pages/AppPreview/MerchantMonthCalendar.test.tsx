@@ -29,30 +29,37 @@ describe('MerchantMonthCalendar', () => {
   })
 
   it('展示可售日期并支持选择，售罄日期不可点击', () => {
-    const today = dayjs().format('YYYY-MM-DD')
-    const soldDate = dayjs().date() < 28 ? dayjs().add(1, 'day') : dayjs().subtract(1, 'day')
-    const soldDateStr = soldDate.format('YYYY-MM-DD')
-    const onToggleDate = vi.fn()
-    const onPresaleClick = vi.fn()
-    render(
-      <MerchantMonthCalendar
-        presaleDays={7}
-        cells={[
-          { bizDate: today, region: 1, dailyPrice: 100, salesLimit: 2, remaining: 2, status: 'available' },
-          { bizDate: soldDateStr, region: 1, dailyPrice: 100, salesLimit: 1, remaining: 0, status: 'soldOut' },
-        ]}
-        selectedDates={[]}
-        onToggleDate={onToggleDate}
-        onPresaleClick={onPresaleClick}
-      />,
-    )
+    // 固定到月中：月末跑用例时 +1 天会跨月，售罄格落在默认月份视图外；
+    // 旧写法改用昨天，而昨天属过去日期会被渲染成「不可售」，每月 28 号后用例必红。
+    vi.useFakeTimers()
+    vi.setSystemTime(dayjs().date(15).startOf('day').toDate())
+    try {
+      const today = dayjs().format('YYYY-MM-DD')
+      const soldDateStr = dayjs().add(1, 'day').format('YYYY-MM-DD')
+      const onToggleDate = vi.fn()
+      const onPresaleClick = vi.fn()
+      render(
+        <MerchantMonthCalendar
+          presaleDays={7}
+          cells={[
+            { bizDate: today, region: 1, dailyPrice: 100, salesLimit: 2, remaining: 2, status: 'available' },
+            { bizDate: soldDateStr, region: 1, dailyPrice: 100, salesLimit: 1, remaining: 0, status: 'soldOut' },
+          ]}
+          selectedDates={[]}
+          onToggleDate={onToggleDate}
+          onPresaleClick={onPresaleClick}
+        />,
+      )
 
-    const todayCell = screen.getByRole('button', { name: /100/ })
-    expect(todayCell).not.toHaveTextContent('$')
-    fireEvent.click(todayCell)
-    expect(onToggleDate).toHaveBeenCalledWith(today)
+      const todayCell = screen.getByRole('button', { name: /100/ })
+      expect(todayCell).not.toHaveTextContent('$')
+      fireEvent.click(todayCell)
+      expect(onToggleDate).toHaveBeenCalledWith(today)
 
-    const soldOutCell = screen.getByRole('button', { name: /售罄/ })
-    expect(soldOutCell).toBeDisabled()
+      const soldOutCell = screen.getByRole('button', { name: /售罄/ })
+      expect(soldOutCell).toBeDisabled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
