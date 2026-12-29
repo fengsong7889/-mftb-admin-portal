@@ -34,7 +34,7 @@ import { TAG_DECAY_POLICY, resolveTagDecayValues, useTagDecayPolicy } from '../T
 import '../TrafficAlgorithmConfig/index.css'
 import {
   BRAND_OPTIONS, CATEGORY_LEVEL_OPTIONS, INSERT_STYLE_OPTIONS, NUMBER_FIELDS, PROTOTYPE_DEFAULTS, REGION_SCOPE_OPTIONS, SIMILAR_ALGO_NAME, SIMILAR_PREVIEW_TYPE,
-  SOURCE_OPTIONS, numberPrecision, readSimilarParams, serializeSimilarParams, validatePrototype,
+  SOURCE_OPTIONS, numberPrecision, readSimilarParams, serializeSimilarParamsForBusinesses, validatePrototype,
   type Business, type Factor, type NumericField, type PrototypeIssue, type PrototypeValues, type Source, type TieBreak,
 } from './prototype'
 import { sceneByCode, SCENE_STRATEGY, SCENE_OVERRIDES, type OverrideField } from './scenes'
@@ -45,7 +45,7 @@ type SectionKey = 'basic' | 'availability' | 'recall' | 'labels' | 'sources' | '
 /** 校验项 → 所属模块：供顶部错误汇总定位与模块头错误计数使用。 */
 const sectionOfField = (name: keyof PrototypeValues): SectionKey => {
   switch (name) {
-    case 'name': case 'brand': return 'basic'
+    case 'name': case 'brand': case 'businessTypes': return 'basic'
     case 'statusOpen': case 'statusRest': case 'statusOverwhelmed': case 'statusClosedReservation':
     case 'soldOutFilterEnabled': return 'availability'
     case 'regionScope': case 'timeSlotEnabled': case 'timeSlotFill': case 'mealPeriodFallbackLayers': return 'recall'
@@ -112,28 +112,40 @@ function SlotFallbackPicker({ value, onChange, modes, disabled }: { value?: stri
 export default function SimilarRecommendationConfig({ searchParams }: { searchParams: URLSearchParams }) {
   const navigate = useNavigate()
   const tab: Business = searchParams.get('tab') === 'groupBuy' ? 'groupBuy' : 'delivery'
+  const capabilityArea = searchParams.get('area') === 'general' || searchParams.get('area') === 'similar'
+  const requestedBusiness = searchParams.get('business')
+  const initialBusinessTypes: Business[] = requestedBusiness === 'groupBuy' || requestedBusiness === 'delivery' ? [requestedBusiness] : [tab]
   const initialScene = Number(searchParams.get('scene')) || 1
-  const listPath = `/promotion-algorithm?type=${SIMILAR_PREVIEW_TYPE}&tab=${tab}&scene=${initialScene}`
+  const listQuery = new URLSearchParams({ type: String(SIMILAR_PREVIEW_TYPE), scene: String(initialScene) })
+  if (capabilityArea) {
+    listQuery.set('area', 'general')
+    listQuery.set('generalTab', searchParams.get('generalTab') === 'global' ? 'global' : 'recommendation')
+  }
+  else listQuery.set('tab', tab)
+  if (capabilityArea && (requestedBusiness === 'groupBuy' || requestedBusiness === 'delivery')) listQuery.set('business', requestedBusiness)
+  const listPath = `/promotion-algorithm?${listQuery.toString()}`
   const idParam = searchParams.get('id')
   const readOnly = searchParams.get('mode') === 'detail'
   const handleEdit = () => { const next = new URLSearchParams(searchParams); next.delete('mode'); navigate(`/promotion-algorithm-add?${next}`) }
-  return <ConfigForm key={`${tab}/${idParam ?? 'new'}/${readOnly}/${initialScene}`} business={tab} initialScene={initialScene} algorithmId={idParam ? Number(idParam) : null}
+  return <ConfigForm key={`${capabilityArea ? 'area' : tab}/${idParam ?? 'new'}/${readOnly}/${initialScene}`} business={tab} initialBusinessTypes={initialBusinessTypes} businessScopeEditable={capabilityArea} initialScene={initialScene} algorithmId={idParam ? Number(idParam) : null}
     readOnly={readOnly} onEdit={handleEdit} onBack={() => navigate(listPath)} />
 }
 
 interface Loaded { values: PrototypeValues; name: string; brand: string; updatedBy?: string; updatedAt?: string }
 
-function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onBack }: {
-  business: Business; initialScene: number; algorithmId: number | null; readOnly: boolean; onEdit: () => void; onBack: () => void
+function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, initialScene, algorithmId, readOnly, onEdit, onBack }: {
+  business: Business; initialBusinessTypes: Business[]; businessScopeEditable: boolean; initialScene: number; algorithmId: number | null; readOnly: boolean; onEdit: () => void; onBack: () => void
 }) {
   const { hasPermission } = useAuth()
   const { t } = useTranslation()
   const [form] = Form.useForm<PrototypeValues>()
-  const [loaded, setLoaded] = useState<Loaded | null>(algorithmId ? null : { values: { ...PROTOTYPE_DEFAULTS, business, scene: initialScene }, name: '', brand: business === 'groupBuy' ? 'mFood' : 'flashBee' })
+  const defaultBusinessTypes = initialBusinessTypes.length ? [...initialBusinessTypes] : [business]
+  const initialValues: PrototypeValues = { ...PROTOTYPE_DEFAULTS, business: defaultBusinessTypes[0], businessTypes: defaultBusinessTypes, scene: initialScene }
+  const [loaded, setLoaded] = useState<Loaded | null>(algorithmId ? null : { values: initialValues, name: '', brand: defaultBusinessTypes[0] === 'groupBuy' ? 'mFood' : 'flashBee' })
   const [loadError, setLoadError] = useState('')
   const [revisions, setRevisions] = useState<AlgorithmRevision[]>([])
   const [refs, setRefs] = useState<WaterfallReference[]>([])
-  const [values, setValues] = useState<PrototypeValues>(() => ({ ...PROTOTYPE_DEFAULTS, business, scene: initialScene }))
+  const [values, setValues] = useState<PrototypeValues>(() => initialValues)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   // 校验问题留在顶部汇总（与投流配置页同构）：可点击定位，模块头同步显示待修正数。
@@ -183,7 +195,7 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
       })
       .catch(error => { if (active) setLoadError(error instanceof Error ? error.message : t('recommend.similar.form.loadFailed', { defaultValue: '加載失敗' })) })
     return () => { active = false }
-  }, [algorithmId, business])
+  }, [algorithmId, business, t])
 
   useEffect(() => {
     if (!loaded) return
@@ -208,7 +220,8 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
   }, [values.scene])
 
   const handleChange = (changed: Partial<PrototypeValues>, next: PrototypeValues) => {
-    const updated = { ...values, ...next, business, tagDecayPolicy: TAG_DECAY_POLICY }
+    const businessTypes = next.businessTypes?.length ? next.businessTypes : values.businessTypes
+    const updated = { ...values, ...next, business: businessTypes[0], businessTypes, tagDecayPolicy: TAG_DECAY_POLICY }
     const nextModes = changed.modes
     if (nextModes?.length) {
       if (!nextModes.includes(next.slot1)) updated.slot1 = nextModes[0]
@@ -246,7 +259,8 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
   }
   const handleSave = async () => {
     if (disabled) return
-    const current: PrototypeValues = { ...values, ...form.getFieldsValue(true), business, tagDecayPolicy: TAG_DECAY_POLICY }
+    const currentBusinessTypes = form.getFieldValue('businessTypes') ?? values.businessTypes
+    const current: PrototypeValues = { ...values, ...form.getFieldsValue(true), businessTypes: currentBusinessTypes, business: currentBusinessTypes[0], tagDecayPolicy: TAG_DECAY_POLICY }
     const issues = validatePrototype(current)
     setIssues(issues)
     form.setFields(issues.map(issue => ({ name: issue.name, errors: [issue.message] })))
@@ -256,7 +270,7 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
     try {
       const payload = {
         algoName: current.name.trim(), algoType: SIMILAR_PREVIEW_TYPE, brand: appTypeToBrand(brandToAppType(current.brand)),
-        params: serializeSimilarParams(current, business),
+        params: serializeSimilarParamsForBusinesses(current, current.businessTypes),
       }
       if (algorithmId) await updateAdAlgorithm(algorithmId, payload)
       else await createAdAlgorithm(payload)
@@ -334,7 +348,7 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
 
   // ── 顶部概览与导航（与投流配置页同构）：模块顺序、导航按钮与错误汇总共用同一份分组定义 ──
   const amount = (value: number | null | undefined) => value == null ? t('recommend.trafficCfg.pending', { defaultValue: '待配置' }) : String(value)
-  const businessLabel = business === 'groupBuy' ? t('algorithm.bizGroupBuy', { defaultValue: '團購到店' }) : t('recommend.trafficCfg.delivery', { defaultValue: '外賣到家' })
+  const businessLabels = values.businessTypes.map(item => item === 'groupBuy' ? t('algorithm.bizGroupBuy', { defaultValue: '團購到店' }) : t('algorithm.bizDelivery', { defaultValue: '外賣到家' })).join('、')
   const metricLabel = values.metric === 'weightedJaccard' ? t('recommend.similar.form.metricJaccard', { defaultValue: '加權 Jaccard' }) : t('recommend.similar.form.metricCosine', { defaultValue: '余弦相似度' })
   const modeLabels = values.modes.map(mode => t(`recommend.similar.form.source.${mode}`, { defaultValue: SOURCE_OPTIONS.find(o => o.value === mode)?.label ?? mode })).join('、')
   const errorCountOf = (section: SectionKey) => issues.filter(issue => sectionOfField(issue.name) === section).length
@@ -379,7 +393,7 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
     <div className="traffic-config__overview" aria-label={t('recommend.similar.form.overviewAria', { defaultValue: '全域相似配置概覽' })}>
       <div className="traffic-config__overview-title">
         <strong>{t('recommend.similar.form.overview', { defaultValue: '全域相似配置概覽' })}</strong>
-        <Tag color="orange">{businessLabel}</Tag>
+        <Tag color="orange">{businessLabels}</Tag>
         <Tag>{sceneName}</Tag>
         <span>{t('recommend.similar.form.overviewNote', { defaultValue: '當前為管理端配置，推薦執行待接入' })}</span>
       </div>
@@ -411,12 +425,15 @@ function ConfigForm({ business, initialScene, algorithmId, readOnly, onEdit, onB
 
     <Form<PrototypeValues> form={form} layout="vertical" disabled={disabled} initialValues={loaded.values} onValuesChange={handleChange}>
       <AlgorithmSection {...sectionProps('basic', <HelpPopover title={t('recommend.similar.form.basicHelpTitle', { defaultValue: '基礎信息口徑' })} ariaLabel={t('recommend.similar.form.basicHelpAria', { defaultValue: '基礎信息說明' })} content={[
-        { label: t('recommend.similar.form.basicItemScope', { defaultValue: '業務與場景' }), body: t('recommend.similar.form.basicBodyScope', { defaultValue: '業務範圍與歸屬場景均由算法庫頁簽決定，不在表單內重複展示。' }), tone: 'info' },
+        { label: t('recommend.similar.form.basicItemScope', { defaultValue: '業務與場景' }), body: t('recommend.similar.form.basicBodyScope', { defaultValue: '跨業務能力域內指定適用業務；舊業務入口繼承原 Tab。歸屬場景由能力卡片決定，不在表單內重複展示。' }), tone: 'info' },
         { label: t('recommend.similar.form.basicItemRole', { defaultValue: '算法定位' }), body: t('recommend.similar.form.basicBodyRole', { defaultValue: '本算法不作為可售廣告或基礎坑位算法；各場景的策略／排序／觸發／展示獨立配置，標籤底座共享。' }), tone: 'neutral' },
       ]} />)}>
         <div className="similar-prototype__grid similar-prototype__grid--basic">
           <Form.Item name="name" label={t('recommend.similar.form.name', { defaultValue: '算法名稱' })} rules={[{ required: true, whitespace: true, message: t('recommend.similar.form.nameRequired', { defaultValue: '請填寫算法名稱' }) }, { max: 100, message: t('recommend.similar.form.nameMax', { defaultValue: '名稱最多 100 字' }) }]}><Input maxLength={100} placeholder={t('recommend.similar.form.namePlaceholder', { defaultValue: '例如：漢堡類商家相似推薦' })} /></Form.Item>
           <Form.Item name="brand" label={t('recommend.similar.form.brand', { defaultValue: '所屬品牌' })} rules={[{ required: true, message: t('recommend.similar.form.brandRequired', { defaultValue: '請選擇品牌' }) }]}><Select options={BRAND_OPTIONS} disabled={disabled || !!algorithmId} /></Form.Item>
+          <Form.Item name="businessTypes" label={t('recommend.similar.form.businessScope', { defaultValue: '適用業務範圍' })} rules={[{ required: true, message: t('recommend.similar.form.businessScopeRequired', { defaultValue: '請至少選擇一個適用業務' }) }]} style={{ gridColumn: '1 / -1' }}>
+            <Select mode="multiple" options={[{ value: 'delivery', label: t('algorithm.bizDelivery', { defaultValue: '外賣到家' }) }, { value: 'groupBuy', label: t('algorithm.bizGroupBuy', { defaultValue: '團購到店' }) }]} disabled={disabled || !businessScopeEditable} />
+          </Form.Item>
         </div>
       </AlgorithmSection>
       {/* 基礎與可用性：商家狀態與資質由本算法自行裁決——候選池不限于投流商家（瀑布流綁定可選自然模式），不能依賴投流算法的資格配置。 */}

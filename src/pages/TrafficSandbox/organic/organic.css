@@ -131,8 +131,15 @@
 .organic__point-card > span { font-size: 12px; color: var(--purple); }
 .organic__mode-nav { padding: 12px 24px; background: var(--surface-2); margin-bottom: 12px; border-radius: 8px; }
 .organic button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-/* 对齐瀑布流策略的页签与内容间距；团购二级页签沿用 Ant Design 默认间距。 */
-.organic > .organic__business-tabs > .ant-tabs-nav { margin-bottom: 24px; }
+/* Tab 视觉完全复用算法库；外卖到家内容区留白，团购到店直接衔接二级页签。 */
+.organic > .organic__business-tabs--delivery > .ant-tabs-content-holder {
+  padding: 20px 0 0;
+}
+
+.organic > .organic__business-tabs--groupBuy > .ant-tabs-content-holder {
+  padding: 0;
+}
+
 .organic__business-tabs > .ant-tabs-content-holder,
 .organic__gb-target-tabs > .ant-tabs-content-holder { min-width: 0; }
 /* 只读详情沿用统一头部和模块卡片；所有颜色使用现有双主题语义令牌。 */

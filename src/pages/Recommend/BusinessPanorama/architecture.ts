@@ -188,7 +188,7 @@ export const SECTION_SCENE: SceneSection = {
     { title: '新店广告', text: '新店冷启动；波浪计算 + 轮询曝光', attr: 'exclusive', bizTags: ['home'] },
     { title: '品牌商家（KA）', text: '店铺等级保障流量 + 轮询曝光', attr: 'exclusive', bizTags: ['home'] },
     { title: '联盟商家', text: '订单类型计算 + 店铺等级保障单量 + 轮询曝光', attr: 'exclusive', bizTags: ['home'] },
-    { title: '全域相似策略', text: '相似推荐策略；跨场景候选补充', attr: 'strategy', bizTags: ['home'] },
+    { title: '全域相似策略', text: '相似推荐策略；跨场景候选补充', attr: 'strategy', bizTags: ['home', 'store'] },
     { title: '自然流量', text: '策略推荐 / 非销售商品', attr: 'strategy', bizTags: ['home', 'store'] },
     { title: '猜你喜欢', text: '基于用户收藏与下单历史推荐', attr: 'strategy', bizTags: ['home'] },
     { title: '置顶广告', status: 'plan', text: '搜索结果顶部展示位' },

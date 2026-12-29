@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, useMemo, useEffect } from 'react'
-import { Button, Empty, Result, Space, Table, Tag, Card, Tabs, Modal, message, Switch, Form, Input, Select, DatePicker, Spin } from 'antd'
+import { Button, Empty, Result, Space, Table, Tag, Tabs, Modal, message, Switch, Form, Input, Select, DatePicker, Spin } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { PlusOutlined, ArrowLeftOutlined, AppstoreOutlined, ApartmentOutlined, SearchOutlined, ReloadOutlined } from '@ant-design/icons'
+import { PlusOutlined, ArrowLeftOutlined, ApartmentOutlined, SearchOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import dayjs from 'dayjs'
@@ -13,10 +13,12 @@ import { useAuth } from '@/contexts/AuthContext'
 import BrandTag from '@/components/BrandTag'
 import { HERO_CARD_STYLES, renderHeroMark, AD_TYPE_ICON } from '../../_shared/ad-promotion/heroCardStyles'
 import AdPromotionDescription from '../../_shared/ad-promotion/AdPromotionDescription'
-import SimilarAlgorithmLibrary from '../SimilarRecommendationConfig/Library'
-import { SimilarEngineIcon } from '../SimilarRecommendationConfig/PrototypeParts'
-import { SIMILAR_ALGO_DESC, SIMILAR_ALGO_NAME, SIMILAR_HERO_GRADIENT, SIMILAR_PREVIEW_TYPE } from '../SimilarRecommendationConfig/prototype'
-import TagDecaySettings, { TagDecayEntry } from '../TagDecaySettings'
+import SimilarAlgorithmLibrary, { SimilarCapabilityContent } from '../SimilarRecommendationConfig/Library'
+import { SIMILAR_PREVIEW_TYPE } from '../SimilarRecommendationConfig/prototype'
+import AlgorithmAreaTabs from './AlgorithmAreaTabs'
+import AlgorithmLibraryHeader from './AlgorithmLibraryHeader'
+import TagDecaySettings from '../TagDecaySettings'
+import './index.css'
 
 const TrafficPanorama = lazy(() => import('../TrafficAlgorithmConfig/TrafficPanorama'))
 
@@ -148,9 +150,10 @@ export default function Algorithm() {
       <TrafficPanorama onBack={() => { const next = new URLSearchParams(params); next.delete('view'); setParams(next) }} />
     </Suspense>
   }
-  // 原型单独挂载，不能进入旧算法列表的真实启停、删除和取数流程。
-  if (Number(params.get('type')) === SIMILAR_PREVIEW_TYPE && (!params.has('target') || params.get('target') === 'store')) {
-    return <SimilarAlgorithmLibrary key={params.get('tab') ?? 'delivery'} />
+  // 通用能力中枢留在主容器内切换，仅替换下方内容；场景列表与旧 type17 链接仍走独立组件。
+  const generalHub = (params.get('area') === 'general' || params.get('area') === 'similar') && !params.has('scene')
+  if (!generalHub && (params.get('area') === 'general' || params.get('area') === 'similar' || (Number(params.get('type')) === SIMILAR_PREVIEW_TYPE && (!params.has('target') || params.get('target') === 'store')))) {
+    return <SimilarAlgorithmLibrary key={`${params.get('area') ?? 'legacy'}/${params.get('tab') ?? 'delivery'}/${params.get('business') ?? 'all'}/${params.get('scene') ?? 'hub'}`} />
   }
   return <LegacyAlgorithm />
 }
@@ -167,6 +170,7 @@ function LegacyAlgorithm() {
   const typeParam = searchParams.get('type')
   const selectedType = typeParam ? Number(typeParam) as AlgorithmType : null
   const businessType = searchParams.get('tab') === 'groupBuy' ? 'groupBuy' : 'delivery'
+  const area = searchParams.get('area') === 'general' || searchParams.get('area') === 'similar' ? 'general' : 'business'
   const targetParam = searchParams.get('target')
   const isGroupBuyStar = businessType === 'groupBuy' && selectedType === AlgorithmType.INVINCIBLE_STAR
   const isGroupBuyOrganic = businessType === 'groupBuy' && selectedType === AlgorithmType.ORGANIC_TRAFFIC
@@ -550,40 +554,14 @@ function LegacyAlgorithm() {
   if (selectedType === null) {
     return (
       <div className="content-area">
-      <div style={{
-        position: 'relative', background: 'var(--surface-2)', marginBottom: 16,
-        borderRadius: 12, boxShadow: '0 2px 12px rgba(0,0,0,0.06)',
-        overflow: 'hidden',
-      }}>
-        <div style={{
-          height: 3, background: 'linear-gradient(90deg, #E8720C, #F59432, #FFB347, #F59432, #E8720C)',
-          backgroundSize: '200% 100%', animation: 'headerGradientShift 4s ease infinite',
-        }} />
-        <div style={{
-          padding: '16px 24px', display: 'flex', alignItems: 'center',
-          justifyContent: 'space-between', animation: 'headerFadeSlideIn 0.5s ease',
-        }}>
-          <div>
-            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--info)' }}>
-              <AppstoreOutlined style={{ marginRight: 8 }} />
-              {t('algorithm.algorithmLibrary')}
-            </h2>
-            <p style={{ margin: '6px 0 0', color: 'var(--text-3)', fontSize: 12 }}>
-              {t('algorithm.algorithmLibraryDesc')}
-            </p>
-          </div>
-          <Space><TagDecayEntry />
-          <Button icon={<ApartmentOutlined />}
-            onClick={() => navigate('/promotion-algorithm-flow?view=flow&from=algorithm')}
-          >{t('recommend.panoramaEntry')}</Button></Space>
-        </div>
-      </div>
+        <AlgorithmLibraryHeader />
 
-        <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '5px 24px' }}>
-          <Tabs
-            activeKey={businessType}
-            onChange={tab => setSearchParams({ tab })}
-            items={[
+          <AlgorithmAreaTabs>
+            {area === 'business' && (
+            <Tabs className="algorithm-business-tabs"
+              activeKey={businessType}
+              onChange={tab => setSearchParams({ tab })}
+              items={[
               {
                 key: 'delivery',
                 label: t('algorithm.bizDelivery'),
@@ -600,18 +578,6 @@ function LegacyAlgorithm() {
                         const enabled = card.type === AlgorithmType.INVINCIBLE_STAR || card.type === AlgorithmType.HOT_REVIVE_AD || card.type === AlgorithmType.NEW_STORE_AD || card.type === AlgorithmType.EXCLUSIVE_MERCHANT || card.type === AlgorithmType.BRAND_MERCHANT || card.type === AlgorithmType.ORGANIC_TRAFFIC || card.type === AlgorithmType.GUESS_YOU_LIKE || card.type === AlgorithmType.GOLDEN_SIGNBOARD || card.type === AlgorithmType.TRAFFIC_AD || card.type === AlgorithmType.POPULAR_MERCHANT_KA
                         return renderAlgoCard(card, enabled, 'delivery', deliveryCardOrder.getDragProps(card.type))
                       })}
-                    {/* 入口卡与其他广告类型同构：同一套 hero wrapper/inner/玻璃圆图标/标题/描述/Tag 与 hover 动效，仅颜色与文案不同。 */}
-                    <div key={SIMILAR_PREVIEW_TYPE} className="algo-card-wrapper algo-card-hero algo-card-hero--similar"
-                      onClick={() => setSearchParams({ type: String(SIMILAR_PREVIEW_TYPE), tab: 'delivery' })}>
-                      <div className="algo-card-inner" style={{ background: SIMILAR_HERO_GRADIENT }}>
-                        <div className="algo-card-icon">
-                          <SimilarEngineIcon size={30} />
-                        </div>
-                        <h3 className="algo-card-title">{SIMILAR_ALGO_NAME}</h3>
-                        <p className="algo-card-desc">{SIMILAR_ALGO_DESC}</p>
-                        <div className="algo-card-tag"><Tag color="blue">{t('algorithm.viewAdjustAlgorithm')}</Tag></div>
-                      </div>
-                    </div>
                   </div>
                 ),
               },
@@ -628,23 +594,14 @@ function LegacyAlgorithm() {
                       ALGORITHM_TYPE_CARDS.filter(card => TAB_ALGORITHM_MAP.groupBuy.includes(card.type)),
                       card => card.type,
                     ).map(card => renderAlgoCard(card, true, 'groupBuy', groupBuyCardOrder.getDragProps(card.type)))}
-                    <div key={SIMILAR_PREVIEW_TYPE} className="algo-card-wrapper algo-card-hero algo-card-hero--similar"
-                      onClick={() => setSearchParams({ type: String(SIMILAR_PREVIEW_TYPE), tab: 'groupBuy' })}>
-                      <div className="algo-card-inner" style={{ background: SIMILAR_HERO_GRADIENT }}>
-                        <div className="algo-card-icon">
-                          <SimilarEngineIcon size={30} />
-                        </div>
-                        <h3 className="algo-card-title">{SIMILAR_ALGO_NAME}</h3>
-                        <p className="algo-card-desc">{SIMILAR_ALGO_DESC}</p>
-                        <div className="algo-card-tag"><Tag color="blue">{t('algorithm.viewAdjustAlgorithm')}</Tag></div>
-                      </div>
-                    </div>
                   </div>
                 ),
               },
             ]}
           />
-        </Card>
+            )}
+          </AlgorithmAreaTabs>
+          {area === 'general' && <SimilarCapabilityContent />}
       </div>
     )
   }

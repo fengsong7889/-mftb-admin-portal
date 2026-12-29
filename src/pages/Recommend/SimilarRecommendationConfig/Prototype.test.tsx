@@ -98,16 +98,32 @@ const revision = (id: number, algoId: number, no: number, params: Record<string,
   ({ id, algorithmId: algoId, revision: no, schemaVersion: 1, params, contentHash: 'x'.repeat(64), algorithmName: '漢堡相似算法', brand: 'flashBee' })
 
 describe('算法库列表与真实读写', () => {
-  it.each(['delivery', 'groupBuy'])('%s 标准入口卡进入服务端分页列表', async tab => {
-    api.list.mockResolvedValue({ records: [{ id: 31, algoCode: 'SFJH20261120001', algoName: '漢堡相似算法', algoType: 17, brand: 'flashBee', status: 1, updatedBy: '運營', updatedAt: '2026-11-20 10:00:00' }], total: 1 })
+  it.each(['delivery', 'groupBuy'])('%s 业务 Tab 不再承载相似推荐入口', async tab => {
     mount(`/promotion-algorithm?tab=${tab}`)
-    const card = screen.getByText(SIMILAR_ALGO_NAME).closest('.algo-card-wrapper')!
-    expect(card).toHaveClass('algo-card-hero')
+    expect(screen.queryByText(SIMILAR_ALGO_NAME)).not.toBeInTheDocument()
+  })
+  it('通用能力顶层 Tab 进入能力中枢并按场景进入列表', async () => {
+    mount('/promotion-algorithm?area=general')
+    expect(screen.getByText('推薦能力')).toBeInTheDocument()
+    expect(screen.getByText('全局配置')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /algorithm\.algorithmLibrary/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /返回/ })).not.toBeInTheDocument()
+    const card = screen.getByText('交互式推薦').closest('.algo-card-wrapper')!
     await act(async () => { fireEvent.click(card) })
-    expect(await screen.findByText('SFJH20261120001')).toBeInTheDocument()
-    expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ algoType: 17, usage: 'library' }))
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ algoType: 17, usage: 'library', scene: 1 })))
+    expect(screen.getByRole('button', { name: /返回/ })).toBeInTheDocument()
+    expect(screen.queryByText('通用能力')).not.toBeInTheDocument()
+    expect(screen.queryByText('推薦能力')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /algorithm\.addAlgorithm/ })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /全局標籤衰變規則/ })).not.toBeInTheDocument()
+  })
+  it('跨业务列表把业务与场景条件交给服务端分页', async () => {
+    mount('/promotion-algorithm?area=general&type=17&scene=1&business=groupBuy')
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ algoType: 17, usage: 'library', scene: 1, businessType: 2 })))
+    expect(screen.getByRole('button', { name: /返回/ })).toBeInTheDocument()
+  })
+  it('旧 type17 业务链接继续按原业务进入场景列表', async () => {
+    mount('/promotion-algorithm?type=17&tab=groupBuy')
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ algoType: 17, usage: 'library', scene: 1, businessType: 2 })))
   })
   it('新增保存提交 type17 参数协议且不写旧字段', async () => {
     api.create.mockResolvedValue({ id: 41 })
@@ -122,6 +138,15 @@ describe('算法库列表与真实读写', () => {
     expect(payload).toMatchObject({ algoType: 17, algoName: '漢堡相似算法', brand: 'flashBee' })
     expect(payload.params).toEqual(serializeSimilarParams({ ...PROTOTYPE_DEFAULTS, name: '漢堡相似算法', count: 2 }, 'delivery'))
     expect(payload).not.toHaveProperty('channel')
+  })
+  it('跨业务能力域可保存多个适用业务', async () => {
+    api.create.mockResolvedValue({ id: 42 })
+    mount('/promotion-algorithm-add?type=17&area=general&scene=1')
+    fireEvent.change(screen.getByRole('textbox', { name: '算法名稱' }), { target: { value: '跨业务相似算法' } })
+    await choose('適用業務範圍', '團購到店')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /保\s*存/ })) })
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1))
+    expect(api.create.mock.calls[0][0].params.applicableBusinessTypes).toEqual([1, 2])
   })
   it('编辑回填服务端参数，保存走更新，发布版本携带期望版本', async () => {
     const params = serializeSimilarParams({ ...values, name: '漢堡相似算法' }, 'delivery')

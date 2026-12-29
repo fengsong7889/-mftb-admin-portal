@@ -74,6 +74,8 @@ export interface PrototypeValues {
   name: string
   brand: string
   business: Business
+  /** 跨业务能力域显式选择；旧业务 Tab 入口锁定为单项，新入口可多选。 */
+  businessTypes: Business[]
   /** 算法实例归属场景（scene-scoped）：创建后锁定，决定专属策略 schema 与引用过滤。 */
   scene: number
   tagDecayPolicy: typeof TAG_DECAY_POLICY
@@ -118,7 +120,7 @@ export interface PrototypeValues {
   mealPeriodFallbackLayers: string[]
 }
 export const PROTOTYPE_DEFAULTS: PrototypeValues = {
-  name: '', brand: 'flashBee', business: 'delivery', scene: 1, tagDecayPolicy: TAG_DECAY_POLICY,
+  name: '', brand: 'flashBee', business: 'delivery', businessTypes: ['delivery'], scene: 1, tagDecayPolicy: TAG_DECAY_POLICY,
   merchantMinimum: 50, userMinimum: 10,
   metric: 'cosine', threshold: 60, userThreshold: 60,
   modes: ['merchantSimilar'], categoryLevel: 'secondary', count: 1, slot1: 'merchantSimilar', slot2: 'merchantSimilar',
@@ -162,6 +164,10 @@ export function validatePrototype(values: PrototypeValues): PrototypeIssue[] {
   if (!values.name?.trim() || values.name.length > 100) add('name', msg(1, '請填寫 1–100 字的算法名稱'))
   if (!BRAND_OPTIONS.some(option => option.value === values.brand)) add('brand', msg(2, '請選擇有效品牌'))
   if (!['delivery', 'groupBuy'].includes(values.business)) add('business', msg(3, '業務範圍必須來自有效的算法庫 Tab'))
+  if (!Array.isArray(values.businessTypes) || !values.businessTypes.length
+    || values.businessTypes.some(item => !['delivery', 'groupBuy'].includes(item))) {
+    add('businessTypes', msg(129, '請至少選擇一個有效的適用業務範圍'))
+  }
   if (!CREATABLE_SCENES.some(scene => scene.code === values.scene)) add('scene', msg(4, '請選擇可建立算法的場景'))
   if (values.tagDecayPolicy !== TAG_DECAY_POLICY) add('tagDecayPolicy', msg(5, '必須引用標籤計分策略'))
   if (!values.modes?.length || values.modes.some(m => !SOURCE_OPTIONS.some(s => s.value === m))) add('modes', msg(6, '至少選擇一種推薦來源'))
@@ -202,6 +208,15 @@ export const needsTraffic = (values: PrototypeValues) => values.rankPreset === '
  * 表单不再编辑这些字段，真實覆蓋入口在場景綁定；第二階段協議 v2 將其遷入 scene_config 後從本函數移除。
  * 2026-11-25 协议扩展：类目层级/区域召回/时段优先/插入动效已进入后端白名单（可选键，出现则校值），随算法保存下发；执行服务接入前它们仅作配置真源。 */
 export function serializeSimilarParams(values: PrototypeValues, business: Business): Record<string, unknown> {
+  return serializeSimilarParamsForBusinesses(values, [business])
+}
+
+/** 跨业务能力域：一条算法可显式声明多个适用业务，避免为导航复制配置。 */
+export function serializeSimilarParamsForBusinesses(values: PrototypeValues, businessTypes: Business[]): Record<string, unknown> {
+  const normalizedBusinesses = [...new Set(businessTypes)]
+  if (!normalizedBusinesses.length || normalizedBusinesses.some(item => !['delivery', 'groupBuy'].includes(item))) {
+    throw new Error('相似推薦適用業務範圍無效')
+  }
   const rules: Record<string, unknown> = {
     metric: values.metric,
     modes: values.modes, resultCount: values.count, slot1Source: values.slot1, slot2Source: values.slot2,
@@ -234,7 +249,7 @@ export function serializeSimilarParams(values: PrototypeValues, business: Busine
   rules.insertAnimMs = values.insertAnimMs
   return {
     schemaVersion: 1, targetType: 1,
-    applicableBusinessTypes: [business === 'groupBuy' ? 2 : 1],
+    applicableBusinessTypes: normalizedBusinesses.map(item => item === 'groupBuy' ? 2 : 1),
     supportedScenes: [values.scene],
     tagPolicy: { merchantMinimum: values.merchantMinimum, userMinimum: values.userMinimum },
     similarRules: rules,
@@ -247,10 +262,14 @@ export function readSimilarParams(raw: unknown, business: Business): PrototypeVa
   const tag = (source.tagPolicy ?? {}) as Record<string, unknown>
   const rules = (source.similarRules ?? {}) as Record<string, unknown>
   const num = (value: unknown, fallback: number) => typeof value === 'number' && Number.isFinite(value) ? value : fallback
+  const parsedBusinessTypes = Array.isArray(source.applicableBusinessTypes)
+    ? source.applicableBusinessTypes.map(item => item === 2 ? 'groupBuy' as const : item === 1 ? 'delivery' as const : null).filter((item): item is Business => item != null)
+    : []
+  const businessTypes = parsedBusinessTypes.length ? [...new Set(parsedBusinessTypes)] : [business]
   const modes = Array.isArray(rules.modes) ? (rules.modes.filter(m => typeof m === 'string') as Source[]) : []
   const modeList = modes.length ? modes : [...PROTOTYPE_DEFAULTS.modes]
   const values: PrototypeValues = {
-    ...PROTOTYPE_DEFAULTS, business,
+    ...PROTOTYPE_DEFAULTS, business: businessTypes[0], businessTypes,
     scene: sceneFromParams(source),
     merchantMinimum: num(tag.merchantMinimum, PROTOTYPE_DEFAULTS.merchantMinimum),
     userMinimum: num(tag.userMinimum, PROTOTYPE_DEFAULTS.userMinimum),

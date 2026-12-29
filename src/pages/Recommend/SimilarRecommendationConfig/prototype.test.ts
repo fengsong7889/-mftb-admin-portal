@@ -6,7 +6,7 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 import { describe, expect, it, vi } from 'vitest'
-import { PROTOTYPE_DEFAULTS, readSimilarParams, serializeSimilarParams, simulatePreview, validatePrototype, type PreviewBinding, type PrototypeValues } from './prototype'
+import { PROTOTYPE_DEFAULTS, readSimilarParams, serializeSimilarParams, serializeSimilarParamsForBusinesses, simulatePreview, validatePrototype, type PreviewBinding, type PrototypeValues } from './prototype'
 import { TAG_DECAY_POLICY, getTagDecayPolicy, loadTagDecayPolicy, saveTagDecayScope } from '../TagDecaySettings/store'
 import { fetchTagPolicyV3, updateTagPolicyV3 } from '@/api/tagDecay'
 import { policyFixture } from '../TagDecaySettings/testFixtures'
@@ -95,6 +95,12 @@ describe('服务端参数契约', () => {
     expect(instant).not.toHaveProperty('dwellSeconds')
     expect(instant).not.toHaveProperty('dailyLimit')
     expect(instant).not.toHaveProperty('rankFactors')
+  })
+  it('跨业务能力域序列化多个适用业务并可回填', () => {
+    const params = serializeSimilarParamsForBusinesses(values, ['delivery', 'groupBuy', 'delivery'])
+    expect(params.applicableBusinessTypes).toEqual([1, 2])
+    expect(readSimilarParams(params, 'delivery')).toMatchObject({ business: 'delivery', businessTypes: ['delivery', 'groupBuy'] })
+    expect(validatePrototype({ ...values, businessTypes: [] }).map(issue => issue.name)).toContain('businessTypes')
   })
   it('读取回环保留取值，缺字段回默认且不静默吞掉非法结构', () => {
     const params = serializeSimilarParams({ ...values, modes: ['merchantSimilar', 'userSimilar'], slot2: 'userSimilar' }, 'delivery')

@@ -110,6 +110,8 @@ export interface AdAlgorithmQuery {
   targetType?: number
   /** 業務適用範圍：1=外賣到家 2=團購到店（與歷史 channel 字段獨立） */
   businessType?: number
+  /** 相似推薦場景；僅 type17 使用，過濾在服務端分頁前完成。 */
+  scene?: number
   /** 調用用途：library=算法庫 / scenario=場景引用 / slot=基礎坑位 / sales=銷售；舊消費者不傳則不返回 type17 */
   usage?: 'library' | 'scenario' | 'slot' | 'sales'
   code?: string

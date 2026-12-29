@@ -116,6 +116,8 @@ describe('團購真實主資料與虛擬榜單', () => {
     permissions.export = true
     await mount('board', '?business=groupBuy&gbStoreAlgo=GB-AS1&gbProductAlgo=GB-AP1')
     expect(screen.getByRole('tab', { name: '門店計分' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: '團購到店' }).closest('.algorithm-area-tabs')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '門店計分' }).closest('.algorithm-business-tabs')).toBeInTheDocument()
     expect(await screen.findByRole('row', { name: /GB-S1.*接口團購店/ })).toHaveTextContent('接口團購商圈')
     expect(groupBuyPageMock).not.toHaveBeenCalledWith('objects', expect.objectContaining({ targetType: 2 }), expect.anything())
     fireEvent.click(screen.getByRole('tab', { name: '商品計分' }))

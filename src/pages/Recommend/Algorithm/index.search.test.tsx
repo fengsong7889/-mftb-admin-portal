@@ -27,7 +27,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import dayjs from 'dayjs'
 import AlgorithmList from './index'
 import { AlgorithmType, RecommendChannel, ServiceStatus } from '@mftb/contracts/recommendConstants'
-import { SIMILAR_ALGO_NAME } from '../SimilarRecommendationConfig/prototype'
 import type { AdAlgorithm } from '@/api/adPromotion'
 
 const api = vi.hoisted(() => ({
@@ -182,7 +181,7 @@ async function mountCardPage() {
  * rc-tabs 默认不销毁已看过的面板，所以负向断言必须限定在活动面板内 ——
  * 用 `screen.queryByText` 会命中另一个 Tab 里那张卡，把「口径正确」误报成「没删干净」。
  */
-const activePane = () => document.querySelector('.ant-tabs-tabpane-active') as HTMLElement
+const activePane = () => (document.querySelector('.ant-tabs-tabpane-active .ant-tabs-tabpane-active') ?? document.querySelector('.ant-tabs-tabpane-active')) as HTMLElement
 
 async function switchTab(labelKey: string) {
   await flush(() => fireEvent.click(screen.getByRole('tab', { name: labelKey })))
@@ -368,13 +367,26 @@ describe('算法库卡片选择页 Tab 口径', () => {
     expect(within(activePane()).getByText('algorithm.typeTraffic')).toBeInTheDocument()
     expect(within(activePane()).getByText('algorithm.typeOrganicTraffic')).toBeInTheDocument()
     expect(within(activePane()).queryByText('algorithm.typeHotRevive')).not.toBeInTheDocument()
-    // 四张卡（含交互式相似推荐独立入口）：卡片是进入列表的唯一入口；盤活復蘇不得出现在团购 tab
-    expect(within(activePane()).getAllByText('algorithm.viewAdjustAlgorithm')).toHaveLength(4)
-    expect(within(activePane()).getByText(SIMILAR_ALGO_NAME).closest('.algo-card-wrapper')).toBeInTheDocument()
+    // 业务 Tab 只保留三类业务算法；相似推荐已抽到独立跨业务能力域。
+    expect(within(activePane()).getAllByText('algorithm.viewAdjustAlgorithm')).toHaveLength(3)
+    expect(within(activePane()).queryByText('recommend.similar.algoName')).not.toBeInTheDocument()
     // 切回外卖到家证明下线没有越界：该 Tab 仍保留盘活复苏入口
     await switchTab('algorithm.bizDelivery')
     expect(within(activePane()).getByText('algorithm.typeHotRevive')).toBeInTheDocument()
     const deliveryStar = within(activePane()).getByText('algorithm.typeInvincibleStar').closest('.algo-card-wrapper')!
     expect(deliveryStar.querySelector('.algo-card-desc')).toHaveTextContent('algorithm.descInvincibleStar')
+  })
+
+  it('通用能力作为顶层独立 Tab，不占业务卡片区域', async () => {
+    await mountCardPage()
+    expect(screen.getByRole('tab', { name: 'algorithm.capabilityGroup' })).toBeInTheDocument()
+    expect(within(activePane()).queryByText('recommend.similar.algoName')).not.toBeInTheDocument()
+    const header = screen.getByRole('heading', { name: /algorithm\.algorithmLibrary/ })
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'algorithm.capabilityGroup' })) })
+    expect(await screen.findByText('recommend.general.recommendationTab')).toBeInTheDocument()
+    expect(screen.getByText('recommend.general.globalTab')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /algorithm\.algorithmLibrary/ })).toBe(header)
+    expect(screen.queryByRole('button', { name: /common\.back/ })).not.toBeInTheDocument()
+    expect(screen.getByText('recommend.similar.scene.nameOpt.1')).toBeInTheDocument()
   })
 })

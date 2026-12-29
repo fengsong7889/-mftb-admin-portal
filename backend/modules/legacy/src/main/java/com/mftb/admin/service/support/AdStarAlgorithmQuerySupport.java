@@ -72,6 +72,13 @@ public final class AdStarAlgorithmQuerySupport {
                 });
             });
         }
+        Integer scene = query.getScene();
+        if (scene != null) {
+            if (!Objects.equals(algoType, AdSimilarAlgorithmParams.ALGORITHM_TYPE) || scene < 1 || scene > 6) throw invalid();
+            // 场景过滤必须进入分页前 SQL；缺省 supportedScenes 的存量 type17 按场景 1 兼容。
+            String scenes = "COALESCE(JSON_EXTRACT(" + SAFE_PARAMS + ", '$.supportedScenes'), JSON_ARRAY(1))";
+            wrapper.apply("JSON_CONTAINS(" + scenes + ", {0}) = 1", String.valueOf(scene));
+        }
         if (query.getUpdatedFrom() != null && query.getUpdatedTo() != null && query.getUpdatedFrom().isAfter(query.getUpdatedTo())) throw invalid();
         if (StringUtils.hasText(query.getCode())) wrapper.like(AdAlgorithm::getAlgoCode, query.getCode().trim());
         if (StringUtils.hasText(query.getName())) wrapper.like(AdAlgorithm::getAlgoName, query.getName().trim());

@@ -17,6 +17,7 @@ import StoreScoreDetail from './organic/StoreScoreDetail'
 import GroupBuyScoreInsight from './organic/GroupBuyScoreInsight'
 import type { Dimension, MerchantScoreStore } from './organic/types'
 import './organic/organic.css'
+import '../Recommend/Algorithm/index.css'
 
 interface RankedRow { store: MerchantScoreStore; rank: number }
 interface Filters { rankMin: number | null; rankMax: number | null; merchant: string; store: string; algo: string; wf: string; regions: Region[] }
@@ -388,7 +389,7 @@ export default function MerchantScoreInsight() {
   }
   if (!hasMenuPermission('merchant-score-insight')) return <Result status="403" title="沒有查看權限" subTitle="請聯絡管理員授予商家權重分查看權限。" />
   return <div className="content-area organic">
-    <Tabs className="organic__business-tabs" activeKey={business} onChange={handleBusinessChange} items={[
+    <Tabs className={`organic__business-tabs algorithm-area-tabs organic__business-tabs--${business}`} activeKey={business} onChange={handleBusinessChange} items={[
       { key: 'delivery', label: t(BUSINESS_TYPE_LABEL_KEY.delivery), children: <DeliveryMerchantScoreInsight active={business === 'delivery'} /> },
       { key: 'groupBuy', label: t(BUSINESS_TYPE_LABEL_KEY.groupBuy), children: <GroupBuyScoreInsight active={business === 'groupBuy'} /> },
     ]} />

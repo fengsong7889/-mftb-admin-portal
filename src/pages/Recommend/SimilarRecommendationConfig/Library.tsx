@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, DatePicker, Form, Input, Modal, Select, Space, Switch, Table, Tabs, Tag, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons'
+import { PlusOutlined, ReloadOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import dayjs from 'dayjs'
@@ -20,18 +20,91 @@ import {
   updateAdAlgorithmStatus, type AdAlgorithm,
 } from '@/api/adPromotion'
 import { PrototypeHeader, SimilarEngineIcon } from './PrototypeParts'
-import { SIMILAR_ALGO_NAME, SIMILAR_PREVIEW_TYPE } from './prototype'
-import { CREATABLE_SCENES, sceneFromParams } from './scenes'
+import { SIMILAR_ALGO_NAME, SIMILAR_HERO_GRADIENT, SIMILAR_PREVIEW_TYPE } from './prototype'
+import { CREATABLE_SCENES, sceneByCode } from './scenes'
 
 interface SearchValues { code?: string; name?: string; brand?: string; status?: number; updatedBy?: string; updatedAt?: [dayjs.Dayjs, dayjs.Dayjs] }
+type BusinessFilter = 'delivery' | 'groupBuy' | null
 
-/** 相似推荐引擎算法列表：服务端分页，usage=library 显式声明用途才返回 type17。 */
+/** 跨业务能力域默认进入能力中枢；旧 type17+tab 链接仍直接进入场景列表。 */
 export default function SimilarAlgorithmLibrary() {
+  const [params] = useSearchParams()
+  const area = params.get('area')
+  const isCapabilityHub = (area === 'general' || area === 'similar') && !params.get('scene')
+  return isCapabilityHub ? <SimilarCapabilityContent /> : <SimilarAlgorithmList />
+}
+
+/** 通用能力卡片内容：不含公共页头与顶层 Tab，供算法库主容器内原地切换。 */
+export function SimilarCapabilityContent() {
+  const navigate = useNavigate()
+  const { t } = useTranslation()
+  const [params] = useSearchParams()
+  const openScene = (scene: number) => {
+    const next = new URLSearchParams({ area: 'general', type: String(SIMILAR_PREVIEW_TYPE), scene: String(scene), generalTab: 'recommendation' })
+    navigate(`/promotion-algorithm?${next.toString()}`)
+  }
+  const openTagDecay = () => {
+    const next = new URLSearchParams(params)
+    next.set('area', 'general')
+    next.set('settings', 'tag-decay')
+    navigate(`/promotion-algorithm?${next.toString()}`)
+  }
+  const generalTab = params.get('generalTab') === 'global' ? 'global' : 'recommendation'
+  const changeGeneralTab = (key: string) => {
+    const next = new URLSearchParams(params)
+    next.set('generalTab', key)
+    navigate(`/promotion-algorithm?${next.toString()}`, { replace: true })
+  }
+  return <Tabs className="algorithm-general-tabs" activeKey={generalTab} onChange={changeGeneralTab} items={[
+    {
+      key: 'recommendation',
+      label: t('recommend.general.recommendationTab', { defaultValue: '推薦能力' }),
+      children: <div className="algo-card-stage" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
+        {CREATABLE_SCENES.map(item => {
+          const enabled = item.code === 1
+          const name = t(`recommend.similar.scene.nameOpt.${item.code}`, { defaultValue: item.name })
+          return <div key={item.code} className={`algo-card-wrapper algo-card-hero algo-card-hero--similar${enabled ? '' : ' disabled'}`}
+            onClick={() => enabled && openScene(item.code)}>
+            <div className="algo-card-inner" style={{ background: SIMILAR_HERO_GRADIENT }}>
+              <div className="algo-card-icon"><SimilarEngineIcon size={30} /></div>
+              <h3 className="algo-card-title">{name}</h3>
+              <p className="algo-card-desc">{t('recommend.similar.capabilityCardDesc', { defaultValue: '按場景獨立配置策略、排序與展示' })}</p>
+              <div className="algo-card-tag">
+                <Tag color={enabled ? 'blue' : 'default'}>{enabled ? t('algorithm.viewAdjustAlgorithm') : t('recommend.similar.library.pendingSuffix', { defaultValue: '（待開發）' })}</Tag>
+              </div>
+            </div>
+          </div>
+        })}
+      </div>,
+    },
+    {
+      key: 'global',
+      label: t('recommend.general.globalTab', { defaultValue: '全局配置' }),
+      children: <div className="algo-card-stage" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
+        <div className="algo-card-wrapper algo-card-hero algo-card-hero--similar" onClick={openTagDecay}>
+          <div className="algo-card-inner" style={{ background: 'radial-gradient(120% 150% at 86% 0%, rgba(45, 212, 191, 0.55) 0%, rgba(45, 212, 191, 0) 55%), linear-gradient(135deg, #0F172A 0%, #115E59 100%)' }}>
+            <div className="algo-card-icon"><SettingOutlined style={{ fontSize: 30 }} /></div>
+            <h3 className="algo-card-title">{t('recommend.tagDecay.title', { defaultValue: '標籤計分策略' })}</h3>
+            <p className="algo-card-desc">{t('recommend.tagDecay.capabilityDesc', { defaultValue: '管理商家與用戶標籤積分、衰變及全局計分規則' })}</p>
+            <div className="algo-card-tag"><Tag color="blue">{t('recommend.tagDecay.capabilityTag', { defaultValue: '全局配置' })}</Tag></div>
+          </div>
+        </div>
+      </div>,
+    },
+  ]} />
+}
+
+/** 相似推荐场景列表：业务范围与场景均在服务端分页前过滤。 */
+function SimilarAlgorithmList() {
   const navigate = useNavigate()
   const { t } = useTranslation()
   const [params, setParams] = useSearchParams()
+  const capabilityArea = params.get('area') === 'general' || params.get('area') === 'similar'
   const tab = params.get('tab') === 'groupBuy' ? 'groupBuy' : 'delivery'
-  // 场景 Tab 即列表的场景筛选：算法实例 scene-scoped，APP 引用同口径过滤。
+  const requestedBusiness = params.get('business')
+  const businessFilter: BusinessFilter = requestedBusiness === 'delivery' || requestedBusiness === 'groupBuy'
+    ? requestedBusiness
+    : capabilityArea ? null : tab
   const scene = Number(params.get('scene')) || 1
   const { hasPermission } = useAuth()
   const [form] = Form.useForm<SearchValues>()
@@ -45,19 +118,15 @@ export default function SimilarAlgorithmLibrary() {
     setLoading(true)
     try {
       const res = await fetchAdAlgorithms({
-        page, size, algoType: SIMILAR_PREVIEW_TYPE, usage: 'library',
+        page, size, algoType: SIMILAR_PREVIEW_TYPE, usage: 'library', scene,
+        businessType: businessFilter === 'groupBuy' ? 2 : businessFilter === 'delivery' ? 1 : undefined,
         code: values.code || undefined, name: values.name || undefined,
         brand: values.brand || undefined, status: values.status, updatedBy: values.updatedBy || undefined,
         updatedFrom: values.updatedAt?.[0]?.startOf('day').toISOString(),
         updatedTo: values.updatedAt?.[1]?.endOf('day').toISOString(),
       })
-      const filtered = (res.records ?? []).filter(record => {
-        let parsed: unknown
-        try { parsed = record.params ? JSON.parse(record.params) : null } catch { parsed = null }
-        return sceneFromParams(parsed) === scene
-      })
-      setRows(filtered)
-      setTotal(filtered.length)
+      setRows(res.records ?? [])
+      setTotal(res.total)
     } catch (error) {
       message.error(error instanceof Error ? error.message : t('recommend.similar.library.loadFailed', { defaultValue: '加載失敗，請重試' }))
       setRows([])
@@ -65,8 +134,9 @@ export default function SimilarAlgorithmLibrary() {
     } finally {
       setLoading(false)
     }
-  }, [scene, t])
-  useEffect(() => { void load(pagination.current, pagination.pageSize, filter) }, [load, pagination.current, pagination.pageSize, filter, tab, scene])
+  }, [scene, businessFilter, t])
+  const { current, pageSize } = pagination
+  useEffect(() => { void load(current, pageSize, filter) }, [load, current, pageSize, filter])
 
   const columnMeta = useMemo(() => [
     { key: 'code', title: t('algorithm.colAlgorithmId') }, { key: 'name', title: t('algorithm.colAlgorithmName') },
@@ -76,13 +146,27 @@ export default function SimilarAlgorithmLibrary() {
   ], [t])
   const { configComponent, applyConfig } = useColumnConfig('similar-recommendation-list', columnMeta, [{ key: 'action', visible: true, locked: 'tail' }])
   const goForm = (id?: number, detail = false) => {
-    const query = new URLSearchParams({ type: String(SIMILAR_PREVIEW_TYPE), tab, scene: String(scene) })
+    const query = new URLSearchParams({ type: String(SIMILAR_PREVIEW_TYPE), scene: String(scene) })
+    if (capabilityArea) {
+      query.set('area', 'general')
+      query.set('generalTab', params.get('generalTab') === 'global' ? 'global' : 'recommendation')
+      if (businessFilter) query.set('business', businessFilter)
+    } else query.set('tab', tab)
     if (id != null) query.set('id', String(id))
     if (detail) query.set('mode', 'detail')
-    navigate(`/promotion-algorithm-add?${query}`)
+    navigate(`/promotion-algorithm-add?${query.toString()}`)
   }
   const canCreate = hasPermission('promotion-algorithm:create')
   const canEdit = hasPermission('promotion-algorithm:edit')
+  const sceneName = t(`recommend.similar.scene.nameOpt.${scene}`, { defaultValue: sceneByCode(scene)?.name ?? SIMILAR_ALGO_NAME })
+  const backPath = capabilityArea ? `/promotion-algorithm?area=general&generalTab=recommendation` : `/promotion-algorithm?tab=${tab}`
+  const updateBusiness = (value: string | undefined) => {
+    const next = new URLSearchParams(params)
+    if (value === 'delivery' || value === 'groupBuy') next.set('business', value)
+    else next.delete('business')
+    setParams(next)
+    setPagination(p => ({ ...p, current: 1 }))
+  }
 
   const handleToggleStatus = (record: AdAlgorithm) => {
     const next = record.status === 1 ? 2 : 1
@@ -136,11 +220,8 @@ export default function SimilarAlgorithmLibrary() {
     </Space> },
   ]
   return <div className="content-area similar-prototype">
-    <PrototypeHeader title={t('algorithm.algorithmList')} subtitle={<><SimilarEngineIcon /> {t('recommend.similar.algoName', { defaultValue: SIMILAR_ALGO_NAME })}</>}
-      onBack={() => navigate(`/promotion-algorithm?tab=${tab}`)} />
-    <Tabs activeKey={String(scene)} onChange={key => { const next = new URLSearchParams(params); next.set('scene', key); setParams(next); setPagination(p => ({ ...p, current: 1 })) }}
-      items={CREATABLE_SCENES.map(item => ({ key: String(item.code), disabled: item.code !== 1,
-        label: (() => { const name = t(`recommend.similar.scene.nameOpt.${item.code}`, { defaultValue: item.name }); return item.code === 1 ? name : `${name}${t('recommend.similar.library.pendingSuffix', { defaultValue: '（待開發）' })}` })() }))} />
+    <PrototypeHeader title={t('algorithm.algorithmList')} subtitle={<><SimilarEngineIcon /> {t('recommend.similar.algoName', { defaultValue: SIMILAR_ALGO_NAME })} · {sceneName}</>}
+      onBack={() => navigate(backPath)} />
     <div className="search-section"><Form form={form} layout="inline" onFinish={next => { setFilter(next); setPagination(p => ({ ...p, current: 1 })) }}>
       <Form.Item name="code" label={t('algorithm.colAlgorithmId')}><Input placeholder={t('waterfall.placeholderSearch')} allowClear /></Form.Item>
       <Form.Item name="name" label={t('algorithm.colAlgorithmName')}><Input placeholder={t('waterfall.placeholderSearch')} allowClear /></Form.Item>
@@ -148,11 +229,16 @@ export default function SimilarAlgorithmLibrary() {
         options={[{ value: 'flashBee', label: t('common.flashBee') }, { value: 'mFood', label: t('recommend.appMfood') }]} /></Form.Item>
       <Form.Item name="status" label={t('common.colStatus')}><Select placeholder={t('common.all')} allowClear
         options={[{ value: 1, label: t('common.enable') }, { value: 2, label: t('common.disable') }]} /></Form.Item>
+      <Form.Item label={t('recommend.similar.library.businessFilter', { defaultValue: '適用業務' })}>
+        <Select value={businessFilter ?? undefined} allowClear onChange={updateBusiness}
+          placeholder={t('common.all')}
+          options={[{ value: 'delivery', label: t('algorithm.bizDelivery') }, { value: 'groupBuy', label: t('algorithm.bizGroupBuy') }]} />
+      </Form.Item>
       <Form.Item name="updatedBy" label={t('algorithm.colLastUpdater')}><Input placeholder={t('waterfall.placeholderSearch')} allowClear /></Form.Item>
       <Form.Item name="updatedAt" label={t('algorithm.colLastUpdateTime')}><DatePicker.RangePicker placeholder={[t('common.startDate'), t('common.endDate')]} allowClear /></Form.Item>
       <Form.Item><div className="search-actions">
         <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>{t('common.search')}</Button>
-        <Button icon={<ReloadOutlined />} onClick={() => { form.resetFields(); setFilter({}); setPagination(p => ({ ...p, current: 1 })) }}>{t('common.reset')}</Button>
+        <Button icon={<ReloadOutlined />} onClick={() => { form.resetFields(); setFilter({}); updateBusiness(undefined); setPagination(p => ({ ...p, current: 1 })) }}>{t('common.reset')}</Button>
       </div></Form.Item>
     </Form></div>
     <div className="action-section"><Space>

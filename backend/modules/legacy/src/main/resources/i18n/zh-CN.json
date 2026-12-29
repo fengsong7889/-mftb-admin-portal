@@ -7475,6 +7475,9 @@
     "businessFlow": "业务流程",
     "algorithmLibrary": "算法库",
     "algorithmLibraryDesc": "管理各广告类型的算法策略配置，选择类型查看详情",
+    "businessGroup": "业务能力",
+    "capabilityGroup": "通用能力",
+    "crossBusiness": "跨业务",
     "bizDelivery": "外卖到家",
     "bizGroupBuy": "团购到店",
     "algorithmList": "算法列表",
@@ -12670,6 +12673,9 @@
     "targetObjectLabel": "推广对象",
     "productDailyPriceLabel": "全日单价（商品全天售卖）",
     "tagDecay": {
+      "title": "标签计分策略",
+      "capabilityDesc": "管理商家与用户标签积分、衰变及全局计分规则",
+      "capabilityTag": "全局配置",
       "workbench": {
         "subtitle": "调整样例参数，即时查看有效分与衰变过程",
         "localOnly": "仅本地试算，不保存配置",
@@ -12916,7 +12922,6 @@
       "referenceSelectAria": "选择标签计分策略业务",
       "referenceLimitLabel": "可引用范围",
       "referenceLimitBody": "本业务线仅可引用对应业务的标签计分策略。",
-      "title": "标签计分策略",
       "referenceHelpAria": "标签计分策略说明",
       "refSingleSourceTitle": "统一来源",
       "refSingleSource": "各业务独立维护一套标签计分策略；同一业务的算法共用同一份策略，不在算法内建立副本。此选择仅切换说明预览，不更改算法适用范围或其他试算。",
@@ -12974,6 +12979,10 @@
         "merchantSaturationCap": "商家有效分上限",
         "userSaturationCap": "用户有效分上限"
       }
+    },
+    "general": {
+      "recommendationTab": "推荐能力",
+      "globalTab": "全局配置"
     },
     "similar": {
       "binding": {
@@ -13344,7 +13353,8 @@
           "125": "{{name}}：没有所选来源的有效投流余量",
           "126": "{{name}}：商家标签相似度未达门槛",
           "127": "候补顺序只能包含已启用的推荐来源",
-          "128": "候补顺序不可重复同一来源"
+          "128": "候补顺序不可重复同一来源",
+          "129": "请至少选择一个有效的适用业务范围"
         },
         "source": {
           "merchantSimilar": "商家相似推荐",
@@ -13412,7 +13422,9 @@
         "basicHelpTitle": "基础信息口径",
         "basicHelpAria": "基础信息说明",
         "basicItemScope": "业务与场景",
-        "basicBodyScope": "业务范围与归属场景均由算法库页签决定，不在表单内重复展示。",
+        "basicBodyScope": "跨业务能力域内指定适用业务；旧业务入口继承原 Tab。归属场景由能力卡片决定，不在表单内重复展示。",
+        "businessScope": "适用业务范围",
+        "businessScopeRequired": "请至少选择一个适用业务",
         "basicItemRole": "算法定位",
         "basicBodyRole": "本算法不作为可售广告或基础坑位算法；各场景的策略／排序／触发／展示独立配置，标签底座共享。",
         "recallIntroShort": "先召回、再计分：标签准入、相似度与排序只在候选池内生效。",
@@ -13465,6 +13477,7 @@
         "enabled": "已启用",
         "loadFailed": "加载失败，请重试",
         "opFailed": "操作失败",
+        "businessFilter": "适用业务",
         "pendingSuffix": "（待开发）"
       },
       "trial": {
@@ -13560,6 +13573,10 @@
         "scenarioPartial": "只有一家合格",
         "statusPlan": "本次插入 {{inserted}} 家 · {{position}} · 上 {{above}} · 下 {{below}} · {{blind}}"
       },
+      "capabilityDesc": "跨业务相似推荐能力\n按场景集中配置",
+      "capabilitySubtitle": "跨业务能力",
+      "capabilityHint": "此处集中管理相似推荐能力，无需先选择外卖或团购；适用业务在配置中明确指定。",
+      "capabilityCardDesc": "按场景独立配置策略、排序与展示",
       "algoName": "全域相似策略",
       "scene": {
         "name": {

@@ -1,0 +1,85 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+/* 顶层领域导航：白底独立整行，保持算法库原有左对齐口径。 */
+.algorithm-area-tabs {
+  margin: 0;
+  padding: 0;
+  background: var(--surface-2);
+  border: 0;
+  border-bottom: 1px solid var(--border-3);
+  border-radius: 0;
+}
+
+.algorithm-area-tabs > .ant-tabs-nav {
+  margin: 0;
+}
+
+.algorithm-area-tabs .ant-tabs-tab {
+  padding: 14px 24px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.algorithm-area-tabs .ant-tabs-ink-bar {
+  height: 3px;
+}
+
+.algorithm-area-tabs > .ant-tabs-content-holder {
+  padding: 0;
+}
+
+.algo-card-hero .algo-card-icon .anticon {
+  color: rgba(255, 255, 255, 0.95);
+}
+
+/* 二级导航：业务与通用能力共用白底独立行，左对齐且不额外缩进。 */
+.algorithm-business-tabs,
+.algorithm-general-tabs {
+  margin: 0;
+  padding: 0;
+  background: var(--surface-2);
+  border: 0;
+  border-left: 0;
+  border-bottom: 1px solid var(--border-3);
+}
+
+.algorithm-business-tabs {
+  padding-left: 8px;
+}
+
+.algorithm-general-tabs {
+  padding-left: 8px;
+}
+
+.algorithm-business-tabs > .ant-tabs-nav,
+.algorithm-general-tabs > .ant-tabs-nav {
+  margin: 0;
+}
+
+.algorithm-business-tabs .ant-tabs-tab,
+.algorithm-general-tabs .ant-tabs-tab {
+  padding: 10px 24px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.algorithm-business-tabs .ant-tabs-tab-active,
+.algorithm-general-tabs .ant-tabs-tab-active {
+  font-weight: 600;
+}
+
+.algorithm-business-tabs .ant-tabs-ink-bar,
+.algorithm-general-tabs .ant-tabs-ink-bar {
+  height: 2px;
+}
+
+.algorithm-business-tabs .ant-tabs-content-holder,
+.algorithm-general-tabs .ant-tabs-content-holder {
+  padding-top: 20px;
+}

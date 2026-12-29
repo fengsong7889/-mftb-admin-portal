@@ -220,7 +220,7 @@ export default function GroupBuyScoreInsight({ active }: { active: boolean }) {
     query.set('target', next === 'product' ? 'product' : 'store')
     setParams(query)
   }
-  return <Tabs className="organic__gb-target-tabs" activeKey={target} onChange={handleTargetChange} items={[
+  return <Tabs className="organic__gb-target-tabs algorithm-business-tabs" activeKey={target} onChange={handleTargetChange} items={[
     { key: 'store', label: t(targetLabelKey('store')), children: <GroupBuyScoreBoard target="store" active={active && target === 'store'} /> },
     { key: 'product', label: t(targetLabelKey('product')), children: <GroupBuyScoreBoard target="product" active={active && target === 'product'} /> },
   ]} />

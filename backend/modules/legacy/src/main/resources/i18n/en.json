@@ -7414,6 +7414,9 @@
     "businessFlow": "Business Flow",
     "algorithmLibrary": "Algorithm Library",
     "algorithmLibraryDesc": "Manage algorithm strategies for each ad type. Select a type to view details.",
+    "businessGroup": "Business capabilities",
+    "capabilityGroup": "General capabilities",
+    "crossBusiness": "Cross-business",
     "bizDelivery": "Delivery",
     "bizGroupBuy": "Group Buy",
     "algorithmList": "Algorithm List",
@@ -12609,6 +12612,9 @@
     "targetObjectLabel": "Promotion Target",
     "productDailyPriceLabel": "Daily price (product all-day sale)",
     "tagDecay": {
+      "title": "Tag Scoring Policy",
+      "capabilityDesc": "Manage merchant and user tag scores, decay, and global scoring rules",
+      "capabilityTag": "Global configuration",
       "workbench": {
         "subtitle": "Adjust sample inputs to see the effective score and decay process",
         "localOnly": "Local calculation only; configuration is not saved",
@@ -12913,6 +12919,10 @@
         "merchantSaturationCap": "Merchant effective score cap",
         "userSaturationCap": "User effective score cap"
       }
+    },
+    "general": {
+      "recommendationTab": "Recommendation capabilities",
+      "globalTab": "Global configuration"
     },
     "similar": {
       "form": {
@@ -13255,7 +13265,8 @@
           "125": "{{name}}: no valid traffic remaining from selected sources",
           "126": "{{name}}: merchant tag similarity below the gate",
           "127": "The fallback order may only contain enabled recommendation sources",
-          "128": "The fallback order must not repeat a source"
+          "128": "The fallback order must not repeat a source",
+          "129": "Select at least one valid business scope"
         },
         "field": {
           "threshold": "Merchant similarity gate",
@@ -13341,7 +13352,9 @@
         "basicHelpTitle": "Basic information scope",
         "basicHelpAria": "Basic information notes",
         "basicItemScope": "Business & scene",
-        "basicBodyScope": "Business scope and the owning scene are decided by the algorithm library tab and are not repeated in this form.",
+        "basicBodyScope": "Select the applicable businesses in the cross-business capability area; legacy business entries inherit their original tab. The owning scene is decided by the capability card and is not repeated in this form.",
+        "businessScope": "Applicable businesses",
+        "businessScopeRequired": "Select at least one applicable business",
         "basicItemRole": "Algorithm role",
         "basicBodyRole": "This algorithm is neither a sellable ad nor a base-slot algorithm; each scene configures its own strategy, ranking, trigger and display while the tag foundation is shared.",
         "recallIntroShort": "Recall first, then score: tag admission, similarity and ranking only apply inside the candidate pool.",
@@ -13524,6 +13537,7 @@
         "loadFailed": "Load failed, please retry",
         "enabled": "Enabled",
         "disabled": "Disabled; scenes bound to this algorithm stop making new decisions",
+        "businessFilter": "Applicable business",
         "opFailed": "Operation failed",
         "disableTitle": "Disable algorithm?",
         "disableContent": "After disabling, waterfall scenes bound to this algorithm produce no new recommendations; base slots and traffic orders are unaffected.",
@@ -13532,6 +13546,10 @@
         "deleteFailed": "Delete failed",
         "pendingSuffix": " (in development)"
       },
+      "capabilityDesc": "Cross-business similarity recommendations\nConfigure by scene",
+      "capabilitySubtitle": "Cross-business capability",
+      "capabilityHint": "Manage similarity recommendation capabilities here without choosing Delivery or Group Buy first; applicable businesses are selected explicitly in the configuration.",
+      "capabilityCardDesc": "Configure strategy, ranking and display per scene",
       "algoName": "Global Similar Strategy"
     },
     "invalidStarTargetTitle": "This promotion target is not supported",

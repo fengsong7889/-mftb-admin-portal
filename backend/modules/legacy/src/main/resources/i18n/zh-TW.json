@@ -7294,6 +7294,9 @@
     "businessFlow": "業務流程",
     "algorithmLibrary": "算法庫",
     "algorithmLibraryDesc": "管理各廣告類型的算法策略配置，選擇類型查看詳情",
+    "businessGroup": "業務能力",
+    "capabilityGroup": "通用能力",
+    "crossBusiness": "跨業務",
     "bizDelivery": "外賣到家",
     "bizGroupBuy": "團購到店",
     "algorithmList": "算法列表",
@@ -12481,6 +12484,9 @@
     "targetObjectLabel": "推廣對象",
     "productDailyPriceLabel": "全日單價（商品全天售賣）",
     "tagDecay": {
+      "title": "標籤計分策略",
+      "capabilityDesc": "管理商家與用戶標籤積分、衰變及全局計分規則",
+      "capabilityTag": "全局配置",
       "workbench": {
         "subtitle": "調整樣例參數，即時查看有效分與衰變過程",
         "localOnly": "僅本地試算，不保存配置",
@@ -12785,6 +12791,10 @@
         "merchantSaturationCap": "商家有效分上限",
         "userSaturationCap": "用戶有效分上限"
       }
+    },
+    "general": {
+      "recommendationTab": "推薦能力",
+      "globalTab": "全局配置"
     },
     "similar": {
       "binding": {
@@ -13155,7 +13165,8 @@
           "125": "{{name}}：沒有所選來源的有效投流餘量",
           "126": "{{name}}：商家標籤相似度未達門檻",
           "127": "候補順序只能包含已啟用的推薦來源",
-          "128": "候補順序不可重複同一來源"
+          "128": "候補順序不可重複同一來源",
+          "129": "請至少選擇一個有效的適用業務範圍"
         },
         "source": {
           "merchantSimilar": "商家相似推薦",
@@ -13223,7 +13234,9 @@
         "basicHelpTitle": "基礎信息口徑",
         "basicHelpAria": "基礎信息說明",
         "basicItemScope": "業務與場景",
-        "basicBodyScope": "業務範圍與歸屬場景均由算法庫頁簽決定，不在表單內重複展示。",
+        "basicBodyScope": "跨業務能力域內指定適用業務；舊業務入口繼承原 Tab。歸屬場景由能力卡片決定，不在表單內重複展示。",
+        "businessScope": "適用業務範圍",
+        "businessScopeRequired": "請至少選擇一個適用業務",
         "basicItemRole": "算法定位",
         "basicBodyRole": "本算法不作為可售廣告或基礎坑位算法；各場景的策略／排序／觸發／展示獨立配置，標籤底座共享。",
         "recallIntroShort": "先召回、再計分：標籤準入、相似度與排序只在候選池內生效。",
@@ -13276,6 +13289,7 @@
         "enabled": "已啟用",
         "loadFailed": "加載失敗，請重試",
         "opFailed": "操作失敗",
+        "businessFilter": "適用業務",
         "pendingSuffix": "（待開發）"
       },
       "trial": {
@@ -13371,6 +13385,10 @@
         "scenarioPartial": "只有一家合格",
         "statusPlan": "本次插入 {{inserted}} 家 · {{position}} · 上 {{above}} · 下 {{below}} · {{blind}}"
       },
+      "capabilityDesc": "跨業務相似推薦能力\n按場景集中配置",
+      "capabilitySubtitle": "跨業務能力",
+      "capabilityHint": "此處集中管理相似推薦能力，無需先選擇外賣或團購；適用業務在配置中明確指定。",
+      "capabilityCardDesc": "按場景獨立配置策略、排序與展示",
       "algoName": "全域相似策略",
       "scene": {
         "name": {

@@ -202,6 +202,25 @@ class AdAlgorithmQueryScopeTest {
     }
 
     @Test
+    void sceneFilterReadsType17SupportedScenesBeforePagination() {
+        AdAlgorithmQuery query = new AdAlgorithmQuery();
+        query.setUsage("library");
+        query.setAlgoType(AdSimilarAlgorithmParams.ALGORITHM_TYPE);
+        query.setScene(4);
+        LambdaQueryWrapper<AdAlgorithm> wrapper = captureWrapper(query);
+        assertTrue(wrapper.getSqlSegment().contains("supportedScenes"));
+        assertTrue(wrapper.getParamNameValuePairs().containsValue("4"));
+    }
+
+    @Test
+    void sceneFilterRejectsNonSimilarAlgorithmTypes() {
+        AdAlgorithmQuery query = new AdAlgorithmQuery();
+        query.setAlgoType(AdStarAlgorithmParams.ALGORITHM_TYPE);
+        query.setScene(1);
+        assertEquals(422, assertThrows(BusinessException.class, () -> service.query(query)).getCode());
+    }
+
+    @Test
     void deleteIsBlockedWhileSceneBindingReferencesAlgorithm() {
         when(recommendationMapper.selectCount(any())).thenReturn(1L);
         AdAlgorithm algorithm = new AdAlgorithm();
