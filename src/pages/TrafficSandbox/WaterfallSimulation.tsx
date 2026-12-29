@@ -9,7 +9,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Empty, InputNumber, Popover, Result, Select, Table, Tabs, Tag } from 'antd'
 import type { TableColumnsType } from 'antd'
-import { EnvironmentOutlined, ExportOutlined, NodeIndexOutlined, ReloadOutlined, SearchOutlined, WarningOutlined } from '@ant-design/icons'
+import { EnvironmentOutlined, ExportOutlined, ReloadOutlined, SearchOutlined, WarningOutlined } from '@ant-design/icons'
 import { useAuth } from '@/contexts/AuthContext'
 import HelpPopover from '@/components/HelpPopover'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
@@ -146,16 +146,8 @@ function WaterfallPreviewPage({ owner }: { owner: string }) {
     { key: 'action', title: '操作', width: 100, render: (_, slot) => <Button type="link" size="small" onClick={() => run && navigate(`/waterfall-simulation/runs/${encodeURIComponent(run.id)}/slots/${slot.position}`)}>查看詳情</Button> },
   ]
   return <div className="content-area wf-insight">
-    {/* 页面头部：与销售定价 / 广告销售同一套（白色卡片 + 3px 橙色渐变动画条 + 蓝色标题 + 标题下灰色说明） */}
-    <div className="wf-insight__head">
-      <div className="wf-insight__head-bar" />
-      <div className="wf-insight__head-main">
-        <h2><NodeIndexOutlined style={{ marginRight: 8 }} />瀑布流推演</h2>
-        <p className="wf-insight__head-desc">按策略配置查看商家排序原因 · 界面確認階段</p>
-      </div>
-    </div>
-    {/* 业务线切换：跟在标题下方，外卖与团购两套配置互不影响 */}
-    <div className="wf-insight__biz-tabs"><Tabs activeKey={business} onChange={value => setParams({ biz: value })} items={[{ key: 'delivery', label: '外賣到家' }, { key: 'groupBuy', label: '團購到店' }]} /></div>
+    {/* 业务线切换：对齐商家权重分——页面顶部裸页签，不再放标题横幅 */}
+    <Tabs className="wf-insight__biz-tabs" activeKey={business} onChange={value => setParams({ biz: value })} items={[{ key: 'delivery', label: '外賣到家' }, { key: 'groupBuy', label: '團購到店' }]} />
     <div className="search-section wf-insight__filters">
       <label className="wf-insight__field">瀑布流选择<Select aria-label="瀑布流选择" showSearch optionFilterProp="label" value={strategy.id} onChange={handleConfig} options={strategies.map(item => ({ value: item.id, label: `${item.name}（${item.id}）` }))} /></label>
       <div className="wf-insight__field">所屬品牌 / 頻道<div className="wf-insight__readonly">閃蜂 · {strategy.channel}</div></div>

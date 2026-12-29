@@ -3,15 +3,8 @@
  * 本文件属专有软件组成部分，完整许可条款见仓库根目录 LICENSE 文件。
  */
 .wf-insight { color: var(--text-1); }
-/* 页面头部：对齐销售定价 / 广告销售（白色卡片 + 3px 橙色渐变动画条 + 蓝色标题 + 标题下说明） */
-.wf-insight__head { position: relative; background: var(--surface-2); border-radius: 12px; box-shadow: var(--shadow-2); overflow: hidden; margin-bottom: 16px; }
-.wf-insight__head-bar { height: 3px; background: linear-gradient(90deg, var(--brand), var(--brand-hover), var(--brand-hover), var(--brand-hover), var(--brand)); background-size: 200% 100%; animation: headerGradientShift 4s ease infinite; }
-.wf-insight__head-main { padding: 16px 24px; animation: headerFadeSlideIn 0.5s ease; }
-.wf-insight h2 { margin: 0; color: var(--info); font-size: 18px; font-weight: 700; }
-.wf-insight__head-desc { margin: 6px 0 0; color: var(--text-3); font-size: 12px; }
-/* 业务线页签：跟在标题下方，与广告销售同样用白色薄卡片收纳 */
-.wf-insight__biz-tabs { background: var(--surface-2); border-radius: 8px; padding: 6px 24px 0; margin-bottom: 16px; box-shadow: var(--shadow-1); outline: var(--card-outline); }
-.wf-insight__biz-tabs .ant-tabs-nav { margin-bottom: 0; }
+/* 业务线页签：对齐商家权重分（organic__business-tabs）——顶部裸页签，不用卡片收纳，导航下方留白与内容拉开 */
+.wf-insight__biz-tabs > .ant-tabs-nav { margin-bottom: 24px; }
 .wf-insight__muted { color: var(--text-3); font-size: 12px; }
 .wf-insight__notice { margin-bottom: 16px; }
 .wf-insight__dirty { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; padding: 8px 12px; border: 1px solid var(--warning-border); border-radius: 6px; background: var(--warning-soft); color: var(--text-2); font-size: 12px; line-height: 1.5; }
