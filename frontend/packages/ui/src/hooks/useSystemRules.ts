@@ -124,7 +124,7 @@ function isAdPaymentBool(rule: RuleItem): boolean {
 /**
  * 将某个版块当前规则值序列化为待落库的 sys_config 载荷。
  * - id_generation（表格）不经 sys_config，返回空；
- * - 广告销售：4 个互斥布尔折叠为 payment_mode_{type} 单 key，其余（加购锁定/赠送天数单价）直存；
+ * - 广告投放：4 个互斥布尔折叠为 payment_mode_{type} 单 key，其余（加购锁定/赠送天数单价）直存；
  * - 系统安全：分钟 → 毫秒写 session_idle_timeout_ms。
  */
 export function serializeGroupToConfig(group: RuleGroup): Record<string, string> {

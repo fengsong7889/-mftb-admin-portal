@@ -63,7 +63,7 @@ describe('广告卡片共用双行文案', () => {
   })
 })
 
-describe('广告销售卡片展示名', () => {
+describe('广告投放卡片展示名', () => {
   it('时段推荐使用专用短名称键并随语言切换', async () => {
     const i18n = createInstance()
     await i18n.use(initReactI18next).init({ lng: 'zh-TW', resources, fallbackLng: 'en', interpolation: { escapeValue: false } })

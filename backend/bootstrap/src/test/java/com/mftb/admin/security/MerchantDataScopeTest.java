@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 /**
  * 商家数据范围（S4）。
  * <p>两个方向都要钉住：商家会话下越界必须 403；平台会话必须完全不受影响——
- * 这条链路一旦误伤平台侧，广告销售与门店管理会整片报错。
+ * 这条链路一旦误伤平台侧，广告投放与门店管理会整片报错。
  */
 class MerchantDataScopeTest {
 

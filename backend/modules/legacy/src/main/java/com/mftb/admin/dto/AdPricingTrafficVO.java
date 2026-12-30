@@ -27,6 +27,11 @@ public class AdPricingTrafficVO {
     private String brand;
     /** 业务频道: 1=美食外卖 2=超市百货 3=团购到店 */
     private Integer bizChannel;
+    /**
+     * 推广对象快照: 1=门店 2=商品。服务端从关联算法协议推导写入；
+     * 旧存量行默认 1=门店（迁移 410），前端团购投流列表按本字段分开展示门店/商品定价。
+     */
+    private Integer targetType;
     /** 自定义购买最低起购量（曝光次数） */
     private Integer customMinQty;
     /** 自定义购买步长（曝光次数） */
@@ -69,6 +74,9 @@ public class AdPricingTrafficVO {
         vo.setExampleImg(entity.getExampleImg());
         vo.setBrand(entity.getBrand());
         vo.setBizChannel(entity.getBizChannel());
+        // 旧存量行 target_type 可为 NULL（迁移 410 新库写默认 1，旧库历史行保持 NULL）：
+        // 读取时一律按门店归一，避免前端因 null 误判为商品而进错子页签。
+        vo.setTargetType(entity.getTargetType() == null ? 1 : entity.getTargetType());
         vo.setCustomMinQty(entity.getCustomMinQty());
         vo.setCustomStep(entity.getCustomStep());
         vo.setRefundEnabled(entity.getRefundEnabled());

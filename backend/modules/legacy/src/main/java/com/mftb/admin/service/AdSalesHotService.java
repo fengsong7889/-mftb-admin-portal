@@ -6,7 +6,7 @@ import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.AdHotQuoteVO;
 
 /**
- * 人气商家广告销售服务
+ * 人气商家广告投放服务
  */
 public interface AdSalesHotService {
 

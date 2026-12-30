@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.service.support.GiftBusiness;
 import com.mftb.admin.service.support.AdOrderPricingSnapshot;
+import com.mftb.admin.service.support.AdTrafficAlgorithmParams;
 import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.AdTrafficOrderRequest;
 import com.mftb.admin.entity.AdOrder;
@@ -12,6 +13,7 @@ import com.mftb.admin.entity.AdPricingTraffic;
 import com.mftb.admin.entity.AdPricingTrafficLadder;
 import com.mftb.admin.entity.AdPricingTrafficTier;
 import com.mftb.admin.entity.BizStore;
+import com.mftb.admin.entity.GroupbuyProduct;
 import com.mftb.admin.mapper.AdOrderItemTrafficMapper;
 import com.mftb.admin.mapper.AdOrderMapper;
 import com.mftb.admin.mapper.AdPricingTrafficLadderMapper;
@@ -20,6 +22,7 @@ import com.mftb.admin.mapper.AdPricingTrafficTierMapper;
 import com.mftb.admin.service.AdOrderSupport;
 import com.mftb.admin.service.AdSalesTrafficService;
 import com.mftb.admin.service.GiftService;
+import com.mftb.admin.service.GroupbuyCatalogService;
 import com.mftb.admin.util.AdCalcUtils;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
@@ -37,7 +40,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 投流广告销售服务实现（流量包购买下单扣款）
+ * 投流广告投放服务实现（流量包购买下单扣款）
  * <p>
  * 售卖单位: 曝光次数（预付流量包），无商圈/日期/餐段维度，不限库存。
  * 购买方式二选一: 预设档位(套餐价, 支持限时折扣) / 自定义曝光数量(阶梯单价)。
@@ -63,6 +66,11 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
     private final BizSeqService bizSeqService;
     private final OperatorResolver operatorResolver;
     private final GiftService giftService;
+    /**
+     * 商品投流目标下服务层依据团购目录真源（biz_groupbuy_product + biz_groupbuy_product_store）
+     * 重新裁决商品归属与可售状态，不信任前端传值；与无敌星星商品链路共用同一个入口，避免两处判断。
+     */
+    private final GroupbuyCatalogService groupbuyCatalogService;
 
     private PreparedOrder prepareOrder(AdTrafficOrderRequest request) {
         // 1. 定价配置校验（必须启用中）
@@ -76,6 +84,14 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
 
         // 卡片级销售总开关：停售时服务端直接拒绝下单（前端禁用只是体验层）
         AdDisplayConfigHolder.assertSalesEnabled(15, null, pricing.getBizChannel(), pricing.getBrand());
+
+        // 1.5 推广对象裁决：定价行 target_type 就是真值（与算法协议同步写入，不信任前端传值）。
+        // 旧存量行 target_type=NULL 归一为门店，与迁移 410 默认一致。
+        int target = pricing.getTargetType() == null ? AdTrafficAlgorithmParams.STORE : pricing.getTargetType();
+        if (request.getTargetType() != null && request.getTargetType() != target) {
+            throw new BusinessException("推廣對象與定價配置不一致");
+        }
+
         // 2. 计价: 预设档位 / 自定义曝光数量（服务端计价）
         boolean tierMode = "tier".equals(request.getMode());
         boolean customMode = "custom".equals(request.getMode());
@@ -124,15 +140,32 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
                     .multiply(BigDecimal.valueOf(impressions)));
         }
 
-        // 2.5 起投日与频道校验：跨业务场景售卖必须在服务端拦住，前端 Tab 收窄只是体验不是边界
-        BizStore store = orderSupport.findStore(request.getStoreCode());
-        if (store == null) {
-            throw new BusinessException("投流廣告必須選擇門店後再下單");
+        // 2.5 起投日与频道校验：跨业务场景售卖必须在服务端拦住，前端 Tab 收窄只是体验不是边界。
+        // 门店投流仍以门店为销售主体；商品投流以商品为主体，服务端不取门店（旧客户端传了也忽略）。
+        BizStore store = null;
+        GroupbuyProduct product = null;
+        String brand = request.getResolvedContext() == null ? pricing.getBrand() : request.getResolvedContext().brand();
+        if (target == AdTrafficAlgorithmParams.PRODUCT) {
+            if (!StringUtils.hasText(request.getProductId())) {
+                throw new BusinessException("商品投流必須選擇推廣商品");
+            }
+            product = requireEligibleProduct(request.getGroupCode(), brand, request.getProductId());
+        } else {
+            store = orderSupport.findStore(request.getStoreCode());
+            if (store == null) {
+                throw new BusinessException("投流廣告必須選擇門店後再下單");
+            }
+            validateChannelForStore(pricing, store, request.getEntryLine());
         }
-        validateChannelForStore(pricing, store, request.getEntryLine());
-        String deliverySlot = StringUtils.hasText(request.getDeliverySlot()) ? request.getDeliverySlot() : "business";
+        String deliverySlot = StringUtils.hasText(request.getDeliverySlot())
+                ? request.getDeliverySlot()
+                : (target == AdTrafficAlgorithmParams.PRODUCT ? "allday" : "business");
         if (!"business".equals(deliverySlot) && !"allday".equals(deliverySlot)) {
             throw new BusinessException("非法的投流時段");
+        }
+        // 商品投流没有主营时段语义（团购商家不区分餐段），本批次仅允许 allday。
+        if (target == AdTrafficAlgorithmParams.PRODUCT && "business".equals(deliverySlot)) {
+            throw new BusinessException("商品投流不支持主營時段，請選全天");
         }
         LocalDateTime promoStartAt = request.getPromoStartAt() == null ? null : request.getPromoStartAt().withNano(0);
         LocalDate promoStartDate = resolvePromoStartDate(request.getPromoStartDate() != null
@@ -144,6 +177,10 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         // 否则团购单会扣掉商家拿到的外卖曝光次数。
         int giftBusiness = giftBusiness(pricing);
         int giftImpressions = request.getGiftImpressions() == null ? 0 : request.getGiftImpressions();
+        // 商品投流本批次不开放赠送抵扣（无门店上下文），未来接入集团级赠送账本后需同步重新开启。
+        if (target == AdTrafficAlgorithmParams.PRODUCT && giftImpressions > 0) {
+            throw new BusinessException("商品投流暫不支持贈送曝光抵扣");
+        }
         BigDecimal giftDeduction = BigDecimal.ZERO;
         if (giftImpressions > 0) {
             int available = request.getResolvedContext()==null?giftService.availableDays(store.getId(),GIFT_AD_TYPE,giftBusiness)
@@ -162,11 +199,37 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         BigDecimal discountAmount = originalTotal.subtract(actualTotal);
 
         if (giftImpressions<0) throw new com.mftb.admin.service.support.BillingException(422,"GIFT_QUANTITY_INVALID","贈送曝光數量不能為負數");
-        String brand=request.getResolvedContext()==null?pricing.getBrand():request.getResolvedContext().brand();
-        return new PreparedOrder(pricing,brand,store,tierMode,packageName,impressions,deliverySlot,promoStartDate,promoStartAt,originalTotal,giftImpressions,giftDeduction,actualTotal);
+        return new PreparedOrder(pricing,brand,store,product,target,tierMode,packageName,impressions,deliverySlot,promoStartDate,promoStartAt,originalTotal,giftImpressions,giftDeduction,actualTotal);
     }
 
-    private record PreparedOrder(AdPricingTraffic pricing,String brand,BizStore store,boolean tierMode,String packageName,
+    /**
+     * 商品投流归属与可售裁决：复用 {@link GroupbuyCatalogService#requireOwned} 先确认存在/集团/品牌/enabled，
+     * 再补上用户侧开关、销售状态、销售时间窗口与库存。
+     * <p>本批次先不写“适用门店必须处于团购开通 + 未关闭 + 合同有效”的硬约束（需业务确认
+     * biz_type/brand 空值与集团级合同优先级），已在方案“待确认项”中登记。
+     */
+    private GroupbuyProduct requireEligibleProduct(String groupCode, String brand, String productCode) {
+        GroupbuyProduct product = groupbuyCatalogService.requireOwned(groupCode, brand, List.of(productCode)).get(productCode);
+        if (product.getUserSellable() != null && product.getUserSellable() != 1) {
+            throw new BusinessException("商品已停止用戶側售賣: " + product.getProductName());
+        }
+        if (!"on".equals(product.getSaleStatus())) {
+            throw new BusinessException("商品未處於售賣狀態: " + product.getProductName());
+        }
+        LocalDate today = LocalDate.now(BUSINESS_ZONE);
+        if (product.getSaleStartDate() != null && today.isBefore(product.getSaleStartDate())) {
+            throw new BusinessException("商品尚未進入銷售時段: " + product.getProductName());
+        }
+        if (product.getSaleEndDate() != null && today.isAfter(product.getSaleEndDate())) {
+            throw new BusinessException("商品銷售時段已結束: " + product.getProductName());
+        }
+        if (product.getStock() != null && product.getStock() <= 0) {
+            throw new BusinessException("商品已售罄: " + product.getProductName());
+        }
+        return product;
+    }
+
+    private record PreparedOrder(AdPricingTraffic pricing,String brand,BizStore store,GroupbuyProduct product,int target,boolean tierMode,String packageName,
         int impressions,String deliverySlot,LocalDate promoStartDate,LocalDateTime promoStartAt,
         BigDecimal original,int giftQuantity,BigDecimal gift,BigDecimal actual) {}
 
@@ -184,6 +247,8 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         AdPricingTraffic pricing=p.pricing();
         String brand=p.brand();
         BizStore store=p.store();
+        GroupbuyProduct product=p.product();
+        int target=p.target();
         boolean tierMode=p.tierMode();
         String packageName=p.packageName(),deliverySlot=p.deliverySlot();
         int impressions=p.impressions(),giftImpressions=p.giftQuantity();
@@ -213,6 +278,14 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         order.setGroupName(orderSupport.resolveGroupName(request.getGroupCode()));
         order.setStoreCode(store != null ? store.getStoreCode() : request.getStoreCode());
         order.setStoreName(store != null ? store.getStoreName() : null);
+        // 推广对象与商品快照：商品行写 product.productCode/productName，与星星商品单同列口径，
+        // 目录后续改名不影响历史订单展示；服务端从商品目录回取，不信任前端传的 productName。
+        order.setTargetType(target);
+        if (product != null) {
+            order.setProductId(product.getProductCode());
+            order.setProductName(product.getProductName());
+            order.setProductCount(1);
+        }
         order.setBdEmpId(request.getBdEmpId());
         // 下单人快照: 当前登录的业务人员
         orderSupport.applyOperatorSnapshot(order);
@@ -258,14 +331,16 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         item.setDeleted(0);
         itemMapper.insert(item);
 
-        // 6. 扣减赠送天数余额并写消费流水（与订单同事务）
+        // 6. 扣减赠送天数余额并写消费流水（与订单同事务）；商品投流本批次 store 为 null，已在上游拒绝 giftImpressions>0，无需扣减。
         int giftBusiness = giftBusiness(pricing);
-        if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,giftBusiness,store,giftImpressions,orderNo,pricing.getPricingNo(),pricing.getAlgoName());
-        else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,giftBusiness,store,giftImpressions,orderNo,pricing.getPricingNo(),pricing.getAlgoName(),brand);
+        if (giftImpressions > 0 && store != null) {
+            if (request.getResolvedContext()==null) orderSupport.deductGiftDays(GIFT_AD_TYPE,giftBusiness,store,giftImpressions,orderNo,pricing.getPricingNo(),pricing.getAlgoName());
+            else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,giftBusiness,store,giftImpressions,orderNo,pricing.getPricingNo(),pricing.getAlgoName(),brand);
+        }
 
         // 7. 扣款 + 写消费明细（财务写入链: 按充值批次 FIFO 拆分挂批次号, 变动类别=投流广告）
         String changeType = "投流廣告";
-        String finChannel = Integer.valueOf(4).equals(order.getChannel()) ? "團購" : "外賣";
+        String finChannel = AdOrderSupport.financeChannelLabel(order.getChannel());
         orderSupport.writeAdConsume(order, request.getGroupCode(), brand, finChannel,
                 actualTotal, changeType, request.getBdEmpId(), now);
         return AdOrderVO.from(order);
@@ -281,7 +356,7 @@ public class AdSalesTrafficServiceImpl implements AdSalesTrafficService {
         return GiftBusiness.fromChannel(trafficOrderChannel(pricing.getBizChannel()));
     }
 
-    /** 入口业务线允许售卖的业务频道（与前端广告销售两个 Tab 同一口径） */
+    /** 入口业务线允许售卖的业务频道（与前端广告投放两个 Tab 同一口径） */
     private static final Map<String, List<Integer>> ENTRY_LINE_CHANNELS = Map.of(
             "delivery", List.of(1, 2),
             "groupBuy", List.of(3));

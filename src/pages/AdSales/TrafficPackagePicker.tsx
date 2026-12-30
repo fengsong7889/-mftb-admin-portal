@@ -6,7 +6,9 @@ import { Button, Card, Empty, Form, InputNumber, Modal, Radio, Select, Space, Ta
 import { ReloadOutlined, SearchOutlined, ShoppingCartOutlined, WalletOutlined } from '@ant-design/icons'
 import { BIZ_CHANNEL } from '@/constants/bizChannel'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
+import { StarTarget } from '@mftb/contracts/starAlgorithm'
 import { fetchAdAlgorithms, placeAdTrafficOrder, type AdAlgorithm } from '@/api/adPromotion'
+import { fetchCatalogGroups, searchWaterfallCatalog, type WaterfallCatalogItem } from '@/api/waterfallCatalog'
 import { usePaymentRule } from '@/hooks/usePaymentRule'
 import {
   type TrafficPackageTier,
@@ -126,11 +128,20 @@ function TrafficTimingPicker({ dates, initial, slot, mainStart, mainPeriodText, 
 }
 
 /**
- * 投流廣告購買頁（廣告銷售）
+ * 投流廣告購買頁（廣告投放）
  * 佈局與金字招牌/人氣商家購買頁保持一致：
  * 查詢區（品牌/算法/門店/歸屬BD）→ 空狀態 → 左側選擇流量包 + 右側當前所選與訂單結算 → 確認訂單彈窗
  */
-export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowedChannels, entryLine }: {
+/**
+ * 投流廣告購買頁（廣告投放）
+ * 佈局與金字招牌/人氣商家購買頁保持一致：
+ * 查詢區（品牌/算法/門店/歸屬BD）→ 空狀態 → 左側選擇流量包 + 右側當前所選與訂單結算 → 確認訂單彈窗
+ *
+ * 批次 3 新增 targetType 参数：
+ * - 1/undefined（默认）= 門店投流，保持旧 UI：品牌/頻道/定價/門店/BD
+ * - 2 = 商品投流，团购专属：品牌/頻道/定價/集團/商品/BD（不选门店）
+ */
+export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowedChannels, entryLine, targetType }: {
   storeMode?: boolean
   viewOrdersUrl?: string
   /**
@@ -142,9 +153,13 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
   allowedChannels?: number[]
   /** 下單入口業務線：服務端據此再裁一次（最終仍以門店實際開通頻道為準） */
   entryLine?: 'delivery' | 'groupBuy'
+  /** 推廣對象（1=門店 / 2=商品）；不传默认門店，与旧行为一致。 */
+  targetType?: 1 | 2
 }) {
   const { t } = useTranslation('adSales')
   const navigate = useNavigate()
+  /** 商品投流模式：入口只在团购到店下开启，外卖旧链路保持 undefined→false。 */
+  const isProductMode = targetType === StarTarget.PRODUCT
   // 僅展示啟用中的頻道定價（停用頻道停止售賣）：真值來自後端 biz_ad_pricing_traffic
   const [pricing, setPricing] = useState<TrafficChannelPricing[]>([])
   /** 業務頻道 i18n 標籤映射（useMemo 保持引用穩定，供下級 useMemo 作為依賴） */
@@ -168,8 +183,18 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
   /** 門店下拉（真實門店，value=storeCode）與 storeCode → 門店實例映射 */
   const [storeOptions, setStoreOptions] = useState<Array<{ label: string; value: string }>>([])
   const [storeMap, setStoreMap] = useState<Record<string, StoreItem>>({})
-  /** BD 選項：選門店後由門店已綁定 BD 帶出（與金字招牌/人氣商家一致） */
+  /** BD 選項：選門店後由門店已綁定BD帶出（與金字招牌/人氣商家一致） */
   const [bdOptions, setBdOptions] = useState<Array<{ label: string; value: string }>>([])
+  /**
+   * 商品投流模式下的集團/商品候选：
+   * - 集團真源 = biz_merchant_group（与无敌星星商品链路共享 fetchCatalogGroups）
+   * - 商品真源 = biz_groupbuy_product（searchWaterfallCatalog 仅返回当前集团 enabled=1 的行）
+   * 旧门店模式下不拉取，避免无谓接口开销。
+   */
+  const [catalogGroups, setCatalogGroups] = useState<Array<{ groupCode: string; groupName: string }>>([])
+  const [searchGroup, setSearchGroup] = useState<string | null>(null)
+  const [productOptions, setProductOptions] = useState<WaterfallCatalogItem[]>([])
+  const [searchProductId, setSearchProductId] = useState<string | null>(null)
 
   /* ── 選購狀態（預設檔位與自定義數量同屏展示，二者互斥選擇） ── */
   const [selectedTierId, setSelectedTierId] = useState<string | null>(null)
@@ -253,12 +278,40 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
   /* ── 載入頻道定價配置（僅啟用中：停用頻道停止售賣） ── */
   useEffect(() => {
     let cancelled = false
-    loadTrafficChannelPricing({ status: 1 })
+    // 商品模式下服务端 slice target_type=2（包含旧 NULL 行为门店，不会串到商品页），
+    // 门店模式不传 targetType，保持旧行为同时返回两类行，同算法多目标不会默默隐去。
+    loadTrafficChannelPricing(isProductMode ? { status: 1, targetType: StarTarget.PRODUCT } : { status: 1 })
       // 後端按 id 倒序返回，這裡按業務頻道升序排，保證默認落在美食外賣
       .then(list => { if (!cancelled) setPricing([...list].sort((a, b) => a.bizChannel.localeCompare(b.bizChannel))) })
       .catch(() => { if (!cancelled) setPricing([]) })
     return () => { cancelled = true }
-  }, [])
+  }, [isProductMode])
+
+  /* ── 商品模式：品牌切换后拉当前品牌的团购目录集团候选（与无敌星星商品模式同机制，无 Mock 回落） ── */
+  useEffect(() => {
+    if (!isProductMode) { setCatalogGroups([]); setSearchGroup(null); return }
+    const backendBrand = searchBrand ? UI_TO_BACKEND_BRAND[searchBrand] : undefined
+    if (!backendBrand) { setCatalogGroups([]); setSearchGroup(null); return }
+    fetchCatalogGroups({ brand: backendBrand, contentType: 'product', channel: 'groupBuy' })
+      .then(groups => { setCatalogGroups(groups ?? []); setSearchGroup(null) })
+      .catch(() => { setCatalogGroups([]); setSearchGroup(null) })
+  }, [isProductMode, searchBrand])
+
+  /* ── 商品模式：选定集团后拉该集团下 enabled=1 的商品候选 ── */
+  useEffect(() => {
+    if (!isProductMode || !searchGroup) { setProductOptions([]); setSearchProductId(null); return }
+    const backendBrand = searchBrand ? UI_TO_BACKEND_BRAND[searchBrand] : undefined
+    if (!backendBrand) { setProductOptions([]); setSearchProductId(null); return }
+    let cancelled = false
+    searchWaterfallCatalog({
+      contentType: 'product', brand: backendBrand, groupCode: searchGroup, channel: 'groupBuy',
+      page: 1, size: 200,
+    })
+      .then(res => { if (!cancelled) setProductOptions((res.records ?? []).filter(item => item.enabled)) })
+      .catch(() => { if (!cancelled) setProductOptions([]) })
+      .finally(() => { setSearchProductId(null) })
+    return () => { cancelled = true }
+  }, [isProductMode, searchGroup, searchBrand])
 
   /* ── 門店下拉（真實門店，含集團編碼與已綁定BD）：選品牌後按品牌過濾 ── */
   useEffect(() => {
@@ -302,14 +355,18 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
       message.warning(t('trafficAdNameSelectPlaceholder'))
       return
     }
-    if (!storeMode && !searchStoreName) {
+    if (isProductMode) {
+      if (!searchGroup) { message.warning(t('trafficSelectGroupFirst', { defaultValue: '請先選擇集團' })); return }
+      if (!searchProductId) { message.warning(t('trafficSelectProductFirst', { defaultValue: '請先選擇推廣商品' })); return }
+    } else if (!storeMode && !searchStoreName) {
       message.warning(t('trafficSelectStoreFirst'))
       return
     }
-    // 推廣金餘額（集團+品牌）：取不到時保持 null 顯示 '--'，不得用假餘額誤導下單判斷
-    const store = searchStoreName ? storeMap[searchStoreName] : undefined
-    if (store?.groupCode && searchBrand) {
-      fetchFinAccountBalance(store.groupCode, UI_TO_BACKEND_BRAND[searchBrand])
+    // 推廣金餘額（集團+品牌）：取不到時保持 null 顯示 '--'，不得用假餘額誤導下單判斷。
+    // 商品模式直接用选定集团的 groupCode；门店模式保持从门店回取。
+    const groupCode = isProductMode ? searchGroup : (searchStoreName ? storeMap[searchStoreName]?.groupCode : undefined)
+    if (groupCode && searchBrand) {
+      fetchFinAccountBalance(groupCode, UI_TO_BACKEND_BRAND[searchBrand])
         .then(bal => setMerchantBalance(bal ? Number(bal.virtualBalance) : null))
         .catch(() => setMerchantBalance(null))
     } else {
@@ -334,8 +391,10 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
   /**
    * 赠送曝光余额按业务取数：频道 3=團購到店 → 业务 2，否则归外卖；未选频道时跟入口 Tab。
    * <p>服务端下单时会按定价频道再裁一次，这里不同步就会显示「有额度却抵扣不了」。
+   * 商品投流本批次不支持赠送抵扣（服务端 prepareOrder 已拒绝 giftImpressions>0），前端同步强制为 0。
    */
   useEffect(() => {
+    if (isProductMode) { setGiftExposureBalance(0); setGiftExposureUsed(0); return }
     const store = searchStoreName ? storeMap[searchStoreName] : undefined
     if (!store) { setGiftExposureBalance(0); return }
     const business = searchChannel != null
@@ -344,7 +403,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
     fetchGiftAvailableDays(store.id, GIFT_AD_TYPE_TRAFFIC, business)
       .then(setGiftExposureBalance)
       .catch(() => setGiftExposureBalance(0))
-  }, [searchStoreName, searchChannel, entryLine, storeMap])
+  }, [isProductMode, searchStoreName, searchChannel, entryLine, storeMap])
 
   const handleReset = () => {
     setSearchAlgorithm(null)
@@ -352,6 +411,10 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
     setSearchStoreName(null)
     setSearchBD(null)
     setBdOptions([])
+    // 商品模式下的集团/商品候选与选中商品一并重置，与旧门店重置保持同级“不残留”行为。
+    setSearchGroup(null)
+    setSearchProductId(null)
+    setProductOptions([])
     setSelectedTierId(null)
     setCustomQtyDraft(null)
     setCustomQty(null)
@@ -423,7 +486,9 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
     && trafficBookingDateAvailable(customStart.date, clockNow, deliverySlot, storeMainPeriod?.window.startMin)
     && (deliverySlot === 'business' || trafficBookingTimes(customStart.date, clockNow).includes(customStart.time))
   // 全天预约同时提交具体时刻，服务端重验预约提前量、日期及门店归属。
-  const canSubmit = (storeMode || !!searchStoreName) && !!summary && scheduleReady
+  // 商品模式不选门店，targetReady 以商品选中为准（服务端会从 biz_groupbuy_product 回取归属）。
+  const targetReady = isProductMode ? !!searchProductId : (storeMode || !!searchStoreName)
+  const canSubmit = targetReady && !!summary && scheduleReady
   const currentMinutes = dayjs(clockNow).hour() * 60 + dayjs(clockNow).minute()
   const mainWindow = storeMainPeriod?.window
   const inMainPeriod = !!mainWindow && (currentMinutes >= mainWindow.startMin && currentMinutes < mainWindow.endMin
@@ -497,10 +562,21 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
     setConfirmOpen(true)
   }
 
-  /* ── 提交訂單（真實下單：金額/抵扣/起投日由服務端裁決，成功後跳訂單管理） ── */
+  /**
+   * 商品模式下 deliverySlot 强制 allday：服务端 prepareOrder 会拒绝商品模式传 business（
+   * 团购商家不区分餐段）。前端同步强制避免 UI 与服务端不一致。
+   */
+  useEffect(() => {
+    if (isProductMode && deliverySlot !== 'allday') setDeliverySlot('allday')
+  }, [isProductMode, deliverySlot])
+
+  /* ── 提交订单（真实下单：金额/抵扣/起投日由服务端裁决，成功后跳订单管理） ── */
   const handleConfirm = async () => {
     const store = searchStoreName ? storeMap[searchStoreName] : undefined
-    if (!store || !summary || !current?.pricingId || submitting || !validateSchedule()) return
+    // 商品模式不选门店，集团与商品从目录候选取；服务端会从 biz_groupbuy_product 回取归属与快照。
+    const selectedProduct = isProductMode ? productOptions.find(p => p.id === searchProductId) : undefined
+    if (isProductMode ? (!selectedProduct || !searchGroup) : (!store || !summary || !current?.pricingId)) return
+    if (!summary || !current?.pricingId || submitting || !validateSchedule()) return
     try {
       setSubmitting(true)
       // 金額、抵扣與起投日一律由服務端按定價裁決，前端只傳選購意圖
@@ -509,14 +585,17 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
         mode: summary.tierName ? 'tier' : 'custom',
         tierId: summary.tierName && selectedTier ? Number(selectedTier.id) : undefined,
         impressions: summary.tierName ? undefined : summary.impressions,
-        deliverySlot,
+        deliverySlot: isProductMode ? 'allday' : deliverySlot,
         promoStartDate: promoStartDate ? promoStartDate.format('YYYY-MM-DD') : undefined,
-        promoStartAt: timingMode === 'custom' && deliverySlot === 'allday' && customStart ? `${customStart.date}T${customStart.time}:00` : undefined,
+        promoStartAt: !isProductMode && timingMode === 'custom' && deliverySlot === 'allday' && customStart ? `${customStart.date}T${customStart.time}:00` : undefined,
         entryLine,
-        groupCode: store.groupCode ?? '',
-        storeCode: store.storeCode,
+        // 推廣對象：商品模式写 2；门店模式不传（保持旧行为，服务端按定價行 target_type 回填）。
+        targetType: isProductMode ? StarTarget.PRODUCT : undefined,
+        productId: isProductMode ? selectedProduct?.id : undefined,
+        groupCode: isProductMode ? searchGroup! : store!.groupCode ?? '',
+        storeCode: isProductMode ? undefined : store!.storeCode,
         bdEmpId: searchBD ?? undefined,
-        giftImpressions: effectiveGiftExposures,
+        giftImpressions: isProductMode ? 0 : effectiveGiftExposures,
       })
       setConfirmOpen(false)
       message.success(t('trafficOrderSuccess'))
@@ -620,7 +699,40 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
                 }))}
             />
           </Form.Item>
-          {!storeMode && (
+          {isProductMode && (
+            <Form.Item label={t('trafficGroupLabel', { defaultValue: '集團名稱' })}>
+              <Select
+                placeholder={searchBrand ? t('trafficGroupPlaceholder', { defaultValue: '選擇集團' }) : t('selectBrandFirst')}
+                value={searchGroup ?? undefined}
+                onChange={v => { setSearchGroup(v ?? null); setSearchProductId(null) }}
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                disabled={!searchBrand}
+                notFoundContent={t('trafficGroupEmpty', { defaultValue: '當前品牌暫無可投團購集團' })}
+                options={catalogGroups.map(g => ({ label: `${g.groupName}（${g.groupCode}）`, value: g.groupCode }))}
+              />
+            </Form.Item>
+          )}
+          {isProductMode && (
+            <Form.Item label={t('trafficProductLabel', { defaultValue: '推廣商品' })}>
+              <Select
+                placeholder={searchGroup ? t('trafficProductPlaceholder', { defaultValue: '選擇商品' }) : t('trafficSelectGroupFirst', { defaultValue: '請先選擇集團' })}
+                value={searchProductId ?? undefined}
+                onChange={v => setSearchProductId(v ?? null)}
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                disabled={!searchGroup}
+                notFoundContent={t('trafficProductEmpty', { defaultValue: '當前集團暫無可投團購商品' })}
+                options={productOptions.map(item => ({
+                  label: `${item.name}（${item.id}）`,
+                  value: item.id,
+                }))}
+              />
+            </Form.Item>
+          )}
+          {!storeMode && !isProductMode && (
             <Form.Item label={t('storeNameLabel')}>
               <Select
                 placeholder={t('storeSearchHint')}
@@ -633,7 +745,7 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
               />
             </Form.Item>
           )}
-          {!storeMode && (
+          {!storeMode && !isProductMode && (
             <Form.Item label={t('bdLabel')}>
               <Select
                 placeholder={t('bdAutoHint')}
@@ -741,6 +853,8 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
 
               <section className="ad-traffic-timing" aria-label={t('adSales:trafficTiming.title')}>
                 <div className="ad-traffic-timing__head"><b>{t('adSales:trafficTiming.title')}</b><span>{t('adSales:trafficTiming.description')}</span></div>
+                {/* 商品投流无主营/全天区分（团购商家不区分餐段，与方案“移除时段与候补”同机制），隐藏步骤 1，固定 allday 写回服务端。 */}
+                {!isProductMode && (
                 <div className="ad-traffic-timing__group">
                   <div className="ad-traffic-timing__label"><i aria-hidden="true">1</i>{t('adSales:trafficTiming.slot')}</div>
                   <div className="ad-traffic-timing__control">
@@ -751,8 +865,9 @@ export default function TrafficPackagePicker({ storeMode, viewOrdersUrl, allowed
                     {deliverySlot === 'business' && <span className="ad-traffic-timing__period">{storeMainPeriodText ?? t('trafficMainPeriodEmpty')}</span>}
                   </div>
                 </div>
+                )}
                 <div className="ad-traffic-timing__group">
-                  <div className="ad-traffic-timing__label"><i aria-hidden="true">2</i>{t('adSales:trafficTiming.mode')}</div>
+                  <div className="ad-traffic-timing__label"><i aria-hidden="true">{isProductMode ? 1 : 2}</i>{t('adSales:trafficTiming.mode')}</div>
                   <div className="ad-traffic-timing__control">
                     <Radio.Group value={timingMode} onChange={e => handleTimingChange(e.target.value)} buttonStyle="solid">
                       <Radio.Button value="immediate">{t('adSales:trafficTiming.immediate')}</Radio.Button>

@@ -168,6 +168,17 @@ public class AdOrderSupport {
     }
 
     /**
+     * 财务明细业务频道标签：统一写 biz_channel 字典标签（美食外賣／超市百貨／團購到店），
+     * 由订单侧 RecommendChannel（2=外卖 3=超市 4=团购）换算；存量粗标签「外賣/團購」
+     * 由迁移 fin:detail-channel-dictionary-v1 按 flow_no→订单频道回填，不得再写粗标签。
+     */
+    public static String financeChannelLabel(Integer recommendChannel) {
+        if (Integer.valueOf(4).equals(recommendChannel)) return "團購到店";
+        if (Integer.valueOf(3).equals(recommendChannel)) return "超市百貨";
+        return "美食外賣";
+    }
+
+    /**
      * 财务扣款 + 消费明细写入并回写订单 flowNo
      * （财务写入链: 按充值批次 FIFO 拆分挂批次号, 实付为 0 时不写入）
      */

@@ -43,7 +43,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 人气商家广告销售服务实现（库存查询 + 下单扣款）
+ * 人气商家广告投放服务实现（库存查询 + 下单扣款）
  * <p>
  * 售卖单位: 皮肤 x 日期（无商圈/餐段维度），不限库存，多商家可同时购买同一格子，
  * 但同一商家(集团)已购买的「皮肤x日期」不能重复购买（退款释放后可再购）。
@@ -206,7 +206,7 @@ public class AdSalesHotServiceImpl implements AdSalesHotService {
 
         // 9. 扣款 + 写消费明细（财务写入链: 按充值批次 FIFO 拆分挂批次号, 变动类别=广告类型）
         String changeType = "人氣商家";
-        String finChannel = channel != null && channel == 4 ? "團購" : "外賣";
+        String finChannel = AdOrderSupport.financeChannelLabel(channel);
         orderSupport.writeAdConsume(order, request.getGroupCode(), brand, finChannel,
                 actualTotal, changeType, request.getBdEmpId(), now);
         return AdOrderVO.from(order);

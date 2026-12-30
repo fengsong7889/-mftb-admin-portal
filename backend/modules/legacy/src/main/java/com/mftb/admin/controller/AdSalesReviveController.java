@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 盘活复苏广告销售接口（库存查询 + 加购锁 + 下单）
+ * 盘活复苏广告投放接口（库存查询 + 加购锁 + 下单）
  */
 @RestController
 @RequestMapping("/api/ad/sales/revive")

@@ -149,7 +149,9 @@ export default function PromotionSlotConfigSlots() {
    * 2026-11-30 用户口径：内容型频道（团购/超市）只列无敌星星对应业务线+推广对象的算法，
    * 不得混入美食外卖各类型（复苏/投流/联盟商家等）；门店维度同样显式传 targetType=1。
    * 2026-12-08 用户口径：「门店类目 / 商品类目」配置的是算法本身，取数与「算法提供」完全一致
-   * （业务频道=外卖到家→外卖到家类算法、团购到店→团购到店类算法），只是候选商家池多一层分类预过滤。 */
+   * （业务频道=外卖到家→外卖到家类算法、团购到店→团购到店类算法），只是候选商家池多一层分类预过滤。
+   * 2026-12-29 批次 5：团购到店内容型频道下同时拉取同 target 的投流（type15）候选，
+   * 与 AdStarAlgorithmParams.requireWaterfallDimension 同口径；外卖侧不拉，保持旧行为。 */
   useEffect(() => {
     if (isContentMode) return
     let active = true
@@ -159,17 +161,26 @@ export default function PromotionSlotConfigSlots() {
       query.businessType = isGroupBuy ? AdBusinessType.GROUP_BUY : AdBusinessType.DELIVERY
       query.targetType = isProductDimension ? StarTarget.PRODUCT : StarTarget.STORE
     }
-    fetchAdAlgorithms(query)
-      .then(res => {
-        if (active && res.records.length > 0) {
-          setAlgorithmOptions(
-            res.records
-              .filter(a => a.algoCode && a.algoType !== NATURAL_ALGORITHM_TYPE && a.algoType !== 5 && !a.algoCode.startsWith('SFJZ') && (!supportsContentConfig || a.brand === brand))
-              .map(a => ({ label: a.algoName, value: a.algoCode as string, type: a.algoType, brand: a.brand as string | undefined })),
-          )
-        }
-      })
-      .catch(() => { /* 保留空选项 */ })
+    const starPromise = fetchAdAlgorithms(query)
+    const trafficPromise = supportsContentConfig && isGroupBuy
+      ? fetchAdAlgorithms({ ...query, algoType: AlgorithmType.TRAFFIC_AD })
+      : Promise.resolve({ records: [], total: 0 } as Awaited<ReturnType<typeof fetchAdAlgorithms>>)
+    Promise.allSettled([starPromise, trafficPromise]).then(([starSettled, trafficSettled]) => {
+      if (!active || starSettled.status !== 'fulfilled') return
+      const records = [
+        ...(starSettled.value.records ?? []),
+        ...(trafficSettled.status === 'fulfilled' ? trafficSettled.value.records ?? [] : []),
+      ]
+      if (records.length > 0) {
+        // 两路查询按 algoType 分流，真后端不重叠；仍按 algoCode 去重，避免防御性合并产生重复选项。
+        const seen = new Set<string>()
+        setAlgorithmOptions(
+          records
+            .filter(a => a.algoCode && !seen.has(a.algoCode) && seen.add(a.algoCode) && a.algoType !== NATURAL_ALGORITHM_TYPE && a.algoType !== 5 && !a.algoCode.startsWith('SFJZ') && (!supportsContentConfig || a.brand === brand))
+            .map(a => ({ label: a.algoName, value: a.algoCode as string, type: a.algoType, brand: a.brand as string | undefined })),
+        )
+      }
+    })
     return () => { active = false }
   }, [isContentMode, supportsContentConfig, brand, isGroupBuy, isProductDimension])
 

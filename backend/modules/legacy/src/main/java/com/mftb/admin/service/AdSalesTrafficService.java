@@ -4,7 +4,7 @@ import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.AdTrafficOrderRequest;
 
 /**
- * 投流广告销售服务（流量包购买下单）
+ * 投流广告投放服务（流量包购买下单）
  */
 public interface AdSalesTrafficService {
 

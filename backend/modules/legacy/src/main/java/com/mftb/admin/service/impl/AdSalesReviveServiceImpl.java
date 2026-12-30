@@ -47,7 +47,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 盘活复苏广告销售服务实现（库存查询 + 加购锁 + 下单扣款）
+ * 盘活复苏广告投放服务实现（库存查询 + 加购锁 + 下单扣款）
  * <p>
  * 售卖单位: 商圈 x 日期（无餐段维度），按商圈每日销售个数(dailySalesLimit)控制库存。
  * 多天梯度折扣按购买天数匹配，赠送天数抵扣按折后日均价折算后从推广金账户扣实付。
@@ -237,7 +237,7 @@ public class AdSalesReviveServiceImpl implements AdSalesReviveService {
 
         // 9. 扣款 + 写消费明细（财务写入链: 按充值批次 FIFO 拆分挂批次号, 变动类别=广告类型）
         String changeType = AdAlgoTypeNames.of(algorithm.getAlgoType());
-        String finChannel = algorithm.getChannel() != null && algorithm.getChannel() == 4 ? "團購" : "外賣";
+        String finChannel = AdOrderSupport.financeChannelLabel(algorithm.getChannel());
         orderSupport.writeAdConsume(order, request.getGroupCode(), brand, finChannel,
                 actualTotal, changeType, request.getBdEmpId(), now);
 

@@ -42,6 +42,10 @@ public class LegacyCoreContracts implements SchemaContractProvider {
         combined.addAll(starPricingTargetContracts());
         // 团购商品星星订单：商品下单写入推广对象与商品快照列，缺列会让商品订单落库直接报错
         combined.addAll(starOrderProductContracts());
+        // 团购投流定价推广对象快照（sql/410）：商品投流开放定价与售卖切片的前置结构，缺列会让保存/查询报 Unknown column
+        combined.addAll(trafficPricingTargetContracts());
+        // 团购投流展示配置推广对象切片（sql/410）：卡片级封面/介绍图/停售开关按门店/商品分片，缺列会让 assertSalesEnabled 目标裁决失效
+        combined.addAll(displayConfigTargetContracts());
         // 团购商品目录：商品推广售卖资格与归属校验真源，缺表会把商品候选/下单打成 500，并让「目录接入前不得开售」例外无法关闭
         combined.addAll(groupbuyProductCatalogContracts());
         // 团购商品主数据扩列（商品管理菜单）+ 可售门店绑定表：缺列/缺表会把商品管理 CRUD 与推广归属反推打成 Unknown column
@@ -1048,6 +1052,36 @@ public class LegacyCoreContracts implements SchemaContractProvider {
                         new ContractSpec.ColumnSpec("product_name",
                                 "ALTER TABLE biz_ad_order ADD COLUMN product_name VARCHAR(128) DEFAULT NULL"
                                         + " COMMENT '团购商品名称快照（仅商品订单）'") )));
+    }
+
+    /**
+     * 团购投流定价推广对象快照列契约（DDL 与 sql/410_groupbuy_traffic_target_type.sql 逐字一致）：
+     * biz_ad_pricing_traffic 自 70 脚本起全环境存在，只声明补列自愈；存量记录默认 1=门店与历史语义一致，
+     * 商品投流的 target_type=2 记录由后续批次按算法协议推导写入，本期不动现有读写路径。
+     */
+    public static List<ContractSpec> trafficPricingTargetContracts() {
+        return List.of(new ContractSpec(
+                "traffic-pricing-target-type",
+                "biz_ad_pricing_traffic",
+                null,
+                List.of(new ContractSpec.ColumnSpec("target_type",
+                        "ALTER TABLE biz_ad_pricing_traffic ADD COLUMN target_type TINYINT NOT NULL DEFAULT 1"
+                                + " COMMENT '推广对象快照: 1=门店 2=商品（保存时从投流算法协议推导）'"))));
+    }
+
+    /**
+     * 团购投流展示配置推广对象切片列契约（DDL 与 sql/410_groupbuy_traffic_target_type.sql 逐字一致）：
+     * biz_ad_display_config 自 393 脚本起全环境存在，只声明补列自愈；存量记录默认 1=门店保持原「广告×频道」口径，
+     * 商品投流的展示配置（封面/介绍图/停售开关）由后续批次按 target_type=2 分片落库。
+     */
+    public static List<ContractSpec> displayConfigTargetContracts() {
+        return List.of(new ContractSpec(
+                "display-config-target-type",
+                "biz_ad_display_config",
+                null,
+                List.of(new ContractSpec.ColumnSpec("target_type",
+                        "ALTER TABLE biz_ad_display_config ADD COLUMN target_type TINYINT NOT NULL DEFAULT 1"
+                                + " COMMENT '推广对象维度: 1=门店 2=商品（卡片级展示配置的第三种切片）'"))));
     }
 
     /**

@@ -105,6 +105,9 @@ BACKEND_PREFIXES = {
            'Payroll', 'Salary'],
     'attendance': ['Attendance', 'Att'],
     'ads': ['Ad', 'Organic', 'Flash', 'Gift', 'Card', 'Activity', 'Groupbuy',
+            # Product* = 商品投流独立标签计分策略；Traffic* = 投流资格/协议支撑类。
+            # 二者主消费方均在广告推荐链路，按业务归属登记 ads，避免 C5 未登记前缀。
+            'Product', 'Traffic',
             # Meal* = MealSlotWindow（餐段時段時間窗解析，讀規則中心》時段配置的 sys_config）：
             # 配置入口在平台側規則中心，但當前消費方全在廣告链路（星星庫存開售線、訂單推廣狀態判定），
             # 因此按主消費域歸 ads；後續商家主營時段接入時再評估是否改挂 platform。
@@ -120,7 +123,12 @@ BACKEND_PREFIXES = {
     'merchant': ['Merchant', 'Store', 'Biz',
                  # Brand* = 集团门店品牌库（BrandController/BrandService/BrandServiceImpl/
                  # BrandQuery/BrandRequest/BrandVO，商家中台 · 商戶集團管理，物理位置 legacy 模块）
-                 'Brand'],
+                 'Brand',
+                 # Sale* = 商品售卖标签独立词库（SaleTag/SaleTagRel/SaleTagMapper/SaleTagService/
+                 # SaleTagServiceImpl/SaleTagController/SaleTagDTOs/SaleTagSchema，商家中台商品主数据域）。
+                 # 派生前缀取首段 CamelCase 词=Sale；命名与「瀑布流计分」Product*/AdTagDecay、
+                 # 「门店身份标签」Store 区分，避免被 ads 前缀抢归属。
+                 'Sale'],
     # Delivery* = 外卖到家域（DeliveryCategory/DeliveryProduct/DeliveryOrder/
     # DeliveryRefundOrder/DeliveryRefundReason 及其 Mapper/Service/Controller/DTOs，
     # 商家中台批次2，物理位置 modules/legacy），表前缀 biz_delivery_*

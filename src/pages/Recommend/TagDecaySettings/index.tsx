@@ -13,6 +13,7 @@ import HelpPopover from '@/components/HelpPopover'
 import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
 import { PrototypeHeader } from '../SimilarRecommendationConfig/PrototypeParts'
 import { DecayTrial } from '../TrafficAlgorithmConfig/trialCalc'
+import ProductTagPolicyPanel from './ProductTagPolicyPanel'
 import { validScoringValues, type TagScoringValues } from '@/api/tagDecay'
 import {
   TAG_DECAY_CHANNELS, TAG_DECAY_FIELDS, TAG_DECAY_FIELD_NAMES, TAG_DECAY_SYSTEM_DEFAULTS, TAG_SCORING_SYSTEM_DEFAULTS,
@@ -224,8 +225,9 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const [form] = Form.useForm<TagDecayValues>()
-  // 去全局后默认落在第一个业务频道；各业务独立维护完整 11 项，不再有继承关系。
-  const [scope, setScope] = useState<DecayScope>(TAG_DECAY_CHANNELS[0].value)
+  // 去全局后默认落在第一个业务频道；支持商品策略引用深链 scope=3。
+  const requestedScope = Number(params.get('scope'))
+  const [scope, setScope] = useState<DecayScope>(isDecayScope(requestedScope) ? requestedScope : TAG_DECAY_CHANNELS[0].value)
   const [basePolicy, setBasePolicy] = useState(policy)
   const [values, setValues] = useState<TagDecayValues>(resolveTagDecayValues(policy, TAG_DECAY_CHANNELS[0].value))
   const [scoringValues, setScoringValues] = useState<ScoringDraft>({ ...resolveTagScoringValues(policy, TAG_DECAY_CHANNELS[0].value) })
@@ -467,6 +469,7 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
         </div>)}
       </AlgorithmSection>
     </Form>
+    {scope === 3 && <ProductTagPolicyPanel />}
     {hasChanges && <div className="tag-decay-draft-status" role="status">
       <Tag color="orange">{t('recommend.tagDecay.ui.changedConfigCount', { count: changedCount })}</Tag>
       <HelpPopover title={t('recommend.tagDecay.ui.impactHelpTitle')} ariaLabel={t('recommend.tagDecay.ui.impactHelpAria')} content={[

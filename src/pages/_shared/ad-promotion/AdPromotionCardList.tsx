@@ -78,7 +78,7 @@ export function AdPromotionCardList({
           style={selectedAlgorithmType === config.type ? { outline: '2px solid var(--info)', outlineOffset: -2 } : undefined}
           {...(orderReadonly ? {} : cardOrder.getDragProps(config.type))}
         >
-          {/* 跨命名空間顯式寫法：消費方（廣告銷售/店鋪隨心推）傳的是 adSales 的 t，點號寫法不會回退到 translation */}
+          {/* 跨命名空間顯式寫法：消費方（廣告投放/店鋪隨心推）傳的是 adSales 的 t，點號寫法不會回退到 translation */}
           {off && <span className="ad-card-off-badge">{t('recommend:adDisplay.offBadge')}</span>}
           <div className="algo-card-inner" style={hero ? { background: hero.gradient, ...(off ? { paddingTop: 40 } : {}) } : undefined}>
             {/* 封面底圖層：未配置或加載失敗不渲染，inner 的漸變底即兜底 */}

@@ -26,6 +26,7 @@ import com.mftb.admin.mapper.AdPricingTrafficLadderMapper;
 import com.mftb.admin.mapper.AdPricingTrafficMapper;
 import com.mftb.admin.mapper.AdPricingTrafficTierMapper;
 import com.mftb.admin.service.impl.AdSalesTrafficServiceImpl;
+import com.mftb.admin.service.GroupbuyCatalogService;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
 import java.math.BigDecimal;
@@ -57,7 +58,7 @@ class AdSalesTrafficChannelAndStartDateTest {
     private final AdSalesTrafficServiceImpl service = new AdSalesTrafficServiceImpl(
             orderMapper, itemMapper, pricingMapper, tierMapper, mock(AdPricingTrafficLadderMapper.class),
             orderSupport, mock(BizSeqService.class),
-            mock(OperatorResolver.class), mock(GiftService.class));
+            mock(OperatorResolver.class), mock(GiftService.class), mock(GroupbuyCatalogService.class));
 
     private void stubPricing(int bizChannel) {
         AdPricingTraffic pricing = new AdPricingTraffic();

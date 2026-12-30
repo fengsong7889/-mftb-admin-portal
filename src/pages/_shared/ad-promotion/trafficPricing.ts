@@ -80,6 +80,9 @@ export function trafficVoToChannelPricing(vo: AdPricingTraffic): TrafficChannelP
     algoId: vo.algoId,
     brand: vo.brand,
     bizChannel: toBizChannelValue(vo.bizChannel),
+    // 旧存量行 target_type 可为 NULL，后端 AdPricingTrafficVO.from 已归一为 1；
+    // 前端仅当后端确实返回 2 时才进商品页签，确保不会把旧行误判为商品。
+    targetType: vo.targetType === 2 ? 2 : 1,
     tiers: (vo.tiers ?? []).map(tierFromVO),
     ladder: (vo.ladder ?? []).map(ladderFromVO),
     customMinQty: vo.customMinQty ?? 100,
@@ -125,6 +128,9 @@ export function channelPricingToRequest(
     exampleImg: cp.exampleImg,
     brand: ctx.brand,
     bizChannel: toBizChannelCode(cp.bizChannel),
+    // 前端不传 target 时后端从算法协议推导；传了但与推导不一致会被拒绝。
+    // 本行取 cp.targetType：团购销售定价页在创建前已按目标页签预设，旧页面不传保持 undefined 行为不变。
+    targetType: cp.targetType,
     customMinQty: cp.customMinQty,
     customStep: cp.customStep,
     refundEnabled: cp.allowRefund === false ? 2 : 1,

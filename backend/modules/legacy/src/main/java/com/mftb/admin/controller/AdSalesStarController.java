@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 无敌星星广告销售接口（库存查询 + 下单）
+ * 无敌星星广告投放接口（库存查询 + 下单）
  */
 @RestController
 @RequestMapping("/api/ad/sales/star")

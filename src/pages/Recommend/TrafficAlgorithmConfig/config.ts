@@ -168,6 +168,12 @@ export interface TrafficAlgorithmValues {
   /** 候选不足补齐的有序层：secondary＝辅营时段；adjacent＝相邻时段；any＝全时段。瀑布流兜底为固定终态，不入数组。 */
   mealPeriodFallbackLayers: string[]
   coldStartRegionScope: string
+  /**
+   * 团购到店投流召回区域多选（批次 6）：macau=澳门区域（Region 1~5）、taipa=氹仔区域（Region 6~11）。
+   * <p>方案 §3.6：团购无配送范围语义，区域改为显式多选，API 始终提交非空数组，
+   * 禁止用空数组表达“全选”（空数组会被当作未配置）；珠海不进广告召回。默认两者全选。
+   */
+  groupBuyRegionAreas: string[]
   recallMerchantScope: string
   similarRankMode: string
   similarRankPreset: string
@@ -241,6 +247,7 @@ export const TRAFFIC_DEFAULTS: TrafficAlgorithmValues = {
   rankTieBreak: 'trafficDirection', rankPoolSize: 100,
   mealPeriodPriorityEnabled: true, mealPeriodFallback: 'adjacent', mealPeriodFallbackLayers: [...MEAL_PERIOD_LAYER_DEFAULT_ORDER],
   coldStartRegionScope: 'delivery',
+  groupBuyRegionAreas: ['macau', 'taipa'],
   recallMerchantScope: 'trafficOnly',
   similarRankMode: 'inherit', similarRankPreset: 'matchFirst', similarRankFactors: [],
   similarRankWeightMatch: 60, similarRankWeightTraffic: 20, similarRankWeightQuality: 10, similarRankWeightDistance: 10,
@@ -432,6 +439,10 @@ export const TRAFFIC_FIELDS: Record<TrafficFieldName, FieldDefinition> = {
   coldStartRegionScope: { label: '区域召回范围', group: 'recall', kind: 'select', options: [
     { label: '配送范围内', value: 'delivery' }, { label: '用户所在商圈', value: 'tradeArea' },
   ] },
+  // 团购到店投流专属多选区域（批次 6）：外卖分支不渲染，仅团购分支取；默认两者全选，空数组由表单校验拦截。
+  groupBuyRegionAreas: { label: '团购召回区域', group: 'recall', kind: 'multiple', options: [
+    { label: '澳門區域', value: 'macau' }, { label: '氹仔區域', value: 'taipa' },
+  ] },
   // ── 排序规则①：匹配路径排序（双方有达标标签的候选集→坑位）──
   rankPreset: { label: '排序策略', group: 'ranking', kind: 'select', options: [
     { label: '匹配优先', value: 'matchFirst' }, { label: '消耗优先', value: 'consumeFirst' },
@@ -574,8 +585,10 @@ export function readTrafficParams(raw: unknown): TrafficAlgorithmValues {
   return result
 }
 
-/** currentVersion=4 表示写入现行版本：维度勾选直接信任入参（内部二次 read 会把已归一值误当旧记录重迁移）。 */
-export function serializeTrafficParams(values: unknown, currentVersion?: number): Partial<TrafficAlgorithmValues> {
+/** currentVersion=4 表示写入现行版本：维度勾选直接信任入参（内部二次 read 会把已归一值误当旧记录重迁移）。
+ * businessType=groupBuy 时自动将外卖专属字段归一：四个开关强制归一、coldStartRegionScope 写 tradeArea（旧枚举保留，实际不取）、
+ * mealPeriod 自动关闭且补齐层清空；UI 已隐藏面板但旧字段保持挂载不卸载，回到外卖入口不丢历史。 */
+export function serializeTrafficParams(values: unknown, currentVersion?: number, businessType?: 'delivery' | 'groupBuy', targetType?: 'store' | 'product'): Partial<TrafficAlgorithmValues> {
   const result = readTrafficParams(values)
   // 统计范围已固定为全部历史：选择器字段不再挂载，存量 custom 值在保存时统一归一，
   // 避免旧记录的自定义周期透传回参数、误导后续接入的执行服务。
@@ -609,16 +622,37 @@ export function serializeTrafficParams(values: unknown, currentVersion?: number)
   }
   // 排序范围已被「优先级来源」取代：保存时由 similarRankMode 派生，消除两字段语义重叠导致的后端分叉。
   result.similarRankScope = result.similarRankMode === 'independent' ? 'similarityOnly' : 'shared'
+  // 团购召回区域（批次 6）：去重 + 丢弃未知值，保证写入只能是 macau/taipa 的显式子集；
+  // 是否为空由表单 rules 拦截（至少选一），不在序列化里静默补全，避免把“未选”洗成“全选”违反 §3.6。
+  result.groupBuyRegionAreas = [...new Set(result.groupBuyRegionAreas.filter(area => area === 'macau' || area === 'taipa'))]
   // 预设/自定义归一（读/写同口径）：预设清空因子、纯余量排序修正决胜。
   RANK_PREFIXES.forEach(prefix => normalizeRankPreset(result, prefix))
   // 补齐层为真源；旧单值只写派生兼容值，避免双真值互相覆盖。
   result.mealPeriodFallbackLayers = normalizeMealPeriodLayers(result.mealPeriodFallbackLayers)
   result.mealPeriodFallback = legacyFallbackFromLayers(result.mealPeriodFallbackLayers)
+  // 团购到店：无外卖餐段与配送范围语义，相关字段自动归一；面板已隐藏，旧字段依旧写入保证向后兼容。
+  if (businessType === 'groupBuy') {
+    result.statusRest = false
+    result.statusOverwhelmed = false
+    result.statusClosed = false
+    result.statusClosedReservation = false
+    // 旧枚举保留 tradeArea（=用户所在商圈），实际团购召回不取，仅为防止字段回归旧 delivery 语义。
+    result.coldStartRegionScope = 'tradeArea'
+    result.mealPeriodPriorityEnabled = false
+    result.mealPeriodFallbackLayers = []
+    result.mealPeriodFallback = legacyFallbackFromLayers([])
+    // 商品投流资格硬准入：售罄/下架过滤不允许关闭；检查周期缺失时用现行默认 5 分钟兜底，
+    // 正常表单校验仍会要求 1~60 的显式整数，这里只防止旧记录或直接调用序列化时写出 false/null。
+    if (targetType === 'product') {
+      result.soldOutFilterEnabled = true
+      if (result.productCheckInterval == null) result.productCheckInterval = TRAFFIC_DEFAULTS.productCheckInterval
+    }
+  }
   return Object.fromEntries(Object.entries(result).filter(([key]) => !TRAFFIC_RETIRED_FIELDS.includes(key as TrafficFieldName)))
 }
 
 /** 保留扩展参数及历史快照，但禁止原参数合并将退役字段重新带回顶层。 */
-export function buildTrafficParams(values: unknown, original: Record<string, unknown> = {}): Record<string, unknown> {
+export function buildTrafficParams(values: unknown, original: Record<string, unknown> = {}, businessType?: 'delivery' | 'groupBuy', targetType?: 'store' | 'product'): Record<string, unknown> {
   const legacy = isParamsObject(original.legacyTrafficParams) ? { ...original.legacyTrafficParams } : {}
   const extras = { ...original }
   for (const key of TRAFFIC_RETIRED_FIELDS) {
@@ -628,7 +662,7 @@ export function buildTrafficParams(values: unknown, original: Record<string, unk
   for (const key of ['newUserDimensions', 'similarRecModes'] as const) {
     if (original.trafficConfigVersion !== TRAFFIC_CONFIG_VERSION && Object.hasOwn(original, key)) legacy[key] ??= original[key]
   }
-  return { ...extras, ...serializeTrafficParams(values, TRAFFIC_CONFIG_VERSION), trafficConfigVersion: TRAFFIC_CONFIG_VERSION,
+  return { ...extras, ...serializeTrafficParams(values, TRAFFIC_CONFIG_VERSION, businessType, targetType), trafficConfigVersion: TRAFFIC_CONFIG_VERSION,
     ...(Object.keys(legacy).length ? { legacyTrafficParams: legacy } : {}) }
 }
 

@@ -96,7 +96,7 @@ export function AdPurchaseDiscountDate({ startDate, endDate }: {
 }
 
 /**
- * 月份選擇 Tab 條（廣告銷售各選購頁共用）
+ * 月份選擇 Tab 條（廣告投放各選購頁共用）
  *
  * 等寬 grid（每頁固定 MONTHS_PER_PAGE 列）+「待開售」標籤獨立成行並預留行高：
  * 避免舊 flex+行內 nowrap 樣式導致短月份（如 11月）窄小不均、長月份（如 2027年4月 🔒待開售）撐破容器。

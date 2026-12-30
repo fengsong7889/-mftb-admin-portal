@@ -1,0 +1,113 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+/* 門店推廣頂部經營指標模塊：緊湊雙品牌卡（字段名稱 + 數據）＋門店查詢權重分條 */
+.merchant-purchase-metrics { margin-bottom: 16px; }
+.merchant-purchase-metrics__head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.merchant-purchase-metrics__head h3 { margin: 0; color: var(--text-1); font-size: 16px; font-weight: 600; }
+.merchant-purchase-metrics__desc { color: var(--text-3); font-size: 12px; }
+/* 集團＋門店選擇行：商家帳號集團禁用，平台會話可選授權集團；門店跟隨集團過濾 */
+.merchant-purchase-metrics__scope { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+
+/* 雙品牌並排：窄屏自動折行單列，卡片高度由內容決定不做大 hero */
+.merchant-brand-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 12px;
+}
+.merchant-brand-card {
+  padding: 12px 16px 8px;
+  border: 1px solid var(--border-1);
+  border-radius: 10px;
+  background: var(--surface-2);
+  transition: box-shadow 0.25s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.merchant-brand-card:hover { border-color: var(--brand-border); box-shadow: var(--shadow-2); }
+.merchant-brand-card__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.merchant-brand-card__head .ant-tag { margin-inline-end: 0; }
+/* 備註+明細入口並排行：左側兩行備註、右側明細字段；窄屏自然換行不截斷 */
+.merchant-brand-card__foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; padding: 2px 0 4px; }
+.merchant-brand-card__note { flex: 1 1 220px; min-width: 0; color: var(--text-3); font-size: 12px; line-height: 1.5; }
+.merchant-brand-card__note span { display: block; }
+.merchant-brand-card__retry { margin-left: auto; padding-inline: 0; }
+.merchant-brand-card__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px dashed var(--border-1);
+}
+.merchant-brand-card__row:last-of-type { border-bottom: none; }
+.merchant-brand-card__label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; }
+.merchant-brand-card__label .anticon { color: var(--text-3); font-size: 13px; }
+.merchant-brand-card__value { color: var(--text-1); font-size: 15px; font-weight: 600; text-align: right; }
+.merchant-brand-card__value--brand { color: var(--brand-deep); font-size: 17px; font-weight: 700; }
+.merchant-brand-card__dual { display: inline-flex; align-items: baseline; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.merchant-brand-card__divider { color: var(--text-3); font-weight: 400; }
+.merchant-brand-card__links { display: flex; gap: 4px; white-space: nowrap; }
+.merchant-brand-card__links .ant-btn { padding-inline: 6px; font-size: 12px; }
+
+/* 權重分條：查詢行＋結果行，選店查詢前只顯示提示文案 */
+.merchant-score-strip {
+  margin-top: 12px;
+  padding: 10px 16px;
+  border: 1px solid var(--border-1);
+  border-radius: 10px;
+  background: var(--surface-3);
+}
+.merchant-score-strip__head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.merchant-score-strip__title { display: inline-flex; align-items: center; gap: 6px; color: var(--text-1); font-size: 13px; font-weight: 600; }
+.merchant-score-strip__title .anticon { color: var(--brand); }
+.merchant-score-strip__result {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-1);
+}
+/* 單品牌權重分塊：選定門店後各品牌並排，塊內品牌名＋分數＋排名＋明細入口 */
+.merchant-score-strip__brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  flex: 1 1 320px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-1);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.merchant-score-strip__brand-name {
+  padding: 1px 10px;
+  border-radius: 10px;
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-size: 12px;
+  font-weight: 600;
+}
+.merchant-score-strip__brand > .ant-btn { margin-left: auto; padding-inline: 0; }
+.merchant-score-strip__hint { color: var(--text-3); font-size: 12px; }
+.merchant-score-strip__context {
+  padding: 1px 10px;
+  border: 1px solid var(--border-1);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+}
+.merchant-score-strip__metric { display: inline-flex; align-items: center; gap: 8px; }
+.merchant-score-strip__metric > span { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-size: 13px; }
+.merchant-score-strip__metric > span .anticon { color: var(--text-3); }
+.merchant-score-strip__metric b { color: var(--brand-deep); font-size: 16px; font-weight: 700; }
+
+@media (max-width: 768px) {
+  .merchant-brand-grid { grid-template-columns: 1fr; }
+  .merchant-score-strip__brand > .ant-btn { margin-left: 0; }
+}

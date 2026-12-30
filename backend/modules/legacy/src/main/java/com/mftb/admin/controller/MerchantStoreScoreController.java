@@ -25,7 +25,7 @@ public class MerchantStoreScoreController {
     private final MerchantStoreScoreService scoreService;
 
     @GetMapping("/store-source")
-    @RequirePermission(menu = "ad-sales")
+    @RequirePermission(menu = "ad-sales", anyOf = {"promotion-sales-config", "promotion-sales-insights"})
     public Result<MerchantStoreScoreService.Source> storeSource(@RequestParam(required = false) Integer businessType,
             @RequestParam(required = false) String brand, @RequestParam(required = false) String storeCode) {
         return Result.success(scoreService.source(businessType, brand, storeCode));

@@ -153,7 +153,7 @@ const MEAL_SLOT_RULES: RuleItem[] = [
   { key: 'meal_slot_supper_range', label: '宵夜時段', description: '全系統時段顯示與推廣狀態判定都取此值；格式 HH:mm-HH:mm（跨零點寫 21:00-05:00）', type: 'text', value: '21:00-24:00', defaultValue: '21:00-24:00' },
 ]
 
-/** 廣告銷售規則（支付方式按廣告類型獨立配置） */
+/** 廣告投放規則（支付方式按廣告類型獨立配置） */
 const AD_SALES_RULES: RuleItem[] = [
   ...paymentModeRules('revival'),
   ...paymentModeRules('popular_merchant'),
@@ -346,7 +346,7 @@ const ALGORITHM_CONFIG_RULES: RuleItem[] = [
 export const DEFAULT_RULE_GROUPS: RuleGroup[] = [
   {
     key: 'ad_sales',
-    title: '廣告銷售規則',
+    title: '廣告投放規則',
     icon: <ShoppingCartOutlined />,
     color: '#E8720C',
     description: '廣告投放與費用結算相關規則',
@@ -407,13 +407,13 @@ export const DEFAULT_RULE_GROUPS: RuleGroup[] = [
       { key: 'algo_signboard', label: '金字招牌算法ID', type: 'table', value: 'SFJZ', defaultValue: 'SFJZ', dateFormat: 'YYYYMMDD', min: 3, max: 3, unit: 'SFJZ20260812000', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '算法庫' },
       /* ── 瀑布流配置 ── */
       { key: 'config_waterfall', label: '瀑布流策略', type: 'table', value: 'PB', defaultValue: 'PB', dateFormat: 'YYYYMMDD', min: 3, max: 3, unit: 'PB20260812000', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '瀑布流配置' },
-      /* ── 廣告銷售 ── */
-      { key: 'ad_order_star', label: '無敵星星訂單', type: 'table', value: 'DDWD', defaultValue: 'DDWD', dateFormat: 'YYYYMMDD', min: 4, max: 4, unit: 'DDWD202608120001', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '廣告銷售' },
-      { key: 'ad_order_new_store', label: '新店廣告訂單', type: 'table', value: 'DDXD', defaultValue: 'DDXD', dateFormat: 'YYYYMMDD', min: 4, max: 4, unit: 'DDXD202608120001', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '廣告銷售' },
-      { key: 'ad_order_revive', label: '盤活復蘇訂單', type: 'table', value: 'DDPH', defaultValue: 'DDPH', dateFormat: 'YYYYMMDD', min: 4, max: 4, unit: 'DDPH202608120001', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '廣告銷售' },
-      { key: 'ad_order_traffic', label: '投流廣告訂單', type: 'table', value: 'DDLL', defaultValue: 'DDLL', dateFormat: 'YYYYMMDD', min: 4, max: 4, unit: 'DDLL202608120001', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '廣告銷售' },
-      { key: 'ad_order_popular', label: '人氣商家訂單', type: 'table', value: 'DDRQ', defaultValue: 'DDRQ', dateFormat: 'YYYYMMDD', min: 4, max: 4, unit: 'DDRQ202608120001', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '廣告銷售' },
-      { key: 'ad_order_signboard', label: '金字招牌訂單', type: 'table', value: 'DDZP', defaultValue: 'DDZP', dateFormat: 'YYYYMMDD', min: 4, max: 4, unit: 'DDZP202608120000', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '廣告銷售' },
+      /* ── 廣告投放 ── */
+      { key: 'ad_order_star', label: '無敵星星訂單', type: 'table', value: 'DDWD', defaultValue: 'DDWD', dateFormat: 'YYYYMMDD', min: 4, max: 4, unit: 'DDWD202608120001', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '廣告投放' },
+      { key: 'ad_order_new_store', label: '新店廣告訂單', type: 'table', value: 'DDXD', defaultValue: 'DDXD', dateFormat: 'YYYYMMDD', min: 4, max: 4, unit: 'DDXD202608120001', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '廣告投放' },
+      { key: 'ad_order_revive', label: '盤活復蘇訂單', type: 'table', value: 'DDPH', defaultValue: 'DDPH', dateFormat: 'YYYYMMDD', min: 4, max: 4, unit: 'DDPH202608120001', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '廣告投放' },
+      { key: 'ad_order_traffic', label: '投流廣告訂單', type: 'table', value: 'DDLL', defaultValue: 'DDLL', dateFormat: 'YYYYMMDD', min: 4, max: 4, unit: 'DDLL202608120001', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '廣告投放' },
+      { key: 'ad_order_popular', label: '人氣商家訂單', type: 'table', value: 'DDRQ', defaultValue: 'DDRQ', dateFormat: 'YYYYMMDD', min: 4, max: 4, unit: 'DDRQ202608120001', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '廣告投放' },
+      { key: 'ad_order_signboard', label: '金字招牌訂單', type: 'table', value: 'DDZP', defaultValue: 'DDZP', dateFormat: 'YYYYMMDD', min: 4, max: 4, unit: 'DDZP202608120000', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '廣告投放' },
       { key: 'config_pricing_star', label: '無敵星星定價', type: 'table', value: 'DJWD', defaultValue: 'DJWD', dateFormat: 'YYYYMMDD', min: 3, max: 3, unit: 'DJWD20260812000', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '銷售定價' },
       { key: 'config_pricing_hot', label: '人氣商家定價', type: 'table', value: 'DJRQ', defaultValue: 'DJRQ', dateFormat: 'YYYYMMDD', min: 3, max: 3, unit: 'DJRQ20260812000', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '銷售定價' },
       { key: 'config_pricing_revive', label: '盤活復蘇定價', type: 'table', value: 'DJPH', defaultValue: 'DJPH', dateFormat: 'YYYYMMDD', min: 3, max: 3, unit: 'DJPH20260812000', remark: '{prefix} + YYYYMMDD + {n}位自增序號', menu: '銷售定價' },

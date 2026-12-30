@@ -123,6 +123,11 @@ export interface WaterfallSlotConfig {
   algorithmType: AlgorithmType        // 算法类型(冗余字段,便于筛选)
   /** 仅星星定价：推广对象快照 1=门店 2=商品（后端 target_type，列表商品标签用） */
   starTargetType?: number
+  /**
+   * 定价行推广对象快照（星星/投流通用）。后端定价表 target_type 列，
+   * 团购投流销售定价页与商品侧列表均按本字段切子页签；旧存量行为 undefined 时按门店归一。
+   */
+  pricingTargetType?: number
   
   // 销售日期范围
   salesStartDate?: string             // 销售日期起

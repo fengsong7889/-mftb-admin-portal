@@ -250,7 +250,7 @@ const _OLD_KEY_TO_PATH_REMOVED = {
   'promotion-slot-config': '/promotion-slot-config',
   'promotion-waterfall': '/promotion-waterfall',
   'promotion-sales-config': '/promotion-sales-config',
-  // 广告销售（商家推广工具下，复用店铺推广页面）
+  // 广告投放（商家推广工具下，复用店铺推广页面）
   'ad-sales': '/ad-sales',
   // 推广赠送（一级菜单「赠送管理」下）
   'gift-detail': '/gift-detail',
@@ -476,7 +476,9 @@ const keyToIcon: Record<string, ReactNode> = {
   'merchant-promotion-diagnose': <MedicineBoxOutlined />,
   // 推廣通顶级菜单（后端 menu_key 为下划线命名 promotion_tool）
   'promotion_tool': <ThunderboltOutlined />,
+  'promotion-sales-group': <ThunderboltOutlined />,
   'promotion-sales-config': <ShoppingFilled />,
+  'promotion-sales-insights': <FundOutlined />,
   'promotion-report-group': <BarChartOutlined />,
   'promotion-report-overview': <DashboardOutlined />,
   'promotion-report-order': <LineChartOutlined />,
@@ -891,7 +893,7 @@ export default function Sidebar({ collapsed }: SidebarProps) {
    *  - 当前处于门户/工作台等无系统上下文页面→保持旧值，不主动清空，避免刷新时 Sidebar 无菜单可展；
    *  - 只在路径真正变化时反查：切换系统的写入与路由跳转不是同一帧提交时，
    *    旧路径会把刚选中的系统反向覆盖（如从商家报表切广告系统后被写回商家工作台）；
-   *  - 去重键含 query：訂單列表/詳情是廣告銷售與店鋪隨心推共用路由，
+   *  - 去重键含 query：訂單列表/詳情是廣告投放與店鋪隨心推共用路由，
    *    同路徑只變 from 參數時也要重新判定歸屬系統。 */
   const lastSystemSyncPathRef = useRef<string | null>(null)
   useEffect(() => {
@@ -944,7 +946,7 @@ export default function Sidebar({ collapsed }: SidebarProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [menuTree, menuStatus, hasMenuPermission, i18nInstance.language, translationRevision, currentSystemCode, systemNavigation.tree, systemNavigation.loaded])
 
-  /** 訂單列表 / 訂單詳情按來源歸屬菜單（from=ad-sales 歸屬「廣告銷售」，否則歸屬「店鋪推廣」）；
+  /** 訂單列表 / 訂單詳情按來源歸屬菜單（from=ad-sales 歸屬「廣告投放」，否則歸屬「店鋪推廣」）；
    *  與 currentSystemCode 反查共用同一個判定入口，避免高亮與系統歸屬口徑分裂。
    *  需求詳情同理：三張需求列表（提需求/認領分配/需求跟進清單）共用落地頁，
    *  按 from 跟隨進入菜單，不得一律釘在默認歸屬上。 */

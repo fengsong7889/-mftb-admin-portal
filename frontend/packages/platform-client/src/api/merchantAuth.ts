@@ -98,7 +98,7 @@ function clearSessionType(): void {
   window.dispatchEvent(new Event(APP_SESSION_CHANGED_EVENT))
 }
 
-/** 本标签页是否处于「已登录的商家会话」（网页端店鋪經營与路由分支按这个判定） */
+/** 本标签页是否处于「已登录的商家会话」（网页端商家經營与路由分支按这个判定） */
 export function isMerchantSession(): boolean {
   return getSessionType() === 'merchant' && !!localStorage.getItem(MERCHANT_TOKEN_KEY)
 }

@@ -162,7 +162,7 @@ public class AdSalesTimeSlotServiceImpl implements AdSalesTimeSlotService {
         else orderSupport.deductBillingGift(request,GIFT_AD_TYPE,GiftBusiness.fromChannel(channel),store,giftDays,orderNo,pricing.getPricingNo(),pricing.getAlgoName(),brand);
 
         // 10. 扣款 + 寫消費明細
-        String finChannel = channel != null && channel == 4 ? "團購" : "外賣";
+        String finChannel = AdOrderSupport.financeChannelLabel(channel);
         orderSupport.writeAdConsume(order, request.getGroupCode(), brand, finChannel,
                 actualTotal, "時段推薦", request.getBdEmpId(), now);
         return AdOrderVO.from(order);

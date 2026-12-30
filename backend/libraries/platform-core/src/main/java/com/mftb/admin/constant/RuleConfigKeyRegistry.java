@@ -19,7 +19,7 @@ public final class RuleConfigKeyRegistry {
     private RuleConfigKeyRegistry() {
     }
 
-    /** 廣告銷售規則 */
+    /** 廣告投放規則 */
     public static final String MENU_AD_SALES = "rule-ad-sales";
     /** 贈送管理規則 */
     public static final String MENU_GIFT = "rule-gift";
@@ -82,7 +82,7 @@ public final class RuleConfigKeyRegistry {
             "ai_model_ds_accounts"
     );
 
-    /** 廣告銷售：各廣告類型支付方式聚合 key（payment_mode_{type}） */
+    /** 廣告投放：各廣告類型支付方式聚合 key（payment_mode_{type}） */
     private static final Pattern AD_SALES_PREFIX = Pattern.compile("^payment_mode_.+$");
     /** 贈送管理：按廣告類型贈送上限/審批（gift_limit_{type} / gift_approval_{type}） */
     private static final Pattern GIFT_PREFIX = Pattern.compile("^(gift_limit_|gift_approval_).+$");
@@ -128,7 +128,7 @@ public final class RuleConfigKeyRegistry {
     /**
      * 版塊菜單 → 運行時消費方菜單（僅 view 回退）。
      * <p>
-     * 「廣告銷售-購買廣告」下單頁需讀取支付方式規則（{@code payment_mode_*}）決定現金/贈送抵扣呈現，
+     * 「廣告投放-購買廣告」下單頁需讀取支付方式規則（{@code payment_mode_*}）決定現金/贈送抵扣呈現，
      * 但該 key 歸屬的 {@code rule-ad-sales} 是平台配置系統的規則維護菜單，不該成為下單的前置權限。
      * 故對這些版塊的只讀請求允許持消費方菜單（如 {@code ad-sales}）者讀取；寫入（edit）一律不走回退。
      * <p>

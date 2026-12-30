@@ -422,7 +422,7 @@ public class BizSeqService {
      * 按广告类型取赠送ID规则 key。
      * <p>
      * 这里的类型集合必须等于「新增赠送」界面可选的广告类型集合（前端 shared.tsx
-     * createGiftAdTypeOptions），也必须覆盖各广告销售模块的 GIFT_AD_TYPE 常量，
+     * createGiftAdTypeOptions），也必须覆盖各广告投放模块的 GIFT_AD_TYPE 常量，
      * 否则该类型的赠送无法生成赠送ID、赠送天数抵扣也永远为 0。
      * 人气商家前端统一用 popular_merchant，ka 为历史代码兼容别名。
      */

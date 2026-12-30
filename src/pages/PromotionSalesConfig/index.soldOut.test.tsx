@@ -6,9 +6,9 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 /**
- * 店鋪隨心推（店鋪經營系統）—— 与管理端「銷售定價」的停售状态同步契约。
+ * 店鋪隨心推（商家經營系統）—— 与管理端「銷售定價」的停售状态同步契约。
  * <p>
- * 缺陷现场（2026-12-17 用户实测）：销售定价把「新店廣告」设为停售，广告销售已同步置灰，
+ * 缺陷现场（2026-12-17 用户实测）：销售定价把「新店廣告」设为停售，广告投放已同步置灰，
  * 商家侧店鋪隨心推仍显示正常可购买。根因不是接口或缓存，而是本页只取了 displayConfigs
  * 却没向共享卡片列表下发 isPurchasable，同时也没设 forSale 取数上下文。
  * 本用例走真实卡片列表渲染，把「角标 + 沉底 + 购买禁用 + 定价列表可售口径」四件事一起钉住。
@@ -53,15 +53,30 @@ vi.mock('../AdSales/GoldenSignboardLabelPicker', () => ({ default: () => null })
 vi.mock('../AdSales/TrafficPackagePicker', () => ({ default: () => null }))
 vi.mock('../AdSales/TimeSlotAdPicker', () => ({ default: () => null }))
 vi.mock('../_shared/ad-promotion/AdPromotionPageHeader', () => ({ AdPromotionPageHeader: () => null }))
+vi.mock('./CreditsDetail', () => ({ default: () => <div data-testid="credits-detail-page" /> }))
+vi.mock('./PurchaseMetrics', () => ({ default: () => null }))
+/**
+ * 店鋪隨心推已拆为外层壳 + 二级菜单路由（门店推广/推广经营）。购买页去掉了顶部全局上下文条，
+ * 业务频道改由页内 Tab 切换并按门店 bizChannel 判定资格。本用例只测「卡片列表与停售同机制」，
+ * 不测商家会话，故 mock 为“已就绪 + 外卖门店（bizChannel=1）”，默认从 `/promotion-sales-config` 进入外卖卡片页。
+ */
+vi.mock('@/pages/MerchantSession/MerchantSessionContext', () => ({
+  useMerchantSession: () => ({
+    ready: true, loading: false, error: null, needsStoreSelection: false,
+    business: 'delivery', setBusiness: () => {}, storeCode: null, brand: null, setBrand: () => {},
+    store: { bizChannel: '1' }, stores: [{ bizChannel: '1' }], setStore: () => {}, retry: () => {}, refresh: async () => {},
+  }),
+}))
+vi.mock('@/pages/MerchantSession/MerchantContextBar', () => ({ default: () => null }))
 
 /** 运营在「銷售定價」把新店廣告（外卖到家频道）的销售总开关关掉 */
 const NEW_STORE_OFF: AdDisplayConfig = { algoType: AlgorithmType.NEW_STORE_AD, channel: 1, salesEnabled: false }
 
-function renderPage() {
+function renderPage(path = '/promotion-sales-config') {
   return render(
-    <MemoryRouter initialEntries={['/promotion-sales-config']}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/promotion-sales-config" element={<PromotionSalesConfig />} />
+        <Route path="/promotion-sales-config/*" element={<PromotionSalesConfig />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -104,5 +119,16 @@ describe('店鋪隨心推·與銷售定價的停售同步', () => {
 
     await waitFor(() => expect(api.displayConfigList).toHaveBeenCalledWith(1))
     expect(api.setSalesContext).toHaveBeenCalledWith({ salesChannel: 1 })
+  })
+
+  it('明细子路由只渲染明细页，不渲染购买卡片；旧概览深链重定向到明细页', async () => {
+    const { container, unmount } = renderPage('/promotion-sales-config/credits')
+    expect(await screen.findByTestId('credits-detail-page')).toBeInTheDocument()
+    expect(container.querySelector('.algo-card-title')).toBeNull()
+    unmount()
+    // 旧「推广经营」/insights 深链保留：重定向到 /credits 后仍是明细页，不落回购买卡片
+    const legacy = renderPage('/promotion-sales-config/insights')
+    expect(await screen.findByTestId('credits-detail-page')).toBeInTheDocument()
+    expect(legacy.container.querySelector('.algo-card-title')).toBeNull()
   })
 })

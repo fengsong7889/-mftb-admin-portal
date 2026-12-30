@@ -25,7 +25,7 @@ public interface AdDisplayConfigService {
     /** 读取品牌配置；品牌记录不存在时回退全品牌配置 */
     AdDisplayConfigVO get(Integer algoType, Integer channel, String brand);
 
-    /** 按频道列出已登记配置（广告销售卡片按停售置灰用；未登记即视为可售） */
+    /** 按频道列出已登记配置（广告投放卡片按停售置灰用；未登记即视为可售） */
     default List<AdDisplayConfigVO> listByChannel(Integer channel) {
         return listByChannel(channel, null);
     }

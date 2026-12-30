@@ -18,17 +18,20 @@ export interface TrafficSectionProps {
   form?: FormInstance
   /** 业务线：决定可引用的标签计分策略频道；缺省按外卖到家处理（不依赖路由，便于独立渲染）。 */
   businessTab?: 'delivery' | 'groupBuy'
+  /** 推广对象：仅团购分支用于区分门店/商品资格界面；缺省按门店，保持旧链接兼容。 */
+  target?: 'store' | 'product'
 }
 
 /** 字段保持挂载，功能关闭只隐藏并停止该字段校验，不丢失历史值。
  * compact 模式用逐项 horizontal 布局把「标签+控件」收进行内，多个参数共用一行，避免每项独占一大行。
  * disabledWhen 供「预设锁权重」这类联动禁用；onChangeExtra 在表单值更新后回调（rc-field-form 保留原 trigger）。 */
-function Fields({ names, values, readOnly, compact = false, disabledWhen, onChangeExtra, optionsFor }: TrafficSectionProps & {
+function Fields({ names, values, readOnly, compact = false, disabledWhen, onChangeExtra, optionsFor, labelsFor }: TrafficSectionProps & {
   names: TrafficFieldName[]
   compact?: boolean
   disabledWhen?: (name: TrafficFieldName) => boolean
   onChangeExtra?: (name: TrafficFieldName, value: unknown) => void
   optionsFor?: (name: TrafficFieldName) => { label: string; value: string }[] | undefined
+  labelsFor?: (name: TrafficFieldName) => string | undefined
 }) {
   const { t } = useTranslation()
   return (
@@ -45,7 +48,7 @@ function Fields({ names, values, readOnly, compact = false, disabledWhen, onChan
             key={name}
             name={name}
             layout={compact ? 'horizontal' : undefined}
-            label={field.kind === 'hidden' ? undefined : t(trafficFieldKey(name), { defaultValue: field.label })}
+            label={field.kind === 'hidden' ? undefined : labelsFor?.(name) ?? t(trafficFieldKey(name), { defaultValue: field.label })}
             hidden={!active || field.kind === 'hidden'}
             valuePropName={field.kind === 'boolean' ? 'checked' : 'value'}
             dependencies={field.dependencies}
@@ -91,25 +94,125 @@ export function ConfigPanel({ caption, help, children, span = 12 }: {
   )
 }
 
-export function AvailabilitySection(props: TrafficSectionProps) {
+/** 团购到店投流召回区域多选（批次 6）：澳门/氹仔两项默认都勾选，不再提供“全选”按钮。
+ * 方案 §3.6：API 始终提交显式数组，两项都选等于全选而非空数组/星号；珠海不在候选。
+ * 作为 antd Form.Item 的直接子组件，由 Form 注入 value/onChange；空数组交给外层 rules 拦截。 */
+const GROUPBUY_REGION_OPTIONS = [
+  { label: 'recommend.trafficCfg.opt.regionMacau', fallback: '澳門區域', value: 'macau' },
+  { label: 'recommend.trafficCfg.opt.regionTaipa', fallback: '氹仔區域', value: 'taipa' },
+] as const
+function GroupBuyRegionField({ value = [], onChange, disabled }: { value?: string[]; onChange?: (value: string[]) => void; disabled?: boolean }) {
   const { t } = useTranslation()
   return (
+    <div className="traffic-region-select">
+      <Checkbox.Group
+        value={value}
+        disabled={disabled}
+        onChange={next => onChange?.(next as string[])}
+        options={GROUPBUY_REGION_OPTIONS.map(o => ({ label: t(o.label, { defaultValue: o.fallback }), value: o.value }))}
+      />
+    </div>
+  )
+}
+
+/** 商品投流资格硬规则：只读展示，状态校验先于标签匹配/评分，不允许运营用标签分覆盖。 */
+const PRODUCT_ELIGIBILITY_RULES = [
+  { key: 'delisted', label: '商品已下架', effect: '不进入候选、不展示、不可购买或投放' },
+  { key: 'soldOut', label: '商品已售罄', effect: '不进入候选、不展示、不可购买或投放' },
+  { key: 'saleWindow', label: '不在销售时间窗', effect: '不进入候选、不展示、不可购买或投放' },
+] as const
+
+/** 门店投流排除状态：与商品同款卡片，两侧样式一致（团购不区分外卖餐段，仅营业中可投放）。 */
+const STORE_ELIGIBILITY_RULES = [
+  { key: 'resting', label: '休息 / 打烊', effect: '不展示、不可投放' },
+  { key: 'delisted', label: '門店已下架', effect: '不展示、不可投放' },
+  { key: 'contract', label: '合同無效或未生效', effect: '不展示、不可投放' },
+] as const
+
+/** 资格排除态卡片：商品与门店共用同一实现，保证两侧视觉与结构完全一致。 */
+function EligibilityRuleCards({ rules }: { rules: readonly { key: string; label: string; effect: string }[] }) {
+  return (
+    <div className="traffic-config__grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
+      {rules.map(rule => (
+        <div key={rule.key} className="traffic-config__hint" style={{ margin: 0, padding: '8px 10px', border: '1px solid var(--border-2)', borderRadius: 8 }}>
+          <strong>{rule.label}</strong><br />{rule.effect}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function AvailabilitySection(props: TrafficSectionProps) {
+  const { t } = useTranslation()
+  const isGroupBuy = props.businessTab === 'groupBuy'
+  const isProduct = isGroupBuy && props.target === 'product'
+  return (
     <>
-      <p className="traffic-config__hint">配送、接单与商品可购买由推荐执行服务校验。</p>
+      <p className="traffic-config__hint">
+        {isProduct
+          ? '僅「正常銷售」的商品可進入候選；下列狀態不展示、不可投放。'
+          : isGroupBuy
+            ? '僅「營業中」的門店可投放；下列狀態不展示、不可投放。'
+            : '配送、接单与商品可购买由推荐执行服务校验。'}
+      </p>
       <div className="traffic-config__grid">
-        <ConfigPanel span={8} caption={t('recommend.merchantQualificationTitle', { defaultValue: '商家资格与展示状态' })}>
-          <MerchantStatusFields readOnly={props.readOnly} rulesForField={name => [{ validator: (_, value: unknown) => {
-            const error = getTrafficFieldError(name, value, props.values)
-            return error ? Promise.reject(new Error(error)) : Promise.resolve()
-          } }]} />
+        <ConfigPanel span={8} caption={isProduct ? '商品与适用门店资格' : t('recommend.merchantQualificationTitle', { defaultValue: '商家资格与展示状态' })}>
+          {isProduct ? (
+            <>
+              {/* 与门店“營業中”同款锁定开关：商品“正常銷售”状态只展示、固定开启不可操作（平台统一裁决）；
+                  下方三张卡列出会被排除的三种异常状态。 */}
+              <div className="merchant-status" data-testid="algorithm-product-status">
+                <Form.Item layout="horizontal" colon={false} label={t('recommend.trafficCfg.productNormalSale', { defaultValue: '正常銷售' })}>
+                  <Switch aria-label={t('recommend.trafficCfg.productNormalSale', { defaultValue: '正常銷售' })} checked disabled checkedChildren={t('common.enable')} unCheckedChildren={t('common.disable')} />
+                </Form.Item>
+                <p className="traffic-config__hint">{t('recommend.trafficCfg.productNormalSaleLocked', { defaultValue: '此開關由平台統一裁決，固定開啟不可操作。' })}</p>
+              </div>
+              <EligibilityRuleCards rules={PRODUCT_ELIGIBILITY_RULES} />
+              <p className="traffic-config__hint">状态硬校验先于标签匹配/评分；标签分只决定进入候选后的排序与准入门槛，不能覆盖商品状态。</p>
+              <p className="traffic-config__hint">至少一家适用门店通过资格，商品才进入候选；APP 购买时当前门店必须绑定该商品且通过资格。</p>
+              {/* 门店状态字段保留挂载：商品候选仍受适用门店资格约束，但界面不伪装单店校验结果。 */}
+              <div hidden><Fields compact {...props} names={['statusOpen', 'statusRest', 'statusOverwhelmed', 'statusClosed', 'statusClosedReservation']} /></div>
+            </>
+          ) : isGroupBuy ? (
+            <>
+              {/* 门店投流与商品同款：锁定“營業中”开关只展示不可操作，下方三张卡列出会被排除的状态；
+                  四个开关字段仍隐藏挂载不卸载（回到外卖入口不丢历史），serialize 里强制 false。 */}
+              <div className="merchant-status" data-testid="algorithm-merchant-status">
+                <Form.Item layout="horizontal" colon={false} label={t('recommend.statusOpen', { defaultValue: '營業中' })}>
+                  <Switch aria-label={t('recommend.statusOpen', { defaultValue: '營業中' })} checked disabled checkedChildren={t('common.enable')} unCheckedChildren={t('common.disable')} />
+                </Form.Item>
+                <p className="traffic-config__hint">{t('recommend.trafficCfg.groupBuyOpenLocked', { defaultValue: '此開關由平台統一裁決，固定開啟不可操作。' })}</p>
+              </div>
+              <EligibilityRuleCards rules={STORE_ELIGIBILITY_RULES} />
+              <div hidden><Fields compact {...props} names={['statusOpen', 'statusRest', 'statusOverwhelmed', 'statusClosed', 'statusClosedReservation']} /></div>
+            </>
+          ) : (
+            <MerchantStatusFields readOnly={props.readOnly} rulesForField={name => [{ validator: (_, value: unknown) => {
+              const error = getTrafficFieldError(name, value, props.values)
+              return error ? Promise.reject(new Error(error)) : Promise.resolve()
+            } }]} />
+          )}
         </ConfigPanel>
         <ConfigPanel span={4} caption="投放资格与商品检查">
-          {/* 售罄开关与商品检查周期同行；数据一致性周期独立一排（面板 flex 列自动分排）。 */}
-          <Fields compact {...props} names={['soldOutFilterEnabled', 'productCheckInterval']} />
-          <Fields compact {...props} names={['consistencyCheckInterval']} />
-          <p className="traffic-config__hint">仅已购且流量包有余量的商家可投放；评分仅用于冷启动软优选。</p>
-          <p className="traffic-config__hint">商品检查周期仅校验已匹配推荐商品的可购买状态，非实时库存。</p>
-          {!props.values.soldOutFilterEnabled && <p className="traffic-config__hint">售罄过滤已关闭，商品检查周期暂不生效。</p>}
+          {isProduct ? (
+            <>
+              {/* 商品状态是硬准入：开关保留挂载但强制开启，运营不能关闭；检查周期仍可配置。 */}
+              <div hidden><Fields compact {...props} names={['soldOutFilterEnabled']} /></div>
+              <p className="traffic-config__hint"><strong>售罄与下架过滤：强制开启</strong>（商品状态硬准入，不允许关闭）</p>
+              <Fields compact {...props} names={['productCheckInterval']} />
+              <Fields compact {...props} names={['consistencyCheckInterval']} />
+              <p className="traffic-config__hint">商品检查周期用于及时剔除状态变化商品；购买与投放时服务端仍会实时重验。</p>
+            </>
+          ) : (
+            <>
+              {/* 售罄开关与商品检查周期同行；数据一致性周期独立一排（面板 flex 列自动分排）。 */}
+              <Fields compact {...props} names={['soldOutFilterEnabled', 'productCheckInterval']} />
+              <Fields compact {...props} names={['consistencyCheckInterval']} />
+              <p className="traffic-config__hint">仅已购且流量包有余量的商家可投放；评分仅用于冷启动软优选。</p>
+              <p className="traffic-config__hint">商品检查周期仅校验已匹配推荐商品的可购买状态，非实时库存。</p>
+              {!props.values.soldOutFilterEnabled && <p className="traffic-config__hint">售罄过滤已关闭，商品检查周期暂不生效。</p>}
+            </>
+          )}
         </ConfigPanel>
       </div>
     </>
@@ -117,10 +220,10 @@ export function AvailabilitySection(props: TrafficSectionProps) {
 }
 
 /** 统计范围已固定为全部历史，不再提供选择器，仅以只读口径卡展示。 */
-function FixedStatsCard({ staleCustom }: { staleCustom: boolean }) {
+function FixedStatsCard({ staleCustom, isProduct = false }: { staleCustom: boolean; isProduct?: boolean }) {
   const { t } = useTranslation()
   const items = [
-    { key: 'merchant', label: '商家标签统计范围' },
+    { key: 'merchant', label: isProduct ? '商品标签统计范围' : '商家标签统计范围' },
     { key: 'user', label: '用户标签统计范围' },
   ]
   return (
@@ -184,24 +287,44 @@ function TagTruncationExemption({ readOnly, values }: TrafficSectionProps) {
   )
 }
 
+/** 商品模式只引用独立商品标签策略，明确禁止回退门店聚合分。 */
+function ProductTagPolicyReference() {
+  const { t } = useTranslation()
+  return <div className="traffic-config__formula-row" role="note" aria-label={t('recommend.productTagPolicy.referenceAria', { defaultValue: '商品标签计分策略引用' })}>
+    <span>{t('recommend.productTagPolicy.referenceTitle', { defaultValue: '商品标签计分策略引用' })}</span>
+    <span className="traffic-config__formula-hint">商品模式只读取商品自身标签分，不回退门店聚合分；策略独立维护。</span>
+    <HelpPopover title={t('recommend.productTagPolicy.referenceHelpTitle', { defaultValue: '商品标签计分策略引用口径' })} ariaLabel={t('recommend.productTagPolicy.referenceHelpAria', { defaultValue: '商品标签计分策略引用说明' })} width={520} maxHeight={360} content={[
+      { label: t('recommend.productTagPolicy.referenceIndependent', { defaultValue: '实体独立' }), body: t('recommend.productTagPolicy.referenceIndependentBody', { defaultValue: '门店投流继续使用门店聚合标签分；商品投流只使用商品自身标签分。' }), tone: 'info' },
+      { label: t('recommend.productTagPolicy.referenceBoundary', { defaultValue: '接入边界' }), body: t('recommend.productTagPolicy.referenceBoundaryBody', { defaultValue: '当前先统一策略来源；订单累计与推荐执行在后续批次接入。' }), tone: 'warn' },
+    ]} />
+    <Button type="link" size="small" href="#/promotion-algorithm?settings=tag-decay&scope=3">{t('recommend.productTagPolicy.referenceLink', { defaultValue: '查看商品标签计分策略' })}</Button>
+  </div>
+}
+
 export function MatchingSection(props: TrafficSectionProps) {
   const { t } = useTranslation()
   const staleCustom = props.values.merchantKeywordStatsMode === 'custom' || props.values.userKeywordStatsMode === 'custom'
+  const isProduct = props.businessTab === 'groupBuy' && props.target === 'product'
   // 业务线决定可引用的标签计分策略频道：外卖到家＝美食外卖＋超市百货；团购到店＝团购到店。
   const decayChannels = props.businessTab === 'groupBuy' ? ([3] as const) : ([1, 2] as const)
   return (
     <div>
-      <p className="traffic-config__hint">商家按完成订单件数累计；用户按不同商品类型计分，仅统计已完成订单。</p>
+      <p className="traffic-config__hint">{isProduct
+        ? '商品按自身完成订单件数累计标签分；用户按不同商品类型计分，仅统计已完成订单。商品状态硬校验先于本模块。'
+        : '商家按完成订单件数累计；用户按不同商品类型计分，仅统计已完成订单。'}</p>
       <h4 className="traffic-config__subtitle">① 標籤數據口徑</h4>
-      <FixedStatsCard staleCustom={staleCustom} />
-      {/* 计分策略引用是匹配计算的数据前置：置于模块顶部，先明确标签分来源再配门槛与相似度。 */}
-      <TagDecayReference channels={decayChannels} />
+      <FixedStatsCard staleCustom={staleCustom} isProduct={isProduct} />
+      {/* 计分策略引用是匹配计算的数据前置：商品模式引用独立商品策略，门店/外卖引用原业务策略。 */}
+      {isProduct ? <ProductTagPolicyReference /> : <TagDecayReference channels={decayChannels} />}
 
       <h4 className="traffic-config__subtitle">② 准入門檻</h4>
       <div className="traffic-config__grid">
         <ConfigPanel span={6} caption={t('recommend.trafficCfg.cap.c1', { defaultValue: '偏好门槛' })}>
-          <Fields compact {...props} names={['userPreferenceMinScore', 'merchantPreferenceMinScore']} />
-          <p className="traffic-config__hint">商家聚合全体买家订单，用户仅本人订单，门槛需分别配置。</p>
+          <Fields compact {...props} names={['userPreferenceMinScore', 'merchantPreferenceMinScore']} labelsFor={name => isProduct && name === 'merchantPreferenceMinScore'
+            ? t('recommend.productTagPolicy.productThresholdLabel', { defaultValue: '商品标签识别最低分' }) : undefined} />
+          <p className="traffic-config__hint">{isProduct
+            ? '商品读取自身标签分，用户仅读取本人偏好分；两者门槛独立，商品不得回退门店分。'
+            : '商家聚合全体买家订单，用户仅本人订单，门槛需分别配置。'}</p>
           <ThresholdTrial values={props.values} />
         </ConfigPanel>
         <ConfigPanel span={6} caption={t('recommend.trafficCfg.cap.c19', { defaultValue: '最低覆盖比例（可选）' })}>
@@ -251,24 +374,27 @@ export function MatchingSection(props: TrafficSectionProps) {
 
 export function FrequencySection(props: TrafficSectionProps) {
   const { t } = useTranslation()
+  const isProduct = props.businessTab === 'groupBuy' && props.target === 'product'
   return (
     <ConfigPanel
       span={12}
-      caption={t('recommend.trafficCfg.cap.c6', { defaultValue: '同商家曝光频控' })}
+      caption={isProduct ? '同商品曝光频控' : t('recommend.trafficCfg.cap.c6', { defaultValue: '同商家曝光频控' })}
       help={<HelpPopover
-        title="同商家曝光频控口径"
-        ariaLabel="同商家曝光频控说明"
+        title={isProduct ? '同商品曝光频控口径' : '同商家曝光频控口径'}
+        ariaLabel={isProduct ? '同商品曝光频控说明' : '同商家曝光频控说明'}
         width={560}
         maxHeight={420}
         content={[
-          { label: '窗口与次数', body: '窗口内同商家最多曝光 N 次；次数是上限，不是配额。', tone: 'info' },
-          { label: '轮转与补位', body: '达上限后轮转其他合格商家；全部达上限由自然流补位。', tone: 'neutral' },
+          { label: '窗口与次数', body: isProduct ? '窗口内同商品最多曝光 N 次；次数是上限，不是配额。' : '窗口内同商家最多曝光 N 次；次数是上限，不是配额。', tone: 'info' },
+          { label: '轮转与补位', body: isProduct ? '达上限后轮转其他合格商品；全部达上限由自然流补位。' : '达上限后轮转其他合格商家；全部达上限由自然流补位。', tone: 'neutral' },
           { label: '计数范围', body: '按算法实例独立计数；跨广告同屏去重由瀑布流负责。', tone: 'warn' },
         ]}
       />}
     >
-      <p className="traffic-config__hint">限制同一商家在本广告内对同一用户的曝光次数。</p>
-      <Fields compact {...props} names={['merchantFreqHours', 'merchantFreqTimes']} />
+      <p className="traffic-config__hint">{isProduct ? '限制同一商品在本广告内对同一用户的曝光次数。' : '限制同一商家在本广告内对同一用户的曝光次数。'}</p>
+      <Fields compact {...props} names={['merchantFreqHours', 'merchantFreqTimes']} labelsFor={name => isProduct
+        ? name === 'merchantFreqHours' ? '同商品统计窗口' : '同商品最多展示'
+        : undefined} />
       {/* 一期退役：同标签上限与跨时段频控保持挂载但不渲染，历史值不丢、契约可读。 */}
       <div hidden>
         <Fields {...props} names={['maxMerchantsPerKeyword', 'keywordFreqHours', 'keywordFreqTimes']} />
@@ -522,31 +648,68 @@ export function MealPeriodLayerPicker({ values, readOnly, form }: TrafficSection
 }
 
 /** 召回范围模块：决定投流商家抓取范围，对匹配/冷启动两路候选池同时生效；
- * 付费资格、营业状态与商品可购买等准入见「基础与可用性」。 */
+ * 付费资格、营业状态与商品可购买等准入见「基础与可用性」。
+ * 团购到店无配送范围/无餐段语义，区域/时段面板在团购分支下替换为说明卡片，旧字段保持挂载不卸载，
+ * 避免旧记录因面板隐藏丢字段；归一见 config.ts 的 serializeTrafficParams groupBuy 分支。 */
 export function RecallSection(props: TrafficSectionProps) {
   const { t } = useTranslation()
+  const isGroupBuy = props.businessTab === 'groupBuy'
+  const isProduct = isGroupBuy && props.target === 'product'
   return (
     <div className="traffic-config__grid">
-      {/* 候选池约束链：商家资格／商品检查／区域／时段三道过滤先于标签计算，故整宽置顶。 */}
+      {/* 候选池约束链：商品模式先过商品状态与适用门店资格，再进入标签计算。 */}
       <ConfigPanel span={12} caption="候选池约束链">
-        <p className="traffic-config__hint">已购 → 余量 → 商家资格 → 区域 → 时段分层；被丢弃的商家其标签完全不参与覆盖率与相似度。</p>
-        <RecallPoolTrial values={props.values} />
+        <p className="traffic-config__hint">{isProduct
+          ? '已购 → 余量 → 商品可售（上架/库存/销售时间窗）→ 至少一家适用门店合格 → 区域（澳门/氹仔）；被丢弃的商品不进入标签匹配、覆盖率与相似度计算。'
+          : isGroupBuy
+            ? '已購 → 餘量 → 商家上架/合同/營業 → 商品可售 → 區域（澳門/氹仔）；被丟棄的商家/商品其標籤完全不參與覆蓋率與相似度。'
+            : '已购 → 余量 → 商家资格 → 区域 → 时段分层；被丢弃的商家其标签完全不参与覆盖率与相似度。'}</p>
+        {isProduct
+          ? <p className="traffic-config__hint">商品候选池由统一资格服务过滤；标签试算待商品计分口径确认后接入。</p>
+          : <RecallPoolTrial values={props.values} />}
       </ConfigPanel>
       <ConfigPanel
         span={4}
-        caption={t('recommend.trafficCfg.cap.c18', { defaultValue: '商家召回范围' })}
+        caption={isProduct ? '商品召回范围' : t('recommend.trafficCfg.cap.c18', { defaultValue: '商家召回范围' })}
         help={<HelpPopover
-          title="商家召回范围口径"
-          ariaLabel="商家召回范围说明"
+          title={isProduct ? '商品召回范围口径' : '商家召回范围口径'}
+          ariaLabel={isProduct ? '商品召回范围说明' : '商家召回范围说明'}
           content={[
-            { label: '当前口径', body: '仅召回已购本广告且流量包有余量的商家。', tone: 'info' },
-            { label: '未开放', body: '「全量商家」尚未接入；未购商家由自然流承担。', tone: 'warn' },
+            { label: '当前口径', body: isProduct ? '仅召回已购本广告且流量包有余量的商品。' : '仅召回已购本广告且流量包有余量的商家。', tone: 'info' },
+            { label: '未开放', body: isProduct ? '「全量商品」尚未接入；未购商品由自然流承担。' : '「全量商家」尚未接入；未购商家由自然流承担。', tone: 'warn' },
           ]}
         />}
       >
         <Fields compact {...props} names={['recallMerchantScope']} disabledWhen={() => true} />
-        <p className="traffic-config__hint">固定为仅召回已购投流的商家。</p>
+        <p className="traffic-config__hint">{isProduct ? '固定为仅召回已购投流的商品。' : '固定为仅召回已购投流的商家。'}</p>
       </ConfigPanel>
+      {isGroupBuy ? (
+        <ConfigPanel
+          span={4}
+          caption={t('recommend.trafficCfg.cap.c10', { defaultValue: '区域召回范围' })}
+          help={<HelpPopover
+            title="团购区域口径"
+            ariaLabel="团购区域口径说明"
+            content={[
+              { label: '固定域', body: '本期召回候选仅澳门区域（Region 1~5）与氹仔区域（Region 6~11）。', tone: 'neutral' },
+            ]}
+          />}
+        >
+          {/* 旧 delivery 区域字段保持挂载不卸载（团购分支在 serialize 里强制 tradeArea），避免旧记录丢字段。 */}
+          <div hidden><Fields compact {...props} names={['coldStartRegionScope']} /></div>
+          {/* 团购真多选：提交显式数组，空数组拦截；不依赖 isTrafficFieldActive，仅团购分支渲染。 */}
+          <Form.Item
+            name="groupBuyRegionAreas"
+            label={t('recommend.trafficCfg.field.groupBuyRegionAreas', { defaultValue: '召回区域' })}
+            rules={[{ validator: (_r: unknown, value: unknown) => {
+              if (Array.isArray(value) && value.length > 0) return Promise.resolve()
+              return Promise.reject(new Error(t('recommend.trafficCfg.field.groupBuyRegionRequired', { defaultValue: '至少选择一个召回区域' })))
+            } }]} >
+            <GroupBuyRegionField disabled={props.readOnly} />
+          </Form.Item>
+          <p className="traffic-config__hint">召回僅覆蓋已選區域；距離只參與排序，不作硬邊界。</p>
+        </ConfigPanel>
+      ) : (
       <ConfigPanel
         span={4}
         caption={t('recommend.trafficCfg.cap.c10', { defaultValue: '区域召回范围' })}
@@ -561,6 +724,10 @@ export function RecallSection(props: TrafficSectionProps) {
       >
         <Fields compact {...props} names={['coldStartRegionScope']} />
       </ConfigPanel>
+      )}
+      {isGroupBuy ? (
+        <div hidden><Fields compact {...props} names={['mealPeriodPriorityEnabled', 'mealPeriodFallback', 'mealPeriodFallbackLayers']} /></div>
+      ) : (
       <ConfigPanel
         span={4}
         caption={t('recommend.trafficCfg.cap.c8', { defaultValue: '时段与候补' })}
@@ -584,6 +751,7 @@ export function RecallSection(props: TrafficSectionProps) {
         <MealPeriodLayerPicker {...props} readOnly={props.readOnly || props.values.mealPeriodPriorityEnabled !== true} />
         {props.values.mealPeriodPriorityEnabled !== true && <p className="traffic-config__hint">{t('recommend.trafficCfg.field.period.offHint', { defaultValue: '已关闭：不做时段分层，全部时段投流商家同层排序；召回范围不变，不足由瀑布流自然流量兜底算法补位。补齐层设置已保留，重新开启后恢复。' })}</p>}
       </ConfigPanel>
+      )}
     </div>
   )
 }

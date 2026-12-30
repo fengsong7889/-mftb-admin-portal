@@ -20,7 +20,7 @@ export const MERCHANT_ROLE_STATUS = {
  * actions 是该菜单的默认授予动作（细项到「授權中心」调），二者与后端迁移
  * iam:merchant-role-scope-v1.0 / iam:merchant-role-grant-scope-v1 回填的 sys_menu.actions 保持一致。
  * <p>存 labelKey 不存文案：模块级常量拿不到 t()，硬编码中文会绕过六语翻译。
- * <p>为什么含 seller：集团角色/门店账号的最终用途是控制商家能否登录店鋪經營系統并看到菜单，
+ * <p>为什么含 seller：集团角色/门店账号的最终用途是控制商家能否登录商家經營系統并看到菜单，
  * 只让授 merchant 菜单会让授权面与实际使用面不相交。
  */
 export interface MerchantAuthOption {
@@ -39,13 +39,13 @@ export type MerchantGrantSystem = 'seller'
 
 /**
  * 默認授權可選菜單（商家权限配置·授权中心可授范围）。
- * <p>2026-12-14 用户定版：这里配置的员工**只登录店鋪經營**，可授面只剩 seller 一个系统。
+ * <p>2026-12-14 用户定版：这里配置的员工**只登录商家經營**，可授面只剩 seller 一个系统。
  * 外賣/團購/超市三个业务系统与商家中台都已移出——前三个由平台运营维护，后者是平台治理面。
  * <p>actions 与 sys_menu.actions 对齐（细项到「商家授权中心」调）；name 取后端菜单名做兜底，
  * 分组标题复用 portal:systems.* 已有五语译文，不新增键。
  */
 export const MERCHANT_AUTH_OPTIONS: MerchantAuthOption[] = [
-  // ── 店鋪經營（2026-12-14 用户定版：这里配置的员工只登录店鋪經營，可授面只剩这一个系统）──
+  // ── 商家經營（2026-12-14 用户定版：这里配置的员工只登录商家經營，可授面只剩这一个系统）──
   { value: 'promotion-sales-config', name: '店鋪隨心推', actions: ['view', 'create', 'export'], system: 'seller' },
   { value: 'promotion-report-overview', name: '數據概覽', actions: ['view', 'export'], system: 'seller' },
   { value: 'promotion-report-order', name: '訂單效果報表', actions: ['view', 'export'], system: 'seller' },
@@ -65,7 +65,7 @@ export const MERCHANT_AUTH_SYSTEM_LABEL_KEY: Record<MerchantGrantSystem, string>
 
 /**
  * 授权菜单按系统分组（表单下拉的分组真值）。
- * <p>目前只有店鋪經營一组；保留分组结构是为了后续再放开系统时不必改调用方。
+ * <p>目前只有商家經營一组；保留分组结构是为了后续再放开系统时不必改调用方。
  */
 export const AUTH_OPTION_GROUPS = (['seller'] as const).map(system => ({
   system,

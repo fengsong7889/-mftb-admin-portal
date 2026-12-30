@@ -20,7 +20,7 @@ const AUTHORITATIVE_NAMES: Record<string, string> = {
   groupbuy: '團購到店系統',
   // 商家中台批次4：超市百貨独立入口（数据复用到家域 biz_delivery_*，靠 channel=2 分流）
   supermarket: '超市百貨系統',
-  seller: '店鋪經營系統',
+  seller: '商家經營系統',
   search: '搜索運營系統',
   finance: '財務結算系統',
   ai: '人工智能系統',

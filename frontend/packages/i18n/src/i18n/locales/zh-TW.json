@@ -1,4 +1,16 @@
 {
+  "saleTag": {
+    "title": "售賣標籤配置",
+    "hint": "僅可選用本業務頻道的售賣標籤，單個商品最多 {{max}} 個；超額、重複、跨頻道由服務端攔截。",
+    "selectedCount": "已選 {{n}}/{{max}}",
+    "selectPlaceholder": "選擇售賣標籤",
+    "noOptions": "本頻道暫無可選標籤，可在下方新增",
+    "addNewLabel": "新增標籤到本頻道詞庫",
+    "newTagPlaceholder": "輸入標籤名稱（中文）",
+    "limitReached": "已達上限，最多 {{max}} 個售賣標籤",
+    "tagCreated": "標籤已新增",
+    "saved": "售賣標籤已保存"
+  },
   "waterfallInsight": {
     "title": "瀑布流推演",
     "subtitle": "按策略配置查看商家排序原因",
@@ -130,9 +142,33 @@
     "created": "快照建立時間",
     "updatedBy": "配置最後更新人",
     "updatedAt": "配置最後更新時間",
-    "sources": { "star": "星星入選", "paid": "付費算法入選", "natural": "自然流量", "fallback": "自然補位", "refill": "跨來源遞補", "custom": "固定清單", "empty": "未填充" },
-    "outcomes": { "pass": "通過", "fail": "未通過", "missing": "資料不足", "unsupported": "尚未支持", "disabled": "已停用", "notExecuted": "未執行" },
-    "states": { "active": "投放中", "pending": "待開始", "expired": "已過期", "refunded": "已退款", "cancelled": "已取消", "exhausted": "曝光已耗盡", "outsideWindow": "不在當前投放時段", "missing": "資料不足" },
+    "sources": {
+      "star": "星星入選",
+      "paid": "付費算法入選",
+      "natural": "自然流量",
+      "fallback": "自然補位",
+      "refill": "跨來源遞補",
+      "custom": "固定清單",
+      "empty": "未填充"
+    },
+    "outcomes": {
+      "pass": "通過",
+      "fail": "未通過",
+      "missing": "資料不足",
+      "unsupported": "尚未支持",
+      "disabled": "已停用",
+      "notExecuted": "未執行"
+    },
+    "states": {
+      "active": "投放中",
+      "pending": "待開始",
+      "expired": "已過期",
+      "refunded": "已退款",
+      "cancelled": "已取消",
+      "exhausted": "曝光已耗盡",
+      "outsideWindow": "不在當前投放時段",
+      "missing": "資料不足"
+    },
     "selected": "已入選第 {{position}} 位",
     "notSelected": "合格但本批未選中",
     "randomHelp": "同一算法池無放回選取，不計分、不競價；合格未抽中不代表廣告失效。",
@@ -187,7 +223,11 @@
     "switchContent": "確認後將釋放原地區的庫存鎖並清除未提交的購物車和報價；歷史訂單與已提交申請保持原幣種。解鎖失敗時保留原地區與草稿。",
     "switchConfirm": "清理並切換",
     "switchNotApplied": "未切換交易地區；請先完成當前交易，或確認原庫存鎖已釋放後重試。",
-    "territories": { "CN": "中國（大陸）", "MO": "中國-澳門", "US": "美國" }
+    "territories": {
+      "CN": "中國（大陸）",
+      "MO": "中國-澳門",
+      "US": "美國"
+    }
   },
   "pageRule": {
     "emptyTitle": "此界面尚未填寫規則說明",
@@ -1628,8 +1668,24 @@
     "purchasePurchased": "已購買",
     "purchaseUnconfigured": "未配置",
     "purchaseCalendarNote": "同一天可選多個時段。",
-    "purchaseWeekdayShort": ["日", "一", "二", "三", "四", "五", "六"],
-    "purchaseWeekdays": ["週日", "週一", "週二", "週三", "週四", "週五", "週六"],
+    "purchaseWeekdayShort": [
+      "日",
+      "一",
+      "二",
+      "三",
+      "四",
+      "五",
+      "六"
+    ],
+    "purchaseWeekdays": [
+      "週日",
+      "週一",
+      "週二",
+      "週三",
+      "週四",
+      "週五",
+      "週六"
+    ],
     "purchaseMonthDayFormat": "M月D日",
     "purchaseFullDateFormat": "YYYY年M月D日",
     "purchaseMonthFormat": "M月",
@@ -1848,56 +1904,193 @@
     "enrollmentQuestions": "報名與審核問題",
     "consultNote": "如需了解活動參與條件、優惠方案或審核進度，請聯繫所屬業務經理。暫無可用的客服聯繫方式。",
     "marketingBenefits": {
-      "newProducts": "推新品", "bestSellers": "推爆款", "promotion": "促銷", "orderValue": "提高客單價",
-      "traffic": "引流", "newCustomers": "拉新", "repeat": "復購", "gifts": "贈品促銷",
-      "followers": "漲粉絲", "retention": "黏性", "cost": "省成本"
+      "newProducts": "推新品",
+      "bestSellers": "推爆款",
+      "promotion": "促銷",
+      "orderValue": "提高客單價",
+      "traffic": "引流",
+      "newCustomers": "拉新",
+      "repeat": "復購",
+      "gifts": "贈品促銷",
+      "followers": "漲粉絲",
+      "retention": "黏性",
+      "cost": "省成本"
     },
     "marketing": {
-      "discount": { "name": "折扣商品", "description": "為指定商品設定優惠折扣，吸引用戶下單，提升商品銷量。" },
-      "reduction": { "name": "滿減優惠", "description": "訂單達到指定金額即可享受減免，鼓勵用戶多買多省。" },
-      "shipping": { "name": "減免配送費", "description": "透過配送費優惠降低下單門檻，吸引更多用戶進店消費。" },
-      "exchange": { "name": "超值換購", "description": "訂單達到條件後可優惠換購商品，豐富購物選擇。" },
-      "newCustomer": { "name": "新客首單減", "description": "為首次下單的新客提供專屬優惠，提升新客轉化。" },
-      "orderCoupon": { "name": "下單返券", "description": "用戶完成下單後獲得優惠券，引導再次進店消費。" },
-      "buyGift": { "name": "買贈活動", "description": "購買指定商品可獲贈品，帶動新品及主推商品銷售。" },
-      "spendGift": { "name": "滿贈活動", "description": "訂單達到指定金額可獲贈品，提升購買意願。" },
-      "bundle": { "name": "組合價", "description": "將多件商品組成優惠套餐，以組合價格促進銷售。" },
-      "favorite": { "name": "收藏有禮", "description": "用戶收藏門店後可獲專屬優惠，增加門店關注。" },
-      "entryCoupon": { "name": "進店領券", "description": "用戶進店即可領取優惠券，促進瀏覽與下單。" },
-      "secondHalf": { "name": "第二份半價", "description": "購買指定商品時第二份享半價，帶動商品銷量。" },
-      "points": { "name": "集點返券", "description": "用戶累積消費集點後可換取優惠券，鼓勵持續回購。" },
-      "pickup": { "name": "自取單折扣", "description": "為自取訂單提供優惠折扣，吸引用戶到店取餐。" }
+      "discount": {
+        "name": "折扣商品",
+        "description": "為指定商品設定優惠折扣，吸引用戶下單，提升商品銷量。"
+      },
+      "reduction": {
+        "name": "滿減優惠",
+        "description": "訂單達到指定金額即可享受減免，鼓勵用戶多買多省。"
+      },
+      "shipping": {
+        "name": "減免配送費",
+        "description": "透過配送費優惠降低下單門檻，吸引更多用戶進店消費。"
+      },
+      "exchange": {
+        "name": "超值換購",
+        "description": "訂單達到條件後可優惠換購商品，豐富購物選擇。"
+      },
+      "newCustomer": {
+        "name": "新客首單減",
+        "description": "為首次下單的新客提供專屬優惠，提升新客轉化。"
+      },
+      "orderCoupon": {
+        "name": "下單返券",
+        "description": "用戶完成下單後獲得優惠券，引導再次進店消費。"
+      },
+      "buyGift": {
+        "name": "買贈活動",
+        "description": "購買指定商品可獲贈品，帶動新品及主推商品銷售。"
+      },
+      "spendGift": {
+        "name": "滿贈活動",
+        "description": "訂單達到指定金額可獲贈品，提升購買意願。"
+      },
+      "bundle": {
+        "name": "組合價",
+        "description": "將多件商品組成優惠套餐，以組合價格促進銷售。"
+      },
+      "favorite": {
+        "name": "收藏有禮",
+        "description": "用戶收藏門店後可獲專屬優惠，增加門店關注。"
+      },
+      "entryCoupon": {
+        "name": "進店領券",
+        "description": "用戶進店即可領取優惠券，促進瀏覽與下單。"
+      },
+      "secondHalf": {
+        "name": "第二份半價",
+        "description": "購買指定商品時第二份享半價，帶動商品銷量。"
+      },
+      "points": {
+        "name": "集點返券",
+        "description": "用戶累積消費集點後可換取優惠券，鼓勵持續回購。"
+      },
+      "pickup": {
+        "name": "自取單折扣",
+        "description": "為自取訂單提供優惠折扣，吸引用戶到店取餐。"
+      }
     },
     "rules": {
-      "COM_01": { "name": "滿額立減", "description": "報名滿額立減活動後，系統會依活動規則評定並計入對應得分。" },
-      "COM_02": { "name": "減免運費", "description": "報名減免運費活動後，系統會依活動規則評定並計入對應得分。" },
-      "COM_03": { "name": "進店領券", "description": "參與進店領券活動後，系統會依活動規則評定並計入對應得分。" },
-      "COM_04": { "name": "門店新客券", "description": "參與門店新客券活動後，系統會依活動規則評定並計入對應得分。" },
-      "COM_05": { "name": "收藏送券", "description": "參與收藏送券活動後，系統會依活動規則評定並計入對應得分。" },
-      "COM_06": { "name": "平台會員紅包", "description": "報名平台會員紅包活動後，系統會依活動規則評定並計入對應得分。" },
-      "COM_07": { "name": "平台官方神券", "description": "參與平台官方神券活動後，系統會依活動規則評定並計入對應得分。" },
-      "COM_10": { "name": "金字招牌", "description": "購買金字招牌後，投放期間會依生效標籤的規則獲得對應得分。" },
-      "COM_SLOT": { "name": "時段推薦", "description": "購買時段推薦後，投放期間可獲得對應得分；未購買或已到期不計分。" },
-      "COM_POPULAR": { "name": "人氣商家", "description": "購買人氣商家皮膚後，依當前生效皮膚獲得對應得分；同時持有多套時取最高得分。" },
-      "STB_01": { "name": "主營時段加分", "description": "本店主營時段符合當前展示時段時，可獲得對應得分。" },
-      "STB_04": { "name": "門店標籤", "description": "系統會依門店資料中已設定的門店標籤，評定對應得分。" },
-      "STB_02": { "name": "營業狀態", "description": "正常營業可獲得對應得分；暫停營業時排序靠後，打烊時不參與展示與計分。" },
-      "STB_03": { "name": "店鋪綜合分", "description": "系統會依本店最新綜合評分評定對應得分，評分越高可獲得的加分越多。" },
-      "STB_05": { "name": "出餐準時率", "description": "系統會依本店出餐準時表現評定對應得分，準時率越高可獲得的加分越多。" },
-      "STB_06": { "name": "自動接單", "description": "開啟自動接單後，可依規則獲得對應得分；未開啟不計分。" },
-      "STB_07": { "name": "出餐時長", "description": "開啟出餐時長自動校正後，符合規則即可獲得對應得分。" },
-      "STB_08": { "name": "訂單取消率", "description": "系統會依本店外賣訂單取消情況評定對應得分，取消率越低可獲得的加分越多。" },
-      "STB_09": { "name": "活動加分", "description": "報名正在進行的活動後，依各活動規則獲得對應得分；多個有效活動可分別計分。" },
-      "PLT_02": { "name": "全澳格價", "description": "系統會依本店外賣價格與同類商家的比較結果，評定對應得分。" },
-      "PLT_03": { "name": "流量均衡", "description": "系統會依本店近期有效外賣及自取訂單量評定扶持得分，幫助均衡流量。" },
-      "GB_COM_01": { "name": "人氣商家", "description": "購買人氣商家皮膚後，依當前生效皮膚獲得對應得分；同時持有多套時取最高得分。" },
-      "GB_COM_03": { "name": "店標-新店", "description": "本店符合新店店標規則時，可獲得對應的新店加分。" },
-      "GB_COM_04": { "name": "平台官方神券", "description": "參與平台官方神券活動後，系統會依活動規則評定並計入對應得分。" },
-      "GB_STB_03": { "name": "店鋪綜合分", "description": "系統會依本店最新綜合評分評定對應得分，評分越高可獲得的加分越多。" },
-      "GB_STB_04": { "name": "營業狀態", "description": "正常營業可獲得對應得分；暫停營業時排序靠後，打烊時不參與展示與計分。" },
-      "GB_STB_05": { "name": "活動加分", "description": "報名正在進行的活動後，依各活動規則獲得對應得分；多個有效活動可分別計分。" },
-      "GB_PLT_02": { "name": "全澳格價", "description": "系統會依本店團購價格與同類商家的比較結果，評定對應得分。" },
-      "GB_PLT_03": { "name": "流量均衡", "description": "系統會依本店有效核銷份數評定扶持得分；未核銷、過期、退款及已撤銷核銷不計入。" }
+      "COM_01": {
+        "name": "滿額立減",
+        "description": "報名滿額立減活動後，系統會依活動規則評定並計入對應得分。"
+      },
+      "COM_02": {
+        "name": "減免運費",
+        "description": "報名減免運費活動後，系統會依活動規則評定並計入對應得分。"
+      },
+      "COM_03": {
+        "name": "進店領券",
+        "description": "參與進店領券活動後，系統會依活動規則評定並計入對應得分。"
+      },
+      "COM_04": {
+        "name": "門店新客券",
+        "description": "參與門店新客券活動後，系統會依活動規則評定並計入對應得分。"
+      },
+      "COM_05": {
+        "name": "收藏送券",
+        "description": "參與收藏送券活動後，系統會依活動規則評定並計入對應得分。"
+      },
+      "COM_06": {
+        "name": "平台會員紅包",
+        "description": "報名平台會員紅包活動後，系統會依活動規則評定並計入對應得分。"
+      },
+      "COM_07": {
+        "name": "平台官方神券",
+        "description": "參與平台官方神券活動後，系統會依活動規則評定並計入對應得分。"
+      },
+      "COM_10": {
+        "name": "金字招牌",
+        "description": "購買金字招牌後，投放期間會依生效標籤的規則獲得對應得分。"
+      },
+      "COM_SLOT": {
+        "name": "時段推薦",
+        "description": "購買時段推薦後，投放期間可獲得對應得分；未購買或已到期不計分。"
+      },
+      "COM_POPULAR": {
+        "name": "人氣商家",
+        "description": "購買人氣商家皮膚後，依當前生效皮膚獲得對應得分；同時持有多套時取最高得分。"
+      },
+      "STB_01": {
+        "name": "主營時段加分",
+        "description": "本店主營時段符合當前展示時段時，可獲得對應得分。"
+      },
+      "STB_04": {
+        "name": "門店標籤",
+        "description": "系統會依門店資料中已設定的門店標籤，評定對應得分。"
+      },
+      "STB_02": {
+        "name": "營業狀態",
+        "description": "正常營業可獲得對應得分；暫停營業時排序靠後，打烊時不參與展示與計分。"
+      },
+      "STB_03": {
+        "name": "店鋪綜合分",
+        "description": "系統會依本店最新綜合評分評定對應得分，評分越高可獲得的加分越多。"
+      },
+      "STB_05": {
+        "name": "出餐準時率",
+        "description": "系統會依本店出餐準時表現評定對應得分，準時率越高可獲得的加分越多。"
+      },
+      "STB_06": {
+        "name": "自動接單",
+        "description": "開啟自動接單後，可依規則獲得對應得分；未開啟不計分。"
+      },
+      "STB_07": {
+        "name": "出餐時長",
+        "description": "開啟出餐時長自動校正後，符合規則即可獲得對應得分。"
+      },
+      "STB_08": {
+        "name": "訂單取消率",
+        "description": "系統會依本店外賣訂單取消情況評定對應得分，取消率越低可獲得的加分越多。"
+      },
+      "STB_09": {
+        "name": "活動加分",
+        "description": "報名正在進行的活動後，依各活動規則獲得對應得分；多個有效活動可分別計分。"
+      },
+      "PLT_02": {
+        "name": "全澳格價",
+        "description": "系統會依本店外賣價格與同類商家的比較結果，評定對應得分。"
+      },
+      "PLT_03": {
+        "name": "流量均衡",
+        "description": "系統會依本店近期有效外賣及自取訂單量評定扶持得分，幫助均衡流量。"
+      },
+      "GB_COM_01": {
+        "name": "人氣商家",
+        "description": "購買人氣商家皮膚後，依當前生效皮膚獲得對應得分；同時持有多套時取最高得分。"
+      },
+      "GB_COM_03": {
+        "name": "店標-新店",
+        "description": "本店符合新店店標規則時，可獲得對應的新店加分。"
+      },
+      "GB_COM_04": {
+        "name": "平台官方神券",
+        "description": "參與平台官方神券活動後，系統會依活動規則評定並計入對應得分。"
+      },
+      "GB_STB_03": {
+        "name": "店鋪綜合分",
+        "description": "系統會依本店最新綜合評分評定對應得分，評分越高可獲得的加分越多。"
+      },
+      "GB_STB_04": {
+        "name": "營業狀態",
+        "description": "正常營業可獲得對應得分；暫停營業時排序靠後，打烊時不參與展示與計分。"
+      },
+      "GB_STB_05": {
+        "name": "活動加分",
+        "description": "報名正在進行的活動後，依各活動規則獲得對應得分；多個有效活動可分別計分。"
+      },
+      "GB_PLT_02": {
+        "name": "全澳格價",
+        "description": "系統會依本店團購價格與同類商家的比較結果，評定對應得分。"
+      },
+      "GB_PLT_03": {
+        "name": "流量均衡",
+        "description": "系統會依本店有效核銷份數評定扶持得分；未核銷、過期、退款及已撤銷核銷不計入。"
+      }
     }
   },
   "portal": {
@@ -1994,7 +2187,7 @@
       "growth": "營銷與商家增長",
       "growthDesc": "廣告投放、門店經營與搜索轉化",
       "merchantOps": "商家自助經營",
-      "merchantOpsDesc": "商家登入後的店鋪經營與推廣自助",
+      "merchantOpsDesc": "商家登入後的經營、推廣與效果查看自助",
       "biz": "經營與資產支撐",
       "bizDesc": "資金賬戶、財務對賬與物資資產管理",
       "org": "組織與人事",
@@ -2096,8 +2289,8 @@
         "description": "會議室檔案、忙閒選房與預約邀約，掌握每一間房的實際使用"
       },
       "merchantWorkbench": {
-        "name": "店鋪經營系統",
-        "description": "門店經營、訂單處理與營業數據，一站式商家自運空間"
+        "name": "商家經營系統",
+        "description": "商家自助經營、廣告推廣與推廣效果查看的一站式空間"
       },
       "translation": {
         "name": "翻譯管理系統",
@@ -5827,7 +6020,7 @@
     "merchantAccountLabel": "商家帳號",
     "merchantAccountPlaceholder": "請輸入商家登入帳號",
     "merchantAccountRequired": "請輸入商家登入帳號",
-    "merchantHint": "商家帳號僅可登入店鋪經營系統",
+    "merchantHint": "商家帳號僅可登入商家經營系統",
     "success": "登錄成功",
     "failed": "登錄失敗",
     "switchToPwd": "切換賬號密碼登錄",
@@ -8956,7 +9149,7 @@
   },
   "merchantGroup": {
     "merchantNav": {
-      "logoutConfirmBody": "退出後需重新登入才能進入店鋪經營，集團門戶的登入狀態不受影響。",
+      "logoutConfirmBody": "退出後需重新登入才能進入商家經營系統，集團門戶的登入狀態不受影響。",
       "staffFallback": "商家員工",
       "loadFailed": "菜單載入失敗，請重試。",
       "reloadAria": "重新載入菜單",
@@ -9316,7 +9509,7 @@
     "authReportOrder": "訂單效果報表",
     "authReportCompare": "推薦類型對比",
     "authGroupMerchant": "商家中台系統",
-    "authGroupSeller": "店鋪經營系統",
+    "authGroupSeller": "商家經營系統",
     "authCenterTitle": "商家授權中心",
     "authCenterHint": "為集團側角色配置可進入的系統與可見菜單；商家中台不在此範圍內",
     "authCenterPickRole": "選擇角色",
@@ -9588,8 +9781,8 @@
     "notAvailable": "該類型暫未開放，敬請期待",
     "noInventory": "暫無可購買的廣告庫存",
     "buyAd": "購買廣告",
-    "adSalesTitle": "廣告銷售",
-    "adSalesDesc": "查看各廣告類型的在售方案，選擇類型進行購買",
+    "adSalesTitle": "廣告投放",
+    "adSalesDesc": "平台端廣告投放、定價與代客購買，查看各廣告類型的在售方案",
     "viewOrders": "查看訂單",
     "deliveryTab": "外賣到家",
     "groupBuyTab": "團購到店",
@@ -10102,7 +10295,15 @@
       "dateRange": "今天起 7 天內",
       "today": "今天",
       "tomorrow": "明天",
-      "weekdays": ["週日", "週一", "週二", "週三", "週四", "週五", "週六"],
+      "weekdays": [
+        "週日",
+        "週一",
+        "週二",
+        "週三",
+        "週四",
+        "週五",
+        "週六"
+      ],
       "selected": "已選",
       "unavailable": "不可預約",
       "unconfigured": "未配置",
@@ -12102,6 +12303,9 @@
       "currentFormula": "當前配置公式"
     },
     "trafficCfg": {
+      "productNormalSale": "正常銷售",
+      "productNormalSaleLocked": "此開關由平台統一裁決，固定開啟不可操作。",
+      "groupBuyOpenLocked": "此開關由平台統一裁決，固定開啟不可操作。",
       "truncation": {
         "caption": "直接匹配標籤範圍",
         "helpAria": "標籤截斷豁免說明",
@@ -12134,6 +12338,8 @@
         "soldOutFilterEnabled": "售罄與下架過濾",
         "consistencyCheckInterval": "數據一致性檢查週期",
         "productCheckInterval": "商品可用性檢查週期",
+        "groupBuyRegionAreas": "團購召回區域",
+        "groupBuyRegionRequired": "至少選擇一個召回區域",
         "merchantExposureStrategy": "當前保存的曝光策略",
         "merchantKeywordStatsMode": "商家標籤統計範圍",
         "merchantKeywordStatsDays": "商家統計週期",
@@ -12483,6 +12689,52 @@
     },
     "targetObjectLabel": "推廣對象",
     "productDailyPriceLabel": "全日單價（商品全天售賣）",
+    "productTagPolicy": {
+      "title": "商品標籤計分策略",
+      "loading": "載入商品標籤計分策略…",
+      "invalidFields": "請按區間填寫商品標籤計分參數",
+      "saveConfirmTitle": "儲存商品標籤計分策略？",
+      "saveConfirmBody": "目前僅儲存策略配置，不會立即觸發商品標籤分重算；訂單累計與推薦執行在後續批次接入。",
+      "saveConfirmOk": "確認儲存",
+      "saved": "商品標籤計分策略已儲存",
+      "saveFailed": "儲存失敗，請重試",
+      "helpTitle": "商品標籤計分策略說明",
+      "helpAria": "商品標籤計分策略說明",
+      "helpIndependent": "獨立策略",
+      "helpIndependentBody": "商品標籤分獨立於門店聚合標籤分；商品投流不得回退讀取門店分。",
+      "helpBoundary": "接入邊界",
+      "helpBoundaryBody": "目前僅儲存配置契約；訂單完成計分、退款回退、衰減與推薦查詢在後續批次接入。",
+      "unsaved": "未儲存",
+      "savedConfig": "已儲存",
+      "edit": "編輯商品策略",
+      "save": "儲存商品策略",
+      "retry": "重試",
+      "fieldRange": "請填寫區間內整數；閒置清理可留空關閉",
+      "noCleanup": "留空關閉",
+      "lastUpdatedBy": "最後更新人",
+      "lastUpdatedAt": "最後更新時間",
+      "productThresholdLabel": "商品標籤識別最低分",
+      "referenceAria": "商品標籤計分策略引用",
+      "referenceTitle": "商品標籤計分策略引用",
+      "referenceHelpTitle": "商品標籤計分策略引用口徑",
+      "referenceHelpAria": "商品標籤計分策略引用說明",
+      "referenceIndependent": "實體獨立",
+      "referenceIndependentBody": "門店投流繼續使用門店聚合標籤分；商品投流只使用商品自身標籤分。",
+      "referenceBoundary": "接入邊界",
+      "referenceBoundaryBody": "目前先統一策略來源；訂單累計與推薦執行在後續批次接入。",
+      "referenceLink": "查看商品標籤計分策略",
+      "field": {
+        "productOrderItemPoints": "商品售出加分",
+        "productDecayDays": "商品標籤衰減週期",
+        "productDecayPoints": "商品標籤每次減分",
+        "productTagIdleClearDays": "商品標籤無新增清理",
+        "productSaturationCap": "商品有效分上限"
+      },
+      "unit": {
+        "分": "分",
+        "天": "天"
+      }
+    },
     "tagDecay": {
       "title": "標籤計分策略",
       "capabilityDesc": "管理商家與用戶標籤積分、衰變及全局計分規則",
@@ -12733,7 +12985,6 @@
       "referenceSelectAria": "選擇標籤計分策略業務",
       "referenceLimitLabel": "可引用範圍",
       "referenceLimitBody": "本業務線僅可引用對應業務的標籤計分策略。",
-      "title": "標籤計分策略",
       "referenceHelpAria": "標籤計分策略說明",
       "refSingleSourceTitle": "統一来源",
       "refSingleSource": "各業務獨立維護一套標籤計分策略；同一業務的算法共用同一份策略，不在算法內建立副本。此選擇僅切換說明預覽，不更改算法適用範圍或其他試算。",
@@ -22058,6 +22309,7 @@
     }
   },
   "foodDelivery": {
+    "configSaleTags": "售賣標籤",
     "searchStoreIdName": "門店ID/名稱",
     "searchGroupIdName": "集團ID/名稱",
     "deliverySystemName": "外賣到家系統",
@@ -22323,6 +22575,7 @@
     "productAudited": "審核結果已記錄"
   },
   "groupbuyAdmin": {
+    "configSaleTags": "售賣標籤",
     "categoryTitle": "門店分類（主管級設置）",
     "districtTitle": "自定義商圈",
     "facilityTitle": "門店服務設施",
@@ -22869,6 +23122,177 @@
       "convZeroBody": "點擊量為 0 時顯示「—」，不顯示 0%。",
       "convBoundaryLabel": "邊界",
       "convBoundaryBody": "當前是同路徑的訂單/點擊比值，不等於已證實的歸因轉化；真實歸因需等投放上下文（deliveryId）到訂單的鏈路接通後才能成立。"
+    }
+  },
+  "merchantPromotion": {
+    "loadingStores": "門店資料載入中…",
+    "retry": "重試",
+    "noStores": "暫無可管理門店，請聯繫集團管理員授權",
+    "store": "門店",
+    "selectStore": "請選擇門店",
+    "selectStoreHint": "請先選擇要查看的門店",
+    "brand": "所屬品牌",
+    "noBrand": "門店未配置可查看品牌",
+    "deliveryPortal": "到家商戶通（外賣到家）",
+    "groupBuyPortal": "到店商戶通（團購到店）",
+    "overview": "推廣概覽",
+    "purchase": "廣告購買",
+    "purchaseTitle": "門店推廣 · 廣告購買",
+    "purchaseSubtitle": "選擇可售廣告卡片，直接進入購買流程",
+    "purchaseMetricsTitle": "推廣資產",
+    "purchaseMetricsDesc": "推廣金隨集團品牌錢包、贈送隨所選門店；切店後點「查詢」更新贈送與權重分",
+    "giftScopeHintGift": "可用贈送＝所選門店下所有廣告贈送合計。",
+    "giftScopeHintCredits": "推廣金按集團品牌錢包記賬，不隨門店變化。",
+    "group": "集團",
+    "colGroup": "集團ID/名稱",
+    "selectGroup": "請選擇集團",
+    "scoreStoreHint": "選擇門店並點「查詢」後，顯示該門店各品牌的權重分與區域排名",
+    "brandMetricsHelpTitle": "指標口徑說明",
+    "brandMetricsHelp": "虛擬推廣金按集團＋品牌錢包記賬（充值也按品牌入賬），同一品牌下各門店共用；可用贈送發放到門店，品牌合計按當前帳號授權門店匯總，並分外賣到家與團購到店兩個頻道，兩側額度互不相通。權重分為門店維度，提交門店查詢後按品牌顯示分數與區域排名（只展示名次）。切換門店只改草稿，點「查詢」才更新贈送與權重分；推廣金不隨門店變化。商家帳號集團固定，集團員工可在數據權限範圍內選擇集團。",
+    "scoreQueryHint": "選擇門店並點擊「查詢」後，顯示該門店的權重分與區域排名",
+    "purchaseMetricsContext": "當前門店",
+    "creditsBalanceNote": "總額即當前可用餘額，已含平台贈送",
+    "giftNoneAvailable": "暫無可用贈送",
+    "creditsDetailTitle": "推廣金明細",
+    "creditsDetailSubtitle": "集團＋品牌錢包流水；充值按品牌入賬，不同門店消耗同一錢包",
+    "backToPurchase": "返回門店推廣",
+    "balanceTab": "推廣金明細",
+    "giftTab": "贈送明細",
+    "virtualPromo": "虛擬推廣金總額",
+    "giftIncluded": "含贈送",
+    "orders": "推廣訂單",
+    "loadFailed": "載入失敗，請重試",
+    "loading": "載入中…",
+    "virtualBalance": "虛擬推廣金總額（含贈送）",
+    "sharedWallet": "集團品牌錢包",
+    "sharedWalletHint": "按集團充值、區分品牌，外賣與團購共用同一錢包",
+    "sharedWalletHelp": "推廣金按集團、品牌與幣種記賬，不按門店或業務頻道拆分；外賣到家與團購到店看到的是同一品牌錢包。",
+    "viewBalanceDetail": "查看帳戶明細",
+    "availableGift": "可用贈送",
+    "dayUnit": "天",
+    "exposureUnit": "次曝光",
+    "viewGiftDetail": "查看贈送明細",
+    "giftType": {
+      "new_store": "新店廣告",
+      "revival": "盤活復蘇",
+      "popular_merchant": "人氣商家",
+      "golden_signboard": "金字招牌",
+      "traffic_ad": "投流廣告"
+    },
+    "weightScore": "權重分",
+    "scoreDisplay": "權重分口徑",
+    "scoreDisplayHint": "與 APP 同口徑的展示分",
+    "scoreDisplayHelp": "當前分數與排名使用真實門店和計分目錄生成的穩定展示分，不代表實際推薦結果或真實經營評分。",
+    "viewScoreDetail": "查看權重分明細",
+    "regionRank": "區域排名",
+    "regionRankHint": "排名人口為當前業務範圍內可見門店數",
+    "businessNotEnabled": "當前門店暫未開通此業務",
+    "pending": "待推廣",
+    "promoting": "推廣中",
+    "completed": "已完成",
+    "refunded": "已退款",
+    "buyAd": "購買廣告",
+    "balanceDetail": "虛擬推廣金明細",
+    "colDetailId": "明細ID",
+    "colTradeTime": "交易時間",
+    "colTradeType": "交易類型",
+    "colChangeType": "變動類別",
+    "colStore": "門店",
+    "colStoreIdName": "門店ID/名稱",
+    "colChannel": "業務頻道",
+    "colChangeAmount": "變動明細",
+    "colRemark": "備註",
+    "accountStatus": "帳戶狀態",
+    "deductMethod": "扣款方式",
+    "deductConsume": "消費扣款",
+    "deductBatch": "批次扣款",
+    "deductAccount": "帳戶扣款",
+    "search": "查詢",
+    "reset": "重置",
+    "total": "共 {{count}} 條",
+    "exportCsv": "導出 CSV",
+    "exportEmpty": "當前篩選條件下沒有可導出的記錄",
+    "exportDone": "已導出 {{count}} 條記錄",
+    "exportFailed": "導出失敗，請重試",
+    "statVirtualIn": "篩選區間入賬",
+    "statVirtualOut": "篩選區間支出",
+    "statOutOrderHint": "優先消耗**實收充值**，再消耗**贈送額度**",
+    "statFilterHint": "跟隨當前查詢條件",
+    "statGiftIn": "篩選區間到賬",
+    "statGiftOut": "篩選區間消耗",
+    "statGiftCount": "{{count}} 筆",
+    "giftAccountTitle": "按廣告類型的可用額度",
+    "giftAccountHint": "點擊額度格可篩選對應廣告流水",
+    "giftDetail": "贈送明細",
+    "giftDetailSubtitle": "門店維度贈送賬本（到賬／消耗／過期），口徑與商家 APP 贈送明細屏一致",
+    "colDate": "日期",
+    "colAdType": "廣告類型",
+    "colChange": "變動數量",
+    "colRemaining": "變動後餘額",
+    "colGiftId": "贈送ID",
+    "colOrderNo": "訂單號",
+    "availableDays": "可用贈送天數",
+    "availableExposures": "可用贈送曝光次數",
+    "giftIncoming": "到賬",
+    "giftTrade": {
+      "incoming": "到賬",
+      "consume": "消費",
+      "deduct": "扣減",
+      "expire": "過期",
+      "refund": "退款回補"
+    },
+    "scoreDetail": "權重分與排名明細",
+    "colRuleName": "計分項",
+    "colDimension": "維度",
+    "colRuleScore": "得分",
+    "colRuleDescription": "說明",
+    "rankPopulation": "排名人口",
+    "rankTrend": "排名變化",
+    "dimensions": "維度得分",
+    "scoreRules": "計分項明細",
+    "noData": "暫無資料",
+    "dimension": {
+      "1": "商業",
+      "2": "門店",
+      "3": "平台"
+    },
+    "colAdName": "廣告名稱",
+    "colTarget": "推廣對象",
+    "colBrand": "品牌",
+    "colAmount": "實付金額",
+    "colGift": "贈送抵扣",
+    "colStatus": "狀態",
+    "colOrderTime": "下單時間",
+    "colAction": "操作",
+    "targetProduct": "商品推廣",
+    "targetStore": "門店推廣",
+    "colProduct": "推廣商品",
+    "viewDetail": "詳情",
+    "statusPending": "待推廣",
+    "statusPromoting": "推廣中",
+    "statusCompleted": "已完成",
+    "statusRefunded": "已退款",
+    "statusCancelled": "已取消",
+    "tabActive": "進行中",
+    "tabAll": "全部",
+    "tabPending": "待推廣",
+    "tabPromoting": "推廣中",
+    "tabCompleted": "已完成",
+    "tabRefunded": "已退款",
+    "adType": {
+      "1": "無敵星星",
+      "2": "新店廣告",
+      "3": "盤活復蘇",
+      "5": "人氣商家",
+      "13": "金字招牌",
+      "15": "投流廣告",
+      "16": "時段推薦"
+    },
+    "channel": {
+      "1": "大首頁",
+      "2": "美食外賣",
+      "3": "超市百貨",
+      "4": "團購到店"
     }
   }
 }

@@ -105,7 +105,7 @@ class MerchantRoleServiceTest {
         service = new MerchantRoleServiceImpl(sysRoleMapper, sysRoleMenuMapper, sysUserMapper,
                 jdbcTemplate, operatorResolver, permissionService, permissionAuditService);
 
-        // 可授面（批次6 第二步）：外賣到家 + 店鋪經營
+        // 可授面（批次6 第二步）：外賣到家 + 商家經營
         merchantMenus.put("delivery-store-list", 11L);
         merchantMenus.put("delivery-order-list", 12L);
         merchantMenus.put("delivery-product-list", 13L);

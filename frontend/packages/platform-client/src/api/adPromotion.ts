@@ -3,14 +3,14 @@ import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 
 /**
  * 推廣廣告（無敵星星）接口封装
- * 算法庫 / 銷售定價 / 廣告銷售（庫存+下單） / 訂單查詢+退款
+ * 算法庫 / 銷售定價 / 廣告投放（庫存+下單） / 訂單查詢+退款
  */
 
 /** 靜默請求頭：不彈全局錯誤提示，由調用方自行處理 */
 const SILENT = { headers: { [SILENT_HEADER]: '1' } }
 
 /**
- * 廣告銷售 / 商家端取價上下文。
+ * 廣告投放 / 商家端取價上下文。
  *
  * 設置後，6 個定價列表接口會自動帶上 forSale + salesChannel，由服務端按卡片級銷售總開關過濾；
  * 銷售定價頁不設置，保持看全量（運營要能維護已停售廣告的定價）。
@@ -104,8 +104,16 @@ export interface AdAlgorithmQuery {
   storeCode?: string
   /** 銷售菜單場景: true 時僅返回有啟用定價的算法 */
   hasPricing?: boolean
-  /** 銷售菜單場景：配合 hasPricing，僅返回在該業務頻下有啟用定價的算法（定價按「算法×頻」配置） */
+  /**
+   * 旧字段：同一個參數名在投流與星星/盤活/人氣/金字招牌上的頻道枚舉域不同
+   *（投流 pricing listActiveChannels 返 bizChannel 1/2/3，星星返 RecommendChannel 2/3/4），
+   * 同一次查询无法兼顾。新代码请优先使用 {@link pricingBizChannel}/{@link pricingRecommendChannel}。
+   */
   pricingChannel?: number
+  /** 投流業務頻道（bizChannel 域）：1=美食外賣 2=超市百貨 3=團購到店；仅对 type15 生效。 */
+  pricingBizChannel?: number
+  /** 推薦頻道（RecommendChannel 域）：2=外賣 3=超市 4=團購；对星星/盘活/人氣/金字招牌同域，与 {@link pricingBizChannel} 同传时以本字段为准。 */
+  pricingRecommendChannel?: number
   /** 推廣對象：1=門店 2=商品；不傳時舊消費者默認不含商品 */
   targetType?: number
   /** 業務適用範圍：1=外賣到家 2=團購到店（與歷史 channel 字段獨立） */
@@ -421,7 +429,7 @@ export function deleteAdPricing(id: number) {
   return request.delete<unknown, void>(`/ad/pricing/star/${id}`, SILENT)
 }
 
-/* ==================== 廣告銷售（庫存 + 下單） ==================== */
+/* ==================== 廣告投放（庫存 + 下單） ==================== */
 
 /** 餐段時段: breakfast=早餐 lunch=午餐 afternoon=下午茶 dinner=晚餐 supper=宵夜 */
 export type AdMealSlot = 'breakfast' | 'lunch' | 'afternoon' | 'dinner' | 'supper'
@@ -758,7 +766,7 @@ export interface AdOrderQuery {
   /** 商品編碼精確匹配（商品訂單：主表快照與明細行歸屬任一命中） */
   productId?: string
   /**
-   * 業務頻道範圍（廣告銷售入口 Tab 分流），逗號串如 "2,3"。
+   * 業務頻道範圍（廣告投放入口 Tab 分流），逗號串如 "2,3"。
    * 含美食外賣(2) 時後端一併放行頻道為空的存量單。
    */
   channels?: string
@@ -1012,7 +1020,7 @@ export function deleteAdRevivePricing(id: number) {
   return request.delete<unknown, void>(`/ad/pricing/revive/${id}`, SILENT)
 }
 
-/* ==================== 廣告銷售（盤活復蘇: 庫存 + 下單） ==================== */
+/* ==================== 廣告投放（盤活復蘇: 庫存 + 下單） ==================== */
 
 /** 盤活復蘇可售格子（商圈 x 日期） */
 export interface AdReviveInventoryCell {
@@ -1078,7 +1086,7 @@ export function unlockAdReviveCells(data: AdReviveOrderRequest) {
 }
 
 
-/* ==================== 廣告銷售（新店廣告: 贈送天數查詢 + 下單） ==================== */
+/* ==================== 廣告投放（新店廣告: 贈送天數查詢 + 下單） ==================== */
 
 /** 新店廣告庫存（贈送天數余額）查詢結果 */
 export interface AdNewStoreInventoryVO {
@@ -1276,7 +1284,7 @@ export function deleteAdHotPricing(id: number) {
   return request.delete<unknown, void>(`/ad/pricing/hot/${id}`, SILENT)
 }
 
-/* ==================== 廣告銷售（人氣商家: 庫存 + 下單） ==================== */
+/* ==================== 廣告投放（人氣商家: 庫存 + 下單） ==================== */
 
 /** 人氣商家可售格子（皮膚 x 日期） */
 export interface AdHotInventoryCell {
@@ -1540,7 +1548,7 @@ export function deleteWaterfall(id: number) {
   return request.delete<unknown, void>(`/ad/waterfall/${id}`, SILENT)
 }
 
-/* ==================== 廣告銷售（金字招牌: 定價） ==================== */
+/* ==================== 廣告投放（金字招牌: 定價） ==================== */
 
 /** 金字招牌標籤計價條目 */
 export interface SignboardLabelPrice {
@@ -1718,6 +1726,11 @@ export interface AdPricingTraffic {
   brand?: string
   /** 業務頻道: 1=美食外賣 2=超市百貨 3=團購到店 */
   bizChannel: number
+  /**
+   * 推廣對象快照: 1=門店 2=商品。服务端从关联算法协议推导写入；
+   * 旧存量行默认 1=門店（迁移 410）。
+   */
+  targetType?: number
   /** 自定義購買最低起購量（曝光次數） */
   customMinQty?: number
   /** 自定義購買步長（曝光次數） */
@@ -1754,6 +1767,11 @@ export interface AdPricingTrafficRequest {
   exampleImg?: string | null
   brand?: string
   bizChannel: number
+  /**
+   * 推廣對象（1=門店 / 2=商品）。可空：不传时后端从关联算法协议推导；
+   * 前端传了但与后端推导不一致会被直接拒绝（不信任前端传的 target）。
+   */
+  targetType?: number
   customMinQty?: number
   customStep?: number
   refundEnabled?: number
@@ -1778,6 +1796,11 @@ export interface AdPricingTrafficQuery {
   brand?: string
   bizChannel?: number
   status?: number
+  /**
+   * 推廣對象过滤：不传同时返回門店与商品；1=門店（包含历史 target_type=NULL 行）；2=商品。
+   * 团购投流销售定价页与商品侧列表必须传本字段，不能退化到同算法多目标错配。
+   */
+  targetType?: number
 }
 
 /** 投流廣告計價配置分頁查詢 */
@@ -1794,6 +1817,13 @@ export interface AdTrafficOrderRequest {
   promoStartAt?: string
   /** 下單入口業務線：delivery=外賣到家 groupBuy=團購到店（服務端會再按門店實際頻道裁決） */
   entryLine?: 'delivery' | 'groupBuy'
+  /**
+   * 推廣對象（1=門店 / 2=商品）。可空：不传时服务端按定價行 target_type 回填，
+   * 传了但與定價行不一致直接拒絕（不信任前端传的 target）。
+   */
+  targetType?: 1 | 2
+  /** 團購商品編碼（targetType=2 必填）：服务端从 biz_groupbuy_product 回取商品名称写入订单快照。 */
+  productId?: string
   groupCode: string
   storeCode?: string
   bdEmpId?: string

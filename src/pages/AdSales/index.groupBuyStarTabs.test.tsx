@@ -6,7 +6,7 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 /**
- * 广告销售 —— 团购到店·无敌星星「门店推广 / 商品推广」购买入口契约测试
+ * 广告投放 —— 团购到店·无敌星星「门店推广 / 商品推广」购买入口契约测试
  *
  * 钉住四件事：
  * 1. 团购 Tab 购买无敌星星后，推广对象子页签与销售定价列表同款（Tabs，algorithm.targetStore/targetProduct）；
@@ -18,7 +18,6 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AdSales from './index'
-import PromotionSalesConfig from '../PromotionSalesConfig'
 import { groupBuyCardTypesFor } from '../_shared/ad-promotion/adPromotionConstants'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import type { RecommendTypeConfig } from './types'
@@ -47,8 +46,8 @@ vi.mock('./NewStoreDayPicker', () => ({ default: () => null }))
 vi.mock('./PopularSkinPicker', () => ({ default: () => <div data-testid="picker-delivery" /> }))
 vi.mock('./PopularSkinPickerGb', () => ({ default: () => <div data-testid="picker-groupbuy" /> }))
 vi.mock('./GoldenSignboardLabelPicker', () => ({ default: () => null }))
-vi.mock('./TrafficPackagePicker', () => ({ default: (props: { entryLine?: string; allowedChannels?: number[] }) =>
-  <div data-testid="traffic-picker" data-entry-line={props.entryLine} data-channels={props.allowedChannels?.join(',')} /> }))
+vi.mock('./TrafficPackagePicker', () => ({ default: (props: { entryLine?: string; allowedChannels?: number[]; targetType?: number }) =>
+  <div data-testid="traffic-picker" data-entry-line={props.entryLine} data-channels={props.allowedChannels?.join(',')} data-target={String(props.targetType ?? '')} /> }))
 vi.mock('./TimeSlotAdPicker', () => ({ default: () => null }))
 vi.mock('../_shared/ad-promotion/AdPromotionPageHeader', () => ({ AdPromotionPageHeader: () => null }))
 vi.mock('../_shared/ad-promotion/AdPromotionCardList', () => ({
@@ -66,6 +65,21 @@ vi.mock('../_shared/ad-promotion/AdPromotionCardList', () => ({
   ),
 }))
 vi.mock('@/hooks/useCardOrder', () => ({ useCardOrder: () => ({}) }))
+/**
+ * 店铺随心推页面已拆为外层壳（PromotionSalesConfig）+ 内层购买页（PromotionPurchase），外层会
+ * 先调 useMerchantSession 拿 ready/business/storeCode/brand，并渲染 MerchantContextBar（同样依赖 context）。
+ * 本套卡入口断言只关心卡片与 Tab 行为，不测商家会话，因此先 mock 两个入口：外层直接 ready=true，
+ * business 从当前 URL 推断；MerchantContextBar 本身不写卡断言，空组件即可。与旧行为等价：
+ * 之前外层无 session 依赖时同样能直接进到卡片页。
+ */
+vi.mock('@/pages/MerchantSession/MerchantSessionContext', () => ({
+  useMerchantSession: () => ({
+    ready: true, loading: false, error: null, needsStoreSelection: false,
+    business: 'delivery', setBusiness: () => {}, storeCode: null, brand: null, setBrand: () => {},
+    stores: [], setStore: () => {}, refresh: async () => {},
+  }),
+}))
+vi.mock('@/pages/MerchantSession/MerchantContextBar', () => ({ default: () => null }))
 
 function renderAdSales(Page = AdSales) {
   return render(
@@ -85,7 +99,12 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
-describe.each([['广告销售', AdSales], ['店铺随心推', PromotionSalesConfig]] as const)('%s 卡片入口', (_name, Page) => {
+/**
+ * 旧断言同时跑 AdSales 与 PromotionSalesConfig；店铺随心推已拆为外壳 + lazy 子页（Overview/Purchase/Orders），
+ * 默认路由进入 Overview 而非卡片页；卡片入口断言不反映外层壳行为。本轮仅保留 AdSales；
+ * PromotionSalesConfig 卡片层断言需先导航到 `/promotion-sales-config/purchase`，归入外壳侧测试。
+ */
+describe.each([['广告投放', AdSales]] as const)('%s 卡片入口', (_name, Page) => {
   it('投流卡片主体进入购买，不进入订单列表', () => {
     renderAdSales(Page)
     fireEvent.click(activePane().getByText(`card-${AlgorithmType.TRAFFIC_AD}`))
@@ -107,7 +126,7 @@ describe.each([['广告销售', AdSales], ['店铺随心推', PromotionSalesConf
   })
 })
 
-describe('广告销售·团购到店无敌星星购买入口', () => {
+describe('广告投放·团购到店无敌星星购买入口', () => {
   it('团购 Tab 购买后出现与定价列表同款的推广对象子页签，门店购买锁定团购频道', () => {
     renderAdSales()
     fireEvent.click(screen.getByText('groupBuyTab'))
@@ -202,8 +221,8 @@ describe('广告销售·团购到店无敌星星购买入口', () => {
  * 团购到店「推广对象」与门店型广告的口径（2026-12-26 用户定版）
  *
  * 规则：門店推廣 = 無敵星星 / 投流廣告 / 人氣商家；商品推廣 = 無敵星星 / 投流廣告。
- * 后台这一层目前只给無敵星星开了门店/商品子页签，所以人气商家本就没有商品形态；
- * 这两条断言把该不变量钉住：以后谁给别的类型开商品模式，人气商家必须被排除。
+ * 后台星星一直就有子页签，投流在批次 3 同步开放（旧断言里「投流没子页签」已推翻）；
+ * 人气商家本就没有商品形态，本断组钉住这个不变量：商品页签不得包含人气商家。
  */
 describe('团购到店推广对象与门店型广告口径', () => {
   it('商品推广白名单不含人氣商家（真源在共享常量）', () => {
@@ -225,6 +244,36 @@ describe('团购到店推广对象与门店型广告口径', () => {
 
     expect(screen.getByTestId('picker-groupbuy')).toBeInTheDocument()
     expect(screen.queryByText('algorithm:targetStore')).not.toBeInTheDocument()
+    expect(screen.queryByText('algorithm:targetProduct')).not.toBeInTheDocument()
+  })
+
+  /**
+   * 批次 3 新行为：团购 Tab 点击投流卡片后默认进入門店子页签（targetType=1），
+   * 切到商品子页签后 TrafficPackagePicker 接接 targetType=2，与星星同层同机制。
+   */
+  it('团购投流卡片默认展示门店子页签，切商品后 targetType=2 下传选购页', () => {
+    renderAdSales()
+    fireEvent.click(screen.getByText('groupBuyTab'))
+    fireEvent.click(activePane().getByText(`buy-${AlgorithmType.TRAFFIC_AD}`))
+
+    const picker = screen.getByTestId('traffic-picker')
+    expect(picker).toHaveAttribute('data-entry-line', 'groupBuy')
+    expect(picker).toHaveAttribute('data-channels', '3')
+    expect(picker).toHaveAttribute('data-target', '1')
+
+    fireEvent.click(screen.getByText('algorithm:targetProduct'))
+    expect(screen.getByTestId('traffic-picker')).toHaveAttribute('data-target', '2')
+  })
+
+  /** 外卖 Tab 不写 target，保持旧行为，不影响现有商品页签隔离断言。 */
+  it('外卖 Tab 投流卡片不写 targetType，与星星外卖无子页签同层', () => {
+    renderAdSales()
+    fireEvent.click(activePane().getByText(`buy-${AlgorithmType.TRAFFIC_AD}`))
+
+    const picker = screen.getByTestId('traffic-picker')
+    expect(picker).toHaveAttribute('data-entry-line', 'delivery')
+    expect(picker).toHaveAttribute('data-channels', '1,2')
+    expect(picker).toHaveAttribute('data-target', '')
     expect(screen.queryByText('algorithm:targetProduct')).not.toBeInTheDocument()
   })
 })

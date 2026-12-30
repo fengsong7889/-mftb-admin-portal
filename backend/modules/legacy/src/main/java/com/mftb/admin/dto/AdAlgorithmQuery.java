@@ -27,7 +27,24 @@ public class AdAlgorithmQuery {
     @Size(max = 100) private String keyword;
     @Size(max = 100) private String storeCode;
     private Boolean hasPricing;
+    /**
+     * 旧字段：同一定价频道参数名在不同定价表上含义不同
+     * （投流返 bizChannel 1/2/3，星星返 RecommendChannel 2/3/4），同一次查询无法兼顾。
+     * 保留作为旧客户端兼容入口，新客户端请优先使用下方的
+     * {@link #pricingBizChannel}/{@link #pricingRecommendChannel}。
+     */
     private Integer pricingChannel;
+    /**
+     * 投流业务频道（bizChannel）：1=美食外卖 2=超市百货 3=团购到店。
+     * 仅对 type15 生效，避免与 {@link #pricingRecommendChannel} 同传时解释歧义。
+     */
+    @Min(1) @Max(3) private Integer pricingBizChannel;
+    /**
+     * 推荐频道（RecommendChannel）：2=外卖 3=超市 4=团购。
+     * 对星星(type1)/盘活(type3)/人气(type5)/金字招牌(type13) 同域；
+     * 与 {@link #pricingBizChannel} 同传时以本字段为准。
+     */
+    @Min(1) @Max(4) private Integer pricingRecommendChannel;
     /** 不传维持旧消费者的门店口径，商品必须显式传 2。 */
     @Min(1) @Max(2) private Integer targetType;
     @Min(1) @Max(2) private Integer businessType;

@@ -46,7 +46,7 @@ public class AdDisplayConfigController {
 
     /**
      * 读取某张卡片（广告类型 × 频道）的展示配置
-     * <p>anyOf 必须含 promotion-sales-config：商家员工只持有店鋪經營（seller）系统的菜单，
+     * <p>anyOf 必须含 promotion-sales-config：商家员工只持有商家經營（seller）系统的菜单，
      * ad-sales / promotion-waterfall 都是 ads 系统，不在商家可授白名单内——不补这一条，
      * 商家端「店鋪隨心推」拿不到展示配置，销售定价配好的封面图/宣传语在商家侧永远不生效。
      * 只放开只读，保存与上传仍限平台运营。
@@ -59,7 +59,7 @@ public class AdDisplayConfigController {
         return Result.success(configService.get(algoType, channel, brand));
     }
 
-    /** 按频道列出已登记配置（广告销售卡片置灰停售广告用；商家侧渲染卡片也靠它） */
+    /** 按频道列出已登记配置（广告投放卡片置灰停售广告用；商家侧渲染卡片也靠它） */
     @GetMapping("/list")
     @RequirePermission(menu = "ad-sales", anyOf = {"promotion-waterfall", "promotion-sales-config"})
     public Result<List<AdDisplayConfigVO>> list(@RequestParam(required = false) Integer channel,

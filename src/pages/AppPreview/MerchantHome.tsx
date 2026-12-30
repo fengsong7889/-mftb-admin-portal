@@ -26,7 +26,7 @@
  *
  * 视觉口径（2026-12-13 精修）：外壳是「模拟 APP」，不随后台深浅主题翻面，
  * 因此沿用 appPreview.css 壳内既有固定色板（品牌橙 #E8720C 等），与周边 6500 行保持一致；
- * 广告卡的类型色一律取 HERO_CARD_STYLES 渐变（与算法库/广告销售/销售定价三菜单同源），
+ * 广告卡的类型色一律取 HERO_CARD_STYLES 渐变（与算法库/广告投放/销售定价三菜单同源），
  * 本文件不出现任何按广告类型写死的颜色。
  */
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
@@ -231,6 +231,9 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
       storeCode: isProductTarget ? undefined : currentStore?.storeCode,
       // 仅团购需要区分门店/商品推广；外卖传了会误伤不携带 targetType 的历史算法
       targetType: channel === 2 ? (target === 'product' ? 2 : 1) : undefined,
+      // 批次 6：团购频道下把业务/推荐两个定价域都收窄，与批次 1 拆分后的 pricingBizChannel/pricingRecommendChannel 对齐；
+      // 旧接口 pricingChannel 在团购下将同传两个域优先取 recommend，避免外卖侧有定价就把团购卡片点亮。
+      ...(channel === 2 ? { pricingBizChannel: 3, pricingRecommendChannel: 4 } : {}),
       usage: 'sales' as const,
     }
     const [pricedResult, newStoreResult, timeSlotResult, hotPricingResult] = await Promise.allSettled([
@@ -353,7 +356,8 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
     const pricingId = type === AlgorithmType.POPULAR_MERCHANT_KA ? hotPricings[0]?.id : undefined
     const purchaseName = type === AlgorithmType.POPULAR_MERCHANT_KA ? hotPricings[0]?.adName || adName : adName
     if (display?.introImg) {
-      nav.push({ key: 'intro', algoType: type, algoId: list[0]?.id ?? 0, algoName: purchaseName, channel, algorithms: list, pricingId })
+      // target 跟首页推广对象开关（团购频道下门店/商品）一同下传，介绍页与后续 buy 不会默默回到门店。
+      nav.push({ key: 'intro', algoType: type, algoId: list[0]?.id ?? 0, algoName: purchaseName, channel, algorithms: list, pricingId, target })
       return
     }
     if (type === AlgorithmType.INVINCIBLE_STAR) {
@@ -365,7 +369,7 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
      * 团购频道下金字招牌/时段类已有既有约定，人气商家按这个值分派到团购副本并读团购那一行展示配置。
      */
     const buyDisplayChannel = channel === 2 ? 4 : 2
-    nav.push({ key: 'buy', algoType: type, algoId: list[0]?.id ?? 0, algoName: purchaseName, channel: buyDisplayChannel, algorithms: list, pricingId })
+    nav.push({ key: 'buy', algoType: type, algoId: list[0]?.id ?? 0, algoName: purchaseName, channel: buyDisplayChannel, algorithms: list, pricingId, target })
   }
 
   const activeBrandIndex = BRAND_TABS.findIndex((tab) => tab.value === activeBrand)

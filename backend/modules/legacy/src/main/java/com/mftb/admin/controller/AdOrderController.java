@@ -42,7 +42,7 @@ public class AdOrderController {
 
     /** 订单分页查询 */
     @GetMapping
-    @RequirePermission(menu = "promotion-sales-config")
+    @RequirePermission(menu = "promotion-sales-config", anyOf = "promotion-sales-insights")
     public Result<PageResult<AdOrderVO>> page(
             @RequestParam(defaultValue = "1") long page,
             @RequestParam(defaultValue = "10") long size,
@@ -55,7 +55,7 @@ public class AdOrderController {
             @RequestParam(required = false) String endDate,
             @RequestParam(required = false) Integer targetType,
             @RequestParam(required = false) String productId,
-            // 業務頻道範圍（廣告銷售入口 Tab 分流），前端傳逗號串如 "2,3"
+            // 業務頻道範圍（廣告投放入口 Tab 分流），前端傳逗號串如 "2,3"
             @RequestParam(required = false) List<Integer> channels,
             @RequestParam(required = false) String brand,
             // 推廣階段：active=待推廣+推廣中，history=已完成+已退款/存量取消
@@ -66,14 +66,14 @@ public class AdOrderController {
 
     /** 已鉴权订单的共享推广效果快照；不开放客户端写入。 */
     @GetMapping("/{orderNo}/promotion-data")
-    @RequirePermission(menu = "promotion-sales-config")
+    @RequirePermission(menu = "promotion-sales-config", anyOf = "promotion-sales-insights")
     public Result<AdOrderPromotionReportVO> promotionData(@PathVariable String orderNo) {
         return Result.success(promotionReportService.report(orderNo));
     }
 
     /** 订单详情（含明细） */
     @GetMapping("/{orderNo}")
-    @RequirePermission(menu = "promotion-sales-config")
+    @RequirePermission(menu = "promotion-sales-config", anyOf = "promotion-sales-insights")
     public Result<AdOrderDetailVO> detail(@PathVariable String orderNo) {
         return Result.success(orderService.detail(orderNo));
     }
@@ -83,7 +83,7 @@ public class AdOrderController {
      * <p>路径必须比 {@code /{orderNo}} 更具体，Spring 才会把本路径判为字面量匹配而不是当成单号查详情。
      */
     @GetMapping("/summary")
-    @RequirePermission(menu = "promotion-sales-config")
+    @RequirePermission(menu = "promotion-sales-config", anyOf = "promotion-sales-insights")
     public Result<AdOrderSummaryVO> summary(
             @RequestParam(required = false) String groupCode,
             @RequestParam(required = false) String storeCode,
@@ -100,7 +100,7 @@ public class AdOrderController {
      * <p>路径必须比 {@code /{orderNo}} 更具体，Spring 才会把本路径判为字面量匹配而不是当成单号查详情。
      */
     @GetMapping("/product-options")
-    @RequirePermission(menu = "promotion-sales-config")
+    @RequirePermission(menu = "promotion-sales-config", anyOf = "promotion-sales-insights")
     public Result<PageResult<AdOrderProductOptionVO>> productOptions(
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "1") long page,

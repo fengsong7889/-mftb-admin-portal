@@ -41,13 +41,13 @@ public class StoreController {
 
     /**
      * 分页查询门店（集团ID/名称、门店ID/名称、资产品牌、业务频道、最后更新人、最后更新时间、创建时间）
-     * <p>只读查询：主锚点是「門店列表」（store-info-list）。它还被「廣告銷售-購買廣告」各選擇頁
+     * <p>只读查询：主锚点是「門店列表」（store-info-list）。它还被「廣告投放-購買廣告」各選擇頁
      * （人氣商家/金字招牌/新店/盤活復蘇）用於門店檢索下拉，故權限不足時回退校驗 ad-sales 查看權限
      * （OR 語義，默認仍拒絕）。原主锚点 store-delivery 已随「外賣到家/團購到店」两个门店视图菜单下线，
      * 菜单不在了，锚点留着只会让非管理员一律 403。
      */
     @GetMapping
-    @RequirePermission(menu = "store-info-list", anyOf = {"ad-sales", "promotion-sales-config"})
+    @RequirePermission(menu = "store-info-list", anyOf = {"ad-sales", "promotion-sales-config", "promotion-sales-insights"})
     public Result<PageResult<StoreVO>> list(StoreQuery query) {
         // 门店范围统一由 StoreScopeGuard 收敛：商家=关联门店；平台员工=授权门店（未配置门店授权时回退授权集团）；超管不限制
         query.setStoreIds(storeScopeGuard.allowedStoreIds());

@@ -341,11 +341,26 @@ describe('团购无敌星星推广对象导航', () => {
   })
 
   it.each([
-    'type=1&tab=delivery', `type=${AlgorithmType.TRAFFIC_AD}&tab=groupBuy`,
-    `type=${AlgorithmType.ORGANIC_TRAFFIC}&tab=groupBuy`,
-  ])('其他场景 %s 不出现商品分栏', async query => {
+    'type=1&tab=delivery',
+    `type=${AlgorithmType.ORGANIC_TRAFFIC}&tab=delivery`,
+  ])('外卖侧 %s 不出现商品分栏', async query => {
     await act(async () => { mountGroupList(query) })
     expect(screen.queryByRole('tab', { name: 'algorithm.targetProductAlgo' })).not.toBeInTheDocument()
+  })
+
+  /**
+   * 团购到店侧星星/自然/投流都开放门店/商品双分栏（同层同维度，与算法库卡片页一级 Tab 同层）。
+   * 旧断言里 type=15&tab=groupBuy 不写分栏的约定已在批次 2.5 中推翻：没子页签就无商品算法入口，
+   * 而销售定价侧已先开了商品子页，不接上会形成孤立入口。
+   */
+  it.each([
+    `type=${AlgorithmType.INVINCIBLE_STAR}&tab=groupBuy`,
+    `type=${AlgorithmType.ORGANIC_TRAFFIC}&tab=groupBuy`,
+    `type=${AlgorithmType.TRAFFIC_AD}&tab=groupBuy`,
+  ])('团购侧 %s 同时展示门店/商品分栏', async query => {
+    await act(async () => { mountGroupList(query) })
+    expect(screen.getByRole('tab', { name: /algorithm.(targetStoreAlgo|organicScoringStore)/ })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /algorithm.(targetProductAlgo|organicScoringProduct)/ })).toBeInTheDocument()
   })
 
   it.each(['type=1&tab=delivery&target=product', 'type=1&tab=groupBuy&target=wrong'])('非法目标 %s 不显示可操作列表', async query => {

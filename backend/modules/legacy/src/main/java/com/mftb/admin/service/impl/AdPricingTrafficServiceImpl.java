@@ -1,6 +1,7 @@
 package com.mftb.admin.service.impl;
 
 import com.mftb.admin.service.support.AdPricingExampleImg;
+import com.mftb.admin.service.support.AdTrafficAlgorithmParams;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -31,7 +32,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 投流广告销售定价服务实现
+ * 投流广告投放定价服务实现
  * <p>
  * 预付流量包模型：一个算法每个业务频道一条配置，
  * 每个频道可配置预设档位（流量包套餐）+ 自定义阶梯单价。
@@ -64,7 +65,7 @@ public class AdPricingTrafficServiceImpl extends
 
     @Override
     public PageResult<AdPricingTrafficVO> page(long page, long size, Long algoId, String brand,
-                                               Integer bizChannel, Integer status) {
+                                               Integer bizChannel, Integer status, Integer targetType) {
         page = PageResult.normalizePage(page);
         size = PageResult.normalizeSize(size);
         LambdaQueryWrapper<AdPricingTraffic> wrapper = new LambdaQueryWrapper<>();
@@ -72,6 +73,7 @@ public class AdPricingTrafficServiceImpl extends
         if (StringUtils.hasText(brand)) wrapper.eq(AdPricingTraffic::getBrand, brand);
         if (bizChannel != null) wrapper.eq(AdPricingTraffic::getBizChannel, bizChannel);
         if (status != null) wrapper.eq(AdPricingTraffic::getStatus, status);
+        applyTargetType(wrapper, targetType);
         wrapper.orderByDesc(AdPricingTraffic::getId);
 
         Page<AdPricingTraffic> result = pricingMapper.selectPage(new Page<>(page, size), wrapper);
@@ -79,6 +81,22 @@ public class AdPricingTrafficServiceImpl extends
                 .map(this::toVO)
                 .toList();
         return new PageResult<>(records, result.getTotal());
+    }
+
+    /**
+     * 推广对象过滤：商品（=2）必须精确匹配；门店（=1）需同时包含历史 target_type=NULL 行，
+     * 避免迁移前的旧定价行在团购子页签上隐去。不传 = 同时返回两类，与旧页面行为一致。
+     */
+    private void applyTargetType(LambdaQueryWrapper<AdPricingTraffic> wrapper, Integer targetType) {
+        if (targetType == null) return;
+        if (targetType == AdTrafficAlgorithmParams.PRODUCT) {
+            wrapper.eq(AdPricingTraffic::getTargetType, AdTrafficAlgorithmParams.PRODUCT);
+        } else if (targetType == AdTrafficAlgorithmParams.STORE) {
+            wrapper.and(w -> w.eq(AdPricingTraffic::getTargetType, AdTrafficAlgorithmParams.STORE)
+                    .or().isNull(AdPricingTraffic::getTargetType));
+        } else {
+            throw new BusinessException("非法的推廣對象: " + targetType);
+        }
     }
 
     @Override
@@ -89,6 +107,24 @@ public class AdPricingTrafficServiceImpl extends
         if (bizChannel != null) {
             wrapper.eq(AdPricingTraffic::getBizChannel, bizChannel);
         }
+        AdPricingTraffic pricing = pricingMapper.selectOne(
+                wrapper.orderByDesc(AdPricingTraffic::getId).last("LIMIT 1"));
+        return pricing == null ? null : toVO(pricing);
+    }
+
+    /**
+     * 严格区分门店/商品的启用定价查询；销售下单与商品侧列表必须走本方法，
+     * 否则同算法同频道下会拿到另一个推广对象的方案而错配价格。
+     */
+    @Override
+    public AdPricingTrafficVO activeByAlgoAndTarget(Long algoId, Integer bizChannel, Integer targetType) {
+        LambdaQueryWrapper<AdPricingTraffic> wrapper = new LambdaQueryWrapper<AdPricingTraffic>()
+                .eq(AdPricingTraffic::getAlgoId, algoId)
+                .eq(AdPricingTraffic::getStatus, 1);
+        if (bizChannel != null) {
+            wrapper.eq(AdPricingTraffic::getBizChannel, bizChannel);
+        }
+        applyTargetType(wrapper, targetType);
         AdPricingTraffic pricing = pricingMapper.selectOne(
                 wrapper.orderByDesc(AdPricingTraffic::getId).last("LIMIT 1"));
         return pricing == null ? null : toVO(pricing);
@@ -149,6 +185,14 @@ public class AdPricingTrafficServiceImpl extends
         }
         if (request.getBizChannel() != null && !request.getBizChannel().equals(entity.getBizChannel())) {
             throw new BusinessException("不允許變更業務頻道");
+        }
+        // 推广对象与关联算法一同作为主键维度：商品定价不能翻转为门店，反之亦然；
+        // 历史行 entity.targetType 可能为 NULL（迁移 410 前旧数据），归一后与 request 同语义才能比较。
+        if (request.getTargetType() != null) {
+            int existing = entity.getTargetType() == null ? AdTrafficAlgorithmParams.STORE : entity.getTargetType();
+            if (request.getTargetType() != existing) {
+                throw new BusinessException("不允許變更推廣對象");
+            }
         }
     }
 
@@ -227,6 +271,13 @@ public class AdPricingTrafficServiceImpl extends
                 ? lifecycleGuard.requireSelectableAlgorithm(request.getAlgoId(), AdSalesLifecycleGuard.TYPE_TRAFFIC)
                 : lifecycleGuard.requireExistingBinding(request.getAlgoId(), AdSalesLifecycleGuard.TYPE_TRAFFIC);
         lifecycleGuard.requireBrandMatches(algorithm, request.getBrand());
+        // 推广对象从算法协议推导；旧扁平记录 trafficTargetType 返回 STORE(1)，新记录严格跟随 target。
+        // request.targetType 与服务端推导不一致时直接拒绝，不信任前端传的 target（防同算法多目标错配）。
+        int derivedTarget = AdTrafficAlgorithmParams.trafficTargetType(algorithm);
+        if (request.getTargetType() != null && request.getTargetType() != derivedTarget) {
+            throw new BusinessException("推廣對象與關聯算法协议不一致");
+        }
+        entity.setTargetType(derivedTarget);
         entity.setAlgoId(algorithm.getId());
         if (StringUtils.hasText(request.getAlgoName())) {
             entity.setAlgoName(request.getAlgoName());

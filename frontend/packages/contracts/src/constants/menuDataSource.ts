@@ -149,7 +149,11 @@ export const keyToPath: Record<string, string> = {
   'promotion-slot-config': '/promotion-slot-config',
   'promotion-waterfall': '/promotion-waterfall',
   'promotion-sales-config': '/promotion-sales-config',
-  // 广告销售
+  // 「推廣經營」概覽已退役：額度與經營水平指標遷到門店推廣頂部模塊；明細拆兩菜單——本菜單為集團+品牌推廣金流水
+  'promotion-sales-insights': '/promotion-sales-config/credits',
+  // 贈送明細：贈送發放到門店維度、由門店自行消耗，與集團錢包分開查詢
+  'promotion-sales-gift': '/promotion-sales-config/gift-ledger',
+  // 广告投放
   'ad-sales': '/ad-sales',
   // 推广赠送
   'gift-detail': '/gift-detail',
@@ -160,7 +164,6 @@ export const keyToPath: Record<string, string> = {
   'promotion-report-compare': '/promotion-report-compare',
   // 到店業務(團購)
   'group-purchase-dashboard': '/group-purchase-dashboard',
-  'flash-sale-register': '/flash-sale-register',
   'flash-sale-stats': '/flash-sale-stats',
   'flash-sale-price': '/flash-sale-price',
   // 系统配置
@@ -418,6 +421,15 @@ Object.entries(keyToPath).forEach(([key, path]) => {
   pathToKey[cleanPath] = key
 })
 // 字典表单为 hr-dict 菜单的子页面（非独立菜单），归入 hr-dict 供侧边栏高亮/标签名/离线过滤使用
+pathToKey['/promotion-sales-config/purchase'] = 'promotion-sales-config'
+// 舊概覽與獨立推廣金路由已收斂到 /credits（頁面內 Redirect），這裡保留歸屬以免書籤/深鏈側欄失高亮
+pathToKey['/promotion-sales-config/insights'] = 'promotion-sales-insights'
+pathToKey['/promotion-sales-config/overview'] = 'promotion-sales-insights'
+pathToKey['/promotion-sales-config/balance'] = 'promotion-sales-insights'
+pathToKey['/promotion-sales-config/score'] = 'promotion-sales-insights'
+pathToKey['/promotion-sales-config/orders'] = 'promotion-sales-insights'
+// 贈送帳本拆到獨立菜單：舊 /gift 深鏈歸贈送明細，不再高亮推廣金菜單
+pathToKey['/promotion-sales-config/gift'] = 'promotion-sales-gift'
 pathToKey['/hr-dict-edit'] = 'hr-dict'
 // RDM 詳情/驗收表單/交付子頁歸入對應菜單，供側邊欄高亮與標籤名使用
 pathToKey['/rdm-detail'] = 'rdm-requirement'
@@ -738,11 +750,11 @@ export const BACKEND_CONNECTED_KEYS: Set<string> = new Set([
   // 商家推广工具（已接入后端的部分）
   'promotion-word-library',
   'promotion-dashboard', 'promotion-algorithm', 'promotion-slot-config',
-  'promotion-waterfall', 'promotion-sales-config', 'ad-sales',
+  'promotion-waterfall', 'promotion-sales-config', 'promotion-sales-insights', 'promotion-sales-gift', 'ad-sales',
   // 赠送管理
   'gift-detail', 'gift-consume-detail',
   // 到店業務(團購)
-  'group-purchase-dashboard', 'flash-sale-register', 'flash-sale-stats', 'flash-sale-price',
+  'group-purchase-dashboard', 'flash-sale-stats', 'flash-sale-price',
   // 系统配置
   'menu-config', 'translation-manage',
   'i18n-language', 'i18n-import-export', 'i18n-mt-engine', 'i18n-dashboard',

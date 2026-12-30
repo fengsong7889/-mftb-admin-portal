@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RuleConfigKeyRegistryTest {
 
     @Test
-    @DisplayName("廣告銷售規則 key 歸屬 rule-ad-sales")
+    @DisplayName("廣告投放規則 key 歸屬 rule-ad-sales")
     void adSalesKeys() {
         assertEquals(RuleConfigKeyRegistry.MENU_AD_SALES, RuleConfigKeyRegistry.resolveOwnerMenu("ad_click_cart_lock_seconds"));
         assertEquals(RuleConfigKeyRegistry.MENU_AD_SALES, RuleConfigKeyRegistry.resolveOwnerMenu("payment_mode_revival"));
@@ -75,7 +75,7 @@ class RuleConfigKeyRegistryTest {
     }
 
     @Test
-    @DisplayName("廣告銷售/算法配置版塊只讀回退到消費方菜單, 其它版塊無回退")
+    @DisplayName("廣告投放/算法配置版塊只讀回退到消費方菜單, 其它版塊無回退")
     void runtimeReaderMenu() {
         assertEquals("ad-sales", RuleConfigKeyRegistry.resolveRuntimeReaderMenu(RuleConfigKeyRegistry.MENU_AD_SALES));
         // 算法庫用戶必須能讀顯示開關, 否則「已關閉」對他們永遠不生效(fail-open)

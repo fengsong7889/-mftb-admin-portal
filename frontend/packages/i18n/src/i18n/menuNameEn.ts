@@ -24,7 +24,7 @@ export const MENU_NAME_EN: Record<string, string> = {
   'gift-manage': 'Gift Management',
   'gift-detail': 'Promotion Gifts',
   'gift-consume-detail': 'Consumption Details',
-  'ad-sales': 'Ad Sales',
+  'ad-sales': 'Ad Placement',
   'promotion-word-library': 'Recommendation Algorithm Library',
   // 流量沙盤
   'traffic-sandbox': 'Experiment Sandbox',
@@ -130,7 +130,7 @@ export const MENU_NAME_EN: Record<string, string> = {
   'i18n-dashboard': 'Translation Dashboard',
   'rule-config': 'Rule Overview',
   'rule-center': 'Rule Center',
-  'rule-ad-sales': 'Ad Sales Rules',
+  'rule-ad-sales': 'Ad Placement Rules',
   'rule-gift': 'Gift Rules',
   'rule-security': 'Security Rules',
   'rule-algorithm': 'Algorithm Rules',

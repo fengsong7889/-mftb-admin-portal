@@ -27,6 +27,7 @@ import com.mftb.admin.service.AdAlgorithmService;
 import com.mftb.admin.service.support.AdSimilarAlgorithmParams;
 import com.mftb.admin.service.support.AdOrganicAlgorithmParams;
 import com.mftb.admin.service.support.AdStarAlgorithmParams;
+import com.mftb.admin.service.support.AdTrafficAlgorithmParams;
 import com.mftb.admin.service.support.AdExclusiveAlgorithmParams;
 import com.mftb.admin.service.support.AdStarAlgorithmQuerySupport;
 import com.mftb.admin.service.AdPricingHotService;
@@ -134,7 +135,7 @@ public class AdAlgorithmServiceImpl implements AdAlgorithmService {
         if (Boolean.TRUE.equals(hasPricing)) {
             int before = records.size();
             records = records.stream()
-                    .filter(algo -> hasActivePricing(algo.getId(), algo.getAlgoType(), pricingChannel))
+                    .filter(algo -> hasActivePricing(algo.getId(), algo.getAlgoType(), query))
                     .toList();
             total = Math.max(0, total - (before - records.size()));
         }
@@ -161,26 +162,39 @@ public class AdAlgorithmServiceImpl implements AdAlgorithmService {
         return Collections.emptyList();
     }
 
-    /** 判断算法是否有启用中的定价配置（pricingChannel 非空时进一步限定業務頻道） */
-    private boolean hasActivePricing(Long algoId, Integer algoType, Integer pricingChannel) {
+    /**
+     * 判断算法是否有启用中的定价配置。
+     * <p>频道语义按算法类型分域：投流 type15 读 pricingBizChannel（bizChannel 1/2/3），
+     * 星星/盘活/人气/金字招牌读 pricingRecommendChannel（RecommendChannel 2/3/4）；
+     * 旧客户端只传 pricingChannel 时仍按同域含义回退（type15 → biz，其余 → recommend），
+     * 避免本批次一次改完把存量商家端首页取价链打断。
+     */
+    private boolean hasActivePricing(Long algoId, Integer algoType, AdAlgorithmQuery query) {
         if (algoId == null || algoType == null) return false;
+        Integer legacy = query.getPricingChannel();
+        Integer bizChannel = algoType == 15
+                ? (query.getPricingBizChannel() != null ? query.getPricingBizChannel() : legacy)
+                : null;
+        Integer recommendChannel = algoType == 15
+                ? null
+                : (query.getPricingRecommendChannel() != null ? query.getPricingRecommendChannel() : legacy);
         if (algoType == 3) {
-            return revivePricingService.activeByAlgoAndChannel(algoId, pricingChannel) != null;
+            return revivePricingService.activeByAlgoAndChannel(algoId, recommendChannel) != null;
         } else if (algoType == 5) {
-            return hotPricingService.activeByAlgoAndChannel(algoId, pricingChannel) != null;
+            return hotPricingService.activeByAlgoAndChannel(algoId, recommendChannel) != null;
         } else if (algoType == 13) {
             // 金字招牌：查独立计价表，且需至少有一个启用的标签定价
-            var pricing = signboardPricingService.activeByAlgoAndChannel(algoId, pricingChannel);
+            var pricing = signboardPricingService.activeByAlgoAndChannel(algoId, recommendChannel);
             if (pricing == null) return false;
             return pricing.getSignboardItems() != null && pricing.getSignboardItems().stream()
                     .anyMatch(item -> Boolean.TRUE.equals(item.getEnabled()) && item.getPrice() != null && item.getPrice().doubleValue() > 0);
         } else if (algoType == 15) {
-            // 投流广告：未选频道时任一频道有定价即可售；选了频道则按该频道定位
-            return pricingChannel == null
+            // 投流广告：未选频道时任一频道有定价即可售；选了频道则按该频道定位（bizChannel 域）
+            return bizChannel == null
                     ? trafficPricingService.hasActivePricing(algoId)
-                    : trafficPricingService.activeByAlgo(algoId, pricingChannel) != null;
+                    : trafficPricingService.activeByAlgo(algoId, bizChannel) != null;
         } else {
-            return pricingService.activeByAlgoAndChannel(algoId, pricingChannel) != null;
+            return pricingService.activeByAlgoAndChannel(algoId, recommendChannel) != null;
         }
     }
 
@@ -284,17 +298,23 @@ public class AdAlgorithmServiceImpl implements AdAlgorithmService {
                 || (current != null && AdOrganicAlgorithmParams.isOrganicType(current.getAlgoType()))) {
             return AdOrganicAlgorithmParams.prepare(current, request);
         }
+        // 投流（type15）先于星星拦截：新协议使用 schemaVersion/targetType/applicableBusinessTypes，
+        // 若先交给星星会误判为旧记录缺 productRules/storeRules 而报 422。旧扁平 v4 记录无协议键，仍原样透传。
+        if (AdTrafficAlgorithmParams.isTrafficType(request.getAlgoType())
+                || (current != null && AdTrafficAlgorithmParams.isTrafficType(current.getAlgoType()))) {
+            Map<String, Object> trafficParams = AdTrafficAlgorithmParams.prepare(current, request);
+            // 新开关服务端重验：不强制旧记录补键，也不把字符串或数字悄悄转换为布尔值。
+            if (trafficParams != null && trafficParams.containsKey(TRAFFIC_TRUNCATION_EXEMPTION)
+                    && !(trafficParams.get(TRAFFIC_TRUNCATION_EXEMPTION) instanceof Boolean)) {
+                throw new BusinessException(422, "標籤截斷豁免必須為布林值");
+            }
+            return trafficParams;
+        }
         Map<String, Object> params = AdStarAlgorithmParams.prepare(current, request);
         // 联盟商家（type4）与品牌商家 KA（type11）：params 历史上整体透传，保障阈值改由服务端裁决。
         if (AdExclusiveAlgorithmParams.isExclusiveType(request.getAlgoType())
                 || (current != null && AdExclusiveAlgorithmParams.isExclusiveType(current.getAlgoType()))) {
             return AdExclusiveAlgorithmParams.validate(request.getAlgoType(), params);
-        }
-        // 新开关必须由服务端重验；不强制旧记录补键，也不把字符串或数字悄悄转换为布尔值。
-        if (Integer.valueOf(TRAFFIC_ALGORITHM_TYPE).equals(request.getAlgoType())
-                && params != null && params.containsKey(TRAFFIC_TRUNCATION_EXEMPTION)
-                && !(params.get(TRAFFIC_TRUNCATION_EXEMPTION) instanceof Boolean)) {
-            throw new BusinessException(422, "標籤截斷豁免必須為布林值");
         }
         return params;
     }

@@ -253,10 +253,15 @@ describe('团购商品无敌星星真实读写', () => {
     expect(screen.getByText('算法列表')).toBeInTheDocument()
   })
 
+  /**
+   * 旧断言里 `type=15&tab=groupBuy&target=product` 拒绝挂载的口径已在批次 2.5 推翻：
+   * 团购投流现在也开门店/商品子页签，type=15&target=product 会正当挂载 TrafficAlgorithmConfig（非本商品星星表单）。
+   * 两者都依赖 MerchantStatusFields（testid=algorithm-merchant-status），本测试文件不能从 testid 区分两页；
+   * 因此仅保留与星星无关的非法组合（target 无价、外卖+商品），投流目标分派断言归到 Algorithm/index.search.test.tsx。
+   */
   it.each([
     `${BASE}&target=wrong`, `${BASE}&target=`,
     `type=${AlgorithmType.INVINCIBLE_STAR}&tab=delivery&target=product`,
-    `type=${AlgorithmType.TRAFFIC_AD}&tab=groupBuy&target=product`,
   ])('非法对象组合 %s 拒绝挂载表单', query => {
     mount(query)
     expect(screen.queryByTestId('algorithm-merchant-status')).not.toBeInTheDocument()

@@ -390,7 +390,7 @@ function handleUnauthorized(customMessage?: string) {
     }
     sessionStorage.removeItem(SESSION_TYPE_KEY)
     message.error(customMessage || '登錄校驗已過期，請重新登錄')
-    // 手机壳内由 MerchantApp 接管回登录屏；壳外（如网页端店鋪經營）仍回登录页
+    // 手机壳内由 MerchantApp 接管回登录屏；壳外（如网页端商家經營）仍回登录页
     window.dispatchEvent(new Event(APP_SESSION_UNAUTHORIZED_EVENT))
     if (!window.location.hash.startsWith('#/app-preview')) {
       window.location.hash = '#/login'

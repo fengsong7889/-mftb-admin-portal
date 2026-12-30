@@ -295,7 +295,16 @@ if (routeMapBlock) {
   const entries = [...routeMapBlock[1].matchAll(/'([^']+)':\s*'([^']+)'/g)]
   for (const [, path, key] of entries) {
     const base = path.split('/:')[0].replace(/\/$/, '')
-    const registered = [...appRoutes].some((r) => r === path || r.startsWith(`${base}/`) || r === base)
+    // 通配路由（如 /promotion-sales-config/*）真实承载其下所有子页，
+    // 与精确路由同等视为已注册；否则嵌套明细页（/credits）会被误报未注册。
+    const registered = [...appRoutes].some((r) => {
+      if (r === path || r === base || r.startsWith(`${base}/`)) return true
+      if (r.endsWith('/*')) {
+        const prefix = r.slice(0, -2)
+        return path === prefix || path.startsWith(`${prefix}/`)
+      }
+      return false
+    })
     if (!registered) {
       fail(`ROUTE_MENU_KEY_MAP 中的 ${path}（${key}）未在 App.tsx 注册路由`)
     }

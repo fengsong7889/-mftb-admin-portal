@@ -1,0 +1,81 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+/* 明細頁統計卡片區：位於查詢區之後、操作區之前；入賬/支出口徑跟隨當前篩選條件；
+   品牌總額卡數量隨品牌篩選變化（全部=兩張），auto-fit 保證不留空列 */
+.merchant-ledger-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.merchant-ledger-stat {
+  padding: 14px 18px;
+  border: 1px solid var(--border-1);
+  border-radius: 10px;
+  background: var(--surface-2);
+  box-shadow: var(--shadow-1);
+  cursor: default;
+  transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.merchant-ledger-stat:hover { transform: translateY(-4px); box-shadow: var(--shadow-3); }
+.merchant-ledger-stat span { display: block; color: var(--text-2); font-size: 13px; }
+/* 品牌總額卡標題行：BrandTag 膠囊 + 文案同行 */
+.merchant-ledger-stat .merchant-ledger-stat__head { display: flex; align-items: center; gap: 8px; }
+.merchant-ledger-stat b { display: block; margin-top: 6px; color: var(--text-1); font-size: 22px; font-weight: 700; }
+.merchant-ledger-stat em { display: block; margin-top: 4px; color: var(--text-3); font-size: 12px; font-style: normal; }
+/* 消耗順序口徑的加強片段：比周围灰字更重更亮，但不搶數字headline */
+.merchant-ledger-stat__emphasis { color: var(--text-1); font-weight: 700; }
+.merchant-ledger-stat__order-keyword {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 700;
+}
+.merchant-ledger-stat__order-keyword--then {
+  background: var(--info-soft);
+  color: var(--info-deep);
+}
+.merchant-ledger-stat--brand { border-color: var(--brand-border); background: var(--brand-soft); }
+.merchant-ledger-stat--brand b { color: var(--brand-deep); }
+.merchant-ledger-stat--success { border-color: var(--success-border); background: var(--success-soft); }
+.merchant-ledger-stat--success b { color: var(--success-deep); }
+.merchant-ledger-stat--danger { border-color: var(--danger-border); background: var(--danger-soft); }
+.merchant-ledger-stat--danger b { color: var(--danger); }
+/* 贈送按廣告類型的可用額度格：點擊即篩選對應廣告流水（與 APP 贈送明細額度格同交互） */
+.merchant-gift-accounts { display: flex; flex-wrap: wrap; gap: 8px; margin: -8px 0 16px; }
+.merchant-gift-accounts__hint { width: 100%; color: var(--text-3); font-size: 12px; }
+.merchant-gift-account {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 1px solid var(--success-border);
+  border-radius: 8px;
+  background: var(--success-soft);
+  color: var(--success-deep);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.merchant-gift-account b { font-size: 14px; }
+.merchant-gift-account:hover { box-shadow: var(--shadow-3); }
+.merchant-gift-account.is-active { border-color: var(--success); box-shadow: inset 0 0 0 1px var(--success); }
+.merchant-gift-account.is-zero { opacity: 0.55; }
+/* 贈送賬本備註列：超寬省略號，懸浮 Tooltip 展示全文 */
+.merchant-gift-remark-ellipsis { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 流水金額語義色：與 APP finDetailDisplay 的 tone 分類同源 */
+.merchant-fin-amount--in { color: var(--success-deep); }
+.merchant-fin-amount--consume { color: var(--brand-deep); }
+.merchant-fin-amount--deduct { color: var(--danger); }
+.merchant-fin-amount--refund { color: var(--info); }
+.merchant-fin-amount--neutral { color: var(--text-2); }
+@media (max-width: 768px) {
+  .merchant-ledger-stat b { font-size: 20px; }
+}

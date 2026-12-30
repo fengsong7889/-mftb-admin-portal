@@ -13,6 +13,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mftb.admin.common.BusinessException;
 import com.mftb.admin.dto.GiftAvailableSummaryVO;
 import com.mftb.admin.entity.BizGiftRecord;
+import com.mftb.admin.entity.BizMerchantGroup;
 import com.mftb.admin.mapper.BizGiftConsumeMapper;
 import com.mftb.admin.mapper.BizGiftRecordMapper;
 import com.mftb.admin.mapper.BizMerchantGroupMapper;
@@ -37,27 +38,33 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class GiftAvailableSummaryTest {
 
     private BizGiftRecordMapper giftRecordMapper;
+    private BizMerchantGroupMapper groupMapper;
+    private StoreScopeGuard storeScopeGuard;
     private GiftServiceImpl giftService;
 
     @BeforeAll
     static void initTableInfo() {
         MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
         TableInfoHelper.initTableInfo(assistant, BizGiftRecord.class);
+        TableInfoHelper.initTableInfo(assistant, BizMerchantGroup.class);
     }
 
     @BeforeEach
     void setUp() {
         giftRecordMapper = mock(BizGiftRecordMapper.class);
+        groupMapper = mock(BizMerchantGroupMapper.class);
+        storeScopeGuard = mock(StoreScopeGuard.class);
         giftService = new GiftServiceImpl(giftRecordMapper, mock(BizGiftConsumeMapper.class),
-                mock(BizMerchantGroupMapper.class), mock(BizStoreMapper.class),
+                groupMapper, mock(BizStoreMapper.class),
                 mock(OperatorResolver.class), mock(WorkflowConfigService.class), mock(SysConfigService.class),
-                mock(StoreScopeGuard.class), mock(GiftApprovalSupport.class), mock(FinApprovalService.class));
+                storeScopeGuard, mock(GiftApprovalSupport.class), mock(FinApprovalService.class));
     }
 
     @Test
@@ -126,6 +133,108 @@ class GiftAvailableSummaryTest {
         assertEquals(0, summary.getTotalDays());
         assertEquals(0, summary.getTotalExposures());
         assertTrue(summary.getItems().isEmpty());
+    }
+
+    @Test
+    void brandSummaryFiltersByGroupBrandAndAuthorizedStores() {
+        BizMerchantGroup group = new BizMerchantGroup();
+        group.setId(7L);
+        when(groupMapper.selectOne(any())).thenReturn(group);
+        when(storeScopeGuard.allowedStoreIds()).thenReturn(List.of(1L, 2L));
+        when(giftRecordMapper.selectList(any(Wrapper.class))).thenReturn(List.of(
+                record("popular_merchant", 4), record("traffic_ad", 60)));
+
+        GiftAvailableSummaryVO summary = giftService.availableSummaryByGroupBrand("MG001", "mFood", GiftBusiness.DELIVERY, null);
+
+        assertEquals(4, summary.getTotalDays());
+        assertEquals(60, summary.getTotalExposures());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Wrapper<BizGiftRecord>> captor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(giftRecordMapper).selectList(captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        assertTrue(sql.contains("group_id"), "必须限定集团");
+        assertTrue(sql.contains("brand"), "必须按品牌切片，两品牌钱包互不相通");
+        assertTrue(sql.contains("store_id"), "必须按授权门店收敛，防止合计未授权门店的赠送");
+        assertTrue(sql.contains("business_type"), "必须按业务频道切片");
+        assertTrue(sql.contains("status"), "可用性谓词与门店级汇总一致");
+        assertTrue(sql.contains("remaining_days"), "可用性谓词与门店级汇总一致");
+        assertTrue(sql.contains("expire_date"), "可用性谓词与门店级汇总一致");
+        assertTrue(sql.contains("currency_code"), "必须与下单 legacy_mop 口径一致");
+    }
+
+    @Test
+    void brandSummaryUnrestrictedScopeSkipsStoreFilter() {
+        BizMerchantGroup group = new BizMerchantGroup();
+        group.setId(7L);
+        when(groupMapper.selectOne(any())).thenReturn(group);
+        when(storeScopeGuard.allowedStoreIds()).thenReturn(null);
+        when(giftRecordMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
+
+        giftService.availableSummaryByGroupBrand("MG001", "mFood", null, null);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Wrapper<BizGiftRecord>> captor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(giftRecordMapper).selectList(captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        assertFalse(sql.contains("store_id"), "平台会话不限门店时不得加门店过滤");
+        assertFalse(sql.contains("business_type"), "不传业务为跨频道合计");
+    }
+
+    @Test
+    void brandSummaryEmptyAuthorizedStoresReturnEmptyWithoutQuery() {
+        BizMerchantGroup group = new BizMerchantGroup();
+        group.setId(7L);
+        when(groupMapper.selectOne(any())).thenReturn(group);
+        when(storeScopeGuard.allowedStoreIds()).thenReturn(List.of());
+
+        GiftAvailableSummaryVO summary = giftService.availableSummaryByGroupBrand("MG001", "mFood", GiftBusiness.DELIVERY, null);
+
+        assertEquals(0, summary.getTotalDays());
+        assertEquals(0, summary.getTotalExposures());
+        assertTrue(summary.getItems().isEmpty());
+        verify(giftRecordMapper, never()).selectList(any(Wrapper.class));
+    }
+
+    @Test
+    void brandSummaryWithStoreIdNarrowsToThatStore() {
+        BizMerchantGroup group = new BizMerchantGroup();
+        group.setId(7L);
+        when(groupMapper.selectOne(any())).thenReturn(group);
+        when(storeScopeGuard.allowedStoreIds()).thenReturn(List.of(1L, 2L));
+        when(giftRecordMapper.selectList(any(Wrapper.class))).thenReturn(List.of(record("popular_merchant", 4)));
+
+        GiftAvailableSummaryVO summary = giftService.availableSummaryByGroupBrand("MG001", "mFood", GiftBusiness.DELIVERY, 2L);
+
+        assertEquals(4, summary.getTotalDays());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Wrapper<BizGiftRecord>> captor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(giftRecordMapper).selectList(captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        assertTrue(sql.contains("store_id"), "指定门店时必须收窄到该门店");
+        assertTrue(((com.baomidou.mybatisplus.core.conditions.AbstractWrapper<?, ?, ?>) captor.getValue())
+                .getParamNameValuePairs().containsValue(2L), "门店条件值必须是所选门店");
+    }
+
+    @Test
+    void brandSummaryUnauthorizedStoreReturnsEmptyWithoutQuery() {
+        BizMerchantGroup group = new BizMerchantGroup();
+        group.setId(7L);
+        when(groupMapper.selectOne(any())).thenReturn(group);
+        when(storeScopeGuard.allowedStoreIds()).thenReturn(List.of(1L, 2L));
+
+        GiftAvailableSummaryVO summary = giftService.availableSummaryByGroupBrand("MG001", "mFood", GiftBusiness.DELIVERY, 99L);
+
+        assertTrue(summary.getItems().isEmpty());
+        verify(giftRecordMapper, never()).selectList(any(Wrapper.class));
+    }
+
+    @Test
+    void brandSummaryMissingGroupOrBlankParamsReturnEmpty() {
+        when(groupMapper.selectOne(any())).thenReturn(null);
+        assertTrue(giftService.availableSummaryByGroupBrand("NOPE", "mFood", null, null).getItems().isEmpty());
+        assertTrue(giftService.availableSummaryByGroupBrand(" ", "mFood", null, null).getItems().isEmpty());
+        assertTrue(giftService.availableSummaryByGroupBrand("MG001", " ", null, null).getItems().isEmpty());
+        verify(giftRecordMapper, never()).selectList(any(Wrapper.class));
     }
 
     private BizGiftRecord record(String adType, int remaining) {

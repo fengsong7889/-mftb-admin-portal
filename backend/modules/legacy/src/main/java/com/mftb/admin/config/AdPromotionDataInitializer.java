@@ -112,6 +112,14 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
         // 团购商品星星订单列（参考 SQL: 343_star_product_order.sql）：商品下单写 target_type/product_id/product_name
         runVerified("商品星星訂單快照列補齊", "adpromo:star_order_product_cols:v1",
                 this::ensureStarOrderProductColumns, this::verifyStarOrderProductColumns);
+        // 团购投流定价推广对象快照（参考 SQL: 410_groupbuy_traffic_target_type.sql）：商品投流开放定价与售卖切片的前置结构；
+        // 本期仅加列且 DEFAULT 1=门店，不改现有写路径，下一批按算法协议写 target_type=2。
+        runVerified("投流定價推廣對象快照列補齊", "adpromo:traffic_pricing_target_col:v1",
+                this::ensureTrafficPricingTargetColumn, this::verifyTrafficPricingTargetColumn);
+        // 团购投流展示配置推广对象切片（参考 SQL: 410_groupbuy_traffic_target_type.sql）：卡片级展示配置的第三种维度；
+        // 本期仅加列且 DEFAULT 1=门店，不改现有 assertSalesEnabled/toDisplayChannel 行为，下一批按 target_type 分片。
+        runVerified("展示配置推廣對象切片列補齊", "adpromo:display_config_target_col:v1",
+                this::ensureDisplayConfigTargetColumn, this::verifyDisplayConfigTargetColumn);
         // 团购商品目录真源（参考 SQL: 351_groupbuy_product_catalog.sql）：商品归属校验与目录接口的表+种子，关闭「目录接入前不得开售」例外
         runVerified("团购商品目录表自动创建与种子", "adpromo:groupbuy_product_catalog:v1",
                 this::ensureGroupbuyProductCatalog, this::verifyGroupbuyProductCatalog);
@@ -191,10 +199,10 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
             }
             List<Map<String, Object>> algos = jdbcTemplate.queryForList(
                     "SELECT id, algo_name, brand FROM biz_ad_algorithm "
-                            + "WHERE algo_type = ? AND deleted = 0 ORDER BY id LIMIT 1",
+                            + "WHERE algo_type = ? AND deleted = 0 AND (channel IS NULL OR channel <> 4) ORDER BY id LIMIT 1",
                     TRAFFIC_ALGO_TYPE);
             if (algos.isEmpty()) {
-                log.info("投流廣告定價種子跳過: 尚無 algo_type={} 算法", TRAFFIC_ALGO_TYPE);
+                log.info("投流廣告定價種子跳過: 尚無 algo_type={} 的非团购算法", TRAFFIC_ALGO_TYPE);
                 return;
             }
             Map<String, Object> algo = algos.get(0);
@@ -204,7 +212,9 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
             for (TrafficPricingSeed seed : TRAFFIC_PRICING_SEEDS) {
                 seedOneTrafficPricing(seed, algoId, algoName, brand);
             }
-            log.info("投流廣告定價種子完成: {} 個業務頻道（算法 id={} code/name={})", 
+            log.info("投流廣告定價種子完成: {} 個外賣業務頻道（算法 id={} code/name={}）；"
+                            + "团购到店频道（bizChannel=3）不自动种子，避免把外卖算法绑到团购定价；"
+                            + "需由运营在批次 6 新建团购专属算法后手动配价。",
                     TRAFFIC_PRICING_SEEDS.size(), algoId, algoName);
         } catch (Exception e) {
             log.error("投流廣告定價種子失敗(下次啟動重試): {}", e.getMessage(), e);
@@ -214,11 +224,12 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
     /** 写入單個頻道的定價主表 + 檔位子表 + 階梯單價子表（定價編號走 BizSeqService，與規則中樞一致） */
     private void seedOneTrafficPricing(TrafficPricingSeed seed, Long algoId, String algoName, String brand) {
         String pricingNo = bizSeqService.next(BizSeqService.RULE_PRICING_TRAFFIC);
+        // target_type=1 与迁移 410 默认一致；显式写入避免依赖 DEFAULT，也方便下一批次把商品目标同机制写入 2。
         jdbcTemplate.update(
                 "INSERT INTO biz_ad_pricing_traffic "
-                        + "(pricing_no, algo_id, algo_name, brand, biz_channel, custom_min_qty, custom_step, "
+                        + "(pricing_no, algo_id, algo_name, brand, biz_channel, target_type, custom_min_qty, custom_step, "
                         + "refund_enabled, refund_fee_percent, status, remark, updated_by, deleted) "
-                        + "VALUES (?, ?, ?, ?, ?, 100, 100, 1, 0, 1, ?, ?, 0)",
+                        + "VALUES (?, ?, ?, ?, ?, 1, 100, 100, 1, 0, 1, ?, ?, 0)",
                 pricingNo, algoId, algoName, brand, seed.bizChannel(),
                 "系統預置流量包定價", TRAFFIC_SEED_OPERATOR);
         Long pricingId = jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
@@ -247,6 +258,8 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
     }
 
     private static final List<TrafficPricingSeed> TRAFFIC_PRICING_SEEDS = List.of(
+            // 仅覆盖外卖两个频道（1=美食外賣 / 2=超市百貨）；团购到店频道（bizChannel=3）不自动种子，
+            // 避免把外卖算法绑到团购定价（旧行为），需由运营在批次 6 新建团购专属算法后手动配价。
             new TrafficPricingSeed(1,
                     new String[] {"體驗包", "成長包", "爆款包"}, new int[] {1000, 5000, 10000},
                     new String[] {"200", "900", "1600"}, new String[] {"1", "1000", "5000"},
@@ -254,11 +267,7 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
             new TrafficPricingSeed(2,
                     new String[] {"體驗包", "成長包", "爆款包"}, new int[] {1000, 5000, 10000},
                     new String[] {"180", "800", "1450"}, new String[] {"1", "1000", "5000"},
-                    new String[] {"0.22", "0.18", "0.15"}),
-            new TrafficPricingSeed(3,
-                    new String[] {"體驗包", "成長包", "爆款包"}, new int[] {1000, 5000, 10000},
-                    new String[] {"220", "990", "1760"}, new String[] {"1", "1000", "5000"},
-                    new String[] {"0.28", "0.22", "0.18"}));
+                    new String[] {"0.22", "0.18", "0.15"}));
 
     private void ensureHotDiscountColumns() {
         log.info("开始迁移人气商家大小图折扣结构");
@@ -1015,6 +1024,57 @@ public class AdPromotionDataInitializer implements CommandLineRunner {
             }
         }
         log.info("商品星星訂單快照列就緒");
+    }
+
+    /**
+     * 410: 投流定價推廣對象快照列（target_type，默认 1=門店）。
+     * <p>本期只加列 + 契约自愈，不改现有 biz_ad_pricing_traffic 写入库为 1 的语义，
+     * 商品投流的 target_type=2 记录由下一批 AdPricingTrafficServiceImpl 从算法协议推导写入。
+     */
+    private void ensureTrafficPricingTargetColumn() {
+        for (ContractSpec contract : LegacyCoreContracts.trafficPricingTargetContracts()) {
+            for (ContractSpec.ColumnSpec column : contract.requiredColumns()) {
+                addColumnIfAbsent(contract.table(), column.column(), column.addColumnDdl());
+            }
+        }
+    }
+
+    /** 投流定價推廣對象列后置校验：缺列即抛异常使 applyOnce 不记版本、下次启动重试。 */
+    private void verifyTrafficPricingTargetColumn() {
+        for (ContractSpec contract : LegacyCoreContracts.trafficPricingTargetContracts()) {
+            for (ContractSpec.ColumnSpec column : contract.requiredColumns()) {
+                if (!columnExists(contract.table(), column.column())) {
+                    throw new IllegalStateException("投流定價推廣對象快照列未就緒: " + contract.table() + "." + column.column());
+                }
+            }
+        }
+        log.info("投流定價推廣對象快照列就緒");
+    }
+
+    /**
+     * 410: 展示配置推廣對象切片列（target_type，默认 1=門店）。
+     * <p>本期只加列 + 契约自愈，不改现有 biz_ad_display_config 以「算法×頻道」为唯一键的行为；
+     * findExact/findEffective 仍先只按 algoType/channel/brand 命中，商品维度的 target_type=2
+     * 由下一批接入时同步扩展唯一键与 find 参数，旧存量卡片保持 target_type=1。
+     */
+    private void ensureDisplayConfigTargetColumn() {
+        for (ContractSpec contract : LegacyCoreContracts.displayConfigTargetContracts()) {
+            for (ContractSpec.ColumnSpec column : contract.requiredColumns()) {
+                addColumnIfAbsent(contract.table(), column.column(), column.addColumnDdl());
+            }
+        }
+    }
+
+    /** 展示配置推廣對象切片列后置校验：缺列即抛异常使 applyOnce 不记版本、下次启动重试。 */
+    private void verifyDisplayConfigTargetColumn() {
+        for (ContractSpec contract : LegacyCoreContracts.displayConfigTargetContracts()) {
+            for (ContractSpec.ColumnSpec column : contract.requiredColumns()) {
+                if (!columnExists(contract.table(), column.column())) {
+                    throw new IllegalStateException("展示配置推廣對象切片列未就緒: " + contract.table() + "." + column.column());
+                }
+            }
+        }
+        log.info("展示配置推廣對象切片列就緒");
     }
 
     /**

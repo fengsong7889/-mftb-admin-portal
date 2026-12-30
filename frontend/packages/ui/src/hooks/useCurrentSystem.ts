@@ -37,9 +37,9 @@ import {
 } from '@/utils/currentSystemStorage'
 
 /**
- * 訂單列表 / 訂單詳情是「廣告銷售(ads)」與「店鋪隨心推(seller)」共用的路由：
+ * 訂單列表 / 訂單詳情是「廣告投放(ads)」與「店鋪隨心推(seller)」共用的路由：
  * 同一 pathname 的歸屬取決於進入時攜帶的 from 參數，只按 pathname 反查會把
- * 廣告銷售進入的訂單頁誤判成 seller 系統（側欄高亮早已有同一判定，此處共用）。
+ * 廣告投放進入的訂單頁誤判成 seller 系統（側欄高亮早已有同一判定，此處共用）。
  */
 const SHARED_ORDER_ROUTE_PATHS = ['/promotion-order-manage', '/order-detail']
 const AD_SALES_MENU_KEY = 'ad-sales'
@@ -102,7 +102,7 @@ const PATH_TO_SYSTEM_OVERRIDE: Record<string, string> = {
 
 /**
  * 依据 pathname(+query) 反查系统 code；未匹配返回 null。
- * search 仅用于共用訂單路由的來源歸屬：from=ad-sales 歸廣告系統，否則歸店鋪經營系統；
+ * search 仅用于共用訂單路由的來源歸屬：from=ad-sales 歸廣告系統，否則歸商家經營系統；
  * 歸屬菜單不在服务端菜单树时（菜单缺失/停用）退回按 path 反查的既有行为。
  */
 export function resolveSystemFromPathname(

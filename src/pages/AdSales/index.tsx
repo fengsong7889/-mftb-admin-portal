@@ -25,7 +25,7 @@ import { fetchAdDisplayConfigList, setAdSalesListContext, type AdDisplayConfig }
 import { AdPromotionPageHeader } from '../_shared/ad-promotion/AdPromotionPageHeader'
 import { TIME_SLOT_AD_LABEL_KEY } from '../_shared/ad-promotion/types'
 
-// 仅覆盖广告销售菜单的展示名，name 继续用于路由参数与订单筛选。
+// 仅覆盖广告投放菜单的展示名，name 继续用于路由参数与订单筛选。
 const AD_SALES_TYPE_CONFIGS = RECOMMEND_TYPE_CONFIGS.map(config => (
   config.type === AlgorithmType.TIME_SLOT_AD
     ? { ...config, labelKey: TIME_SLOT_AD_LABEL_KEY }
@@ -75,6 +75,11 @@ export default function AdSales() {
   const [selectedTab, setSelectedTab] = useState<AdSalesTab>(initial.tab)
   // 团购星星选购的推广对象：门店与商品均复用外卖格子页（锁定团购频道），商品模式选集团+商品不选门店
   const [groupBuyStarTarget, setGroupBuyStarTarget] = useState<'store' | 'product'>('store')
+  /**
+   * 团购投流选购的推广对象（批次 3）：与星星同层同维度，子页签同样取 algorithm:targetStore/targetProduct；
+   * 门店模式与旧行为一致，商品模式隐藏门店选择、选集团+商品（服务端 prepareOrder 会从 biz_groupbuy_product 回取归属）。
+   */
+  const [groupBuyTrafficTarget, setGroupBuyTrafficTarget] = useState<'store' | 'product'>('store')
 
   // 卡片排序：真源在「銷售定價」（menuKey=waterfall），本菜單只讀展示、不允許拖拽改全局顺序
   const deliveryCardOrder = useCardOrder('waterfall-card-order-delivery', DELIVERY_CARD_TYPES, 'waterfall')
@@ -108,6 +113,8 @@ export default function AdSales() {
     if (config.type === AlgorithmType.NEW_STORE_AD || config.type === AlgorithmType.POPULAR_MERCHANT_KA || config.type === AlgorithmType.GOLDEN_SIGNBOARD || config.type === AlgorithmType.TRAFFIC_AD || config.type === AlgorithmType.TIME_SLOT_AD) {
       setSelectedAlgorithmType(config.type)
       setSelectedInventory(null)
+      // 团购投流进入时重置为门店，与星星重置同机制（避免上个会话的商品选择残留）。
+      if (selectedTab === 'groupBuy' && config.type === AlgorithmType.TRAFFIC_AD) setGroupBuyTrafficTarget('store')
       setCurrentStep(1)
       return
     }
@@ -235,14 +242,39 @@ export default function AdSales() {
         </Card>
       )}
 
-      {/* Step 2: 流量包選購 - 投流廣告 */}
-      {currentStep === 1 && selectedAlgorithmType === AlgorithmType.TRAFFIC_AD && (
+      {/* Step 2: 流量包選購 - 投流廣告（团购 Tab 下先选推广对象，与星星同层同维度） */}
+      {currentStep === 1 && selectedAlgorithmType === AlgorithmType.TRAFFIC_AD && selectedTab === 'groupBuy' && (
+        <>
+          <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '0 24px' }}>
+            <Tabs
+              activeKey={groupBuyTrafficTarget}
+              onChange={key => setGroupBuyTrafficTarget(key as 'store' | 'product')}
+              items={[
+                { key: 'store', label: tc('algorithm:targetStore') },
+                { key: 'product', label: tc('algorithm:targetProduct') },
+              ]}
+            />
+          </Card>
+          <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 24px' }}>
+            <TrafficPackagePicker
+              key={groupBuyTrafficTarget}
+              viewOrdersUrl={viewOrdersUrl}
+              allowedChannels={GROUP_BUY_TRAFFIC_BIZ_CHANNELS}
+              entryLine="groupBuy"
+              targetType={groupBuyTrafficTarget === 'product' ? 2 : 1}
+            />
+          </Card>
+        </>
+      )}
+
+      {/* Step 2: 流量包選購 - 投流廣告（外卖 Tab 保持旧行为，不写 target） */}
+      {currentStep === 1 && selectedAlgorithmType === AlgorithmType.TRAFFIC_AD && selectedTab !== 'groupBuy' && (
         <Card style={{ marginBottom: 16 }} bodyStyle={{ padding: '16px 24px' }}>
           <TrafficPackagePicker
             viewOrdersUrl={viewOrdersUrl}
             /* 投流廣告的業務頻道必須跟隨入口 Tab：外賣到家 Tab 不得售賣團購到店（服務端還會按門店頻道再裁一次） */
-            allowedChannels={selectedTab === 'groupBuy' ? GROUP_BUY_TRAFFIC_BIZ_CHANNELS : DELIVERY_TRAFFIC_BIZ_CHANNELS}
-            entryLine={selectedTab === 'groupBuy' ? 'groupBuy' : 'delivery'}
+            allowedChannels={DELIVERY_TRAFFIC_BIZ_CHANNELS}
+            entryLine="delivery"
           />
         </Card>
       )}

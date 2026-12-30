@@ -328,7 +328,7 @@ export const MENU_ACTIONS_MAP: Record<string, Array<{ key: string; label: string
     { key: 'create', label: '新增' },
     { key: 'edit', label: '編輯' },
   ],
-  // 廣告銷售
+  // 廣告投放
   'ad-sales': [
     { key: 'view', label: '查看' },
     { key: 'create', label: '新增' },
@@ -369,6 +369,16 @@ export const MENU_ACTIONS_MAP: Record<string, Array<{ key: string; label: string
     { key: 'create', label: '新增' },
     { key: 'edit', label: '編輯' },
     { key: 'delete', label: '刪除' },
+    { key: 'export', label: '導出' },
+  ],
+  // 推廣金明細（原「推廣經營」，IA v4 拆掉贈送 Tab）：集團+品牌錢包流水，只讀＋導出
+  'promotion-sales-insights': [
+    { key: 'view', label: '查看' },
+    { key: 'export', label: '導出' },
+  ],
+  // 贈送明細：門店維度贈送賬本（到賬/消耗/過期），只讀＋導出
+  'promotion-sales-gift': [
+    { key: 'view', label: '查看' },
     { key: 'export', label: '導出' },
   ],
   // 推廣通 - 數據概覽
@@ -1128,12 +1138,6 @@ export const MENU_ACTIONS_MAP: Record<string, Array<{ key: string; label: string
   'group-purchase-dashboard': [
     { key: 'view', label: '查看' },
     { key: 'create', label: '批量導入' },
-  ],
-  // 到店業務(團購) - 商品管理
-  'flash-sale-register': [
-    { key: 'view', label: '查看' },
-    { key: 'create', label: '批量導入' },
-    { key: 'export', label: '導出' },
   ],
   // 到店業務(團購) - 秒殺商品統計
   'flash-sale-stats': [
@@ -2087,6 +2091,8 @@ export const CONTROLLED_MENU_KEYS: string[] = [
   'gift-exclusive',
   // 推廣通
   'promotion-sales-config',
+  'promotion-sales-insights',
+  'promotion-sales-gift',
   'promotion-report-overview',
   'promotion-report-order',
   'promotion-report-compare',
@@ -2120,7 +2126,6 @@ export const CONTROLLED_MENU_KEYS: string[] = [
   'approval-center',
   // 到店業務(團購)
   'group-purchase-dashboard',
-  'flash-sale-register',
   'flash-sale-stats',
   'flash-sale-price',
   // 集團人事
@@ -2468,6 +2473,8 @@ export const ROUTE_MENU_KEY_MAP: Record<string, string> = {
   '/gift-exclusive-detail': 'gift-exclusive',
   // 推廣通
   '/promotion-sales-config': 'promotion-sales-config',
+  '/promotion-sales-config/credits': 'promotion-sales-insights',
+  '/promotion-sales-config/gift-ledger': 'promotion-sales-gift',
   '/promotion-order-manage': 'promotion-sales-config',
   '/order-detail': 'promotion-sales-config',
   '/promotion-report-overview': 'promotion-report-overview',
@@ -2919,6 +2926,10 @@ export const ROUTE_MENU_KEY_MAP: Record<string, string> = {
  * 仍由后端逐个判定；不要把本表当成权限模型的一部分。
  */
 export const ROUTE_MENU_ANY_OF_MAP: Record<string, string[]> = {
+  // 店铺随心推订单与详情：购买入口和推廣金與贈送明細都能进入；写操作仍由后端购买权限裁决。
+  '/promotion-sales-config/orders': ['promotion-sales-config', 'promotion-sales-insights'],
+  '/promotion-order-manage': ['promotion-sales-config', 'promotion-sales-insights'],
+  '/order-detail': ['promotion-sales-config', 'promotion-sales-insights', 'ad-sales'],
   // 审批详情页：财务审批中心与 OA 流程事项两侧都能进（其余审批类型同页展示）
   '/approval-detail': ['approval-center', 'oa-requests'],
   /*

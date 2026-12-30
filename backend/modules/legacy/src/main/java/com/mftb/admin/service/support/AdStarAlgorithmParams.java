@@ -146,18 +146,30 @@ public final class AdStarAlgorithmParams {
         return hasProtocol(params) ? metadata(params).targetType() : STORE;
     }
 
-    /** 瀑布流坑位维度裁决：商品维度只能绑商品星星；门店维度拒绝商品星星，其余照旧。 */
+    /** 瀑布流坑位维度裁决：门店/商品维度只接受同推广对象的星星与投流（无协议的旧投流归为门店）。
+     * 批次 5：商品维度从「只能绑星星」放宽为「同目标的星星与投流」，无协议旧投流 target=STORE 仍不能绑商品维度；
+     * 其他算法（人气/金字招牌/时段/联盟等）在商品维度上保持旧拒绝口径。 */
     public static void requireWaterfallDimension(AdAlgorithm algorithm, int contentType) {
-        if (!isStar(algorithm)) {
-            if (contentType == PRODUCT) throw new BusinessException(422, "商品維度瀑布流只能綁定商品無敵星星算法");
+        if (isStar(algorithm)) {
+            int target = starTargetType(algorithm);
+            if (target != contentType) {
+                throw new BusinessException(422, contentType == PRODUCT
+                        ? "商品維度瀑布流只能綁定商品類無敵星星算法"
+                        : "門店維度瀑布流不能綁定商品類無敵星星算法");
+            }
             return;
         }
-        int target = starTargetType(algorithm);
-        if (target != contentType) {
-            throw new BusinessException(422, contentType == PRODUCT
-                    ? "商品維度瀑布流只能綁定商品類無敵星星算法"
-                    : "門店維度瀑布流不能綁定商品類無敵星星算法");
+        // 投流（type15）：无协议旧记录 target=1，商品维度依旧拒绝；带协议时按协议 target 匹配。
+        Integer trafficTarget = AdTrafficAlgorithmParams.trafficTargetType(algorithm);
+        if (trafficTarget != null) {
+            if (trafficTarget != contentType) {
+                throw new BusinessException(422, contentType == PRODUCT
+                        ? "商品維度瀑布流只能綁定已声明商品目标的投流算法"
+                        : "門店維度瀑布流不能綁定商品投流算法");
+            }
+            return;
         }
+        if (contentType == PRODUCT) throw new BusinessException(422, "商品維度瀑布流只能綁定商品無敵星星或商品投流算法");
     }
 
     public static String encode(Map<String, Object> params) {

@@ -13,12 +13,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Button, Form, Input, Select, Space, Table, Tag, Modal, message } from 'antd'
 import type { TableColumnsType } from 'antd'
-import { SearchOutlined, ReloadOutlined, PlusOutlined, ExportOutlined } from '@ant-design/icons'
+import { SearchOutlined, ReloadOutlined, PlusOutlined, ExportOutlined, TagsOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
 import { exportToCSV } from '@/utils/exportCSV'
 import { sumColumnWidths } from './components/sumColumnWidths'
+// 售卖标签配置抽屉：三业务线共用，channel 决定取词频道（外賣=1 / 超市=2）
+import SaleTagConfigDrawer from '@/pages/_shared/sale-tag/SaleTagConfigDrawer'
 import type { DeliveryProductItem } from '@/api/delivery'
 import {
   AUDIT_STATUS,
@@ -60,6 +62,7 @@ export default function ProductList({ channel = DELIVERY_CHANNEL.FOOD }: { chann
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(10)
   const [filters, setFilters] = useState<ProductFilters>({})
+  const [tagProduct, setTagProduct] = useState<DeliveryProductItem | null>(null)
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -198,7 +201,7 @@ export default function ProductList({ channel = DELIVERY_CHANNEL.FOOD }: { chann
       render: (val: boolean) => <Tag color={val ? 'blue' : 'default'}>{val ? t('statusSellable') : t('statusUnsellable')}</Tag>,
     },
     {
-      title: t('common:action'), key: 'action', width: 260, fixed: 'right',
+      title: t('common:action'), key: 'action', width: 320, fixed: 'right',
       render: (_, record) => (
         <Space size={0} split={<span className="action-split">|</span>}>
           <Button type="link" size="small" onClick={() => handleEdit(record)}>{t('common:edit')}</Button>
@@ -210,6 +213,9 @@ export default function ProductList({ channel = DELIVERY_CHANNEL.FOOD }: { chann
           )}
           <Button type="link" size="small" onClick={() => handleToggleShelf(record)}>
             {record.shelfStatus === SHELF_STATUS.ON ? t('offShelf') : t('onShelf')}
+          </Button>
+          <Button type="link" size="small" icon={<TagsOutlined />} onClick={() => setTagProduct(record)}>
+            {t('configSaleTags', { defaultValue: '售賣標籤' })}
           </Button>
           <Button type="link" size="small" danger onClick={() => handleDelete(record)}>{t('common:delete')}</Button>
         </Space>
@@ -282,6 +288,14 @@ export default function ProductList({ channel = DELIVERY_CHANNEL.FOOD }: { chann
         scroll={{ x: sumColumnWidths(appliedColumns) }}
       />
       <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-3)' }}>{t('productNote')}</div>
+
+      <SaleTagConfigDrawer
+        open={tagProduct !== null}
+        channel={channel}
+        productId={tagProduct?.id ?? null}
+        productName={tagProduct?.productName}
+        onClose={() => setTagProduct(null)}
+      />
     </div>
   )
 }

@@ -137,7 +137,12 @@ public class DataInitializer implements CommandLineRunner {
     // v45: 退役「拆分系统前的一级包装目录」——12 个壳菜单不再种子化，其子菜单直接挂顶级（见 RETIRED_SYSTEM_WRAPPERS）。
     // v47: 門店管理拆分——store-list 保留为目录，新增「外賣到家」(store-delivery)／「團購到店」(store-groupbuy) 两个二级菜单；
     //      存量 store-list 角色/部门授权笛卡尔复制到两个子菜单，store-list 由 type=2 修正为目录（种子只对新建菜单写 type）。
-    private static final String V_MENU_SEED = "core:menu-seed-v47";
+    // v48: 店鋪隨心推改為父目錄 +「門店推廣／推廣經營」兩個二級菜單；廣告銷售更名為廣告代投。
+    // v49: 「推廣經營」概覽退役，二級菜單更名為「推廣金與贈送明細」並收斂到 /promotion-sales-config/credits；
+    //      額度與經營水平指標遷到門店推廣頂部指標模塊。存量庫由 core:seller-promotion-ia-v3 收斂（保留菜單 ID 與授權）。
+    // v50: 明細拆兩菜單——insights 更名「推廣金明細」（集團+品牌錢包），新增「贈送明細」(promotion-sales-gift,
+    //      /promotion-sales-config/gift-ledger，門店維度）。存量庫由 core:seller-promotion-ia-v4 收斂（授權複製不斷權）。
+    private static final String V_MENU_SEED = "core:menu-seed-v50";
 
     /** 「商家推廣工具 > 推薦算法詞庫」定版菜单名（345 初改、349 调整词序）：种子、存量迁移、后置校验必须同源 */
     private static final String MENU_ALGO_WORD_LIBRARY_NAME = "推薦算法詞庫";
@@ -159,6 +164,28 @@ public class DataInitializer implements CommandLineRunner {
     private static final String MENU_FLASH_SALE_REGISTER_NAME_EN = "Product Management";
     private static final String MENU_FLASH_SALE_REGISTER_OLD_NAME = "秒殺商品登記";
     private static final String MENU_FLASH_SALE_REGISTER_OLD_NAME_EN = "Flash Sale Register";
+
+    /** 「商家推廣工具 > 廣告銷售」定版菜单名（420 由「廣告代投」更名）：存量迁移与后置校验必须同源 */
+    private static final String MENU_AD_SALES_NAME = "廣告投放";
+    private static final String MENU_AD_SALES_NAME_EN = "Ad Placement";
+    /** 414 后的历史默认名，只用于迁移守卫与校验，不得拿来做业务判定 */
+    private static final String MENU_AD_SALES_RENAMED_NAME = "廣告代投";
+    /** 414 前的历史默认名，只用于迁移守卫与校验，不得拿来做业务判定 */
+    private static final String MENU_AD_SALES_OLD_NAME = "廣告銷售";
+    private static final String MENU_AD_SALES_OLD_NAME_EN = "Ad Sales";
+    /** 「規則中心 > 廣告銷售規則」定版菜单名（随 ad-sales 同步更名）：迁移与后置校验同源 */
+    private static final String MENU_RULE_AD_SALES_NAME = "廣告投放規則";
+    private static final String MENU_RULE_AD_SALES_NAME_EN = "Ad Placement Rules";
+    /** 更名前的历史默认名，只用于迁移守卫与校验，不得拿来做业务判定 */
+    private static final String MENU_RULE_AD_SALES_OLD_NAME = "廣告銷售規則";
+    private static final String MENU_RULE_AD_SALES_OLD_NAME_EN = "Ad Sales Rules";
+    /** 门户广告系统说明的旧默认文案（代码侧真源是 Portal 常量，不走语言包镜像，只能在库里对齐） */
+    private static final String SYSTEM_ADS_DESC_LEGACY = "廣告銷售、商家推廣、推廣通與團購秒殺";
+    private static final String SYSTEM_ADS_DESC_NAME = "廣告投放、商家推廣、推廣通與團購秒殺";
+    private static final String SYSTEM_ADS_DESC_NAME_EN = "Ad placement, merchant promotion and group deals";
+    private static final String SYSTEM_ADS_DESC_NAME_ZH_CN = "广告投放、商家推广、推广通与团购秒杀";
+    /** 不在前端静态镜像里的机翻语言：菜单改名后旧值只能删除，界面按 fallbackLng 退回英文，机翻批次按新名重做 */
+    private static final String[] MACHINE_TRANSLATED_LANGS = {"ja", "ko", "ru"};
     
     /**
      * 已退役的一级包装目录（拆分业务系统前的壳）。
@@ -235,14 +262,14 @@ public class DataInitializer implements CommandLineRunner {
         versionTracker.applyOnce("iam:merchant-role-scope-v1.0",
                 this::migrateMerchantRoleScope, this::verifyMerchantRoleScope);
         // 批次6 第一步：集團權限的可授系统面从 merchant 扩到白名单（含 seller），
-        // 店鋪經營菜单必须同时有可授动作集，否则非 admin 只能拿到 view，商家登录后实际无法使用。
+        // 商家經營菜单必须同时有可授动作集，否则非 admin 只能拿到 view，商家登录后实际无法使用。
         versionTracker.applyOnce("iam:merchant-role-grant-scope-v1", this::backfillSellerMenuActions,
                 this::verifySellerMenuActions);
-        // 批次6 第二步 S1：可授系统面改为外賣/團購/超市/店鋪經營四个，商家中台移出；
+        // 批次6 第二步 S1：可授系统面改为外賣/團購/超市/商家經營四个，商家中台移出；
         // 存量集团角色上的 merchant 授权与准入必须清掉，否则商家员工能进平台侧主数据页。
         versionTracker.applyOnce("iam:merchant-role-grant-scope-v2", this::migrateMerchantGrantScopeV2,
                 this::verifyMerchantGrantScopeV2);
-        // 2026-12-14 用户定版：员工账号只登录店鋪經營，可授面由四个系统收敛为 seller 一个。
+        // 2026-12-14 用户定版：员工账号只登录商家經營，可授面由四个系统收敛为 seller 一个。
         versionTracker.applyOnce("iam:merchant-role-grant-scope-v3", this::migrateMerchantGrantScopeV3,
                 this::verifyMerchantGrantScopeV3);
         // 批次6 第二步 S2：「集團權限(運營主管)」降为目录「商家權限配置」，拆出授权中心与角色管理两个页面。
@@ -266,7 +293,7 @@ public class DataInitializer implements CommandLineRunner {
         versionTracker.applyOnce("biz:vertical-menu-hierarchy-v1", this::groupVerticalSystemMenus,
                 this::verifyVerticalMenuHierarchy);
         // 規則中心新增「時段配置」獨立版塊：餐段時段是全系統公共口徑（廣告購買、訂單推廣狀態、
-        // 後續商家主營時段都讀它），不掛在「廣告銷售規則」下。存量庫 V_MENU_SEED 已記賬不會重跑，
+        // 後續商家主營時段都讀它），不掛在「廣告投放規則」下（422 前的旧名「廣告銷售規則」）。存量庫 V_MENU_SEED 已記賬不會重跑，
         // 故掛獨立版本鍵一次性落菜單，並把存量規則授權複製過來避免上線瞬間只有 admin 能進。
         versionTracker.applyOnce("core:rule-meal-slot-menu-v1", this::seedRuleMealSlotMenu,
                 this::verifyRuleMealSlotMenu);
@@ -289,7 +316,7 @@ public class DataInitializer implements CommandLineRunner {
         // 一次性收敛「父级目录 + 8 个子菜单」结构（补 4 个新菜单，既有 4 个改父级/改名/改序/改图标）；
         // 新库由 seedSystemMenus 的 menus.put 直接写入，两条路径收敛到同一状态。
         versionTracker.applyOnce("merchant:group-menus-v2", this::restructureMerchantGroupMenus);
-        // 集團權限(運營主管) 从商家中台迁到权限管理系统（iam）：门店账号后续主要操作店铺经营系统菜单，
+        // 集團權限(運營主管) 从商家中台迁到权限管理系统（iam）：门店账号后续主要操作商家经营系统菜单，
         // 集团侧角色授权属平台治理面。存量库由一次性迁移改父级/归属/图标/排序。
         versionTracker.applyOnce("iam:merchant-role-menu-v1", this::moveMerchantRoleMenuToIam);
         // 商家中台批次2：外賣到家独立系统（批次3/4 菜单就绪后再扩展本方法）。
@@ -325,6 +352,25 @@ public class DataInitializer implements CommandLineRunner {
         //      种子只新增不覆盖存量名称，必须用独立版本键收敛菜单与菜单翻译。
         versionTracker.applyOnce("ads:group-purchase-product-menu-rename-v1",
                 this::renameGroupPurchaseProductMenus, this::verifyGroupPurchaseProductMenuRename);
+        // P3 菜单合并：下线「广告推荐 → 到店业务 → 商品管理」(flash-sale-register)，
+        //      保留入口收敛到「商家中台 → 团购到店 → 商品列表」(groupbuy-product-list)。
+        versionTracker.applyOnce("ads:retire-flash-sale-register-menu-v1",
+                this::retireFlashSaleRegisterMenu, this::verifyFlashSaleRegisterRetired);
+        // 店鋪隨心推 IA 调整：平台端「廣告銷售」更名為「廣告代投」，只改展示名与菜单译文，
+        // menu_key、路由、权限与 API 保持不变。
+        versionTracker.applyOnce("ads:ad-sales-menu-rename-v1",
+                this::renameAdSalesMenu, this::verifyAdSalesMenuRename);
+        // 420: 「廣告代投」再更名為「廣告投放」，同样只改展示名与菜单译文，
+        // menu_key、路由、权限与 API 保持不变；运营自定义名称不覆盖。
+        versionTracker.applyOnce("ads:ad-sales-menu-rename-v2",
+                this::renameAdSalesMenuV2, this::verifyAdSalesMenuRenameV2);
+        // 421: 定版名落地后，库侧仍是旧名的两处词条同步（广告页标题的机翻旧译 + 门户系统说明）。
+        versionTracker.applyOnce("ads:ad-sales-placement-wording-v1",
+                this::alignAdSalesPlacementTranslations, this::verifyAdSalesPlacementTranslations);
+        // 422: 規則中心「廣告銷售規則」随广告菜单同步更名為「廣告投放規則」，同样只改展示名与菜单译文，
+        // menu_key、/rule-center/ad-sales 路由、权限与规则 key 一律不变。
+        versionTracker.applyOnce("core:rule-ad-sales-menu-rename-v1",
+                this::renameRuleAdSalesMenu, this::verifyRuleAdSalesMenuRename);
         // 356: helper 缺陷补偿——renameMenuAndSyncTranslations 曾按裸 menuKey 查 sys_translation
         //      （少了 menu. 前缀），迁移改过名的菜单翻译行 zh-TW/en 从未同步；本迁移把受影响菜单对齐 sys_menu 真源。
         versionTracker.applyOnce("core:menu-rename-translation-repair-v1",
@@ -2719,11 +2765,11 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         return reseedMerchantRoles(merchantGrantRolesV2(), "'delivery', 'groupbuy', 'supermarket', 'seller'");
     }
 
-    /** 批次6 第二步的演示角色授权面（历史口径；存量库已被 v3 收敛为店鋪經營，保留供全新库重放） */
+    /** 批次6 第二步的演示角色授权面（历史口径；存量库已被 v3 收敛为商家經營，保留供全新库重放） */
     private static Object[][] merchantGrantRolesV2() {
         // {角色编码, 新描述, String[] "menuKey:actions"}
         return new Object[][]{
-                {"MG_GROUP_OPERATOR", "集團側經營權限：外賣/團購/超市/店鋪經營的門店、商品、訂單與報表查看", new String[]{
+                {"MG_GROUP_OPERATOR", "集團側經營權限：外賣/團購/超市/商家經營的門店、商品、訂單與報表查看", new String[]{
                         "delivery-store-list:view,export", "delivery-product-list:view",
                         "delivery-order-list:view,export", "delivery-refund-order:view",
                         "groupbuy-store-list:view", "groupbuy-product-list:view",
@@ -2816,7 +2862,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
     }
 
     /**
-     * 商家可授面收敛到店鋪經營（2026-12-14 用户定版：这里配置的员工只登录店鋪經營）。
+     * 商家可授面收敛到商家經營（2026-12-14 用户定版：这里配置的员工只登录商家經營）。
      * <p>只清外賣/團購/超市/商家中台四类授权与准入。平台各模块给所有角色补的基线授权（rdm/meeting/cpm 等）
      * 不动：它们每次启动都会被初始化器补回，删了也留不住；而商家登录侧的权限判定只认 seller 白名单，
      * 持有平台基线授权对商家令牌没有任何效果。
@@ -2832,21 +2878,24 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
                         + "WHERE r.role_scope = 2 AND r.deleted = 0 "
                         + "AND rs.system_code IN ('delivery', 'groupbuy', 'supermarket', 'merchant')");
         int reseeded = reseedMerchantRoles(merchantGrantRolesV3(), "'seller'");
-        log.info("商家可授面收敛到店鋪經營：清除非 seller 授权 {} 条 / 准入 {} 条，重授演示角色 {} 个",
+        log.info("商家可授面收敛到商家經營：清除非 seller 授权 {} 条 / 准入 {} 条，重授演示角色 {} 个",
                 removedGrants, removedAccess, reseeded);
     }
 
-    /** 店鋪經營口径下的三个演示角色：集团运营可下单与看报表，店长可为本门店下单，财务只对账 */
+    /** 商家經營口径下的三个演示角色：集团运营可下单与看报表，店长可为本门店下单，财务只对账 */
     private static Object[][] merchantGrantRolesV3() {
         // {角色编码, 新描述, String[] "menuKey:actions"}
         return new Object[][]{
-                {"MG_GROUP_OPERATOR", "集團側經營權限：店鋪經營的隨心推下單與報表查看", new String[]{
-                        "promotion-sales-config:view,create,export", "promotion-report-overview:view,export",
-                        "promotion-report-order:view,export", "promotion-report-compare:view,export"}},
+                {"MG_GROUP_OPERATOR", "集團側經營權限：商家經營的隨心推下單與報表查看", new String[]{
+                        "promotion-sales-config:view,create,export", "promotion-sales-insights:view,export",
+                        "promotion-sales-gift:view,export",
+                        "promotion-report-overview:view,export", "promotion-report-order:view,export",
+                        "promotion-report-compare:view,export"}},
                 {"MG_STORE_MANAGER", "門店側經營權限：為本門店下單買廣告並查看報表", new String[]{
-                        "promotion-sales-config:view,create,export", "promotion-report-overview:view,export",
-                        "promotion-report-order:view,export"}},
-                {"MG_FINANCE_RECONCILE", "查看店鋪經營的訂單效果報表以對賬，不可下單", new String[]{
+                        "promotion-sales-config:view,create,export", "promotion-sales-insights:view,export",
+                        "promotion-sales-gift:view,export",
+                        "promotion-report-overview:view,export", "promotion-report-order:view,export"}},
+                {"MG_FINANCE_RECONCILE", "查看商家經營的訂單效果報表以對賬，不可下單", new String[]{
                         "promotion-report-overview:view,export", "promotion-report-order:view,export"}},
         };
     }
@@ -2863,7 +2912,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
                         + "WHERE r.role_scope = 2 AND r.deleted = 0 "
                         + "AND rs.system_code IN ('delivery', 'groupbuy', 'supermarket', 'merchant')", Long.class);
         if ((leftoverGrants != null && leftoverGrants > 0) || (leftoverAccess != null && leftoverAccess > 0)) {
-            throw new IllegalStateException("集團角色仍持有非店鋪經營系統的授權：" + leftoverGrants
+            throw new IllegalStateException("集團角色仍持有非商家經營系統的授權：" + leftoverGrants
                     + " 条菜单授权 / " + leftoverAccess + " 条准入");
         }
     }
@@ -2888,7 +2937,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
     }
 
     /**
-     * 回填店鋪經營系統（seller）菜单的 {@code sys_menu.actions}。
+     * 回填商家經營系統（seller）菜单的 {@code sys_menu.actions}。
      * <p>背景：集團權限入口的可授系统面已扩到 seller（RoleScopes.MERCHANT_GRANTABLE_SYSTEMS），
      * 而这 5 个菜单的 actions 至今为 NULL——服务层会把可授动作回退成仅 view，
      * 商家角色拿不到「店鋪隨心推」的下单/导出能力，等于扩了面却没用。
@@ -2899,6 +2948,8 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
     private void backfillSellerMenuActions() {
         Map<String, String> actionsByMenu = new LinkedHashMap<>();
         actionsByMenu.put("promotion-sales-config", "view,create,edit,delete,export");
+        actionsByMenu.put("promotion-sales-insights", "view,export");
+        actionsByMenu.put("promotion-sales-gift", "view,export");
         actionsByMenu.put("promotion-report-overview", "view,export");
         actionsByMenu.put("promotion-report-order", "view,export");
         actionsByMenu.put("promotion-report-compare", "view,export");
@@ -2918,7 +2969,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
                         + "JOIN sys_role r ON r.id = rm.role_id AND r.deleted = 0 AND r.status = 1 "
                         + "WHERE r.code <> 'admin'");
         if (filled > 0 || access > 0) {
-            log.info("已回填店鋪經營菜单可授动作 {} 个，反推补 seller 系统准入 {} 条", filled, access);
+            log.info("已回填商家經營菜单可授动作 {} 个，反推补 seller 系统准入 {} 条", filled, access);
         }
     }
 
@@ -2930,11 +2981,11 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
     private void verifySellerMenuActions() {
         Long missing = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM sys_menu WHERE system_code = 'seller' AND deleted = 0 "
-                        + "AND menu_key IN ('promotion-sales-config', 'promotion-report-overview', "
+                        + "AND menu_key IN ('promotion-sales-config', 'promotion-sales-insights', 'promotion-sales-gift', 'promotion-report-overview', "
                         + "'promotion-report-order', 'promotion-report-compare') "
                         + "AND (actions IS NULL OR actions = '' OR actions = '[]')", Long.class);
         if (missing != null && missing > 0) {
-            throw new IllegalStateException("仍有 " + missing + " 个店鋪經營菜单未拿到可授动作集");
+            throw new IllegalStateException("仍有 " + missing + " 个商家經營菜单未拿到可授动作集");
         }
     }
 
@@ -3155,7 +3206,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
                 Map.entry("gift-detail", "Promotion Gifts"),
                 Map.entry("gift-consume-detail", "Consumption Details"),
                 Map.entry("gift-exclusive", "Exclusive Gifts"),
-                Map.entry("ad-sales", "Ad Sales"),
+                Map.entry("ad-sales", "Ad Placement"),
                 Map.entry("promotion-word-library", MENU_ALGO_WORD_LIBRARY_NAME_EN),
                 Map.entry("traffic-sandbox", "Experiment Sandbox"),
                 Map.entry("waterfall-simulation", "Waterfall Simulation"),
@@ -3164,7 +3215,10 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
                 Map.entry("merchant-promotion-diagnose", "Promotion Diagnosis"),
                 Map.entry("promotion-tool", "Promotion Pass"),
                 Map.entry("promotion_tool", "Promotion Pass"),
+                Map.entry("promotion-sales-group", "Store Boost"),
                 Map.entry("promotion-sales-config", "Store Promotion"),
+                Map.entry("promotion-sales-insights", "Credits Details"),
+                Map.entry("promotion-sales-gift", "Gift Details"),
                 Map.entry("promotion-report-group", "Report Analysis"),
                 Map.entry("promotion-report-overview", "Overview"),
                 Map.entry("promotion-report-order", "Order Report"),
@@ -3227,7 +3281,6 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
                 // 到店业务(团购)
                 Map.entry("group-purchase", MENU_GROUP_PURCHASE_NAME_EN),
                 Map.entry("group-purchase-dashboard", "Flash Sale Overview"),
-                Map.entry("flash-sale-register", MENU_FLASH_SALE_REGISTER_NAME_EN),
                 Map.entry("flash-sale-stats", "Flash Sale Stats"),
                 Map.entry("flash-sale-price", "Macau Flash Sale Price"),
                 Map.entry("permission", "Permission Management"),
@@ -3248,7 +3301,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
                 Map.entry("billing-territory-config", "Territory & Currency Configuration"),
                Map.entry("rule-config", "Rule Overview"),
                 Map.entry("rule-center", "Rule Center"),
-                Map.entry("rule-ad-sales", "Ad Sales Rules"),
+                Map.entry("rule-ad-sales", MENU_RULE_AD_SALES_NAME_EN),
                 Map.entry("rule-gift", "Gift Rules"),
                 Map.entry("rule-security", "Security Rules"),
                 Map.entry("rule-algorithm", "Algorithm Rules"),
@@ -3379,20 +3432,164 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         renameMenuAndSyncTranslations("group-purchase",
                 MENU_GROUP_PURCHASE_OLD_NAME, MENU_GROUP_PURCHASE_NAME,
                 MENU_GROUP_PURCHASE_OLD_NAME_EN, MENU_GROUP_PURCHASE_NAME_EN);
-        renameMenuAndSyncTranslations("flash-sale-register",
-                MENU_FLASH_SALE_REGISTER_OLD_NAME, MENU_FLASH_SALE_REGISTER_NAME,
-                MENU_FLASH_SALE_REGISTER_OLD_NAME_EN, MENU_FLASH_SALE_REGISTER_NAME_EN);
+        // P3 菜单合并：flash-sale-register「商品管理」已退役到 groupbuy-product-list，不再重命名它
     }
 
-    /** 改名后置校验：两个菜单都必须存在且不再等于上一版默认名（运营自定义名也算就绪） */
+    /** 改名后置校验：group-purchase 必须存在且不再等于上一版默认名（运营自定义名也算就绪） */
     private void verifyGroupPurchaseProductMenuRename() {
         verifyMenuNameChangedFrom("group-purchase", MENU_GROUP_PURCHASE_OLD_NAME);
-        verifyMenuNameChangedFrom("flash-sale-register", MENU_FLASH_SALE_REGISTER_OLD_NAME);
+    }
+
+    /**
+     * P3 菜单合并：退役「广告推荐 → 到店业务 → 商品管理」(flash-sale-register)，
+     * 保留入口收敛到「商家中台 → 团购到店 → 商品列表」(groupbuy-product-list)。
+     * 加法迁移：先把旧菜单的角色/部门授权复制（INSERT IGNORE，不覆盖已有）到 groupbuy-product-list，
+     * 再把旧菜单软删除（deleted=1）从侧栏隐藏；不物理删行，回滚只需把 deleted 置回 0。
+     */
+    private void retireFlashSaleRegisterMenu() {
+        Long oldId = queryMenuIdByKey("flash-sale-register");
+        Long targetId = queryMenuIdByKey("groupbuy-product-list");
+        if (oldId != null && targetId != null) {
+            jdbcTemplate.update("INSERT IGNORE INTO sys_role_menu (role_id, menu_id, actions) "
+                    + "SELECT role_id, ?, actions FROM sys_role_menu WHERE menu_id = ?", targetId, oldId);
+            jdbcTemplate.update("INSERT IGNORE INTO sys_department_menu (dept_id, menu_id, actions) "
+                    + "SELECT dept_id, ?, actions FROM sys_department_menu WHERE menu_id = ?", targetId, oldId);
+        }
+        jdbcTemplate.update("UPDATE sys_menu SET deleted = 1, updated_by = 'system' "
+                + "WHERE menu_key = 'flash-sale-register' AND deleted = 0");
+    }
+
+    /** 后置校验：flash-sale-register 不再以启用态存在（queryMenuIdByKey 仅取 deleted=0）。 */
+    private void verifyFlashSaleRegisterRetired() {
+        if (queryMenuIdByKey("flash-sale-register") != null) {
+            throw new IllegalStateException("商品管理菜单未退役：flash-sale-register 仍为启用态");
+        }
+    }
+
+    /** 平台端广告销售更名为广告代投；仅接管历史默认名，运营自定义名称不覆盖。 */
+    private void renameAdSalesMenu() {
+        renameMenuAndSyncTranslations("ad-sales", MENU_AD_SALES_OLD_NAME, MENU_AD_SALES_RENAMED_NAME,
+                MENU_AD_SALES_OLD_NAME_EN, MENU_AD_SALES_NAME_EN);
+    }
+
+    /** 平台端广告代投更名为广告投放；仅接管 414 的默认名，运营自定义名称不覆盖。 */
+    private void renameAdSalesMenuV2() {
+        renameMenuAndSyncTranslations("ad-sales", MENU_AD_SALES_RENAMED_NAME, MENU_AD_SALES_NAME,
+                MENU_AD_SALES_NAME_EN, MENU_AD_SALES_NAME_EN);
+    }
+
+    private void verifyAdSalesMenuRename() {
+        verifyMenuNameChangedFrom("ad-sales", MENU_AD_SALES_OLD_NAME);
+    }
+
+    private void verifyAdSalesMenuRenameV2() {
+        verifyMenuNameChangedFrom("ad-sales", MENU_AD_SALES_RENAMED_NAME);
+    }
+
+    /** 規則中心「廣告銷售規則」随广告菜单更名为「廣告投放規則」；仅接管历史默认名，运营自定义名称不覆盖。 */
+    private void renameRuleAdSalesMenu() {
+        renameMenuAndSyncTranslations("rule-ad-sales", MENU_RULE_AD_SALES_OLD_NAME, MENU_RULE_AD_SALES_NAME,
+                MENU_RULE_AD_SALES_OLD_NAME_EN, MENU_RULE_AD_SALES_NAME_EN);
+    }
+
+    private void verifyRuleAdSalesMenuRename() {
+        verifyMenuNameChangedFrom("rule-ad-sales", MENU_RULE_AD_SALES_OLD_NAME);
+    }
+
+    /**
+     * 一次性迁移 (421): 菜单更名为「廣告投放」后，库里仍写着旧名的词条对齐。
+     * <p>两条链路各自的问题：
+     * <ul>
+     *   <li>{@code adSales.adSalesTitle}：zh-TW/en/zh-CN 由前端静态镜像每次启动刷新，但镜像里没有
+     *       ja/ko/ru（TranslationDataInitializer 明确保留镜像外语言），机翻批次未重跑前界面仍显示
+     *       「广告销售」的旧译，故删键退回英文 Ad Placement，下一批机翻按新名重做；</li>
+     *   <li>{@code system.ads.description}：门户系统卡片说明词条，不走语言包镜像，只接管仍是
+     *       旧默认文案的行，运营在「詞條管理」改过的不覆盖（删掉整行其它语言值同旧口径，交回填与机翻）。</li>
+     * </ul>
+     * 参考 SQL: sql/421_ad_sales_placement_wording_align.sql
+     */
+    private void alignAdSalesPlacementTranslations() {
+        dropMachineTranslationLangs("adSales.adSalesTitle");
+        rewriteLegacySystemAdsDescription();
+    }
+
+    /** 删除词条里机翻语言的旧值：行不存在或本就无这些键时不写库 */
+    private void dropMachineTranslationLangs(String fieldKey) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, translations_json FROM sys_translation WHERE field_key = ? AND deleted = 0", fieldKey);
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> parsed = JsonUtils.parseMap((String) row.get("translations_json"));
+            // parseMap 解析失败也返回空 Map，不能拿它覆盖存量译文，避免把整行洗掉。
+            if (parsed.isEmpty()) {
+                log.warn("词条 {} 的 translations_json 不可解析，本次跳过删键", fieldKey);
+                continue;
+            }
+            Map<String, Object> translations = new LinkedHashMap<>(parsed);
+            int removed = 0;
+            for (String lang : MACHINE_TRANSLATED_LANGS) {
+                if (translations.remove(lang) != null) {
+                    removed++;
+                }
+            }
+            if (removed == 0) {
+                continue;
+            }
+            jdbcTemplate.update("UPDATE sys_translation SET translations_json = ?, updated_by = 'system' WHERE id = ?",
+                    JsonUtils.toJson(translations), ((Number) row.get("id")).longValue());
+            log.info("已删除词条 {} 的旧名机翻语言键 {} 个", fieldKey, removed);
+        }
+    }
+
+    /** 门户系统说明词条：仅仍是旧默认文案时改写，运营自定义值不覆盖 */
+    private void rewriteLegacySystemAdsDescription() {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, translations_json FROM sys_translation WHERE field_key = 'system.ads.description' AND deleted = 0");
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> parsed = JsonUtils.parseMap((String) row.get("translations_json"));
+            if (parsed.isEmpty()) {
+                log.warn("词条 system.ads.description 的 translations_json 不可解析，本次跳过改写");
+                continue;
+            }
+            if (!SYSTEM_ADS_DESC_LEGACY.equals(parsed.get("zh-TW"))) {
+                continue;
+            }
+            Map<String, Object> translations = new LinkedHashMap<>();
+            translations.put("zh-TW", SYSTEM_ADS_DESC_NAME);
+            translations.put("en", SYSTEM_ADS_DESC_NAME_EN);
+            translations.put("zh-CN", SYSTEM_ADS_DESC_NAME_ZH_CN);
+            jdbcTemplate.update("UPDATE sys_translation SET field_name = ?, translations_json = ?, updated_by = 'system' WHERE id = ?",
+                    SYSTEM_ADS_DESC_NAME, JsonUtils.toJson(translations), ((Number) row.get("id")).longValue());
+            log.info("已对齐门户系统说明词条 system.ads.description: {}", SYSTEM_ADS_DESC_NAME);
+        }
+    }
+
+    /** 后置校验：两条词条不得残留旧名机翻值 / 旧默认文案；行不存在不算漂移 */
+    private void verifyAdSalesPlacementTranslations() {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT field_key, translations_json FROM sys_translation WHERE deleted = 0 AND field_key IN (?, ?)",
+                "adSales.adSalesTitle", "system.ads.description");
+        for (Map<String, Object> row : rows) {
+            String fieldKey = (String) row.get("field_key");
+            Map<String, Object> parsed = JsonUtils.parseMap((String) row.get("translations_json"));
+            if (parsed.isEmpty()) {
+                continue;
+            }
+            if ("adSales.adSalesTitle".equals(fieldKey)) {
+                for (String lang : MACHINE_TRANSLATED_LANGS) {
+                    if (parsed.containsKey(lang)) {
+                        throw new IllegalStateException("词条 adSales.adSalesTitle 仍残留旧名机翻值: " + lang);
+                    }
+                }
+            }
+            if ("system.ads.description".equals(fieldKey) && SYSTEM_ADS_DESC_LEGACY.equals(parsed.get("zh-TW"))) {
+                throw new IllegalStateException("词条 system.ads.description 仍为旧默认文案");
+            }
+        }
     }
 
     /** 受 helper 键缺陷影响的菜单（迁移改过名但 sys_translation.menu.* 未同步）；其余存量漂移另批治理 */
     private static final String[] MENU_TRANSLATION_REPAIR_KEYS = {
-            "group-purchase", "flash-sale-register", "promotion-word-library", "merchant-score-insight",
+            "group-purchase", "promotion-word-library", "merchant-score-insight",
     };
 
     /**
@@ -3941,6 +4138,8 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         menus.put("promotion-slot-config", new String[]{"瀑布流策略",     "merchant_promotion", "3"});
         menus.put("promotion-waterfall", new String[]{"銷售定價",         "merchant_promotion", "4"});
         menus.put("gift-manage",         new String[]{"贈送管理",         "merchant_promotion", "5"});
+        // 种子保留历史默认名「廣告銷售」：定版名「廣告投放」由 ads:ad-sales-menu-rename-v1/v2 逐层收敛
+        // （菜单名真值在 DB）。直接改这里会让 v1 的「仅接管旧默认名」守卫匹不到行、跳过 sys_translation 同步。
         menus.put("ad-sales",            new String[]{"廣告銷售",         "merchant_promotion", "6"});
         menus.put("promotion-word-library", new String[]{MENU_ALGO_WORD_LIBRARY_NAME, "merchant_promotion", "7"});
         // v28: merchant-order-manage（订单管理）已移除——所有订单入口统一至广告类型卡片上的「查看订单」按钮
@@ -3954,9 +4153,12 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         menus.put("gift-detail",         new String[]{"推廣贈送",         "gift-manage",        "1"});
         menus.put("gift-consume-detail", new String[]{"消費明細",         "gift-manage",        "2"});
         menus.put("gift-exclusive",      new String[]{"專屬贈送",         "gift-manage",        "3"});
-        // ── 商家工作台（原 promotion_tool / seller-center 壳均已退役，直接一级）──
-        menus.put("promotion-sales-config", new String[]{"店鋪隨心推",     null,     "1"});
-        menus.put("promotion-report-group", new String[]{"報表分析",     null,     "2"});
+        // ── 商家工作台：店鋪隨心推父目錄 + 門店推廣／推廣金明細／贈送明細三個二級頁面（v50）──
+        menus.put("promotion-sales-group", new String[]{"店鋪隨心推",     null,                     "1"});
+        menus.put("promotion-sales-config", new String[]{"門店推廣",     "promotion-sales-group", "1"});
+        menus.put("promotion-sales-insights", new String[]{"推廣金明細", "promotion-sales-group", "2"});
+        menus.put("promotion-sales-gift", new String[]{"贈送明細",     "promotion-sales-group", "3"});
+        menus.put("promotion-report-group", new String[]{"報表分析",     null,                     "2"});
         menus.put("promotion-report-overview", new String[]{"數據概覽",  "promotion-report-group", "1"});
         menus.put("promotion-report-order", new String[]{"訂單效果報表", "promotion-report-group", "2"});
         menus.put("promotion-report-compare", new String[]{"推薦類型對比", "promotion-report-group", "3"});
@@ -4015,7 +4217,6 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         menus.put("ai-conversation-audit", new String[]{"对话审计",     null,       "8"});
         // ── 到店业务(团购) ──
         menus.put("group-purchase-dashboard", new String[]{"秒殺數據總覽",     "group-purchase",      "1"});
-        menus.put("flash-sale-register", new String[]{MENU_FLASH_SALE_REGISTER_NAME, "group-purchase", "2"});
         menus.put("flash-sale-stats",   new String[]{"秒殺商品統計",     "group-purchase",      "3"});
         menus.put("flash-sale-price",   new String[]{"澳覓秒殺價",       "group-purchase",      "4"});
         // ── 集团人事 ──
@@ -4087,7 +4288,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         menus.put("role-management",     new String[]{"角色管理",         null,         "1"});
         menus.put("function-permission", new String[]{"功能授權",         null,         "2"});
         menus.put("data-permission",     new String[]{"數據授權",         null,         "3"});
-        // 集團權限(運營主管)：集团侧角色授权面，归权限管理系统（门店登录主要操作店铺经营系统菜单）
+        // 集團權限(運營主管)：集团侧角色授权面，归权限管理系统（门店登录主要操作商家经营系统菜单）
         menus.put("merchant-role-list",  new String[]{"商家權限配置", null,       "5"});
         // 商家权限配置下挂两个页面（批次6 第二步拆锚点）；平台侧同名菜单不加前缀，靠这里区分受众
         menus.put("merchant-auth-center", new String[]{"商家授權中心", "merchant-role-list", "1"});
@@ -4104,6 +4305,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
         // v44: 規則配置拆分为「規則中心」目录 + 5 個版塊子菜單（可分角色獨立維護）；舊 rule-config 保留為「規則總覽」
         menus.put("rule-config",         new String[]{"規則總覽",         null,      "2"});
         menus.put("rule-center",         new String[]{"規則中心",           null,      "3"});
+        // 同上：定版名「廣告投放規則」走 core:rule-ad-sales-menu-rename-v1，种子保留旧默认名以保住改名守卫。
         menus.put("rule-ad-sales",       new String[]{"廣告銷售規則",     "rule-center",        "1"});
         menus.put("rule-gift",           new String[]{"贈送管理規則",     "rule-center",        "2"});
         menus.put("rule-security",       new String[]{"系統安全規則",     "rule-center",        "3"});
@@ -4278,7 +4480,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
 
     /**
      * 集團權限(運營主管) 从商家中台迁到权限管理系统（iam）（幂等）。
-     * <p>门店账号后续主要操作店铺经营系统菜单，集团侧角色授权属平台治理面，故从「商戶集團管理」目录摘出，
+     * <p>门店账号后续主要操作商家经营系统菜单，集团侧角色授权属平台治理面，故从「商戶集團管理」目录摘出，
      * 提升为 iam 顶级菜单；图标改 TeamOutlined（与 iam 现有 SafetyCertificateOutlined 区分）。
      */
     private void moveMerchantRoleMenuToIam() {
@@ -4626,7 +4828,7 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
     /**
      * 規則中心「時段配置」子菜單一次性落庫（冪等）。
      * <p>時段是全系統公共口徑：廣告購買的時段顯示、訂單推廣狀態判定、後續商家主營時段都讀同一份
-     * sys_config（meal_slot_*_range），因此獨立成規則中心版塊，不掛在廣告銷售規則下。
+     * sys_config（meal_slot_*_range），因此獨立成規則中心版塊，不掛在廣告投放規則下。
      * <p>actions 與前端 MENU_ACTIONS_MAP 逐字一致（view,edit），否則授權中心勾不到、接口又不認這個動作。
      * <p>菜單與頁面同批落地（規則中心版塊與路由已在前端就緒），不會留下空入口。
      */
@@ -5263,7 +5465,6 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
             Map.entry("contract-ledger", "ProfileOutlined"),
             Map.entry("finance", "MoneyCollectOutlined"),
             Map.entry("flash-sale-price", "MoneyCollectOutlined"),
-            Map.entry("flash-sale-register", "FileTextOutlined"),
             Map.entry("flash-sale-stats", "BarChartOutlined"),
             Map.entry("function-permission", "AppstoreOutlined"),
             Map.entry("gift-consume-detail", "FileTextOutlined"),
@@ -5348,7 +5549,10 @@ versionTracker.applyOnce("core:eam-rename-claim-v1", this::renameAssetClaimMenu)
             Map.entry("promotion-report-group", "BarChartOutlined"),
             Map.entry("promotion-report-order", "LineChartOutlined"),
             Map.entry("promotion-report-overview", "DashboardOutlined"),
+            Map.entry("promotion-sales-group", "ThunderboltOutlined"),
             Map.entry("promotion-sales-config", "ShoppingFilled"),
+            Map.entry("promotion-sales-insights", "FundOutlined"),
+            Map.entry("promotion-sales-gift", "GiftOutlined"),
             Map.entry("promotion-slot-config", "ColumnHeightOutlined"),
             Map.entry("promotion-waterfall", "WalletOutlined"),
             Map.entry("promotion-word-library", "ReadOutlined"),

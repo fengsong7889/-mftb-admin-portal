@@ -56,8 +56,8 @@ class SystemPortalSchemaInitializerTest {
         jdbc.execute("CREATE TABLE sys_department_menu (dept_id BIGINT, menu_id BIGINT, actions VARCHAR(255), "
                 + "PRIMARY KEY (dept_id, menu_id))");
         jdbc.execute("INSERT INTO sys_department_menu VALUES (4, 3, '[\"view\",\"edit\"]')");
-        jdbc.execute("CREATE TABLE sys_role_system (role_id BIGINT, system_code VARCHAR(32))");
-        jdbc.execute("CREATE TABLE sys_department_system (dept_id BIGINT, system_code VARCHAR(32))");
+        jdbc.execute("CREATE TABLE sys_role_system (role_id BIGINT, system_code VARCHAR(32), PRIMARY KEY (role_id, system_code))");
+        jdbc.execute("CREATE TABLE sys_department_system (dept_id BIGINT, system_code VARCHAR(32), PRIMARY KEY (dept_id, system_code))");
         tracker = new SchemaVersionTracker(jdbc);
         ReflectionTestUtils.setField(tracker, "buildTag", "ai-menu-test");
         tracker.isApplied(VERSION);
@@ -169,14 +169,17 @@ class SystemPortalSchemaInitializerTest {
         assertTrue(tracker.isApplied(VERSION));
         // v45: ai-assistant 壳已退役，AI 归属锚点是顶级菜单 ai-models(id=2)
         assertEquals("ai", owner(2));
-        // 商家工作台全链路（v45 扁平结构）：seedSystems 落 seller 系统行 → 购买入口与报表分析组
-        // 直接成为 seller 顶级菜单 → 报表叶子归位到报表分析组下。
-        // 不再创建 seller-center 壳，也不再停用 promotion_tool（壳由 DataInitializer 统一退役）。
+        // 商家工作台全链路：seedSystems 落 seller 系统行 → 店铺随心推父目录 + 两个二级菜单，
+        // 报表分析组保持 seller 顶级，报表叶子归位到报表分析组下。
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sys_system WHERE code = 'seller' AND status = 1", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sys_menu WHERE menu_key = 'seller-center'", Integer.class));
-        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM sys_menu WHERE menu_key IN "
-                + "('promotion-sales-config', 'promotion-report-group') AND parent_id IS NULL "
-                + "AND system_code = 'seller'", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sys_menu WHERE menu_key = 'promotion-report-group' "
+                + "AND parent_id IS NULL AND system_code = 'seller'", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sys_menu WHERE menu_key = 'promotion-sales-group' "
+                + "AND parent_id IS NULL AND type = 1 AND system_code = 'seller'", Integer.class));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM sys_menu c JOIN sys_menu p ON p.id = c.parent_id "
+                + "WHERE p.menu_key = 'promotion-sales-group' AND c.menu_key IN "
+                + "('promotion-sales-config', 'promotion-sales-insights') AND c.type = 2 AND c.system_code = 'seller'", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sys_menu WHERE menu_key IN "
                 + "('promotion-report-overview', 'promotion-report-order', 'promotion-report-compare') "
                 + "AND system_code = 'seller' AND parent_id = 13", Integer.class));
@@ -207,7 +210,7 @@ class SystemPortalSchemaInitializerTest {
                 + "(33, 31, 'promotion-report-order', '订单效果', 'ads', 2), "
                 + "(34, 31, 'promotion-report-compare', '类型对比', 'ads', 2), "
                 + "(40, NULL, 'merchant_promotion', '商家推广工具', 'ads', 1), "
-                + "(41, 40, 'ad-sales', '广告销售', 'ads', 2)");
+                + "(41, 40, 'ad-sales', '广告投放', 'ads', 2)");
         jdbc.execute("INSERT INTO sys_role_menu VALUES (2, 32, '[\"view\"]')");
         jdbc.execute("INSERT INTO sys_department_menu VALUES (4, 33, '[\"view\",\"export\"]')");
     }
@@ -259,13 +262,16 @@ class SystemPortalSchemaInitializerTest {
     void legacyMenuSeedDoesNotMoveSellerPurchaseOrReportsBackToAds() {
         seedSellerMenus();
         initializer.reconcileSellerReports();
-        var expected = jdbc.queryForList("SELECT * FROM sys_menu WHERE id BETWEEN 21 AND 34 ORDER BY id");
+        var expected = jdbc.queryForList("SELECT * FROM sys_menu WHERE id BETWEEN 30 AND 34 ORDER BY id");
         var seeder = new DataInitializer(mock(SysUserMapper.class), mock(PasswordEncoder.class), jdbc, tracker,
                 mock(com.mftb.admin.service.PermissionService.class));
         ReflectionTestUtils.invokeMethod(seeder, "seedSystemMenus");
         initializer.reconcileSellerReports();
-        // v45: 种子已不再声明 seller-center / promotion_tool 父级，重跑不会把 seller 菜单搬回 ads
-        assertEquals(expected, jdbc.queryForList("SELECT * FROM sys_menu WHERE id BETWEEN 21 AND 34 ORDER BY id"));
+        // v48: 种子会把购买入口挂到店铺随心推父目录，但不会把 seller 菜单搬回 ads。
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sys_menu c JOIN sys_menu p ON p.id = c.parent_id "
+                + "WHERE c.id = 21 AND p.menu_key = 'promotion-sales-group' AND c.system_code = 'seller'", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sys_menu WHERE id = 31 AND parent_id IS NULL AND system_code = 'seller'", Integer.class));
+        assertEquals(expected, jdbc.queryForList("SELECT * FROM sys_menu WHERE id BETWEEN 30 AND 34 ORDER BY id"));
     }
 
     @Test
@@ -349,7 +355,7 @@ class SystemPortalSchemaInitializerTest {
                 Map.entry("groupbuy", "團購到店系統"),
                 // 商家中台批次4：超市百貨独立入口（数据复用到家域 biz_delivery_*，靠 channel=2 分流）
                 Map.entry("supermarket", "超市百貨系統"),
-                Map.entry("seller", "店鋪經營系統"),
+                Map.entry("seller", "商家經營系統"),
                 Map.entry("search", "搜索運營系統"),
                 Map.entry("finance", "財務結算系統"),
                 Map.entry("ai", "人工智能系統"),

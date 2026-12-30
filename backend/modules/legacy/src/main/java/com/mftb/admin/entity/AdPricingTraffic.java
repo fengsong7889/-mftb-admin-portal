@@ -42,6 +42,13 @@ public class AdPricingTraffic {
     /** 业务频道: 1=美食外卖 2=超市百货 3=团购到店 */
     private Integer bizChannel;
 
+    /**
+     * 推广对象快照: 1=门店 2=商品。
+     * <p>保存时由服务端从关联算法 {@link com.mftb.admin.service.support.AdTrafficAlgorithmParams}
+     * 的协议推导写入；存量行默认 1=门店与旧语义一致，商品投流定价由后续批次写 2。
+     */
+    private Integer targetType;
+
     /** 自定义购买最低起购量（曝光次数） */
     private Integer customMinQty;
 

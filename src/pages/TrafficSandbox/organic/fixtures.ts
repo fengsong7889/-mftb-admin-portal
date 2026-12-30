@@ -171,7 +171,7 @@ function baseStore(index: number, brand: AppType): StoreResult {
     metric: '已報名生效活動；商家加碼 20 元查檔', rawScore: 30, effectiveMax: 60, expression: '10 + 20 = 30；加碼檔由低到高取達到的最後一檔，命中即停不累加',
   })
   // 金字招牌(广告)：对齐真实规则（SignboardScoreConfig）——标签枚举复用系统级 SIGNBOARD_LABELS 清单（禁止内联重复定义），
-  // 商家在广告销售菜单按标签购买，每标签对应一笔订单（订单号+投放起止）；只抓取支付成功且已生效的有效期内订单，过期不抓取不展示不加分，多标签逐个累加（卡内不显状态）
+  // 商家在广告投放菜单按标签购买，每标签对应一笔订单（订单号+投放起止）；只抓取支付成功且已生效的有效期内订单，过期不抓取不展示不加分，多标签逐个累加（卡内不显状态）
   const signboard = rules.find(r => r.ruleCode === 'COM_10')!
   Object.assign(signboard, {
     parts: [

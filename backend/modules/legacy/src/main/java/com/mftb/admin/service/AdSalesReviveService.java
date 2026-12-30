@@ -5,7 +5,7 @@ import com.mftb.admin.dto.AdReviveInventoryVO;
 import com.mftb.admin.dto.AdReviveOrderRequest;
 
 /**
- * 盘活复苏广告销售服务（库存查询 + 加购锁 + 下单扣款）
+ * 盘活复苏广告投放服务（库存查询 + 加购锁 + 下单扣款）
  */
 public interface AdSalesReviveService {
 

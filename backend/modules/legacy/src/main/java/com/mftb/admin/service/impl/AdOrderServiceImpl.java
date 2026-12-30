@@ -267,7 +267,7 @@ public class AdOrderServiceImpl implements AdOrderService {
             // 多商品订单主表商品列为空，商品筛选必须同时匹配明细行商品归属列（EXISTS 参数化，不拼接）
             wrapper.and(w -> w.eq(AdOrder::getProductId, productCode).or().exists(ITEM_PRODUCT_SQL, productCode));
         }
-        // 業務頻道分流：广告销售两个 Tab 进入的订单列表只看本 Tab 的频道。
+        // 業務頻道分流：广告投放两个 Tab 进入的订单列表只看本 Tab 的频道。
         // 频道为空的存量单（早期入库未写 channel）按「美食外賣」归属，与前端 mapAdChannel 缺省一致，
         // 否则这些单在两个 Tab 都会消失。
         if (channels != null && !channels.isEmpty()) {
@@ -355,7 +355,16 @@ public class AdOrderServiceImpl implements AdOrderService {
                     new LambdaQueryWrapper<AdOrderItemTraffic>()
                             .eq(AdOrderItemTraffic::getOrderId, order.getId())
                             .orderByAsc(AdOrderItemTraffic::getId));
-            items.forEach(item -> vo.getItems().add(AdOrderDetailVO.Item.from(item)));
+            items.forEach(item -> {
+                AdOrderDetailVO.Item vi = AdOrderDetailVO.Item.from(item);
+                // 商品投流订单：明细行本身没有商品列，商品快照落在主表；
+                // 与星星商品单同一回退口径，使详情/列表 UI 能展示商品名称，不新建一份主表列。
+                if (vi.getProductId() == null && order.getProductId() != null) {
+                    vi.setProductId(order.getProductId());
+                    vi.setProductName(order.getProductName());
+                }
+                vo.getItems().add(vi);
+            });
             vo.setTrafficRefundPreview(trafficRefundPreview(order, items, vo.getStatus(),
                     AdOrderPricingSnapshot.parse(order.getPricingSnapshot()).orElse(null)));
         } else {

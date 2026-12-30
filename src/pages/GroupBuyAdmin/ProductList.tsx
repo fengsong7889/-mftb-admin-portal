@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Button, DatePicker, Form, Input, Select, Space, Table, Tag, Modal, message } from 'antd'
 import type { TableColumnsType } from 'antd'
-import { SearchOutlined, ReloadOutlined, PlusOutlined, ExportOutlined, ShopOutlined } from '@ant-design/icons'
+import { SearchOutlined, ReloadOutlined, PlusOutlined, ExportOutlined, ShopOutlined, TagsOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
@@ -23,6 +23,9 @@ import { handleTableChangeFactory, createPagination } from '@/pages/MerchantGrou
 import { sumColumnWidths } from './components/sumColumnWidths'
 // 适用门店选择弹窗与廣告推薦系統共用同一份实现：复制它等于养两套门店筛选/分页/排序口径
 import StorePickerModal from '@/pages/GroupPurchase/FlashSaleRegister/StorePickerModal'
+// 售卖标签配置抽屉：三条业务线共用一份，channel 决定取词频道（团购=3）
+import SaleTagConfigDrawer from '@/pages/_shared/sale-tag/SaleTagConfigDrawer'
+import { SALE_TAG_CHANNEL } from '@/api/productSaleTag'
 import {
   GB_LISTED, GB_PRODUCT_TYPES, GB_SALE_STATUSES,
   groupbuyProductApi, groupbuyProductCategoryApi,
@@ -59,6 +62,7 @@ export default function GroupbuyProductList() {
   const [filters, setFilters] = useState<ProductQuery>({})
   const [categoryOptions, setCategoryOptions] = useState<Array<{ value: string; label: string }>>([])
   const [pickerProduct, setPickerProduct] = useState<GroupbuyProductRow['product'] | null>(null)
+  const [tagProduct, setTagProduct] = useState<GroupbuyProductRow['product'] | null>(null)
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -278,7 +282,7 @@ export default function GroupbuyProductList() {
     },
     { title: t('colUpdatedAt'), key: 'updatedAt', width: 180, render: (_, r) => r.product.updatedAt || '-' },
     {
-      title: t('common:action'), key: 'action', width: 300, fixed: 'right',
+      title: t('common:action'), key: 'action', width: 380, fixed: 'right',
       render: (_, record) => (
         <Space size={0} split={<span className="action-split">|</span>}>
           <Button type="link" size="small" onClick={() => navigate(`/groupbuy-product-form?id=${record.product.id}`)}>
@@ -291,6 +295,9 @@ export default function GroupbuyProductList() {
             {t('bindStores')}
           </Button>
           <Button type="link" size="small" onClick={() => handleCopy(record)}>{t('copy')}</Button>
+          <Button type="link" size="small" icon={<TagsOutlined />} onClick={() => setTagProduct(record.product)}>
+            {t('configSaleTags', { defaultValue: '售賣標籤' })}
+          </Button>
           <Button type="link" size="small" danger onClick={() => handleDelete(record)}>{t('common:delete')}</Button>
         </Space>
       ),
@@ -364,6 +371,14 @@ export default function GroupbuyProductList() {
         product={pickerProduct}
         onCancel={() => setPickerProduct(null)}
         onConfirm={handleBindStores}
+      />
+
+      <SaleTagConfigDrawer
+        open={tagProduct !== null}
+        channel={SALE_TAG_CHANNEL.GROUPBUY}
+        productId={tagProduct?.id ?? null}
+        productName={tagProduct?.productName}
+        onClose={() => setTagProduct(null)}
       />
     </div>
   )

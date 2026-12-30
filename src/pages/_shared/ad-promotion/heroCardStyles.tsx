@@ -9,7 +9,7 @@
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 
 /**
- * 设计师款 hero 卡样式表（算法库 / 广告销售 / 销售定价三菜单共用）：
+ * 设计师款 hero 卡样式表（算法库 / 广告投放 / 销售定价三菜单共用）：
  * 渐变底色为品牌装饰面，不随主题翻面；色值按既有先例写在渐变串内联
  * （渐变串内色值不进 cssHex/inlineHex 棘轮口径）。variant 是 CSS 扩展点类名。
  * 降噪口径（避免多卡同屏花哨）：深色同色系基底压住整卡，类型色只以右上角

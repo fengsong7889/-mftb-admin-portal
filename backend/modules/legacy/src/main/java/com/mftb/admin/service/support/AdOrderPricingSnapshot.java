@@ -133,11 +133,12 @@ public record AdOrderPricingSnapshot(Integer schemaVersion,
                 pricing.getInProgressFeePercent(), null);
     }
 
-    /** 投流广告：手续费比例入快照（明细另有同值快照，主表冗余便于审计对账） */
+    /** 投流广告：手续费比例入快照（明细另有同值快照，主表冗余便于审计对账）；targetType 与定价行同步写入，旧存量行归一为门店。*/
     public static AdOrderPricingSnapshot ofTraffic(AdPricingTraffic pricing) {
         return new AdOrderPricingSnapshot(SCHEMA_VERSION, PRICING_TYPE_TRAFFIC,
                 pricing.getId(), pricing.getPricingNo(), pricing.getAlgoId(), pricing.getBizChannel(),
-                null, pricing.getRefundEnabled(), null, null, null, pricing.getRefundFeePercent(),
+                pricing.getTargetType() == null ? 1 : pricing.getTargetType(),
+                pricing.getRefundEnabled(), null, null, null, pricing.getRefundFeePercent(),
                 pricing.getAdName(), pricing.getRefundScope(), pricing.getMinRemainUnits(),
                 pricing.getInProgressFeePercent(), null);
     }

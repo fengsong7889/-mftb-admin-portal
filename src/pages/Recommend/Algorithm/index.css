@@ -83,3 +83,18 @@
 .algorithm-general-tabs .ant-tabs-content-holder {
   padding-top: 20px;
 }
+
+/* 算法库卡片舞台栅格（业务能力·外卖/团购 + 通用能力·推荐/全局 四处共用）：
+   原本四处各自内联 `repeat(auto-fill, minmax(280px, 1fr))`，4 列最小宽度 4×280+3×16=1168px
+   恰好卡在业务页面典型可用宽（stage 内 ~1167 有滚动条 / ~1173 无滚动条）的临界点上——
+   6px 的经典滚动条就足以让外卖到家解析成 3 列（378px/张）、其余三个界面解析成 4 列（281px/张），
+   用户观感即「团购到店 / 通用能力的卡片比外卖到家窄」。把下限从 280 抬到 340（4 列需 1408px，
+   常规视口下稳在 3 列，宽屏 ≥1440 才自然扩到 4 列），并把栅格收敛到本文件，
+   四处不再复制内联值——与「跨页组件视觉一致性应共享 CSS 文件而非复制属性值」的既有教训一致。
+   作用域只限算法库两组 Tabs，不影响 Waterfall / AdPromotionCardList 的卡片舞台。 */
+.algorithm-business-tabs .algo-card-stage,
+.algorithm-general-tabs .algo-card-stage {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 16px;
+}

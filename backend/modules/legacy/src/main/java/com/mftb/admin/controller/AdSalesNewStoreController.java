@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 新店广告销售接口（赠送天数查询 + 下单抵扣）
+ * 新店广告投放接口（赠送天数查询 + 下单抵扣）
  * <p>
  * 无 lock/unlock 接口，新店广告无库存抢占。
  */

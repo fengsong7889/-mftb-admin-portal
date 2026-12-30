@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 人气商家广告销售接口（库存查询 + 下单）
+ * 人气商家广告投放接口（库存查询 + 下单）
  */
 @RestController
 @RequestMapping("/api/ad/sales/hot")

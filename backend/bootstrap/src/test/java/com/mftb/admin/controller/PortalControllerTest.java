@@ -174,7 +174,7 @@ class PortalControllerTest {
         hrRoot.setChildren(List.of(allowed, denied));
 
         MenuVO adsRoot = buildMenu(2L, null, "merchant_promotion", "商家推廣", 1, "ads");
-        MenuVO adsLeaf = buildMenu(21L, 2L, "ad-sales", "廣告銷售", 2, "ads");
+        MenuVO adsLeaf = buildMenu(21L, 2L, "ad-sales", "廣告投放", 2, "ads");
         adsLeaf.setPath("/ad-sales");
         adsRoot.setChildren(List.of(adsLeaf));
 

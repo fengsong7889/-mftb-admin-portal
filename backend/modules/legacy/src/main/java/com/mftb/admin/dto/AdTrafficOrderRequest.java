@@ -59,6 +59,19 @@ public class AdTrafficOrderRequest extends BillingTradeRequest {
     /** 购买门店编码 */
     private String storeCode;
 
+    /**
+     * 推广对象（1=門店 / 2=商品）。可空：不传时服务端按定价行的 target_type 回填，
+     * 传了但与定价行不一致会直接拒绝（不信任前端传的 target）。
+     * 团购到店商品投流写 2，门店投流写 1 或不传；外卖旧链路不传保持旧行为。
+     */
+    private Integer targetType;
+
+    /**
+     * 团购商品编码（仅 targetType=2 使用）。商品订单必传，服务端从 biz_groupbuy_product
+     * 回取商品名称写入订单快照；门店订单禁传，防止同单同时挂门店与商品两个主体。
+     */
+    private String productId;
+
     /** 归属BD */
     private String bdEmpId;
 

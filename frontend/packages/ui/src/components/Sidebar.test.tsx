@@ -358,18 +358,20 @@ describe('Sidebar 分系统目录提升', () => {
     writeCurrentSystemCode('ads')
     mockSystemNavigation = { tree: [{
       id: 1, parentId: null, menuKey: 'merchant_promotion', name: '商家推廣工具', type: 1, status: 1, sort: 1, systemCode: 'ads',
-      children: [{ id: 2, parentId: 1, menuKey: 'ad-sales', name: '廣告銷售', type: 2, status: 1, sort: 1 }],
+      children: [{ id: 2, parentId: 1, menuKey: 'ad-sales', name: '廣告投放', type: 2, status: 1, sort: 1 }],
     }], loaded: true }
     const { container } = renderSidebar()
     expect(container.querySelectorAll('.sidebar-menu > li')).toHaveLength(2)
     fireEvent.click(screen.getByText('商家推廣工具'))
-    expect(await screen.findByRole('menuitem', { name: /廣告銷售/ })).toBeInTheDocument()
+    expect(await screen.findByRole('menuitem', { name: /廣告投放/ })).toBeInTheDocument()
   })
 
-  it('店鋪經營系統同时展示原购买入口和报表分组，直达报表保持 seller 归属', async () => {
-    // v45: seller-center 包装目录已退役，购买入口与报表分组直接是 seller 顶级菜单
+  it('商家經營系統同时展示门店推广、推广经营和报表分组，直达报表保持 seller 归属', async () => {
     const tree: MenuVO[] = [
-      { id: 2, parentId: null, menuKey: 'promotion-sales-config', name: '店鋪隨心推', type: 2, status: 1, sort: 1, systemCode: 'seller' },
+      { id: 1, parentId: null, menuKey: 'promotion-sales-group', name: '店鋪隨心推', type: 1, status: 1, sort: 1, systemCode: 'seller', children: [
+        { id: 2, parentId: 1, menuKey: 'promotion-sales-config', name: '門店推廣', type: 2, status: 1, sort: 1 },
+        { id: 7, parentId: 1, menuKey: 'promotion-sales-insights', name: '推廣經營', type: 2, status: 1, sort: 2 },
+      ] },
       { id: 3, parentId: null, menuKey: 'promotion-report-group', name: '報表分析', type: 1, status: 1, sort: 2, systemCode: 'seller', children: [
         { id: 4, parentId: 3, menuKey: 'promotion-report-overview', name: '數據概覽', type: 2, status: 1, sort: 1 },
         { id: 5, parentId: 3, menuKey: 'promotion-report-order', name: '訂單效果報表', type: 2, status: 1, sort: 2 },
@@ -383,8 +385,25 @@ describe('Sidebar 分系统目录提升', () => {
     expect(container.querySelectorAll('.sidebar-menu > li')).toHaveLength(3)
     expect(screen.getByText('店鋪隨心推')).toBeInTheDocument()
     expect(screen.getByText('報表分析')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('店鋪隨心推'))
+    expect(await screen.findByRole('menuitem', { name: /門店推廣/ })).toBeInTheDocument()
+    expect(await screen.findByRole('menuitem', { name: /推廣經營/ })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: /訂單效果報表/ })).toHaveClass('ant-menu-item-selected')
     expect(screen.queryByText('工作台包装')).not.toBeInTheDocument()
+  })
+
+  it('推广经营子路由高亮推广经营并自动展开店铺随心推', async () => {
+    const tree: MenuVO[] = [{
+      id: 1, parentId: null, menuKey: 'promotion-sales-group', name: '店鋪隨心推', type: 1, status: 1, sort: 1, systemCode: 'seller', children: [
+        { id: 2, parentId: 1, menuKey: 'promotion-sales-config', name: '門店推廣', type: 2, status: 1, sort: 1 },
+        { id: 7, parentId: 1, menuKey: 'promotion-sales-insights', name: '推廣經營', type: 2, status: 1, sort: 2 },
+      ],
+    }]
+    setMenuState(tree, 'online')
+    mockSystemNavigation = { tree, loaded: true }
+    renderSidebar('/promotion-sales-config/insights')
+    await waitFor(() => expect(readCurrentSystemCode()).toBe('seller'))
+    expect(await screen.findByRole('menuitem', { name: /推廣經營/ })).toHaveClass('ant-menu-item-selected')
   })
 
   it.each([true, false])('导航 loaded=%s 时排除跨系统子项，按真实归属显示', async (loaded) => {
@@ -404,7 +423,7 @@ describe('Sidebar 分系统目录提升', () => {
     expect(screen.queryByText('規則配置')).not.toBeInTheDocument()
   })
 
-  it('离线报表只归属店鋪經營系統，不在广告或财务系统复活', async () => {
+  it('离线报表只归属商家經營系統，不在广告或财务系统复活', async () => {
     setMenuState(null, 'offline')
     writeCurrentSystemCode('ads')
     renderSidebar()
@@ -417,10 +436,10 @@ describe('Sidebar 分系统目录提升', () => {
   })
 })
 
-describe('广告系统与店鋪經營系統切换隔离', () => {
+describe('广告系统与商家經營系統切换隔离', () => {
   const tree: MenuVO[] = [
     { id: 1, parentId: null, menuKey: 'merchant_promotion', name: '商家推廣工具', type: 1, status: 1, sort: 1, systemCode: 'ads', children: [
-      { id: 2, parentId: 1, menuKey: 'ad-sales', name: '廣告銷售', type: 2, status: 1, sort: 1 },
+      { id: 2, parentId: 1, menuKey: 'ad-sales', name: '廣告投放', type: 2, status: 1, sort: 1 },
     ] },
     // v45: seller-center 壳已退役，商家报表直接是 seller 顶级菜单
     { id: 4, parentId: null, menuKey: 'promotion-report-order', name: '訂單效果報表', type: 2, status: 1, sort: 2, systemCode: 'seller' },
@@ -430,7 +449,7 @@ describe('广告系统与店鋪經營系統切换隔离', () => {
     setMenuState(tree, 'online')
     vi.mocked(fetchPortalContext).mockResolvedValue({ systems: [
       { code: 'ads', name: '廣告推薦系統', icon: 'AimOutlined' },
-      { code: 'seller', name: '店鋪經營系統', icon: 'ShoppingOutlined' },
+      { code: 'seller', name: '商家經營系統', icon: 'ShoppingOutlined' },
     ], superAdmin: false })
   })
 
@@ -451,7 +470,7 @@ describe('广告系统与店鋪經營系統切换隔离', () => {
 
   it('从商家报表经顶部选择广告系统，首页和侧栏同步，刷新后仍是广告系统', async () => {
     const view = renderSwitchFlow('/promotion-report-order')
-    await waitFor(() => expect(view.container.querySelector('.system-switcher-trigger-label')).toHaveTextContent('店鋪經營系統'))
+    await waitFor(() => expect(view.container.querySelector('.system-switcher-trigger-label')).toHaveTextContent('商家經營系統'))
     fireEvent.click(view.container.querySelector('.system-switcher-trigger')!)
     fireEvent.click(await screen.findByRole('menuitem', { name: /廣告推薦系統/ }))
     await waitFor(() => expect(screen.getByTestId('current-path').textContent).toBe('/'))
@@ -464,7 +483,7 @@ describe('广告系统与店鋪經營系統切换隔离', () => {
     expect(readCurrentSystemCode()).toBe('ads')
   })
 
-  it('保留店鋪經營系統历史选择时，门户广告卡片仍进入广告系统', async () => {
+  it('保留商家經營系統历史选择时，门户广告卡片仍进入广告系统', async () => {
     writeCurrentSystemCode('seller')
     const { container } = renderSwitchFlow('/portal')
     fireEvent.click(await screen.findByRole('button', { name: /廣告推薦系統.*進入系統/ }))
@@ -478,16 +497,16 @@ describe('广告系统与店鋪經營系統切换隔离', () => {
     ['ShoppingOutlined', '.anticon-shopping'],
     ['', '.anticon-shop'],
     ['UnregisteredIcon', '.anticon-shop'],
-  ])('店鋪經營系統图标 %s 正常渲染或兜底，选中项无右箭头', async (icon, selector) => {
+  ])('商家經營系統图标 %s 正常渲染或兜底，选中项无右箭头', async (icon, selector) => {
     writeCurrentSystemCode('seller')
     vi.mocked(fetchPortalContext).mockResolvedValue({ systems: [
-      { code: 'seller', name: '店鋪經營系統', icon },
+      { code: 'seller', name: '商家經營系統', icon },
       { code: 'custom', name: '自定义系统', icon: 'UnregisteredIcon' },
     ], superAdmin: false })
     const { container } = renderSwitchFlow('/')
-    await waitFor(() => expect(container.querySelector('.system-switcher-trigger-label')).toHaveTextContent('店鋪經營系統'))
+    await waitFor(() => expect(container.querySelector('.system-switcher-trigger-label')).toHaveTextContent('商家經營系統'))
     fireEvent.click(container.querySelector('.system-switcher-trigger')!)
-    const seller = await screen.findByRole('menuitem', { name: /店鋪經營系統/ })
+    const seller = await screen.findByRole('menuitem', { name: /商家經營系統/ })
     expect(seller.querySelector(selector)).toBeInTheDocument()
     expect(seller).toHaveClass('ant-dropdown-menu-item-selected')
     expect(seller.querySelector('.anticon-right')).not.toBeInTheDocument()
@@ -497,37 +516,40 @@ describe('广告系统与店鋪經營系統切换隔离', () => {
   })
 })
 
-describe('廣告銷售查看訂單不切換系統', () => {
+describe('廣告投放查看訂單不切換系統', () => {
   /** 訂單列表/詳情是兩套系統共用的路由，歸屬由 from 參數決定 */
   const tree: MenuVO[] = [
     { id: 1, parentId: null, menuKey: 'merchant_promotion', name: '商家推廣工具', type: 1, status: 1, sort: 1, systemCode: 'ads', children: [
-      { id: 2, parentId: 1, menuKey: 'ad-sales', name: '廣告銷售', type: 2, status: 1, sort: 1 },
+      { id: 2, parentId: 1, menuKey: 'ad-sales', name: '廣告投放', type: 2, status: 1, sort: 1 },
     ] },
-    { id: 3, parentId: null, menuKey: 'promotion-sales-config', name: '店鋪隨心推', type: 2, status: 1, sort: 2, systemCode: 'seller' },
+    { id: 3, parentId: null, menuKey: 'promotion-sales-group', name: '店鋪隨心推', type: 1, status: 1, sort: 2, systemCode: 'seller', children: [
+      { id: 8, parentId: 3, menuKey: 'promotion-sales-config', name: '門店推廣', type: 2, status: 1, sort: 1 },
+      { id: 9, parentId: 3, menuKey: 'promotion-sales-insights', name: '推廣經營', type: 2, status: 1, sort: 2 },
+    ] },
   ]
 
   beforeEach(() => {
     setMenuState(tree, 'online')
     vi.mocked(fetchPortalContext).mockResolvedValue({ systems: [
       { code: 'ads', name: '廣告推薦系統', icon: 'AimOutlined' },
-      { code: 'seller', name: '店鋪經營系統', icon: 'ShoppingOutlined' },
+      { code: 'seller', name: '商家經營系統', icon: 'ShoppingOutlined' },
     ], superAdmin: false })
   })
 
-  it('带 from=ad-sales 进入订单列表时保留广告推荐系统并高亮廣告銷售', async () => {
+  it('带 from=ad-sales 进入订单列表时保留广告推荐系统并高亮廣告投放', async () => {
     writeCurrentSystemCode('ads')
     const { container } = renderSidebar('/promotion-order-manage?type=%E7%84%A1%E6%83%B9%E6%98%9F%E6%98%9F&from=ad-sales')
     await waitFor(() => expect(container.querySelector('.sidebar-logo')).toHaveTextContent('廣告推薦系統'))
     expect(readCurrentSystemCode()).toBe('ads')
-    expect(await screen.findByRole('menuitem', { name: /廣告銷售/ })).toHaveClass('ant-menu-item-selected')
+    expect(await screen.findByRole('menuitem', { name: /廣告投放/ })).toHaveClass('ant-menu-item-selected')
   })
 
-  it('不带 from 时仍归属店鋪經營系統，共用路由的反查口径与高亮一致', async () => {
+  it('不带 from 时仍归属商家經營系統，共用路由的反查口径与高亮一致', async () => {
     writeCurrentSystemCode('ads')
     const { container } = renderSidebar('/promotion-order-manage?type=%E7%84%A1%E6%83%B9%E6%98%9F%E6%98%9F')
-    await waitFor(() => expect(container.querySelector('.sidebar-logo')).toHaveTextContent('店鋪經營系統'))
+    await waitFor(() => expect(container.querySelector('.sidebar-logo')).toHaveTextContent('商家經營系統'))
     expect(readCurrentSystemCode()).toBe('seller')
-    expect(await screen.findByRole('menuitem', { name: /店鋪隨心推/ })).toHaveClass('ant-menu-item-selected')
+    expect(await screen.findByRole('menuitem', { name: /門店推廣/ })).toHaveClass('ant-menu-item-selected')
   })
 })
 

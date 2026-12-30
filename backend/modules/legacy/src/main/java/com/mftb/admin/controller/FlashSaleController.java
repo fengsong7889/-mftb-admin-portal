@@ -34,7 +34,7 @@ public class FlashSaleController {
 
     /** 登记分页列表 */
     @GetMapping("/registers")
-    @RequirePermission(menu = "flash-sale-register")
+    @RequirePermission(menu = "groupbuy-product-list")
     public Result<PageResult<FlashSaleDTOs.RegisterVO>> registers(
             @RequestParam(required = false) Integer periodNo,
             @RequestParam(required = false) String subsidyType,
@@ -48,7 +48,7 @@ public class FlashSaleController {
 
     /** 登记导入 */
     @PostMapping("/registers/import")
-    @RequirePermission(menu = "flash-sale-register", action = "create")
+    @RequirePermission(menu = "groupbuy-product-list", action = "create")
     public Result<FlashSaleDTOs.ImportResultVO> importRegisters(@RequestBody FlashSaleDTOs.RegisterImportRequest request) {
         return Result.success("導入完成", flashSaleService.importRegisters(request.getPeriodNo(), request.getRows()));
     }

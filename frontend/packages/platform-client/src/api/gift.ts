@@ -155,7 +155,7 @@ export async function deductGiftDays(id: number, data: GiftDeductPayload) {
 }
 
 /**
- * 可用赠送天数合计（广告销售下单前展示抵扣余额；后端不可用时返回 0，不降级 Mock）。
+ * 可用赠送天数合计（广告投放下单前展示抵扣余额；后端不可用时返回 0，不降级 Mock）。
  * <p>businessType 决定取哪一侧额度：1=外卖到家（到家商户通）、2=团购到店（到店商户通），不传按外卖回落。
  */
 export async function fetchGiftAvailableDays(storeId: number, adType: string, businessType?: number): Promise<number> {
@@ -191,6 +191,74 @@ export async function fetchGiftAvailableSummary(storeId: number, businessType?: 
     if (isBackendUnavailable(err)) return null
     throw err
   }
+}
+
+/**
+ * 集团+品牌可用赠送汇总（门店推广顶部指标模块与赠送明细）：
+ * storeId 传值时只合计该门店（赠送按门店发放），不传时后端按授权门店收敛合计；
+ * 后端不可用时返回 null，指标显示未知而非伪造零。
+ * <p>businessType 必传时两侧频道额度各自独立，与门店级汇总同口径。
+ */
+export async function fetchGiftBrandSummary(groupId: string, brand: string, businessType?: number, storeId?: number): Promise<GiftAvailableSummary | null> {
+  try {
+    return await request.get<unknown, GiftAvailableSummary>('/gifts/available-summary-brand', { params: { groupId, brand, businessType, storeId }, ...SILENT })
+  } catch (err) {
+    if (isBackendUnavailable(err)) return null
+    throw err
+  }
+}
+
+export interface MerchantGiftLedgerItem {
+  id: number
+  kind: 'incoming' | 'consume'
+  date: string
+  adType: string
+  unit: 'day' | 'exposure'
+  change: number
+  remaining: number | null
+  giftId: string
+  orderNo?: string
+  tradeType?: string
+  remark?: string
+  /** 商家端列表展示字段：集團/門店雙行 + 品牌 BrandTag */
+  groupCode?: string | null
+  groupName?: string | null
+  storeCode?: string | null
+  storeName?: string | null
+  brand?: string | null
+}
+
+export interface MerchantGiftLedgerQuery {
+  storeId: number
+  businessType: number
+  /** 品牌筛选：赠送按品牌入账，不传为跨品牌合计 */
+  brand?: string
+  adType?: string
+  tradeType?: string
+  startDate?: string
+  endDate?: string
+  page?: number
+  size?: number
+}
+
+/** 商家赠送账本的「当前筛选口径」汇总：天数与曝光分列，不跨单位相加。 */
+export interface MerchantGiftLedgerSummary {
+  count: number
+  dayIn: number
+  dayOut: number
+  exposureIn: number
+  exposureOut: number
+}
+
+export interface MerchantGiftLedgerPage {
+  records: MerchantGiftLedgerItem[]
+  total: number
+  summary: MerchantGiftLedgerSummary
+}
+
+/** 商家 PC 赠送账本；到账与消费由服务端合并分页，频道固定且受门店范围校验。 */
+export async function fetchMerchantGiftLedger(params: MerchantGiftLedgerQuery) {
+  return request.get<unknown, MerchantGiftLedgerPage>('/gifts/merchant-ledger', { params, ...SILENT })
 }
 
 /** 消费明细列表；tradeTypes 支持逗号分隔多类型精确筛选 */

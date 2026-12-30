@@ -156,11 +156,47 @@ class AdStarAlgorithmParamsTest {
         assertDoesNotThrow(() -> AdStarAlgorithmParams.requireWaterfallDimension(record(Map.of("statusOpen", true)), 1));
         assertDoesNotThrow(() -> AdStarAlgorithmParams.requireWaterfallDimension(nonStar(15), 1));
         assertThrows(BusinessException.class, () -> AdStarAlgorithmParams.requireWaterfallDimension(record(product(1)), 1));
-        // 商品维度：只能绑商品星星；门店星星/旧记录/任何非星星算法均拒绝
+        // 商品维度：旧断言里只能绑商品星星；无协议旧投流 target=STORE 依旧拒绝
         assertDoesNotThrow(() -> AdStarAlgorithmParams.requireWaterfallDimension(record(product(1)), 2));
         assertThrows(BusinessException.class, () -> AdStarAlgorithmParams.requireWaterfallDimension(record(store(1)), 2));
         assertThrows(BusinessException.class, () -> AdStarAlgorithmParams.requireWaterfallDimension(record(Map.of("statusOpen", true)), 2));
         assertThrows(BusinessException.class, () -> AdStarAlgorithmParams.requireWaterfallDimension(nonStar(15), 2));
+    }
+
+    /**
+     * 批次 5：商品维度从「只能绑星星」放宽为「同目标的星星与投流」。
+     * <p>无协议旧投流（nonStar(15)）归为门店，依旧不能绑商品；带协议 target=2 的团购商品投流
+     * 才能绑商品维度，同时不得绑门店维度，避免同一条算法在两维默默默认。
+     */
+    @Test void waterfallDimensionAcceptsVersionedTrafficByTargetType() {
+        // 商品协议投流：target=2，商品维度可绑，门店维度拒绝
+        assertDoesNotThrow(() -> AdStarAlgorithmParams.requireWaterfallDimension(
+                trafficRecord(com.mftb.admin.service.support.AdTrafficAlgorithmParams.PRODUCT), 2));
+        assertThrows(BusinessException.class, () -> AdStarAlgorithmParams.requireWaterfallDimension(
+                trafficRecord(com.mftb.admin.service.support.AdTrafficAlgorithmParams.PRODUCT), 1));
+        // 门店协议投流：target=1，门店维度可绑，商品维度拒绝
+        assertDoesNotThrow(() -> AdStarAlgorithmParams.requireWaterfallDimension(
+                trafficRecord(com.mftb.admin.service.support.AdTrafficAlgorithmParams.STORE), 1));
+        assertThrows(BusinessException.class, () -> AdStarAlgorithmParams.requireWaterfallDimension(
+                trafficRecord(com.mftb.admin.service.support.AdTrafficAlgorithmParams.STORE), 2));
+    }
+
+    /** 构造带七键协议的团购投流算法记录（type15）；target 取 AdTrafficAlgorithmParams.STORE/PRODUCT。 */
+    static AdAlgorithm trafficRecord(int target) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("schemaVersion", 1);
+        params.put("protocol", "traffic");
+        params.put("trafficConfigVersion", 5);
+        params.put("applicableBusinessTypes", List.of(2));
+        params.put("targetType", target);
+        params.put("revision", 0);
+        params.put("eligibilityPolicy", "groupBuyStrictV1");
+        AdAlgorithm record = new AdAlgorithm();
+        record.setId(11L);
+        record.setAlgoType(15);
+        record.setBrand("flashBee");
+        record.setParams(com.mftb.admin.service.support.AdStarAlgorithmParams.encode(params));
+        return record;
     }
 
     @Test void starTargetTypeDistinguishesProtocolFromLegacyAndNonStar() {

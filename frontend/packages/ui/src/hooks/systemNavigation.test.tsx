@@ -97,10 +97,10 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-/** 廣告銷售(ads) 與店鋪隨心推(seller) 共用訂單路由的菜单树形态 */
+/** 廣告投放(ads) 與店鋪隨心推(seller) 共用訂單路由的菜单树形态 */
 const orderSharingTree: MenuVO[] = [
   { id: 5, parentId: null, menuKey: 'merchant_promotion', name: '商家推廣工具', type: 1, sort: 1, status: 1, systemCode: 'ads', children: [
-    { id: 6, parentId: 5, menuKey: 'ad-sales', name: '廣告銷售', type: 2, sort: 1, status: 1 },
+    { id: 6, parentId: 5, menuKey: 'ad-sales', name: '廣告投放', type: 2, sort: 1, status: 1 },
   ] },
   { id: 7, parentId: null, menuKey: 'promotion-sales-config', name: '店鋪隨心推', type: 2, sort: 2, status: 1, systemCode: 'seller' },
 ]
@@ -121,7 +121,7 @@ describe('共用訂單路由的系統歸屬', () => {
     expect(resolveOrderRouteMenuKey('/ad-sales', '?from=ad-sales')).toBeNull()
   })
 
-  it('廣告銷售停用時退回共用路由的既有歸屬，不猜系统', () => {
+  it('廣告投放停用時退回共用路由的既有歸屬，不猜系统', () => {
     const degraded: MenuVO[] = [
       { ...orderSharingTree[0], children: [{ ...orderSharingTree[0].children![0], status: 0 }] },
       orderSharingTree[1],

@@ -404,6 +404,27 @@ export function fetchFinDetails(params: FinDetailQuery) {
   return request.get<unknown, FinPageResult<FinDetail>>('/fin/details', { params, ...SILENT })
 }
 
+/**
+ * 商家推广金流水的「当前筛选口径」汇总：与表格共用同一组过滤条件，
+ * 统计卡片直接取这里，禁止另发一次不带条件的统计请求。
+ */
+export interface FinMerchantDetailSummary {
+  count: number
+  virtualIn: number
+  virtualOut: number
+}
+
+export interface FinMerchantDetailPage {
+  records: FinDetail[]
+  total: number
+  summary: FinMerchantDetailSummary
+}
+
+/** 商家 PC 只读钱包明细；后端按集团、币种与当前会话范围强制收敛；brand 不传＝全部（商家会话收窄到关联品牌）。 */
+export function fetchMerchantFinDetails(params: FinDetailQuery & { groupId: string; brand?: string; currencyCode: string }) {
+  return request.get<unknown, FinMerchantDetailPage>('/fin/merchant/details', { params, ...SILENT })
+}
+
 /* ==================== 充消對賬 ==================== */
 
 /** 充消對賬日報行（按集團按日聚合） */

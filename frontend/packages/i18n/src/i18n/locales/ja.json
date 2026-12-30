@@ -220,8 +220,8 @@
         "description": "会議室台帳、空き状況からの予約と招待の追跡まで一括管理。"
       },
       "merchantWorkbench": {
-        "name": "店舗経営システム",
-        "description": "店舗運営、注文処理、営業データを一か所で管理。"
+        "name": "商家経営システム",
+        "description": "商家の運営、広告配信、プロモーション効果を一か所で確認できます。"
       },
       "translation": {
         "name": "翻訳管理システム",
@@ -1089,7 +1089,7 @@
     "merchantAccountLabel": "商家アカウント",
     "merchantAccountPlaceholder": "商家ログインアカウントを入力してください",
     "merchantAccountRequired": "商家ログインアカウントを入力してください",
-    "merchantHint": "商家アカウントは店舗経営システムにのみログインできます",
+    "merchantHint": "商家アカウントは商家経営システムにのみログインできます",
     "success": "ログインに成功しました",
     "videoBrand": "MFTB //検索プロモーションシステム",
     "wechat": "WeChat",

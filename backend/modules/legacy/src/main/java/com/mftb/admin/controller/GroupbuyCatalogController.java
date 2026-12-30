@@ -24,7 +24,7 @@ import java.util.Map;
 /**
  * 团购商品目录接口（商品推广购买链路的集团/商品候选真源）
  * <p>
- * 前端 waterfallCatalog 适配层商品分支切换至此；权限沿用广告销售菜单，
+ * 前端 waterfallCatalog 适配层商品分支切换至此；权限沿用广告投放菜单，
  * 目录只读，上下架走数据变更，不在本接口开放写入口。
  */
 @RestController
@@ -46,7 +46,7 @@ public class GroupbuyCatalogController {
 
     /**
      * 商品分页搜索：按品牌/集团/关键词过滤，返回含下架项（enabled 标记）。
-     * <p>只读候选，除廣告銷售外还被「推廣訂單管理」的商品筛选下拉使用，
+     * <p>只读候选，除廣告投放外还被「推廣訂單管理」的商品筛选下拉使用，
      * 故对 ad-sales 权限不足时回退校验 promotion-sales-config（OR 语义，默认仍拒绝），
      * 否则会出现页面能看订单、商品筛选项永远空白的口径分裂。
      */

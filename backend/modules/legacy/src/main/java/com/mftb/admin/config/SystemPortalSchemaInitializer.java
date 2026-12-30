@@ -36,8 +36,13 @@ public class SystemPortalSchemaInitializer implements CommandLineRunner {
     static final String V_AI_MENU_OWNERSHIP = "core:ai-menu-system-ownership-v1.0";
     static final String V_SELLER_REPORTS = "core:seller-promotion-reports-v1.0";
     static final String V_SELLER_WORKBENCH = "core:seller-workbench-menu-v1.0";
+    static final String V_SELLER_PROMOTION_IA = "core:seller-promotion-ia-v4";
     static final String V_TRANSLATION_SYSTEM = "core:translation-system-v1.0";
     private static final String SELLER_SYSTEM = "seller";
+    private static final String SELLER_PROMOTION_GROUP = "promotion-sales-group";
+    private static final String SELLER_PROMOTION_PURCHASE = "promotion-sales-config";
+    private static final String SELLER_PROMOTION_INSIGHTS = "promotion-sales-insights";
+    private static final String SELLER_PROMOTION_GIFT = "promotion-sales-gift";
     private static final String TRANSLATION_SYSTEM = "i18n";
     private static final List<String> PROMOTION_REPORT_KEYS = List.of(
             "promotion-report-overview", "promotion-report-order", "promotion-report-compare");
@@ -79,6 +84,7 @@ public class SystemPortalSchemaInitializer implements CommandLineRunner {
         seedSystems();
         reconcileAiMenuOwnership();
         ensureSellerWorkbench();
+        reconcileSellerPromotionIa();
         reconcileSellerReports();
         reconcileTranslationSystem();
     }
@@ -167,19 +173,36 @@ public class SystemPortalSchemaInitializer implements CommandLineRunner {
     }
 
     private void doEnsureSellerWorkbench() {
-        // v45: seller-center 包装目录已退役（系统视图按 system_code 裁剪，壳无运行时职责），
-        //      购买入口与报表分析组直接作为商家工作台的顶级菜单存在。
-        for (String migratedKey : new String[]{"promotion-sales-config", "promotion-report-group"}) {
-            Long migratedId = queryMenuIdByKey(migratedKey);
-            if (migratedId == null) {
-                throw new IllegalStateException("随心推菜单 " + migratedKey + " 不存在，菜单种子未就绪");
-            }
+        // v45: seller-center 包装目录已退役（系统视图按 system_code 裁剪，壳无运行时职责）。
+        // 报表分析组始终是 seller 顶级菜单；购买入口在 IA v2 后挂到店铺随心推父目录下，
+        // 此处只保留旧库（尚无父目录）的兼容提升，不能再把新结构强制回顶级。
+        Long reportId = queryMenuIdByKey("promotion-report-group");
+        if (reportId == null) {
+            throw new IllegalStateException("随心推菜单 promotion-report-group 不存在，菜单种子未就绪");
+        }
+        jdbcTemplate.update(
+                "UPDATE sys_menu SET parent_id = NULL, system_code = ?, updated_by = 'system' "
+                        + "WHERE id = ? AND deleted = 0 AND (parent_id IS NOT NULL OR system_code IS NULL OR system_code <> ?)",
+                SELLER_SYSTEM, reportId, SELLER_SYSTEM);
+        forceSubtreeSystem(reportId, SELLER_SYSTEM);
+
+        Long purchaseId = queryMenuIdByKey(SELLER_PROMOTION_PURCHASE);
+        if (purchaseId == null) {
+            throw new IllegalStateException("随心推菜单 promotion-sales-config 不存在，菜单种子未就绪");
+        }
+        Long groupId = queryMenuIdByKey(SELLER_PROMOTION_GROUP);
+        if (groupId == null) {
             jdbcTemplate.update(
                     "UPDATE sys_menu SET parent_id = NULL, system_code = ?, updated_by = 'system' "
                             + "WHERE id = ? AND deleted = 0 AND (parent_id IS NOT NULL OR system_code IS NULL OR system_code <> ?)",
-                    SELLER_SYSTEM, migratedId, SELLER_SYSTEM);
-            forceSubtreeSystem(migratedId, SELLER_SYSTEM);
+                    SELLER_SYSTEM, purchaseId, SELLER_SYSTEM);
+        } else {
+            jdbcTemplate.update(
+                    "UPDATE sys_menu SET system_code = ?, updated_by = 'system' "
+                            + "WHERE id = ? AND deleted = 0 AND (system_code IS NULL OR system_code <> ?)",
+                    SELLER_SYSTEM, purchaseId, SELLER_SYSTEM);
         }
+        forceSubtreeSystem(purchaseId, SELLER_SYSTEM);
 
         // 准入派生：持有商家工作台子树菜单授权的角色/部门补授 seller，拆分不断权
         deriveSystemAccessFromMenuGrants(SELLER_SYSTEM);
@@ -187,7 +210,7 @@ public class SystemPortalSchemaInitializer implements CommandLineRunner {
                         "SELECT id FROM sys_role WHERE code = 'admin' AND deleted = 0 LIMIT 1", Long.class)
                 .stream().findFirst().orElse(null);
         if (adminRoleId != null) {
-            for (String entryKey : new String[]{"promotion-sales-config", "promotion-report-group"}) {
+            for (String entryKey : new String[]{"promotion-sales-config", "promotion-sales-insights", "promotion-sales-gift", "promotion-report-group"}) {
                 Long entryId = queryMenuIdByKey(entryKey);
                 if (entryId != null) {
                     jdbcTemplate.update(
@@ -217,15 +240,205 @@ public class SystemPortalSchemaInitializer implements CommandLineRunner {
     }
 
     private void verifySellerWorkbench() {
-        // v45: 校验两个入口已是 seller 系统的顶级菜单（不再要求 seller-center 壳存在）
-        for (String entryKey : new String[]{"promotion-sales-config", "promotion-report-group"}) {
-            Integer ok = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM sys_menu WHERE menu_key = ? AND deleted = 0 AND status = 1 "
-                            + "AND parent_id IS NULL AND system_code = ?",
-                    Integer.class, entryKey, SELLER_SYSTEM);
-            if (ok == null || ok != 1) {
-                throw new IllegalStateException("商家工作台入口未就绪或归属不符：" + entryKey);
+        // 报表分析组始终顶级；购买入口允许旧库顶级或 IA v2 后的父目录子节点。
+        Integer reportOk = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_menu WHERE menu_key = 'promotion-report-group' AND deleted = 0 AND status = 1 "
+                        + "AND parent_id IS NULL AND system_code = ?",
+                Integer.class, SELLER_SYSTEM);
+        if (reportOk == null || reportOk != 1) {
+            throw new IllegalStateException("商家工作台报表入口未就绪或归属不符");
+        }
+        Long purchaseId = requireMenuId(SELLER_PROMOTION_PURCHASE, SELLER_SYSTEM);
+        Long parentId = jdbcTemplate.queryForObject(
+                "SELECT parent_id FROM sys_menu WHERE id = ?", Long.class, purchaseId);
+        Long groupId = queryMenuIdByKey(SELLER_PROMOTION_GROUP);
+        if (parentId != null && (groupId == null || !parentId.equals(groupId))) {
+            throw new IllegalStateException("商家工作台购买入口父级不符");
+        }
+    }
+
+    /**
+     * 店铺随心推 IA v4：父目录 + 门店推广 / 推广金明细 / 赠送明细三个二级菜单。
+     * <p>v3 的合并明细页拆为两菜单：推广金是集团+品牌钱包（不同门店消耗），赠送发放到
+     * 门店维度由门店自行消耗，查询维度不同。insights 保留原 ID/路由更名「推廣金明細」，
+     * 新增 gift 菜单（/promotion-sales-config/gift-ledger）并把存量明细授权复制过去，
+     * 保证升级不失权。角色与部门授权必须同时复制，父目录本身不参与授权。
+     */
+    void reconcileSellerPromotionIa() {
+        if (!versionTracker.applyOnce(V_SELLER_PROMOTION_IA, this::doSellerPromotionIa, this::verifySellerPromotionIa)) {
+            doSellerPromotionIa();
+            verifySellerPromotionIa();
+        }
+    }
+
+    private void doSellerPromotionIa() {
+        Long groupId = queryMenuIdByKey(SELLER_PROMOTION_GROUP);
+        if (groupId == null) {
+            jdbcTemplate.update("DELETE FROM sys_menu WHERE menu_key = ? AND deleted = 1", SELLER_PROMOTION_GROUP);
+            jdbcTemplate.update(
+                    "INSERT INTO sys_menu (parent_id, menu_key, name, name_en, path, icon, type, sort_order, "
+                            + "actions, system_code, status, deleted, updated_by) "
+                            + "VALUES (NULL, ?, '店鋪隨心推', 'Store Boost', NULL, 'ThunderboltOutlined', 1, 1, "
+                            + "NULL, ?, 1, 0, 'system')",
+                    SELLER_PROMOTION_GROUP, SELLER_SYSTEM);
+            groupId = queryMenuIdByKey(SELLER_PROMOTION_GROUP);
+        } else {
+            jdbcTemplate.update(
+                    "UPDATE sys_menu SET parent_id = NULL, name = '店鋪隨心推', name_en = 'Store Boost', "
+                            + "path = NULL, icon = 'ThunderboltOutlined', type = 1, sort_order = 1, "
+                            + "system_code = ?, updated_by = 'system' WHERE id = ?",
+                    SELLER_SYSTEM, groupId);
+        }
+        if (groupId == null) {
+            throw new IllegalStateException("店铺随心推父目录创建失败");
+        }
+
+        Long purchaseId = queryMenuIdByKey(SELLER_PROMOTION_PURCHASE);
+        if (purchaseId == null) {
+            jdbcTemplate.update("DELETE FROM sys_menu WHERE menu_key = ? AND deleted = 1", SELLER_PROMOTION_PURCHASE);
+            jdbcTemplate.update(
+                    "INSERT INTO sys_menu (parent_id, menu_key, name, name_en, path, icon, type, sort_order, "
+                            + "actions, system_code, status, deleted, updated_by) "
+                            + "VALUES (?, ?, '門店推廣', 'Store Promotion', '/promotion-sales-config', "
+                            + "'ShoppingFilled', 2, 1, '[\"view\",\"create\",\"edit\",\"delete\",\"export\"]', ?, 1, 0, 'system')",
+                    groupId, SELLER_PROMOTION_PURCHASE, SELLER_SYSTEM);
+            purchaseId = queryMenuIdByKey(SELLER_PROMOTION_PURCHASE);
+        } else {
+            jdbcTemplate.update(
+                    "UPDATE sys_menu SET parent_id = ?, name = '門店推廣', name_en = 'Store Promotion', "
+                            + "path = '/promotion-sales-config', icon = 'ShoppingFilled', type = 2, sort_order = 1, "
+                            + "system_code = ?, updated_by = 'system' WHERE id = ?",
+                    groupId, SELLER_SYSTEM, purchaseId);
+        }
+        if (purchaseId == null) {
+            throw new IllegalStateException("店铺随心推购买入口创建失败");
+        }
+
+        Long insightsId = queryMenuIdByKey(SELLER_PROMOTION_INSIGHTS);
+        if (insightsId == null) {
+            jdbcTemplate.update("DELETE FROM sys_menu WHERE menu_key = ? AND deleted = 1", SELLER_PROMOTION_INSIGHTS);
+            jdbcTemplate.update(
+                    "INSERT INTO sys_menu (parent_id, menu_key, name, name_en, path, icon, type, sort_order, "
+                            + "actions, system_code, status, deleted, updated_by) "
+                            + "VALUES (?, ?, '推廣金明細', 'Credits Details', '/promotion-sales-config/credits', "
+                            + "'FundOutlined', 2, 2, '[\"view\",\"export\"]', ?, 1, 0, 'system')",
+                    groupId, SELLER_PROMOTION_INSIGHTS, SELLER_SYSTEM);
+            insightsId = queryMenuIdByKey(SELLER_PROMOTION_INSIGHTS);
+        } else {
+            jdbcTemplate.update(
+                    "UPDATE sys_menu SET parent_id = ?, name = '推廣金明細', name_en = 'Credits Details', "
+                            + "path = '/promotion-sales-config/credits', icon = 'FundOutlined', type = 2, sort_order = 2, "
+                            + "system_code = ?, updated_by = 'system' WHERE id = ?",
+                    groupId, SELLER_SYSTEM, insightsId);
+            jdbcTemplate.update(
+                    "UPDATE sys_menu SET actions = '[\"view\",\"export\"]' WHERE id = ? "
+                            + "AND (actions IS NULL OR actions = '' OR actions = '[]')",
+                    insightsId);
+        }
+        if (insightsId == null) {
+            throw new IllegalStateException("店铺随心推推广金明细入口创建失败");
+        }
+
+        Long giftId = queryMenuIdByKey(SELLER_PROMOTION_GIFT);
+        if (giftId == null) {
+            jdbcTemplate.update("DELETE FROM sys_menu WHERE menu_key = ? AND deleted = 1", SELLER_PROMOTION_GIFT);
+            jdbcTemplate.update(
+                    "INSERT INTO sys_menu (parent_id, menu_key, name, name_en, path, icon, type, sort_order, "
+                            + "actions, system_code, status, deleted, updated_by) "
+                            + "VALUES (?, ?, '贈送明細', 'Gift Details', '/promotion-sales-config/gift-ledger', "
+                            + "'GiftOutlined', 2, 3, '[\"view\",\"export\"]', ?, 1, 0, 'system')",
+                    groupId, SELLER_PROMOTION_GIFT, SELLER_SYSTEM);
+            giftId = queryMenuIdByKey(SELLER_PROMOTION_GIFT);
+        } else {
+            jdbcTemplate.update(
+                    "UPDATE sys_menu SET parent_id = ?, name = '贈送明細', name_en = 'Gift Details', "
+                            + "path = '/promotion-sales-config/gift-ledger', icon = 'GiftOutlined', type = 2, sort_order = 3, "
+                            + "system_code = ?, updated_by = 'system' WHERE id = ?",
+                    groupId, SELLER_SYSTEM, giftId);
+            jdbcTemplate.update(
+                    "UPDATE sys_menu SET actions = '[\"view\",\"export\"]' WHERE id = ? "
+                            + "AND (actions IS NULL OR actions = '' OR actions = '[]')",
+                    giftId);
+        }
+        if (giftId == null) {
+            throw new IllegalStateException("店铺随心推赠送明细入口创建失败");
+        }
+
+        jdbcTemplate.update(
+                "INSERT IGNORE INTO sys_role_menu (role_id, menu_id, actions) "
+                        + "SELECT rm.role_id, ?, rm.actions FROM sys_role_menu rm WHERE rm.menu_id = ?",
+                insightsId, purchaseId);
+        jdbcTemplate.update(
+                "INSERT IGNORE INTO sys_department_menu (dept_id, menu_id, actions) "
+                        + "SELECT dm.dept_id, ?, dm.actions FROM sys_department_menu dm WHERE dm.menu_id = ?",
+                insightsId, purchaseId);
+        // 赠送明细继承明细菜单的存量授权（insights 已先承接购买授权），拆菜单不断权
+        jdbcTemplate.update(
+                "INSERT IGNORE INTO sys_role_menu (role_id, menu_id, actions) "
+                        + "SELECT rm.role_id, ?, rm.actions FROM sys_role_menu rm WHERE rm.menu_id = ?",
+                giftId, insightsId);
+        jdbcTemplate.update(
+                "INSERT IGNORE INTO sys_department_menu (dept_id, menu_id, actions) "
+                        + "SELECT dm.dept_id, ?, dm.actions FROM sys_department_menu dm WHERE dm.menu_id = ?",
+                giftId, insightsId);
+
+        Long adminRoleId = jdbcTemplate.queryForList(
+                "SELECT id FROM sys_role WHERE code = 'admin' AND deleted = 0 LIMIT 1", Long.class)
+                .stream().findFirst().orElse(null);
+        if (adminRoleId != null) {
+            jdbcTemplate.update(
+                    "INSERT IGNORE INTO sys_role_menu (role_id, menu_id, actions) VALUES (?, ?, '[\"view\",\"create\",\"edit\",\"delete\",\"export\"]')",
+                    adminRoleId, purchaseId);
+            jdbcTemplate.update(
+                    "INSERT IGNORE INTO sys_role_menu (role_id, menu_id, actions) VALUES (?, ?, '[\"view\",\"export\"]')",
+                    adminRoleId, insightsId);
+            jdbcTemplate.update(
+                    "INSERT IGNORE INTO sys_role_menu (role_id, menu_id, actions) VALUES (?, ?, '[\"view\",\"export\"]')",
+                    adminRoleId, giftId);
+        }
+        deriveSystemAccessFromMenuGrants(SELLER_SYSTEM);
+        log.info("店铺随心推 IA v4 已就绪：门店推广 / 推广金明细 / 赠送明细，存量明细授权已复制到赠送菜单");
+    }
+
+    private void verifySellerPromotionIa() {
+        Long groupId = requireMenuId(SELLER_PROMOTION_GROUP, SELLER_SYSTEM);
+        Integer groupType = jdbcTemplate.queryForObject("SELECT type FROM sys_menu WHERE id = ?", Integer.class, groupId);
+        Long groupParent = jdbcTemplate.queryForObject("SELECT parent_id FROM sys_menu WHERE id = ?", Long.class, groupId);
+        if (groupType == null || groupType != 1 || groupParent != null) {
+            throw new IllegalStateException("店铺随心推父目录类型或层级不符");
+        }
+        for (String key : List.of(SELLER_PROMOTION_PURCHASE, SELLER_PROMOTION_INSIGHTS, SELLER_PROMOTION_GIFT)) {
+            Long id = requireMenuId(key, SELLER_SYSTEM);
+            Integer type = jdbcTemplate.queryForObject("SELECT type FROM sys_menu WHERE id = ?", Integer.class, id);
+            Long parentId = jdbcTemplate.queryForObject("SELECT parent_id FROM sys_menu WHERE id = ?", Long.class, id);
+            if (type == null || type != 2 || !groupId.equals(parentId)) {
+                throw new IllegalStateException("店铺随心推二级菜单层级或类型不符：" + key);
             }
+        }
+        String insightsActions = jdbcTemplate.queryForObject(
+                "SELECT actions FROM sys_menu WHERE id = ?", String.class,
+                requireMenuId(SELLER_PROMOTION_INSIGHTS, SELLER_SYSTEM));
+        if (insightsActions == null || insightsActions.isBlank() || "[]".equals(insightsActions)) {
+            throw new IllegalStateException("推广金明细菜单动作集缺失");
+        }
+        String giftActions = jdbcTemplate.queryForObject(
+                "SELECT actions FROM sys_menu WHERE id = ?", String.class,
+                requireMenuId(SELLER_PROMOTION_GIFT, SELLER_SYSTEM));
+        if (giftActions == null || giftActions.isBlank() || "[]".equals(giftActions)) {
+            throw new IllegalStateException("赠送明细菜单动作集缺失");
+        }
+        // 路由必须已收敛到各自明细页：旧 /insights 概览已退役，菜单还指过去会让侧栏点进一个立即重定向的空壳
+        String insightsPath = jdbcTemplate.queryForObject(
+                "SELECT path FROM sys_menu WHERE id = ?", String.class,
+                requireMenuId(SELLER_PROMOTION_INSIGHTS, SELLER_SYSTEM));
+        if (!"/promotion-sales-config/credits".equals(insightsPath)) {
+            throw new IllegalStateException("推广金明细菜单路由未收敛：" + insightsPath);
+        }
+        String giftPath = jdbcTemplate.queryForObject(
+                "SELECT path FROM sys_menu WHERE id = ?", String.class,
+                requireMenuId(SELLER_PROMOTION_GIFT, SELLER_SYSTEM));
+        if (!"/promotion-sales-config/gift-ledger".equals(giftPath)) {
+            throw new IllegalStateException("赠送明细菜单路由未收敛：" + giftPath);
         }
     }
 
@@ -439,8 +652,8 @@ public class SystemPortalSchemaInitializer implements CommandLineRunner {
                         "廣告投放、商家推廣與團購活動，助力業務增長", "AimOutlined", 10},
                 {SystemCode.MERCHANT.code(), "商家中台系統", "Merchant Middle Platform",
                         "統一管理商戶集團、門店資料與地圖規劃", "ShopOutlined", 20},
-                {SystemCode.SELLER.code(), "店鋪經營系統", "Store Operations",
-                        "門店經營、訂單處理與營業數據，一站式商家自運空間", "ShopOutlined", 25},
+                {SystemCode.SELLER.code(), "商家經營系統", "Merchant Operations",
+                        "商家自助經營、廣告推廣與推廣效果查看的一站式空間", "ShopOutlined", 25},
                 {SystemCode.SEARCH.code(), "搜索運營系統", "Search Operations",
                         "管理搜索詞庫、引導策略與效果分析", "BrandLogo", 30},
                 {SystemCode.FINANCE.code(), "財務結算系統", "Finance & Settlement",

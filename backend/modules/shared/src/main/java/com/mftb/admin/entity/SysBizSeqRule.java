@@ -23,7 +23,7 @@ public class SysBizSeqRule {
     /** 业务类型名称（如 无敌星星订单） */
     private String ruleName;
 
-    /** 所属菜单（如 广告销售） */
+    /** 所属菜单（如 广告投放） */
     private String bizMenu;
 
     /** 编号前缀（如 DDWD） */

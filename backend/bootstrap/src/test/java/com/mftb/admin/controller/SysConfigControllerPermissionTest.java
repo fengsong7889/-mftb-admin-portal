@@ -25,7 +25,7 @@ import static org.mockito.Mockito.when;
  * <ul>
  *   <li>写（edit）永远只认 key 归属的規則維護菜單，運行時消費方回退不适用于写。</li>
  *   <li>读（view）在归属版块无权时，允许 {@code RuleConfigKeyRegistry} 登记的消費方菜單回退放行，
- *       使「廣告銷售-購買廣告」下單頁无需 rule-ad-sales 菜单即可读取 payment_mode_* 。</li>
+ *       使「廣告投放-購買廣告」下單頁无需 rule-ad-sales 菜单即可读取 payment_mode_* 。</li>
  * </ul>
  */
 @DisplayName("SysConfigController: 規則 key 动态鉴权与只读回退")
@@ -70,7 +70,7 @@ class SysConfigControllerPermissionTest {
     }
 
     @Test
-    @DisplayName("仅持有廣告銷售菜單：可讀 payment_mode_*（运行时消费方回退）")
+    @DisplayName("仅持有廣告投放菜單：可讀 payment_mode_*（运行时消费方回退）")
     void readAllowedForRuntimeReaderMenu() {
         grant("ad-sales", "view");
 
@@ -84,7 +84,7 @@ class SysConfigControllerPermissionTest {
     }
 
     @Test
-    @DisplayName("只读回退不适用于写：仅持廣告銷售不可改 payment_mode_*")
+    @DisplayName("只读回退不适用于写：仅持廣告投放不可改 payment_mode_*")
     void writeNotFallbackToReaderMenu() {
         grant("ad-sales", "edit");
         com.mftb.admin.dto.SysConfigUpdateDTO dto = new com.mftb.admin.dto.SysConfigUpdateDTO();
@@ -95,7 +95,7 @@ class SysConfigControllerPermissionTest {
     }
 
     @Test
-    @DisplayName("非廣告銷售/算法版塊 key 不回退：gift 規則需 rule-gift 或 rule-config")
+    @DisplayName("非廣告投放/算法版塊 key 不回退：gift 規則需 rule-gift 或 rule-config")
     void otherOwnerMenuHasNoReaderFallback() {
         grant("ad-sales", "view");
 

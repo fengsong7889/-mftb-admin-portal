@@ -19,6 +19,7 @@ import Login from '@/pages/Login'
 import { appRoutes } from '@/app-routes'
 import RouteErrorBoundary from '@/components/RouteErrorBoundary'
 import MenuPermissionGuard from '@/components/MenuPermissionGuard'
+import { MerchantSessionProvider } from '@/pages/MerchantSession/MerchantSessionContext'
 import ForcePasswordChangeGate from '@/components/ForcePasswordChangeGate'
 import VersionUpdateNotification from '@/components/VersionUpdateNotification'
 import useVersionCheck from '@/hooks/useVersionCheck'
@@ -29,7 +30,7 @@ import './App.css'
 const Home = lazy(() => import('@/pages/Home'))
 const Portal = lazy(() => import('@/pages/Portal'))
 const AppPreview = lazy(() => import('@/pages/AppPreview'))
-// 商家会话外壳：商家员工登录后只进店鋪經營，不套平台侧栏与菜单守卫
+// 商家会话外壳：商家员工登录后只进商家經營，不套平台侧栏与菜单守卫
 const MerchantLayout = lazy(() => import('@/pages/MerchantSession/MerchantLayout'))
 // HCM 階段 B 界面預覽：十系統骨架，未接通後端，只能靠網址進入（不進菜單）
 const HcmBlueprint = lazy(() => import('@mftb/app-hr/pages/HcmBlueprint'))
@@ -197,7 +198,6 @@ const PromotionReportCompare = lazy(() => import('@/pages/PromotionReport/Compar
 const MapPlanning = lazy(() => import('@/pages/MapPlanning'))
 // 到店業務(團購)
 const GroupPurchaseDashboard = lazy(() => import('@/pages/GroupPurchase/Dashboard'))
-const FlashSaleRegister = lazy(() => import('@/pages/GroupPurchase/FlashSaleRegister'))
 const FlashSaleStats = lazy(() => import('@/pages/GroupPurchase/FlashSaleStats'))
 const FlashSalePrice = lazy(() => import('@/pages/GroupPurchase/FlashSalePrice'))
 // 系統配置
@@ -401,6 +401,15 @@ function PageLoading() {
         <div style={{ width: 200, height: 80 }} />
       </Spin>
     </div>
+  )
+}
+
+/** 平台管理员从商家經營系统进入时，同样需要门店上下文；商家会话外壳会自行提供。 */
+function MerchantPromotionRoute() {
+  return (
+    <MerchantSessionProvider>
+      <PromotionSalesConfig />
+    </MerchantSessionProvider>
   )
 }
 
@@ -665,7 +674,7 @@ function AuthenticatedLayout() {
               <Route path="/promotion-waterfall" element={<PromotionWaterfall />} />
               <Route path="/promotion-waterfall1" element={<PromotionWaterfall />} />
               <Route path="/promotion-waterfall-add" element={<PromotionWaterfallAdd />} />
-              <Route path="/promotion-sales-config" element={<BillingNewTradeBoundary><PromotionSalesConfig /></BillingNewTradeBoundary>} />
+              <Route path="/promotion-sales-config/*" element={<BillingNewTradeBoundary><MerchantPromotionRoute /></BillingNewTradeBoundary>} />
               <Route path="/ad-sales" element={<BillingNewTradeBoundary><AdSales /></BillingNewTradeBoundary>} />
               <Route path="/promotion-word-library" element={<PromotionWordLibrary />} />
               {/* 流量沙盤 */}
@@ -687,9 +696,9 @@ function AuthenticatedLayout() {
               <Route path="/promotion-report-overview" element={<PromotionReportOverview />} />
               <Route path="/promotion-report-order" element={<PromotionReportOrder />} />
               <Route path="/promotion-report-compare" element={<PromotionReportCompare />} />
-              {/* 到店業務(團購) */}
+              {/* 到店業務(團購)：「商品管理」已合并到商家中台「团购到店·商品列表」，旧路由保留为跳转别名 */}
               <Route path="/group-purchase-dashboard" element={<GroupPurchaseDashboard />} />
-              <Route path="/flash-sale-register" element={<FlashSaleRegister />} />
+              <Route path="/flash-sale-register" element={<Navigate to="/groupbuy-product-list" replace />} />
               <Route path="/flash-sale-stats" element={<FlashSaleStats />} />
               <Route path="/flash-sale-price" element={<FlashSalePrice />} />
               {/* 地圖規劃 */}

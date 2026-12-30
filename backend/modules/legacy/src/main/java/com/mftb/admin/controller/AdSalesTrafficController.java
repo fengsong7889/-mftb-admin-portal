@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 投流广告销售接口（流量包购买下单）
+ * 投流广告投放接口（流量包购买下单）
  * <p>
  * 流量包不限库存，无需库存查询接口；订单查询/退款走统一订单接口 /api/ad/order。
  */

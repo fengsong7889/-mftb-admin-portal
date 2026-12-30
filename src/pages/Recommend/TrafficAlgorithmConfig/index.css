@@ -309,6 +309,14 @@
   width: 100%;
 }
 
+/* 团购召回区域多选（批次 6）：澳门/氹仔两项行内排列；默认都勾选，无“全选”按钮。 */
+.traffic-region-select {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
 /* 维度选项一排紧凑勾选 chips：全部选项可见可点，比标签输入更直观。 */
 .traffic-dim-choices {
   display: flex;

@@ -451,14 +451,14 @@ export default function PromotionOrderManage() {
   const orderType = searchParams.get('type') || ''
   /** 字段名已統一為「廣告名稱」的訂單類型（與購買頁、銷售定價同口徑） */
   const isAdNameScope = orderType === '人氣商家' || orderType === '時段推薦'
-  // 来源标识：从「廣告銷售」(ad-sales) 进入则返回广告销售，否则返回「店鋪推廣」
+  // 来源标识：从「廣告投放」(ad-sales) 进入则返回广告投放，否则返回「店鋪推廣」
   const fromSource = searchParams.get('from') || ''
   const salesBase = fromSource === 'ad-sales' ? '/ad-sales' : '/promotion-sales-config'
-  /** 入口 Tab 标识：返回与「購買廣告」都要带上，否则跳回广告销售会掉到默认的美食外賣 Tab */
+  /** 入口 Tab 标识：返回与「購買廣告」都要带上，否则跳回广告投放会掉到默认的美食外賣 Tab */
   const entryTab = searchParams.get('tab')
   const backPath = salesBase + (entryTab ? `?tab=${encodeURIComponent(entryTab)}` : '')
   /**
-   * 入口 Tab 的業務頻道範圍（广告销售两个 Tab 跳转时带上）：空=不限，店鋪推廣入口保持全量。
+   * 入口 Tab 的業務頻道範圍（广告投放两个 Tab 跳转时带上）：空=不限，店鋪推廣入口保持全量。
    * 列表不分流就会让团购到店入口看到全量外卖单（2026-12-04 用户口径）。
    */
   const channelScope = useMemo(() => {

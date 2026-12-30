@@ -5,7 +5,7 @@ import com.mftb.admin.dto.AdNewStoreOrderRequest;
 import com.mftb.admin.dto.AdOrderVO;
 
 /**
- * 新店广告销售服务（赠送天数查询 + 下单抵扣）
+ * 新店广告投放服务（赠送天数查询 + 下单抵扣）
  * <p>
  * 新店广告与无敌星星/盘活复苏的核心区别: 无商圈/定价/推广金扣款，
  * 纯粹使用赠送天数抵扣，实付为 $0。

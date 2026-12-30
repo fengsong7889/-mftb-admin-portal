@@ -127,7 +127,7 @@ interface DateTimeGridProps {
    */
   allowedChannels?: number[]
   /**
-   * 本入口的「查看訂單」跳转地址（由广告销售页按当前 Tab 带上频道范围）。
+   * 本入口的「查看訂單」跳转地址（由广告投放页按当前 Tab 带上频道范围）。
    * 未传时保持旧行为（店鋪推廣入口不分流），否则团购/外卖两个 Tab 会看到同一份全量订单。
    */
   viewOrdersUrl?: string

@@ -144,8 +144,10 @@ public class BizSeqRuleInitializer implements CommandLineRunner {
      */
     private static final String V_INIT_AD_ORDER_CODES = "seq:init-v20";
 
-    /** 廣告銷售訂單规则的「所属菜单」文案，必须与前端 ruleConfig.tsx 的 menu 完全一致 */
-    private static final String AD_ORDER_BIZ_MENU = "廣告銷售";
+    /** 廣告訂單編號规则的「所属菜单」文案，必须与前端 ruleConfig.tsx 的 menu 完全一致（420 定版名） */
+    private static final String AD_ORDER_BIZ_MENU = "廣告投放";
+    /** 420 之前的历史默认名，只用于存量改名守卫与校验，不得拿来做业务判定 */
+    private static final String LEGACY_AD_ORDER_BIZ_MENU = "廣告銷售";
 
     /** 广告订单编号 6 条规则：rule_key / rule_name / prefix（序号统一 4 位、日期 YYYYMMDD、从 0000 起） */
     private static final String[][] AD_ORDER_RULES = {
@@ -168,6 +170,13 @@ public class BizSeqRuleInitializer implements CommandLineRunner {
 
     /** 增量版本: 產研協同系統更名產研交付系統，存量编号规则 biz_menu 归属文案同步归一 */
     private static final String V_INIT_RDM_MENU_LABEL_RENAME = "seq:init-v21";
+
+    /**
+     * 增量版本: 平台端「廣告銷售」菜单定版名改为「廣告投放」（菜单侧见 ads:ad-sales-menu-rename-v2），
+     * 存量 sys_biz_seq_rule.biz_menu 归属文案同步。本类的 AD_ORDER_BIZ_MENU 与前端
+     * ruleConfig.tsx 的 menu 字段必须逐字一致，否则「編號生成規則」的「所屬菜單」列会与侧栏对不上。
+     */
+    private static final String V_INIT_AD_MENU_LABEL_RENAME = "seq:init-v25";
 
     /**
      * 增量版本: AI 使用申請流程編號規則 key 對齊（ai_access → ai_access_request）。
@@ -265,6 +274,8 @@ versionTracker.applyOnce(V_INIT_EAM_TRANSFER_RULE, () -> {
                 this::seedTimeSlotPricingRule, this::verifyTimeSlotPricingRule);
         versionTracker.applyOnce(V_INIT_TIMESLOT_ORDER_RULE,
                 this::seedTimeSlotOrderRule, this::verifyTimeSlotOrderRule);
+        versionTracker.applyOnce(V_INIT_AD_MENU_LABEL_RENAME,
+                this::renameAdOrderRuleBizMenu, this::verifyAdOrderRuleBizMenu);
     }
 
     /**
@@ -319,7 +330,7 @@ versionTracker.applyOnce(V_INIT_EAM_TRANSFER_RULE, () -> {
     }
 
     /**
-     * 時段推薦訂單編號規則種子（DDSD 前綴，廣告銷售菜單）。
+     * 時段推薦訂單編號規則種子（DDSD 前綴，廣告投放菜單）。
      * 用獨立版本鍵，不併入 AD_ORDER_RULES——後者被 seq:init-v20 的 verifyAdOrderCodes
      * 以固定條數硬斷言，加行會撞校驗。
      */
@@ -333,6 +344,29 @@ versionTracker.applyOnce(V_INIT_EAM_TRANSFER_RULE, () -> {
     void verifyTimeSlotOrderRule() {
         if (countRule(BizSeqService.RULE_AD_ORDER_TIMESLOT) == 0) {
             throw new IllegalStateException("時段推薦訂單編號規則未就緒: " + BizSeqService.RULE_AD_ORDER_TIMESLOT);
+        }
+    }
+
+    /**
+     * 存量修正：廣告訂單編號規則的「所属菜单」文案「廣告銷售」→「廣告投放」。
+     * <p>只接管种子写入过的旧默认名，运营在「編號生成規則」页自己改过的归属不碰；
+     * 新库由 seedRules 直接写定版名，本迁移命中 0 行属正常。改完必须失效规则缓存。
+     */
+    void renameAdOrderRuleBizMenu() {
+        int renamed = jdbcTemplate.update(
+                "UPDATE sys_biz_seq_rule SET biz_menu = ? WHERE biz_menu = ?",
+                AD_ORDER_BIZ_MENU, LEGACY_AD_ORDER_BIZ_MENU);
+        log.info("编号规则归属菜单文案更名: 廣告銷售 → 廣告投放 {} 条", renamed);
+        bizSeqService.refreshRules();
+    }
+
+    /** 后置校验：旧归属文案不得再有残留，否则不记版本、下次启动重试 */
+    void verifyAdOrderRuleBizMenu() {
+        Integer stale = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_biz_seq_rule WHERE biz_menu = ?",
+                Integer.class, LEGACY_AD_ORDER_BIZ_MENU);
+        if (stale != null && stale > 0) {
+            throw new IllegalStateException("仍有 " + stale + " 条编号规则的所属菜单为「" + LEGACY_AD_ORDER_BIZ_MENU + "」");
         }
     }
 
@@ -424,12 +458,12 @@ versionTracker.applyOnce(V_INIT_EAM_TRANSFER_RULE, () -> {
                 {"algo_signboard", "金字招牌算法ID", "算法庫", "SFJZ", "YYYYMMDD", "3", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
                 {"algo_similar", "交互式相似推薦算法ID", "算法庫", "SFJH", "YYYYMMDD", "3", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
                 {"config_waterfall", "瀑布流策略", "瀑布流配置", "PB", "YYYYMMDD", "3", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
-                {"ad_order_star", "無敵星星訂單", "廣告銷售", "DDWD", "YYYYMMDD", "4", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
-                {"ad_order_new_store", "新店廣告訂單", "廣告銷售", "DDXD", "YYYYMMDD", "4", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
-                {"ad_order_revive", "盤活復蘇訂單", "廣告銷售", "DDPH", "YYYYMMDD", "4", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
-                {"ad_order_traffic", "流量廣告訂單", "廣告銷售", "DDLL", "YYYYMMDD", "4", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
-                {"ad_order_popular", "人氣商家訂單", "廣告銷售", "DDRQ", "YYYYMMDD", "4", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
-                {"ad_order_signboard", "金字招牌訂單", "廣告銷售", "DDZP", "YYYYMMDD", "4", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
+                {"ad_order_star", "無敵星星訂單", AD_ORDER_BIZ_MENU, "DDWD", "YYYYMMDD", "4", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
+                {"ad_order_new_store", "新店廣告訂單", AD_ORDER_BIZ_MENU, "DDXD", "YYYYMMDD", "4", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
+                {"ad_order_revive", "盤活復蘇訂單", AD_ORDER_BIZ_MENU, "DDPH", "YYYYMMDD", "4", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
+                {"ad_order_traffic", "流量廣告訂單", AD_ORDER_BIZ_MENU, "DDLL", "YYYYMMDD", "4", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
+                {"ad_order_popular", "人氣商家訂單", AD_ORDER_BIZ_MENU, "DDRQ", "YYYYMMDD", "4", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
+                {"ad_order_signboard", "金字招牌訂單", AD_ORDER_BIZ_MENU, "DDZP", "YYYYMMDD", "4", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
                 {"config_pricing_star", "無敵星星定價", PRICING_BIZ_MENU, "DJWD", "YYYYMMDD", "3", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
                 {"config_pricing_hot", "人氣商家定價", PRICING_BIZ_MENU, "DJRQ", "YYYYMMDD", "3", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
                 {"config_pricing_revive", "盤活復蘇定價", PRICING_BIZ_MENU, "DJPH", "YYYYMMDD", "3", "0", "{prefix} + YYYYMMDD + {n}位自增序號"},
@@ -1092,7 +1126,7 @@ versionTracker.applyOnce(V_INIT_EAM_TRANSFER_RULE, () -> {
      * 廣告訂單編號口径收口 (seq:init-v20)。
      * <p>
      * 前缀是编号的业务语义（新店訂單 → DDXD，旧 GD 是「廣告」拼音首字母、所有类型共用），
-     * 因此除了把 6 条訂單規則 upsert 到「廣告銷售」菜单，还必须：
+     * 因此除了把 6 条訂單規則 upsert 到「廣告投放」菜单，还必须：
      * 1) 先把 sys_biz_seq 计数对齐到存量最大号，否则重新取号会撞 order_no 唯一键；
      * 2) 按创建日期给存量旧号重新取号，并同步各明细表与赠送流水的订单号快照；
      * 3) 清理旧生成器遗留的 GD 孤兒計數行。

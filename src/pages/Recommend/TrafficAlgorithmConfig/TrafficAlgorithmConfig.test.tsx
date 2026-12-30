@@ -40,9 +40,11 @@ type Controller = ReturnType<typeof useTrafficAlgorithmForm>
 interface HarnessProps {
   id?: string
   readOnly?: boolean
+  businessTab?: 'delivery' | 'groupBuy'
+  target?: 'store' | 'product'
   bind: (form: FormInstance, controller: Controller) => void
 }
-function Harness({ id = '', readOnly = false, bind }: HarnessProps) {
+function Harness({ id = '', readOnly = false, businessTab, target, bind }: HarnessProps) {
   const [form] = Form.useForm()
   const [meta, setMeta] = useState<{ updatedBy?: string; updatedAt?: string } | null>(null)
   const controller = useTrafficAlgorithmForm({ enabled: true, algorithmId: id, readOnly, form, onLoaded: setMeta, onSaved: mocks.saved })
@@ -63,7 +65,7 @@ function Harness({ id = '', readOnly = false, bind }: HarnessProps) {
         disabled={readOnly || controller.loadState !== 'ready' || controller.saving} onValuesChange={controller.clearErrors}>
         <Form.Item name="name" label="算法名称" rules={[{ required: true }]}><Input /></Form.Item>
         <Form.Item name="brand" label="品牌" rules={[{ required: true }]}><InputNumber /></Form.Item>
-        <TrafficAlgorithmConfig form={form} readOnly={readOnly} errors={controller.errors} />
+        <TrafficAlgorithmConfig form={form} readOnly={readOnly} errors={controller.errors} businessTab={businessTab} target={target} />
       </Form>
       {!readOnly && <Button loading={controller.saving} disabled={controller.loadState !== 'ready'} onClick={controller.handleSave}>保存配置</Button>}
     </>
@@ -239,6 +241,8 @@ describe('投流配置交互与保存', () => {
     const expectedNames = TRAFFIC_FIELD_NAMES.filter(name => !fixedStats.includes(name) && !(name in TAG_DECAY_FIELDS)
       // 休息打烊·不接收预定为强制锁定只读项，不再注册表单字段；接收预定子状态仍正常注册。
       && name !== 'statusClosed'
+      // 团购召回区域为批次 6 新增的团购专属字段，仅在 businessTab=groupBuy 分支注册；默认外卖态不渲染。
+      && name !== 'groupBuyRegionAreas'
       && TRAFFIC_FIELDS[name].group !== 'similarRec' && !['userSimilarThreshold', 'generativeDailyLimitMode', 'generativeDailyLimit'].includes(name))
     // 显式差集而非 arrayContaining：分组重构后字段渲染顺序会变，失败时须直接拿到未注册名单而非对齐噪声 diff。
     expect(expectedNames.filter(name => !registeredNames.includes(name))).toEqual([])
@@ -706,5 +710,24 @@ describe('投流配置交互与保存', () => {
     await waitFor(() => expect(dialog.getByText(/无有效偏好：本例按冷启动规则/)).toBeInTheDocument())
     expect(mocks.create).not.toHaveBeenCalled()
     expect(mocks.update).not.toHaveBeenCalled()
+  })
+
+  it('商品投流展示独立资格硬规则与商品标签策略引用，不回退门店口径', async () => {
+    mountConfig({ businessTab: 'groupBuy', target: 'product' })
+    expect(await screen.findByText('商品与适用门店资格')).toBeInTheDocument()
+    expect(screen.getByText('商品已下架')).toBeInTheDocument()
+    expect(screen.getByText('商品已售罄')).toBeInTheDocument()
+    expect(screen.getByText('不在销售时间窗')).toBeInTheDocument()
+    expect(screen.getByText('售罄与下架过滤：强制开启')).toBeInTheDocument()
+    expect(screen.getByLabelText('商品标签计分策略引用')).toHaveTextContent('不回退门店聚合分')
+    expect(screen.getByText('商品标签识别最低分')).toBeInTheDocument()
+    expect(screen.getByLabelText('投流配置概览')).toHaveTextContent('商品 ≥ 50 分')
+  })
+
+  it('门店投流仍使用门店资格与门店标签策略引用', async () => {
+    mountConfig({ businessTab: 'groupBuy', target: 'store' })
+    expect(await screen.findByText('商家资格与展示状态')).toBeInTheDocument()
+    expect(screen.getByLabelText('recommend.tagDecay.referenceAria')).toBeInTheDocument()
+    expect(screen.queryByLabelText('商品标签计分策略引用')).not.toBeInTheDocument()
   })
 })

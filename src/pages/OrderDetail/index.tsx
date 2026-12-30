@@ -133,11 +133,19 @@ export default function OrderDetail() {
   const [searchParams] = useSearchParams()
   const orderId = searchParams.get('id')
   const orderType = searchParams.get('type') || ''
-  // 来源标识：透传回訂單列表，保證返回鏈路（廣告銷售 vs 店鋪推廣）不丟失
+  // 来源标识：透传回訂單列表，保證返回鏈路（廣告投放 vs 店鋪推廣）不丟失
   const fromSource = searchParams.get('from') || ''
-  // 入口 Tab 的頻道范围/Tab 标识也要透传：否则从团购入口进详情再返回列表就丢了分流
-  const entryQuery = `${searchParams.get('channels') ? `&channels=${encodeURIComponent(searchParams.get('channels')!)}` : ''}${searchParams.get('tab') ? `&tab=${encodeURIComponent(searchParams.get('tab')!)}` : ''}`
-  const backToListPath = `/promotion-order-manage?type=${encodeURIComponent(orderType)}${fromSource ? `&from=${encodeURIComponent(fromSource)}` : ''}${entryQuery}`
+  // 入口 Tab 的频道范围与商家 PC 上下文都要透传，否则返回列表会丢分流或门店/品牌。
+  const entryQuery = [
+    searchParams.get('channels') ? `channels=${encodeURIComponent(searchParams.get('channels')!)}` : '',
+    searchParams.get('tab') ? `tab=${encodeURIComponent(searchParams.get('tab')!)}` : '',
+    searchParams.get('biz') ? `biz=${encodeURIComponent(searchParams.get('biz')!)}` : '',
+    searchParams.get('storeCode') ? `storeCode=${encodeURIComponent(searchParams.get('storeCode')!)}` : '',
+    searchParams.get('brand') ? `brand=${encodeURIComponent(searchParams.get('brand')!)}` : '',
+  ].filter(Boolean).join('&')
+  const backToListPath = fromSource === 'merchant-promotion'
+    ? `/promotion-sales-config/orders?type=${encodeURIComponent(orderType)}${entryQuery ? `&${entryQuery}` : ''}`
+    : `/promotion-order-manage?type=${encodeURIComponent(orderType)}${fromSource ? `&from=${encodeURIComponent(fromSource)}` : ''}${entryQuery ? `&${entryQuery}` : ''}`
   const [baseOrder, setOrder] = useState<OrderItem | null>(null)
   const { data: promotionReport, loading: reportLoading, error: reportError, reload: reloadReport } = useAdPromotionReport(orderId)
   const order = useMemo(() => baseOrder ? {

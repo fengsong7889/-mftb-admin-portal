@@ -18,7 +18,7 @@ public interface AdOrderService {
      *
      * @param targetType     1=门店 2=商品
      * @param productId      商品編碼精確匹配（商品訂單：主表快照與明細行歸屬任一命中）
-     * @param channels       業務頻道範圍（廣告銷售入口 Tab 分流）：null/空=不限。
+     * @param channels       業務頻道範圍（廣告投放入口 Tab 分流）：null/空=不限。
      *                       含美食外賣(2) 時一併放行頻道為空的存量單（前端也把它們歸美食外賣，兩邊口徑要一致）
      * @param storeCode      訂單門店**或**商品適用門店：團購到店商品訂單不選門店，
      *                       核銷範圍掛在商品的門店綁定表上，只比訂單 store_code 會永遠篩不到商品單

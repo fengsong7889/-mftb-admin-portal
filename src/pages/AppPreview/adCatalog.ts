@@ -14,7 +14,7 @@
  *
  * 三条口径均指向后台既有真源，不在 APP 侧另立副本：
  * - 可购买类型全集 = RECOMMEND_TYPE_CONFIGS 中 enabled=true 的项（联盟商家 enabled=false 不出现）
- * - 图标 = AD_TYPE_ICON；配色 = HERO_CARD_STYLES 渐变（与算法库/广告销售/销售定价同源）
+ * - 图标 = AD_TYPE_ICON；配色 = HERO_CARD_STYLES 渐变（与算法库/广告投放/销售定价同源）
  * - 团购频道的类型白名单 = groupBuyCardTypesFor(推广对象)（盘活复苏团购入口 2026-11-18 已下线，不得加回；门店型广告不随商品推广出售）
  */
 import dayjs from 'dayjs'

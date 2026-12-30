@@ -24,6 +24,7 @@ import com.mftb.admin.service.impl.AdSalesSignboardServiceImpl;
 import com.mftb.admin.service.impl.AdSalesStarServiceImpl;
 import com.mftb.admin.service.impl.AdSalesTimeSlotServiceImpl;
 import com.mftb.admin.service.impl.AdSalesTrafficServiceImpl;
+import com.mftb.admin.service.GroupbuyCatalogService;
 import com.mftb.admin.service.support.AdOrderPricingSnapshot;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
@@ -59,7 +60,7 @@ import static org.mockito.Mockito.when;
  *       确实按成交时的定价落库（含投流特有的 biz_channel 与手续费比例）。</li>
  * </ol>
  */
-@DisplayName("广告销售: 六条下单链路写成交定价快照")
+@DisplayName("广告投放: 六条下单链路写成交定价快照")
 class AdOrderPricingSnapshotWriteTest {
 
     /** 六类广告的下单服务与各自的快照工厂（工厂名即类型口径，不可互换） */
@@ -81,7 +82,7 @@ class AdOrderPricingSnapshotWriteTest {
     private final AdSalesTrafficServiceImpl trafficService = new AdSalesTrafficServiceImpl(
             orderMapper, itemMapper, pricingMapper, tierMapper, mock(AdPricingTrafficLadderMapper.class),
             orderSupport, mock(BizSeqService.class),
-            mock(OperatorResolver.class), mock(GiftService.class));
+            mock(OperatorResolver.class), mock(GiftService.class), mock(GroupbuyCatalogService.class));
 
     @Test
     @DisplayName("六条链路各自引用本类型快照工厂并落库，没有一条漏写")

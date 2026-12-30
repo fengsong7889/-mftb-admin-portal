@@ -1,0 +1,19 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+.merchant-balance-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  margin-bottom: 16px;
+  color: var(--text-2);
+}
+.merchant-balance-summary b { color: var(--brand); font-size: 24px; }
+/* 雙行門店单元格：ID 在上灰色小字、名稱在下（與倉庫既有雙行門店列同款） */
+.merchant-fin-cell__sub { display: block; color: var(--text-3); font-size: 12px; }
+/* 明细ID 列保持单行，避免长编号在窄列宽下折行。 */
+.merchant-fin-nowrap { white-space: nowrap; }

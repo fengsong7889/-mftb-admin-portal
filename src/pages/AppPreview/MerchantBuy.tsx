@@ -109,13 +109,15 @@ interface MerchantBuyProps {
   channel: number
   /** 人气商家等独立定价类型使用，避免把定价 ID 与算法 ID 混用 */
   pricingId?: number
+  /** 推广对象（批次 4）：团购频道下门店/商品下传，同层同维度与星星商品页一致；外卖不传保持旧行为。 */
+  target?: 'store' | 'product'
   nav: MobileNavApi<MerchantScreen>
 }
 
 /** 按广告类型分发购买页；盘活复苏使用独立多定价购买动线 */
 export default function MerchantBuy(props: MerchantBuyProps) {
   if (props.algoType === AlgorithmType.HOT_REVIVE_AD) return <MerchantReviveBuy {...props} />
-  if (props.algoType === AlgorithmType.TRAFFIC_AD) return <MerchantTrafficBuy {...props} />
+  if (props.algoType === AlgorithmType.TRAFFIC_AD) return <MerchantTrafficBuy key={`${props.channel}:${props.target ?? 'store'}`} {...props} />
   if (props.algoType === AlgorithmType.TIME_SLOT_AD) return <MerchantTimeSlotBuy {...props} />
   if (props.algoType === AlgorithmType.NEW_STORE_AD) return <MerchantNewStoreBuy key={`${props.channel}:${props.algoId}`} {...props} />
   if (props.algoType === AlgorithmType.GOLDEN_SIGNBOARD) return <MerchantGoldenSignboardBuy key={`${props.channel}:${props.algoId}`} {...props} />

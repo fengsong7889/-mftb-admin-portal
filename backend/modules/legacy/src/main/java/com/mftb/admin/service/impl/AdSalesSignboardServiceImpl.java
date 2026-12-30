@@ -48,7 +48,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 金字招牌广告销售服务实现（库存查询 + 下单扣款）
+ * 金字招牌广告投放服务实现（库存查询 + 下单扣款）
  * <p>
  * 售卖单位: 标签 x 日期（无商圈/餐段维度），不限库存，多商家可同时购买同一格子，
  * 但同一商家(集团)已购买的「标签x日期」不能重复购买（退款释放后可再购）。
@@ -425,7 +425,7 @@ public class AdSalesSignboardServiceImpl implements AdSalesSignboardService {
 
         // 10. 扣款 + 写消费明细
         String changeType = "金字招牌";
-        String finChannel = channel != null && channel == 4 ? "團購" : "外賣";
+        String finChannel = AdOrderSupport.financeChannelLabel(channel);
         orderSupport.writeAdConsume(order, request.getGroupCode(), brand, finChannel,
                 actualTotal, changeType, request.getBdEmpId(), now);
         return AdOrderVO.from(order);

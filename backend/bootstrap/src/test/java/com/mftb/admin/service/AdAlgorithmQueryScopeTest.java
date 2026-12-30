@@ -26,6 +26,7 @@ import com.mftb.admin.service.impl.AdAlgorithmServiceImpl;
 import com.mftb.admin.service.support.AdOrganicAlgorithmParams;
 import com.mftb.admin.service.support.AdSimilarAlgorithmParams;
 import com.mftb.admin.service.support.AdStarAlgorithmParams;
+import com.mftb.admin.service.support.AdTrafficAlgorithmParams;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
 import org.junit.jupiter.api.Test;
@@ -163,20 +164,21 @@ class AdAlgorithmQueryScopeTest {
     /**
      * 推广对象筛选不得波及 type17：交互式相似推荐协议里没有 targetType，
      * 若按裸 JSON 路径判定「非门店对象」就把它们一起滤掉，场景引用与旧下拉会静默变空列表。
-     * 因此排除名单只能含星星(1)与自然流量(7)两类真正带 targetType 的类型。
+     * 因此排除名单只能含星星(1)、自然流量(7)、投流(15) 三类真正在协议里写 targetType 的类型；
+     * 其中 type15 在批次 1 引入版本化协议后才进入名单，旧扁平 v4 记录仍靠 channel 兼容。
      */
     @Test
     void targetFilterScopesExclusionToTypesThatActuallyCarryTargetType() {
         AdAlgorithmQuery store = new AdAlgorithmQuery();
         store.setTargetType(AdStarAlgorithmParams.STORE);
         LambdaQueryWrapper<AdAlgorithm> wrapper = captureWrapper(store);
-
-        // 排除子句必须是「按类型限定的两元名单」：只含星星(1)与自然流量(7)。
+    
+        // 排除子句必须是「按类型限定的三元名单」：星星(1) / 自然流量(7) / 投流(15)。
         // 名单里混进 type17（或干脆没有名单）都会让交互式相似推荐被推广对象筛选静默吞掉。
         Matcher clause = Pattern.compile("algo_type NOT IN \\(([^)]*)\\)").matcher(wrapper.getSqlSegment());
         assertTrue(clause.find(), "推广对象排除必须按类型限定，不能对所有类型生效");
         String[] slots = clause.group(1).split(",");
-        assertEquals(2, slots.length, "排除名单只能含两类真正带 targetType 的类型");
+        assertEquals(3, slots.length, "排除名单只能含三类真正带 targetType 的版本化协议类型（星星/自然/投流）");
         Map<String, Object> params = wrapper.getParamNameValuePairs();
         java.util.Set<Object> excluded = new java.util.HashSet<>();
         for (String slot : slots) {
@@ -185,8 +187,9 @@ class AdAlgorithmQueryScopeTest {
             excluded.add(params.get(token.group()));
         }
         assertTrue(excluded.contains(AdStarAlgorithmParams.ALGORITHM_TYPE)
-                && excluded.contains(AdOrganicAlgorithmParams.ALGORITHM_TYPE),
-                "排除名单应为星星(1)与自然流量(7)，实际为 " + excluded);
+                && excluded.contains(AdOrganicAlgorithmParams.ALGORITHM_TYPE)
+                && excluded.contains(AdTrafficAlgorithmParams.ALGORITHM_TYPE),
+                "排除名单应为星星(1)/自然流量(7)/投流(15)，实际为 " + excluded);
         assertFalse(excluded.contains(AdSimilarAlgorithmParams.ALGORITHM_TYPE),
                 "type17 没有 targetType，不得进入推广对象排除名单，实际为 " + excluded);
     }

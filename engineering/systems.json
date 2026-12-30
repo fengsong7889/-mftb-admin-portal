@@ -31,12 +31,6 @@
     "backendModule": "backend/modules/ads"
    },
    "frontendDirs": {
-    "AdSales": {
-     "evidence": "menu-route",
-     "menuKeys": [
-      "ad-sales"
-     ]
-    },
     "GiftManage": {
      "evidence": "menu-route",
      "menuKeys": [
@@ -104,18 +98,20 @@
     }
    },
    "backendPrefixes": {
-    "Ad": 167,
+    "Ad": 193,
     "Groupbuy": 48,
     "Organic": 13,
-    "Gift": 7,
+    "Gift": 11,
     "Activity": 5,
     "Flash": 4,
     "Card": 4,
+    "Product": 4,
+    "Traffic": 1,
     "Meal": 1
    },
    "testCounts": {
-    "frontend": 47,
-    "backend": 51
+    "frontend": 55,
+    "backend": 81
    }
   },
   "ai": {
@@ -495,11 +491,11 @@
     }
    },
    "backendPrefixes": {
-    "Fin": 61
+    "Fin": 66
    },
    "testCounts": {
-    "frontend": 1,
-    "backend": 2
+    "frontend": 2,
+    "backend": 6
    }
   },
   "groupbuy": {
@@ -524,7 +520,7 @@
    },
    "testCounts": {
     "frontend": 0,
-    "backend": 4
+    "backend": 5
    }
   },
   "hr": {
@@ -707,8 +703,8 @@
     }
    },
    "backendPrefixes": {
+    "Data": 9,
     "Permission": 8,
-    "Data": 8,
     "Role": 5,
     "Menu": 5,
     "Authorization": 3
@@ -793,14 +789,15 @@
     }
    },
    "backendPrefixes": {
+    "Merchant": 62,
     "Biz": 56,
-    "Merchant": 44,
-    "Store": 12,
+    "Store": 13,
+    "Sale": 9,
     "Brand": 6
    },
    "testCounts": {
     "frontend": 0,
-    "backend": 15
+    "backend": 27
    }
   },
   "oa": {
@@ -885,10 +882,6 @@
     "backendModule": "backend/modules/platform"
    },
    "frontendDirs": {
-    "TerritoryCurrencyConfig": {
-     "evidence": "naming",
-     "reason": "国家/地区与币种配置，独立平台权限"
-    },
     "NotificationChannelForm": {
      "evidence": "naming",
      "reason": "通知渠道配置表单"
@@ -926,6 +919,10 @@
       "rule-seq"
      ]
     },
+    "TerritoryCurrencyConfig": {
+     "evidence": "naming",
+     "reason": "国家/地区与币种配置，独立平台权限"
+    },
     "VersionHistory": {
      "evidence": "menu-route",
      "menuKeys": [
@@ -934,22 +931,22 @@
     }
    },
    "backendPrefixes": {
-    "Sys": 43,
+    "Sys": 45,
     "System": 20,
+    "Billing": 12,
     "Notification": 9,
     "Translation": 7,
     "Word": 6,
     "Version": 5,
     "Ding": 4,
+    "Batch": 3,
     "Api": 2,
     "Avatar": 2,
-    "Batch": 2,
-    "Date": 1,
-    "Billing": 7
+    "Date": 1
    },
    "testCounts": {
-    "frontend": 1,
-    "backend": 23
+    "frontend": 2,
+    "backend": 28
    }
   },
   "portal": {
@@ -1157,12 +1154,6 @@
       "promotion-report-order",
       "promotion-report-overview"
      ]
-    },
-    "PromotionSalesConfig": {
-     "evidence": "menu-route",
-     "menuKeys": [
-      "promotion-sales-config"
-     ]
     }
    },
    "backendPrefixes": {},
@@ -1195,6 +1186,10 @@
  "unattributed": {
   "frontendDirs": [
    {
+    "dir": "AdSales",
+    "reason": "未登记：新增页面目录必须先声明归属"
+   },
+   {
     "dir": "AppPreview",
     "reason": "预览壳页面，调用方与菜单归属未逐条核实，待补证后登记"
    },
@@ -1223,6 +1218,10 @@
     "reason": "未登记：新增页面目录必须先声明归属"
    },
    {
+    "dir": "PromotionSalesConfig",
+    "reason": "未登记：新增页面目录必须先声明归属"
+   },
+   {
     "dir": "SearchVerify",
     "reason": "未登记：新增页面目录必须先声明归属"
    },
@@ -1245,7 +1244,7 @@
   ],
   "backendPrefixes": {
    "Page": 8,
-   "Login": 6,
+   "Login": 7,
    "Minutes": 6,
    "Auth": 3,
    "Query": 3,

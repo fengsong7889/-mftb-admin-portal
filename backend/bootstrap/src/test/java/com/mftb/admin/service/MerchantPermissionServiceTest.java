@@ -28,7 +28,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 /**
- * 商家侧权限判定的四道边界（S3b）：白名单菜单（2026-12-14 起只有店鋪經營）、集團側角色、菜单动作、系统准入。
+ * 商家侧权限判定的四道边界（S3b）：白名单菜单（2026-12-14 起只有商家經營）、集團側角色、菜单动作、系统准入。
  * <p>每道边界单独有一个「缺了就拒」的用例——判定写宽一格，商家就能碰到平台菜单。
  */
 @ExtendWith(MockitoExtension.class)

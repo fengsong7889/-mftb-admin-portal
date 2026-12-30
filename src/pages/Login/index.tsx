@@ -287,7 +287,7 @@ export default function Login() {
     if (e.key === 'Enter') handleLogin()
   }
 
-  /** 商家员工登录：成功后落地店鋪經營（店鋪隨心推） */
+  /** 商家员工登录：成功后落地商家經營（店鋪隨心推） */
   const handleMerchantLogin = async () => {
     let hasError = false
     if (!merchantAccount.trim()) { setMerchantAccountError(t('login.merchantAccountRequired')); hasError = true } else { setMerchantAccountError('') }
@@ -504,7 +504,7 @@ export default function Login() {
               className="login-merchant-hint"
               style={{ marginTop: 12, fontSize: 12, textAlign: 'center', opacity: 0.65 }}
             >
-              {t('login.merchantHint', '商家帳號僅可登入店鋪經營系統')}
+              {t('login.merchantHint', '商家帳號僅可登入商家經營系統')}
             </div>
           </div>
           )}

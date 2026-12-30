@@ -34,7 +34,7 @@ import java.util.Map;
  * 替代旧的静态 {@code menu="rule-config"} 单菜单鉴权，避免持有任一版块即可改全部规则。
  * 无法归类的 key 回退要求旧 {@code rule-config} 菜单权限，保持既有其它消费方（如 UI 偏好）行为不变。
  * 例外：{@link RuleConfigKeyRegistry#resolveRuntimeReaderMenu(String)} 登记的版块，其 view 请求允许由
- * 運行時消費方菜單（如廣告銷售下單頁讀 payment_mode_*）放行，避免把規則維護權限當成下單的前置條件。
+ * 運行時消費方菜單（如廣告投放下單頁讀 payment_mode_*）放行，避免把規則維護權限當成下單的前置條件。
  */
 @RestController
 @RequestMapping("/api/sys-config")

@@ -11,6 +11,7 @@ import com.mftb.admin.dto.GiftRecordVO;
 import com.mftb.admin.dto.PageResult;
 import com.mftb.admin.service.GiftService;
 import com.mftb.admin.service.support.GiftBusiness;
+import com.mftb.admin.security.MerchantDataScope;
 import com.mftb.admin.security.StoreScopeGuard;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -97,11 +98,11 @@ public class GiftController {
     }
 
     /**
-     * 可用赠送天数合计（广告销售 / 店铺随心推下单前展示抵扣余额）。
+     * 可用赠送天数合计（广告投放 / 店铺随心推下单前展示抵扣余额）。
      * <p>businessType 必传：商家端「到家商户通」传 1、「到店商户通」传 2，两侧余额互不相通。
      */
     @GetMapping("/available-days")
-    @RequirePermission(menu = "gift-detail", anyOf = {"ad-sales", "promotion-sales-config"})
+    @RequirePermission(menu = "gift-detail", anyOf = {"ad-sales", "promotion-sales-config", "promotion-sales-insights", "promotion-sales-gift"})
     public Result<Integer> availableDays(@RequestParam Long storeId, @RequestParam String adType,
             @RequestParam(required = false) Integer businessType) {
         // 赠送余额按门店归属收敛：非授权门店一律 403，避免跨门店探测他人赠送额度
@@ -111,11 +112,27 @@ public class GiftController {
 
     /** 门店可用赠送汇总（APP 首页；与下单抵扣同口径）；businessType 不传为跨业务汇总 */
     @GetMapping("/available-summary")
-    @RequirePermission(menu = "gift-detail", anyOf = {"ad-sales", "promotion-sales-config"})
+    @RequirePermission(menu = "gift-detail", anyOf = {"ad-sales", "promotion-sales-config", "promotion-sales-insights", "promotion-sales-gift"})
     public Result<GiftAvailableSummaryVO> availableSummary(@RequestParam Long storeId,
             @RequestParam(required = false) Integer businessType) {
         storeScopeGuard.assertStoreIdAllowed(storeId);
         return Result.success(giftService.availableSummary(storeId, GiftBusiness.normalizeOrNull(businessType)));
+    }
+
+    /**
+     * 集团+品牌可用赠送汇总（门店推广顶部指标模块与赠送明细）。
+     * <p>赠送发放到门店、由门店消耗：storeId 传值时只合计该门店（服务层验授权），
+     * 不传时按当前会话授权门店收敛后合计；businessType 必传时两侧余额各自独立。
+     */
+    @GetMapping("/available-summary-brand")
+    @RequirePermission(menu = "gift-detail", anyOf = {"ad-sales", "promotion-sales-config", "promotion-sales-insights", "promotion-sales-gift"})
+    public Result<GiftAvailableSummaryVO> availableSummaryBrand(@RequestParam String groupId,
+            @RequestParam String brand, @RequestParam(required = false) Integer businessType,
+            @RequestParam(required = false) Long storeId) {
+        // 集团与品牌归属双校验：跨集团/非关联品牌一律 403；门店级收敛在服务层按授权门店过滤
+        storeScopeGuard.assertGroupAllowed(groupId);
+        MerchantDataScope.assertBrandAllowed(brand);
+        return Result.success(giftService.availableSummaryByGroupBrand(groupId, brand, GiftBusiness.normalizeOrNull(businessType), storeId));
     }
 
     /** 消费明细列表（分页） */

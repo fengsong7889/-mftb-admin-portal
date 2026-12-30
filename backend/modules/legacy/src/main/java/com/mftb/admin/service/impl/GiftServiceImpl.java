@@ -408,10 +408,40 @@ public class GiftServiceImpl implements GiftService {
 
     @Override
     public GiftAvailableSummaryVO availableSummary(Long storeId, Integer businessType) {
+        if (storeId == null) return new GiftAvailableSummaryVO();
+        return aggregateSummary(usableRecordsByStore(storeId, businessType));
+    }
+
+    @Override
+    public GiftAvailableSummaryVO availableSummaryByGroupBrand(String groupCode, String brand, Integer businessType, Long storeId) {
+        GiftAvailableSummaryVO empty = new GiftAvailableSummaryVO();
+        if (!StringUtils.hasText(groupCode) || !StringUtils.hasText(brand)) return empty;
+        BizMerchantGroup group = groupMapper.selectOne(new LambdaQueryWrapper<BizMerchantGroup>()
+                .eq(BizMerchantGroup::getGroupCode, groupCode.trim()).last("LIMIT 1"));
+        if (group == null) return empty;
+        // 门店数据权限收敛：商家账号只合计本帳號授权门店的赠送；平台会话 null 表示不限制
+        List<Long> allowedStores = storeScopeGuard.allowedStoreIds();
+        if (allowedStores != null && allowedStores.isEmpty()) return empty;
+        // 指定门店时先验授权再收窄：越权门店一律空汇总，不泄露额度；集团归属由下方 group_id 条件兼验
+        if (storeId != null && allowedStores != null && !allowedStores.contains(storeId)) return empty;
+        var query = new LambdaQueryWrapper<BizGiftRecord>()
+                .eq(BizGiftRecord::getGroupId, group.getId())
+                .eq(BizGiftRecord::getBrand, brand.trim())
+                .eq(BizGiftRecord::getCurrencyCode, com.mftb.admin.service.support.BillingMoney.LEGACY_MOP)
+                .eq(BizGiftRecord::getStatus, STATUS_USABLE).gt(BizGiftRecord::getRemainingDays, 0)
+                .ge(BizGiftRecord::getExpireDate, LocalDate.now());
+        Integer normalized = GiftBusiness.normalizeOrNull(businessType);
+        if (normalized != null) query.eq(BizGiftRecord::getBusinessType, normalized);
+        if (storeId != null) query.eq(BizGiftRecord::getStoreId, storeId);
+        else if (allowedStores != null) query.in(BizGiftRecord::getStoreId, allowedStores);
+        return aggregateSummary(giftRecordMapper.selectList(query));
+    }
+
+    /** 门店级与品牌级汇总共用同一聚合口径：按广告类型合计余额，天数与曝光分列，不跨单位相加。 */
+    private static GiftAvailableSummaryVO aggregateSummary(List<BizGiftRecord> records) {
         GiftAvailableSummaryVO summary = new GiftAvailableSummaryVO();
-        if (storeId == null) return summary;
         Map<String, Integer> amounts = new LinkedHashMap<>();
-        for (BizGiftRecord record : usableRecordsByStore(storeId, businessType)) {
+        for (BizGiftRecord record : records) {
             int remaining = record.getRemainingDays() == null ? 0 : record.getRemainingDays();
             amounts.merge(record.getAdType(), remaining, Integer::sum);
         }

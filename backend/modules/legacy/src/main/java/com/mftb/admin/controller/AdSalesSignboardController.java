@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 金字招牌广告销售接口（库存查询 + 下单）
+ * 金字招牌广告投放接口（库存查询 + 下单）
  */
 @RestController
 @RequestMapping("/api/ad/sales/signboard")

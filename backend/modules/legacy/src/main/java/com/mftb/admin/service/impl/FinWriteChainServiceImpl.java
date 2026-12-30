@@ -45,8 +45,8 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class FinWriteChainServiceImpl implements FinWriteChainService {
 
-    /** 集团维度交易的默认业务频道 */
-    private static final String DEFAULT_CHANNEL = "外賣";
+    /** 集团维度交易无业务频道归属：诚实记 '--'，不得默认挂外卖（字典标签迁移 fin:detail-channel-dictionary-v1 同口径） */
+    private static final String DEFAULT_CHANNEL = FinExtras.DASH;
 
     /** 交易类型 */
     public static final String TRADE_RECHARGE = "充值";

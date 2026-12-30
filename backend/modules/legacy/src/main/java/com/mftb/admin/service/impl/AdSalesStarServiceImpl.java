@@ -55,7 +55,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 无敌星星广告销售服务实现（库存查询 + 下单扣款）
+ * 无敌星星广告投放服务实现（库存查询 + 下单扣款）
  * <p>
  * 售卖单位: 门店与商品维度均为商圈 x 日期 x 5餐段时段（商品不选门店，适用门店由团购业务系统预配置），
  * 均按商圈每日销售个数(dailySalesLimit)控制库存，默认 1 即独家占；退款/取消后释放可再售。
@@ -453,7 +453,7 @@ public class AdSalesStarServiceImpl implements AdSalesStarService {
         // 7. 扣款 + 写消费明细（财务写入链: 按充值批次 FIFO 拆分挂批次号, 变动类别=广告类型）
         // 财务明细的业务线标签以命中定价的频道为准：团购到店订单不能继续记成外卖，否则对账报表串业务线
         String changeType = AdAlgoTypeNames.of(algorithm.getAlgoType());
-        String financeChannelLabel = Objects.equals(order.getChannel(), GROUP_BUY_CHANNEL) ? "團購" : "外賣";
+        String financeChannelLabel = AdOrderSupport.financeChannelLabel(order.getChannel());
         String firstDetailId = finWriteChainService.writeAdConsume(
                 request.getGroupCode(), order.getGroupName(), brand, order.getCurrencyCode(), order.getBillingTerritoryCode(),
                 order.getStoreCode(), order.getStoreName(), financeChannelLabel,

@@ -39,11 +39,11 @@ public class FinAccountController {
 
     /**
      * 下單頁推廣金餘額（只讀單個集團+品牌）。
-     * <p>廣告銷售（購買廣告）需展示並預校驗商戶推廣金餘額，因此對只讀回退開放 ad-sales；
+     * <p>廣告投放（購買廣告）需展示並預校驗商戶推廣金餘額，因此對只讀回退開放 ad-sales；
      * 僅返回單個組合且受數據權限约束，列表接口 {@code GET /fin/accounts} 仍只對賬戶餘額菜單開放。
      */
     @GetMapping("/balance")
-    @RequirePermission(menu = "account-balance", anyOf = {"ad-sales", "promotion-sales-config"})
+    @RequirePermission(menu = "account-balance", anyOf = {"ad-sales", "promotion-sales-config", "promotion-sales-insights"})
     public Result<FinAccountBalanceVO> balance(@RequestParam String groupId, @RequestParam String brand) {
         // 集团归属统一由 StoreScopeGuard 收敛（商家=本集团；平台员工=授权集团/授权门店所属集团）；
         // 品牌维度仍由 MerchantDataScope 校验（商家会话必须是自己门店所属品牌）

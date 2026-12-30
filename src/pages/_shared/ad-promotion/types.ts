@@ -84,7 +84,7 @@ export function generateTimeSlotDefs(slotStatuses: TimeSlotStatus[]): TimeSlotDe
   return defs
 }
 
-/** 时段推荐在广告销售与销售定价中的展示名翻译键；业务 name 保持不变 */
+/** 时段推荐在广告投放与销售定价中的展示名翻译键；业务 name 保持不变 */
 export const TIME_SLOT_AD_LABEL_KEY = 'recommend:timeSlotAdName'
 
 /** 推荐类型卡片配置（全集，各页面按需过滤） */
@@ -370,6 +370,11 @@ export interface TrafficChannelPricing {
   /** 所屬品牌: flashBee / mFood */
   brand?: string
   bizChannel: BizChannelValue
+  /**
+   * 推廣對象快照（1=門店 / 2=商品）。后端从关联算法协议推导；
+   * 团购投流销售定价页按本字段切子页签，旧存量行默认 1。
+   */
+  targetType?: 1 | 2
   tiers: TrafficPackageTier[]
   ladder: TrafficPriceLadderRow[]
   customMinQty: number        // 自定義最低購買量

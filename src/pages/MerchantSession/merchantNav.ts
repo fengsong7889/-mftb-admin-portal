@@ -14,14 +14,16 @@ import { resolveMenuPath } from '@/constants/menuDataSource'
 import type { MenuVO } from '@/api/menu'
 
 /** 商家侧当前系统的展示名兜底（菜单树不带系统名，取门户目录的繁体真值） */
-export const MERCHANT_SYSTEM_SOURCE = { code: 'seller', name: '店鋪經營系統' }
+export const MERCHANT_SYSTEM_SOURCE = { code: 'seller', name: '商家經營系統' }
 
 /** 商家可进入的系统编码（与后端 RoleScopes.MERCHANT_GRANTABLE_SYSTEMS 同口径） */
 const MERCHANT_SYSTEM_CODES = new Set(['seller'])
 
 /** 后端 icon 未配置时的兜底图标名（均已在 MenuIcon 注册，与平台侧栏 keyToIcon 同值） */
 const FALLBACK_ICON_NAMES: Record<string, string> = {
+  'promotion-sales-group': 'ThunderboltOutlined',
   'promotion-sales-config': 'ShoppingFilled',
+  'promotion-sales-insights': 'FundOutlined',
   'promotion-report-overview': 'DashboardOutlined',
   'promotion-report-order': 'LineChartOutlined',
   'promotion-report-compare': 'PieChartOutlined',
@@ -75,7 +77,7 @@ export function buildMerchantMenu(nodes: MenuVO[]): BuiltMerchantMenu {
   return { items: walk(nodes, null), pathByKey, parentByKey, firstPath }
 }
 
-/** 商家端默认落地页：取实授菜单的第一个可跳转项，一个都没有时回落到廣告銷售 */
+/** 商家端默认落地页：取实授菜单的第一个可跳转项，一个都没有时回落到廣告投放 */
 export function resolveFirstMenuPath(nodes: MenuVO[]): string {
   return buildMerchantMenu(nodes).firstPath ?? '/promotion-sales-config'
 }

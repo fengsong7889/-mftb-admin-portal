@@ -175,27 +175,39 @@ function PromotionSlotConfigForm() {
 
   /** 加载算法库（外卖兜底/坑位；团购按展示维度过滤）
    * 候选只按品牌匹配，不按算法自身的 channel 字段过滤：業務頻道是「本條瀑布流」的属性，
-   * 算法库不收录频道（其他广告类型也没有该字段），同一條算法可以被不同频道的瀑布流复用。
-   * 商品维度显式传 targetType=2 才能命中商品星星；不传 target 的旧口径后端默认不返回商品。 */
+   * 算法库不收录頻道（其他广告类型也没有该字段），同一條算法可以被不同频道的瀑布流复用。
+   * 商品维度显式传 targetType=2 才能命中商品星星；不传 target 的旧口径后端默认不返回商品。
+   * 批次 5：团购到店内容型频道下同时拉取同 target 的投流（type15）候选，与后端
+   * AdStarAlgorithmParams.requireWaterfallDimension 同口径；外卖侧不拉，保持旧行为。 */
   useEffect(() => {
     let active = true
     setAlgorithmOptions([])
     const query: Parameters<typeof fetchAdAlgorithms>[0] = { page: 1, size: 200, status: 1 }
     if (supportsContentConfig && brand) query.brand = brand
     if (supportsContentConfig) {
-      // 内容型频道（团购到店/超市百货）的坑位只挂无敌星星：门店维度只列门店算法、商品维度只列商品算法。
-      // 业务线必须显式带上，否则超市百货会列到团购到店建的算法、团购门店维度会混进美食外卖各类型（复苏/投流/联盟商家等）；
-      // 商品记录必须显式声明对象（不传 targetType 的旧口径后端默认不返回商品）。
+      // 内容型频道（团购到店/超市百货）的坑位只挂同目标的星星与投流（批次 5）：
+      // 门店维度只列门店算法、商品维度只列商品算法；业务线显式带上避免跨频道混进。
       query.algoType = AlgorithmType.INVINCIBLE_STAR
       query.businessType = contentBusinessType
       query.targetType = isProductDimension ? StarTarget.PRODUCT : StarTarget.STORE
     }
-    fetchAdAlgorithms(query)
-      .then(res => {
-        const filtered = (res.records ?? []).filter(a => a.algoCode && !a.algoCode.startsWith('SFJZ') && (!supportsContentConfig || a.brand === brand))
-        if (active) setAlgorithmOptions(filtered.map(a => ({ label: a.algoName, value: a.algoCode, type: a.algoType, brand: a.brand })))
-      })
-      .catch(() => { /* 保留降级空选项 */ })
+    const starPromise = fetchAdAlgorithms(query)
+    const trafficPromise = supportsContentConfig && contentBusinessType === AdBusinessType.GROUP_BUY
+      ? fetchAdAlgorithms({ ...query, algoType: AlgorithmType.TRAFFIC_AD })
+      : Promise.resolve({ records: [], total: 0 } as Awaited<ReturnType<typeof fetchAdAlgorithms>>)
+    Promise.allSettled([starPromise, trafficPromise]).then(([starSettled, trafficSettled]) => {
+      if (starSettled.status !== 'fulfilled') return /* 保留降级空选项 */
+      const records = [
+        ...(starSettled.value.records ?? []),
+        ...(trafficSettled.status === 'fulfilled' ? trafficSettled.value.records ?? [] : []),
+      ]
+      // 两路查询按 algoType 分流，真后端不重叠；此处仍按 algoCode 去重，
+      // 防止防御性合并时同一算法出现两份重复选项（Select 会因重复 value 产生 key 冲突）。
+      const seen = new Set<string>()
+      const deduped = records.filter(a => { if (!a.algoCode || seen.has(a.algoCode)) return false; seen.add(a.algoCode); return true })
+      const filtered = deduped.filter(a => !a.algoCode.startsWith('SFJZ') && (!supportsContentConfig || a.brand === brand))
+      if (active) setAlgorithmOptions(filtered.map(a => ({ label: a.algoName, value: a.algoCode, type: a.algoType, brand: a.brand })))
+    })
     return () => { active = false }
   }, [supportsContentConfig, brand, isProductDimension, contentBusinessType])
 

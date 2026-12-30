@@ -64,8 +64,8 @@ const TAB_ALGORITHM_MAP: Record<string, AlgorithmType[]> = {
 }
 
 // 注：团购到店的盤活復甦入口已下线（2026-11-18 用户拍板），不要把 HOT_REVIVE_AD 加回此数组；
-// 投流广告按同日用户要求加入团购 tab（与算法库/广告销售同口径）。
-// 新店廣告在「廣告銷售」可售但定價不在本菜單維護，故此卡片為「純設置卡」（不進定價列表，只開廣告設置）。
+// 投流广告按同日用户要求加入团购 tab（与算法库/广告投放同口径）。
+// 新店廣告在「廣告投放」可售但定價不在本菜單維護，故此卡片為「純設置卡」（不進定價列表，只開廣告設置）。
 
 /** 各業務類型（tab）對應的業務频道：外賣到家=美食外賣+超市百貨，團購到店=團購到店 */
 const TAB_BIZ_CHANNELS: Record<string, string[]> = {
@@ -115,6 +115,9 @@ const toTrafficPricingRow = (vo: AdPricingTraffic): WaterfallSlotConfig => {
     algorithmId: vo.algoId,
     algorithmName: vo.algoName || '-',
     algorithmType: AlgorithmType.TRAFFIC_AD,
+    // 后端迁移 410 后 biz_ad_pricing_traffic.target_type 一律为 1/2，旧行为 NULL 时已在 VO.from 归一为 1；
+    // 前端团购子页签过滤依赖本字段，不传时同时展示两类行。
+    pricingTargetType: vo.targetType,
     merchantLimit: 'unlimited',
     regionLimit: 'unlimited',
     status: (vo.status ?? ServiceStatus.ENABLED) as ServiceStatus,
@@ -165,6 +168,8 @@ const toPricingRow = (vo: AdPricingStar & { algoCode?: string }, algoType: Algor
   algoCode: vo.algoCode,
   // 星星/盘活等同源 VO 的推广对象快照；列表只对商品星星加标签，门店不加（存量外卖行保持无标签）
   starTargetType: algoType === AlgorithmType.INVINCIBLE_STAR ? vo.targetType : undefined,
+  // 星星/盘活同 VO 的 target_type 直接归入通用字段，与投流行共享过滤/标签链路。
+  pricingTargetType: vo.targetType,
   merchantLimit: 'unlimited',
   regionLimit: 'unlimited',
   status: (vo.status ?? ServiceStatus.ENABLED) as ServiceStatus,
@@ -183,12 +188,21 @@ export default function Waterfall() {
   const urlType = searchParams.get('type') ? Number(searchParams.get('type')) as AlgorithmType : null
   const selectedAlgorithmType = urlType != null && urlType !== AlgorithmType.NEW_STORE_AD && TAB_ALGORITHM_MAP[bizTypeTab].includes(urlType) ? urlType : null
   const isGroupBuyStar = bizTypeTab === 'groupBuy' && selectedAlgorithmType === AlgorithmType.INVINCIBLE_STAR
+  /**
+   * 团购到店·投流广告。批次 1 先在 DB 层支持 target_type，批次 2 开放销售定价页门店/商品子页签；
+   * 旧无协议 v4 投流算法仍为门店定价（target_type=1），不会错入商品页签。
+   */
+  const isGroupBuyTraffic = bizTypeTab === 'groupBuy' && selectedAlgorithmType === AlgorithmType.TRAFFIC_AD
+  /** 星星与投流共享同一套推广对象子页签，新增目标化广告时一并接上。 */
+  const isGroupBuyTargetScoped = isGroupBuyStar || isGroupBuyTraffic
   const hideAlgorithmName = selectedAlgorithmType != null && HIDE_ALGORITHM_NAME_TYPES.has(selectedAlgorithmType)
-  const targetTab = isGroupBuyStar && searchParams.get('target') === 'product' ? 'product' : 'store'
+  const targetTab = isGroupBuyTargetScoped && searchParams.get('target') === 'product' ? 'product' : 'store'
   const [searchForm] = Form.useForm()
   const [dataList, setDataList] = useState<WaterfallSlotConfig[]>([])
   /** 团购到店·无敌星星的定价行：由服务端按「頻道+推廣對象」切片，独立于六路合并的 dataList */
   const [groupBuyStarRows, setGroupBuyStarRows] = useState<WaterfallSlotConfig[]>([])
+  /** 团购到店·投流广告的定价行：服务端按 bizChannel=3 + targetType 切片，避免前端 200 条上限把另一类记录挤掉。 */
+  const [groupBuyTrafficRows, setGroupBuyTrafficRows] = useState<WaterfallSlotConfig[]>([])
   /** 团购到店·人氣商家的定价行：由服务端按頻道切片，避免 200 条上限把团购记录挤掉（同表按 channel 隔离） */
   const [groupBuyHotRows, setGroupBuyHotRows] = useState<WaterfallSlotConfig[]>([])
   const [searchValues, setSearchValues] = useState<Record<string, unknown>>({})
@@ -201,22 +215,24 @@ export default function Waterfall() {
     setPagination(prev => ({ ...prev, page: 1 }))
   }, [bizTypeTab, selectedAlgorithmType, targetTab, searchForm])
 
-  // 团购星星取服务端切片的行，其余沿用六路合并结果；客户端再过滤一次作为防御（接口未升级时也不会混排）。
+  // 团购星星/投流取服务端切片的行，其余沿用六路合并结果；客户端再过滤一次作为防御（接口未升级时也不会混排）。
   const scopedData = useMemo(() => {
-    // 团购 tab 的人氣商家行走服务端按頻道切片的结果（其余类型仍走六路合并），避免分页上限把团购记录挤掉
+    // 团购 tab 的人氣商家行走服务端按頻道切片的结果（星星/投流同样走服务端切片），避免分页上限把另一类记录挤掉
     const base = isGroupBuyStar
       ? groupBuyStarRows
-      : bizTypeTab === 'groupBuy'
-        ? [...dataList.filter(item => item.algorithmType !== AlgorithmType.POPULAR_MERCHANT_KA), ...groupBuyHotRows]
-        : dataList
+      : isGroupBuyTraffic
+        ? groupBuyTrafficRows
+        : bizTypeTab === 'groupBuy'
+          ? [...dataList.filter(item => item.algorithmType !== AlgorithmType.POPULAR_MERCHANT_KA), ...groupBuyHotRows]
+          : dataList
     const allowed = TAB_BIZ_CHANNELS[bizTypeTab]
     return base.filter(item =>
       (selectedAlgorithmType == null || item.algorithmType === selectedAlgorithmType) &&
       allowed.includes(item.bizChannel ?? '') &&
-      (!isGroupBuyStar || (item.starTargetType ?? StarTarget.STORE) ===
+      (!isGroupBuyTargetScoped || (item.pricingTargetType ?? item.starTargetType ?? StarTarget.STORE) ===
         (targetTab === 'product' ? StarTarget.PRODUCT : StarTarget.STORE))
     )
-  }, [dataList, groupBuyStarRows, groupBuyHotRows, bizTypeTab, selectedAlgorithmType, isGroupBuyStar, targetTab])
+  }, [dataList, groupBuyStarRows, groupBuyTrafficRows, groupBuyHotRows, bizTypeTab, selectedAlgorithmType, isGroupBuyStar, isGroupBuyTraffic, isGroupBuyTargetScoped, targetTab])
   const [modalVisible, setModalVisible] = useState(false)
   const [detailVisible, setDetailVisible] = useState(false)
   const [editingRecord, setEditingRecord] = useState<WaterfallSlotConfig | null>(null)
@@ -274,7 +290,7 @@ export default function Waterfall() {
     [RecommendChannel.SUPERMARKET]: t('waterfall.chSupermarket'),
     [RecommendChannel.GROUP_BUY]: t('waterfall.chGroupBuy'),
   }
-  /** 展示頁面選項（與廣告銷售一致） */
+  /** 展示頁面選項（與廣告投放一致） */
   const CHANNEL_OPTIONS = [
     { label: t('waterfall.chHome'), value: RecommendChannel.HOME },
     { label: t('waterfall.chDelivery'), value: RecommendChannel.DELIVERY },
@@ -344,6 +360,25 @@ export default function Waterfall() {
     reloadGroupBuyStarRows()
   }, [isGroupBuyStar, reloadGroupBuyStarRows])
 
+  /**
+   * 团购投流定价行：服务端按 bizChannel=3 + targetType 切片（批次 2 接口新加 targetType 参数）。
+   * 与星星同机制，避免前端 200 条上限把另一类记录挤掉。
+   */
+  const reloadGroupBuyTrafficRows = useCallback(() => {
+    fetchAdTrafficPricingList({
+      page: 1, size: 500,
+      bizChannel: 3,
+      targetType: targetTab === 'product' ? StarTarget.PRODUCT : StarTarget.STORE,
+    })
+      .then(res => setGroupBuyTrafficRows((res.records ?? []).map(toTrafficPricingRow)))
+      .catch(() => { /* 静默请求：失败保留上一次结果，错误由统一拦截器提示 */ })
+  }, [targetTab])
+
+  useEffect(() => {
+    if (!isGroupBuyTraffic) { setGroupBuyTrafficRows([]); return }
+    reloadGroupBuyTrafficRows()
+  }, [isGroupBuyTraffic, reloadGroupBuyTrafficRows])
+
   // 团购人气商家定价同样由服务端按频道切片（与外卖同表按 channel 隔离）
   const reloadGroupBuyHotRows = useCallback(() => {
     fetchAdHotPricingList({ page: 1, size: 500, channel: RecommendChannel.GROUP_BUY })
@@ -365,23 +400,25 @@ export default function Waterfall() {
     return BIZ_CHANNEL_OPTIONS.filter(opt => opt.value !== 'groupBuy')
   }, [bizTypeTab])
 
-  // 点击卡片进入列表，团购星星默认进入门店推广。
+  // 点击卡片进入列表，团购星星/投流默认进入门店推广。
   const handleSelectType = (type: AlgorithmType) => {
     setSearchParams({ module: bizTypeTab, type: String(type),
-      ...(bizTypeTab === 'groupBuy' && type === AlgorithmType.INVINCIBLE_STAR ? { target: 'store' } : {}) })
+      ...(bizTypeTab === 'groupBuy' && (type === AlgorithmType.INVINCIBLE_STAR || type === AlgorithmType.TRAFFIC_AD)
+        ? { target: 'store' }
+        : {}) })
   }
 
   const handleBackToCards = () => setSearchParams({ module: bizTypeTab })
 
   const handleTargetChange = (target: string) => {
     if (target !== 'store' && target !== 'product') return
-    setSearchParams({ module: bizTypeTab, type: String(AlgorithmType.INVINCIBLE_STAR), target })
+    setSearchParams({ module: bizTypeTab, type: String(selectedAlgorithmType ?? AlgorithmType.INVINCIBLE_STAR), target })
   }
 
   const pricingFormPath = (record?: WaterfallSlotConfig, detail = false) => {
     const params = new URLSearchParams({ type: String(selectedAlgorithmType), module: bizTypeTab })
-    if (isGroupBuyStar) {
-      params.set('target', record ? (record.starTargetType === StarTarget.PRODUCT ? 'product' : 'store') : targetTab)
+    if (isGroupBuyTargetScoped) {
+      params.set('target', record ? ((record.pricingTargetType ?? record.starTargetType) === StarTarget.PRODUCT ? 'product' : 'store') : targetTab)
     }
     if (record) params.set('id', String(record.source === 'api' ? -record.id : record.id))
     if (detail) params.set('mode', 'detail')
@@ -549,8 +586,9 @@ export default function Waterfall() {
             return
           }
           setDataList(prev => prev.filter(item => item.id !== record.id))
-          // 团购星星的行由服务端切片持有，本地剔除不会生效，必须重新取一次
+          // 团购星星/投流的行由服务端切片持有，本地剔除不会生效，必须重新取一次
           if (isGroupBuyStar) reloadGroupBuyStarRows()
+          if (isGroupBuyTraffic) reloadGroupBuyTrafficRows()
         }
         message.success(t('common.deleteSuccess'))
       },
@@ -591,6 +629,8 @@ export default function Waterfall() {
           }
           setDataList(prev => prev.map(item => item.id === record.id ? { ...item, status: newStatus } : item))
           setGroupBuyStarRows(prev => prev.map(item => item.id === record.id ? { ...item, status: newStatus } : item))
+          // 团购投流行同样住在服务端切片里，本地 set 才能即时反馈开关 UI。
+          setGroupBuyTrafficRows(prev => prev.map(item => item.id === record.id ? { ...item, status: newStatus } : item))
         }
         message.success(t('waterfall.toggleSuccess', { action: actionText }))
       },
@@ -787,7 +827,7 @@ export default function Waterfall() {
                       const enabled = card.type === AlgorithmType.INVINCIBLE_STAR || card.type === AlgorithmType.HOT_REVIVE_AD || card.type === AlgorithmType.NEW_STORE_AD || card.type === AlgorithmType.POPULAR_MERCHANT_KA || card.type === AlgorithmType.GOLDEN_SIGNBOARD || card.type === AlgorithmType.TRAFFIC_AD || card.type === AlgorithmType.TIME_SLOT_AD
                       /** 新店廣告的定價不在本菜單維護：卡片只提供「廣告設置」，不進定價列表 */
                       const settingsOnly = card.type === AlgorithmType.NEW_STORE_AD
-                      /** hero 款：与算法库/广告销售共用同一套渐变/徽记；按钮保持本菜单自身的 查看/調整定價 */
+                      /** hero 款：与算法库/广告投放共用同一套渐变/徽记；按钮保持本菜单自身的 查看/調整定價 */
                       const hero = HERO_CARD_STYLES[card.type]
                       /** 總開關關閉 = 該廣告停售：整卡去色 + 角標；運營仍可進設置把開關打開 */
                       const salesOff = isSalesOff(card.type, tabKey === 'groupBuy' ? 2 : 1)
@@ -924,6 +964,20 @@ export default function Waterfall() {
       </div>
 
       {isGroupBuyStar && (
+        <Tabs
+          activeKey={targetTab}
+          onChange={handleTargetChange}
+          items={[
+            { key: 'store', label: t('recommend.starPricingStoreTab') },
+            { key: 'product', label: t('recommend.starPricingProductTab') },
+          ]}
+        />
+      )}
+
+      {/* 团购到店·投流广告：与星星共享门店/商品子页签口径（同层级 Tab 必须处于同一分类维度，
+          因此直接复用 starPricingStoreTab/ProductTab，与星星定价子页签同名为「門店定價 / 商品定價」）；
+          旧无协议 v4 行默认归门店，不会错入商品。 */}
+      {isGroupBuyTraffic && (
         <Tabs
           activeKey={targetTab}
           onChange={handleTargetChange}

@@ -1,5 +1,5 @@
 /**
- * 广告销售 / 推广销售配置 — 共享常量与工具函数
+ * 广告投放 / 推广销售配置 — 共享常量与工具函数
  * 被 AdSales/DateTimeGrid 与 PromotionSalesConfig/DateTimeGrid 共同使用
  */
 import dayjs from 'dayjs'
@@ -37,7 +37,7 @@ export const UI_TO_BACKEND_BRAND: Record<string, string> = { shanfeng: 'flashBee
 // ─── 业务 Tab 的频道集合 ──────────────────────────────────────────────────────
 
 /**
- * 广告销售两个 Tab 的库存/卡片候选频道（大首页是两个 Tab 共用的展示位，历史 mock 库存仍包含它）。
+ * 广告投放两个 Tab 的库存/卡片候选频道（大首页是两个 Tab 共用的展示位，历史 mock 库存仍包含它）。
  * <p>
  * 注意：它不等于无敌星星的「業務頻道」下拉口径，后者见下方 DELIVERY_STAR_CHANNELS。
  */
@@ -86,7 +86,7 @@ export const ALL_TRAFFIC_BIZ_CHANNELS: number[] = [
   Number(BIZ_CHANNEL.FOOD_DELIVERY), Number(BIZ_CHANNEL.SUPERMARKET), Number(BIZ_CHANNEL.GROUP_BUY),
 ]
 
-/** 广告销售入口的两个业务 Tab */
+/** 广告投放入口的两个业务 Tab */
 export type AdSalesTab = 'delivery' | 'groupBuy'
 
 /** 当前 Tab 对应的订单频道范围（复用星星售卖频道口径，两个 Tab 不重叠） */
@@ -95,7 +95,7 @@ export function tabOrderChannels(tab: AdSalesTab): number[] {
 }
 
 /**
- * 广告销售 → 推广订单管理页的跳转地址（2026-12-04 用户口径）。
+ * 广告投放 → 推广订单管理页的跳转地址（2026-12-04 用户口径）。
  * <p>
  * 两个 Tab 共用同一份订单列表，不带频道范围就会互相串台（团购入口看到全量外卖单）；
  * `tab` 一并回传，列表里点「購買廣告」才能回到进入时的那个 Tab。

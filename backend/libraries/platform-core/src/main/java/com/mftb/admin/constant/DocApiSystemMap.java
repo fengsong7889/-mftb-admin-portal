@@ -24,7 +24,7 @@ public final class DocApiSystemMap {
         NAMES.put(SystemCode.DELIVERY.code(), "外賣到家系統");
         NAMES.put(SystemCode.GROUPBUY.code(), "團購到店系統");
         NAMES.put(SystemCode.SUPERMARKET.code(), "超市百貨系統");
-        NAMES.put(SystemCode.SELLER.code(), "店鋪經營系統");
+        NAMES.put(SystemCode.SELLER.code(), "商家經營系統");
         NAMES.put(SystemCode.SEARCH.code(), "搜索運營系統");
         NAMES.put(SystemCode.FINANCE.code(), "財務結算系統");
         NAMES.put(SystemCode.AI.code(), "人工智能系統");

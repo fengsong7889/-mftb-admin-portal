@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 投流广告销售定价接口
+ * 投流广告投放定价接口
  */
 @RestController
 @RequestMapping("/api/ad/pricing/traffic")
@@ -41,13 +41,15 @@ public class AdPricingTrafficController {
             @RequestParam(required = false) String brand,
             @RequestParam(required = false) Integer bizChannel,
             @RequestParam(required = false) Integer status,
+            /** 推广对象：不传同时返回门店与商品；1=门店（包含历史 target_type=NULL 行）；2=商品。 */
+            @RequestParam(required = false) Integer targetType,
             @RequestParam(defaultValue = "false") boolean forSale,
             @RequestParam(required = false) Integer salesChannel) {
-        // 广告销售侧取价：卡片级销售总开关停售时该广告整体不可选（销售定价侧不传 forSale，仍看全量）
+        // 广告投放侧取价：卡片级销售总开关停售时该广告整体不可选（销售定价侧不传 forSale，仍看全量）
         if (forSale && !com.mftb.admin.service.impl.AdDisplayConfigHolder.isSalesEnabled(15, salesChannel, brand)) {
             return Result.success(new PageResult<>(java.util.List.of(), 0L));
         }
-        return Result.success(pricingService.page(page, size, algoId, brand, bizChannel, status));
+        return Result.success(pricingService.page(page, size, algoId, brand, bizChannel, status, targetType));
     }
 
     /** 计价配置详情（含预设档位 + 自定义阶梯单价） */

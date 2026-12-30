@@ -22,7 +22,11 @@ import { fetchFinAccountBalance } from '@/api/finance'
 import { fetchGiftAvailableDays } from '@/api/gift'
 import { usePaymentRule } from '@/hooks/usePaymentRule'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
+import { StarTarget } from '@mftb/contracts/starAlgorithm'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
+import {
+  searchWaterfallCatalog, type WaterfallCatalogItem,
+} from '@/api/waterfallCatalog'
 import { getMealSlotWindow, MEAL_SLOT_KEYS, MEAL_SLOT_LABELS } from '../_shared/ad-promotion/mealSlotWindows'
 import {
   calcCustomAmount,
@@ -50,6 +54,12 @@ interface MerchantTrafficBuyProps {
   algoName: string
   /** 后端推荐频道：外卖=2、团购=4 */
   channel: number
+  /**
+   * 推广对象（批次 4）：团购频道下从首页 `adTarget` 开关一路传到这里；
+   * product 模式不选门店、不写主营时段，服务端会从 biz_groupbuy_product 回取商品归属与快照。
+   * 外卖频道不传，保持旧行为。
+   */
+  target?: 'store' | 'product'
 }
 
 /** 投流赠送额度的单位是曝光次数，与赠送管理中的 traffic_ad 口径一致 */
@@ -212,7 +222,7 @@ function TrafficSchedulePicker({ dates, initialDate, initialTime, deliverySlot, 
 }
 
 /** 投流广告移动端购买页：多定价选择、流量包档位、预约起投与赠送曝光抵扣 */
-export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: MerchantTrafficBuyProps) {
+export default function MerchantTrafficBuy({ nav, channel, algoId, algoName, target }: MerchantTrafficBuyProps) {
   const { t } = useTranslation()
   const purchaseText = useMerchantPurchaseText()
   const { brand, store: contextStore, adCatalog } = useMerchant()
@@ -220,6 +230,16 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
   const backendBrand = UI_TO_BACKEND_BRAND[brand ?? 'mfood']
   const salesChannel = channel === 4 ? 2 : 1
   const allowedBizChannels = useMemo(() => channel === 4 ? [3] : [1, 2], [channel])
+  /** 商品模式开关（批次 4）：仅团购频道 + target=product 时开启，外卖旧链路保持 false。 */
+  const isProductMode = channel === 4 && target === 'product'
+  /**
+   * 商品模式下集团/商品候选（与后台 TrafficPackagePicker 同机制，服务端为真值）：
+   * - 集团 = 当前门店 groupCode（商家 APP 不开放跨集团选择，无需拉 fetchCatalogGroups）
+   * - 商品 = searchWaterfallCatalog(groupCode + brand + contentType=product) 仅 enabled=1
+   * 旧门店模式不拉取，避免无谓接口开销。
+   */
+  const [productOptions, setProductOptions] = useState<WaterfallCatalogItem[]>([])
+  const [searchProductId, setSearchProductId] = useState<string | null>(null)
   const { mode } = usePaymentRule(GIFT_AD_TYPE_TRAFFIC)
   const { showToast, toastNode } = useAppToast()
 
@@ -261,15 +281,21 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
     setPricingLoading(true)
     setPricingError(false)
     try {
-      const result = await fetchAdTrafficPricingList({ page: 1, size: 200, brand: backendBrand, status: 1 })
-      setPricings((result.records ?? []).filter((item) => allowedBizChannels.includes(Number(item.bizChannel))))
+      // 商品模式下服务端按 target_type=2 切片，避免同算法多目标时门店定价默默默认。
+      const result = await fetchAdTrafficPricingList({
+        page: 1, size: 200, brand: backendBrand, status: 1,
+        targetType: isProductMode ? StarTarget.PRODUCT : undefined,
+      })
+      // 商品模式时后端已按 target_type=2 过滤，前端仅多一道防御确保无旧行泄入。
+      const filtered = (result.records ?? []).filter((item) => allowedBizChannels.includes(Number(item.bizChannel)))
+      setPricings(filtered)
     } catch {
       setPricings([])
       setPricingError(true)
     } finally {
       setPricingLoading(false)
     }
-  }, [allowedBizChannels, backendBrand])
+  }, [allowedBizChannels, backendBrand, isProductMode])
 
   useEffect(() => { void loadPricings() }, [loadPricings])
 
@@ -277,7 +303,7 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
     () => pricings.find((item) => item.id === selectedPricingId) ?? null,
     [pricings, selectedPricingId],
   )
-  const pricingMemoryKey = `merchant:traffic-pricing:${backendBrand}:${channel}:${store?.id ?? store?.storeCode ?? 'unknown'}`
+  const pricingMemoryKey = `merchant:traffic-pricing:${backendBrand}:${channel}:${target ?? 'store'}:${store?.id ?? store?.storeCode ?? 'unknown'}`
 
   useEffect(() => {
     if (pricings.length === 0) return
@@ -328,9 +354,39 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
     setPurchaseMode('package')
   }, [selectedPricingId])
 
+  /* ── 商品模式：当前门店 groupCode 确认 + 品牌确认后拉本集团 enabled=1 的商品候选 ── */
+  useEffect(() => {
+    if (!isProductMode) { setProductOptions([]); setSearchProductId(null); return }
+    const groupCode = store?.groupCode
+    if (!groupCode || !backendBrand) { setProductOptions([]); setSearchProductId(null); return }
+    let cancelled = false
+    searchWaterfallCatalog({
+      contentType: 'product', brand: backendBrand, groupCode, channel: 'groupBuy',
+      page: 1, size: 200,
+    })
+      .then(res => { if (!cancelled) setProductOptions((res.records ?? []).filter(item => item.enabled)) })
+      .catch(() => { if (!cancelled) setProductOptions([]) })
+      .finally(() => { if (!cancelled) setSearchProductId(null) })
+    return () => { cancelled = true }
+  }, [isProductMode, backendBrand, store?.groupCode])
+
+  /* 商品模式下 deliverySlot 强制 allday：服务端 prepareOrder 拒绝商品模式传 business（团购商家不区分配送范围），
+     前端同步强制避免 UI 与服务端不一致。 */
+  useEffect(() => {
+    if (isProductMode && deliverySlot !== 'allday') setDeliverySlot('allday')
+  }, [isProductMode, deliverySlot])
+
   const loadAccount = useCallback(async () => {
     if (!store?.groupCode || store.id == null) {
       setBalance(null)
+      setGiftBalance(0)
+      return
+    }
+    // 商品模式不拉赠送余额：服务端 target=2 下 giftImpressions>0 直接拒绝，前端无可抵额度，
+    // 拉一次只会多一个无意义接口与一个误导数字。
+    if (isProductMode) {
+      const balanceResult = await fetchFinAccountBalance(store.groupCode, backendBrand).catch(() => null)
+      setBalance(balanceResult ? Number(balanceResult.virtualBalance) : null)
       setGiftBalance(0)
       return
     }
@@ -343,7 +399,7 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
       ? Number(balanceResult.value.virtualBalance)
       : null)
     setGiftBalance(giftResult.status === 'fulfilled' ? giftResult.value : 0)
-  }, [backendBrand, store?.groupCode, store?.id])
+  }, [backendBrand, isProductMode, store?.groupCode, store?.id])
 
   useEffect(() => { void loadAccount() }, [loadAccount])
 
@@ -411,9 +467,11 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
   const scheduleReady = timingMode === 'immediate' || (promoStartDates.includes(customStartDate)
     && (deliverySlot === 'allday' ? customTimeValid : customBusinessValid))
   // 全天预约必须同时提交具体时刻，服务端会重验预约提前量与起投日期。
+  // 商品模式下额外强制选中商品（服务端 prepareOrder 会在 target=2 时直接拒绝 productId 为空）。
   const canPurchase = !!selectedPricingId && !!pricingDetail && !detailLoading && !detailError
     && selectionReady && !!promoStartDate && scheduleReady
     && orderAmount > 0 && !giftInsufficient && !balanceInsufficient
+    && (!isProductMode || !!searchProductId)
   const scheduleSummary = timingMode === 'immediate'
     ? deliverySlot === 'allday' ? '購買成功後立即投流' : '購買成功後啟用，僅在主營時段投放'
     : !customStartDate ? deliverySlot === 'allday' ? '尚未設定投流時間' : '尚未選擇投流日期'
@@ -444,14 +502,16 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
     setTimePickerOpen(false)
     setClockNow(Date.now())
   }
-  const purchaseHint = !scheduleReady
+  const purchaseHint = isProductMode && !searchProductId
+      ? '請選擇推廣商品'
+    : !scheduleReady
       ? deliverySlot === 'business' && !mainPeriodWindow ? '門店未配置主營時段'
         : customStartDate ? '請重新選擇有效投流時間' : '請選擇投流日期'
-    : isCustom
-      ? !hasCustomSelection
-        ? customQty == null ? '請輸入曝光量' : '請按最少數量與步長填寫'
-        : ''
-      : !selectedTier ? '請選擇推廣套餐' : ''
+      : isCustom
+        ? !hasCustomSelection
+          ? customQty == null ? '請輸入曝光量' : '請按最少數量與步長填寫'
+          : ''
+        : !selectedTier ? '請選擇推廣套餐' : ''
   const adjustCustomQty = (direction: -1 | 1) => {
     setCustomQty(Math.max(customMinQty, (customQty ?? customMinQty) + customStep * direction))
   }
@@ -485,23 +545,27 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
     setSubmitting(true)
     try {
       // 静默下单：失败提示由壳内 Toast 承担，否则全局拦截器会把同一条错误再弹到手机壳外
+      // 商品模式不写 storeCode（服务端会从 biz_groupbuy_product 回取归属）；
+      // 不传 giftImpressions（服务端 target=2 下 giftImpressions>0 直接拒绝）。
       const order = await placeAdTrafficOrder({
         pricingId: selectedPricing.id,
         mode: isCustom ? 'custom' : 'tier',
         tierId: isCustom ? undefined : selectedTier?.id,
         impressions: isCustom ? customQty ?? undefined : undefined,
-        deliverySlot,
+        deliverySlot: isProductMode ? 'allday' : deliverySlot,
         promoStartDate,
-        promoStartAt: timingMode === 'custom' && deliverySlot === 'allday' ? `${customStartDate}T${customStartTime}:00` : undefined,
+        promoStartAt: !isProductMode && timingMode === 'custom' && deliverySlot === 'allday' ? `${customStartDate}T${customStartTime}:00` : undefined,
         entryLine: channel === 4 ? 'groupBuy' : 'delivery',
+        targetType: isProductMode ? StarTarget.PRODUCT : undefined,
+        productId: isProductMode ? searchProductId ?? undefined : undefined,
         groupCode: store.groupCode,
         storeCode: store.storeCode,
         bdEmpId: store.bdList?.[0]?.bdEmpId,
-        giftImpressions: effectiveGift > 0 ? effectiveGift : undefined,
+        giftImpressions: !isProductMode && effectiveGift > 0 ? effectiveGift : undefined,
       }, { silent: true })
       setSheetOpen(false)
       showMerchantPurchaseSuccess(nav, { order,
-        returnTo: { key: 'buy', algoType: AlgorithmType.TRAFFIC_AD, algoId, algoName, channel },
+        returnTo: { key: 'buy', algoType: AlgorithmType.TRAFFIC_AD, algoId, algoName, channel, target },
         storeName: store.storeName, planName: selectedPricing.adName || selectedPricing.algoName || algoName,
         identifier: adIdSuffix(selectedPricing), catalogScope: adCatalog?.scope })
       void loadAccount()
@@ -534,6 +598,40 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
                 businessChannel={adBusinessChannel(selectedPricing, 'business')}
                 onOpenPlans={() => setSelectorOpen(true)}
               />
+            )}
+
+            {/* 商品模式：先选本集团 enabled=1 的团购商品，服务端会从 biz_groupbuy_product 回取归属与快照；
+                无可选商品时直接提示，不会把 UI 留白造成商家以为系统挂了。 */}
+            {isProductMode && (
+              <section className="ap-sec" aria-label="選擇推廣商品">
+                <div className="ap-sec-head">
+                  <span className="ap-sec-bar" aria-hidden="true" />
+                  <span className="ap-sec-title">選擇推廣商品</span>
+                  <span className="ap-sec-sub">{productOptions.length} 個可選</span>
+                </div>
+                {productOptions.length === 0 ? (
+                  <div className="ap-empty-tip">當前門店所屬集團暫無可投團購商品，請先完成商品上架</div>
+                ) : (
+                  <div role="radiogroup" aria-label="推廣商品候選" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 8 }}>
+                    {productOptions.map(item => {
+                      const active = searchProductId === item.id
+                      return (
+                        <button key={item.id} type="button" role="radio" aria-checked={active}
+                          style={{
+                            display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2,
+                            padding: '8px 10px', border: `1px solid ${active ? 'var(--brand)' : 'var(--border-1)'}`,
+                            borderRadius: 8, background: active ? 'var(--brand-soft)' : 'var(--surface-1)',
+                            color: 'var(--text-1)', cursor: 'pointer', textAlign: 'left',
+                          }}
+                          onClick={() => setSearchProductId(active ? null : item.id)}>
+                          <span style={{ fontSize: 13, fontWeight: active ? 600 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>{item.name}</span>
+                          <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{item.id}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </section>
             )}
 
             {pricingLoading ? (
@@ -654,8 +752,10 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
                 <div className="ap-traffic-section ap-traffic-schedule">
                   <div className="ap-traffic-schedule-head">
                     <div className="ap-traffic-section-title">投放時機</div>
-                    <div className="ap-traffic-section-desc">先選投流時段，再決定何時啟動</div>
+                    <div className="ap-traffic-section-desc">{isProductMode ? '商品投流不区分配送时段，仅决定何时启动' : '先選投流時段，再決定何時啟動'}</div>
                   </div>
+                  {/* 商品模式没有主营时段语义（与方案“移除时段与候补”同机制），隐藏步骤 1，固定 allday 写回服务端。 */}
+                  {!isProductMode && (
                   <div className="ap-traffic-schedule-group">
                     <div className="ap-traffic-schedule-label">
                       <span><i className="ap-traffic-schedule-step" aria-hidden="true">1</i>投流時段</span>
@@ -667,9 +767,10 @@ export default function MerchantTrafficBuy({ nav, channel, algoId, algoName }: M
                       主營時段尚未同步，可選擇全天投流；實際投放以門店配置為準。
                     </div>}
                   </div>
+                  )}
                   <div className="ap-traffic-schedule-group">
                     <div className="ap-traffic-schedule-label">
-                      <span><i className="ap-traffic-schedule-step" aria-hidden="true">2</i>起投方式</span>
+                      <span><i className="ap-traffic-schedule-step" aria-hidden="true">{isProductMode ? 1 : 2}</i>起投方式</span>
                     </div>
                     <AppSegmentedControl ariaLabel="投放時機" value={timingMode} onChange={handleTimingChange}
                       items={[

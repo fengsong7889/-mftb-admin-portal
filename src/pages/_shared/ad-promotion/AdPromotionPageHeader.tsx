@@ -12,6 +12,7 @@ export function AdPromotionPageHeader({
   currentStep,
   selectedAlgorithmType,
   selectedLabelKey,
+  title,
   description,
   onGoBack,
   onViewOrders,
@@ -20,6 +21,8 @@ export function AdPromotionPageHeader({
   currentStep: number
   selectedAlgorithmType: number | null
   selectedLabelKey?: string
+  /** 可选的页面标题；不传时沿用广告投放默认标题 */
+  title?: string
   /** 标题下方的一行说明文字（与算法库/销售定价菜单保持一致），不传则不渲染 */
   description?: string
   onGoBack: () => void
@@ -58,9 +61,9 @@ export function AdPromotionPageHeader({
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--info)' }}>
-                {currentStep >= 1 && selectedAlgorithmType
+                {title ?? (currentStep >= 1 && selectedAlgorithmType
                   ? t('buyAd')
-                  : t('adSalesTitle')}
+                  : t('adSalesTitle'))}
               </h2>
               {currentStep >= 1 && selectedAlgorithmType && (
                 <div style={{

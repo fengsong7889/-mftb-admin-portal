@@ -6,7 +6,7 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 /**
- * 广告销售两个 Tab → 订单列表的频道范围契约。
+ * 广告投放两个 Tab → 订单列表的频道范围契约。
  * <p>
  * 订单列表是两个 Tab 共用的一页，分流全靠跳转时带的 channels 参数：带错就等于把外卖单
  * 递给团购入口（反之亦然）。同时 tab 必须一起回传，否则从列表点「購買廣告」会掉回外卖 Tab。
@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildAdSalesOrderUrl, tabOrderChannels } from './gridConstants'
 
-describe('廣告銷售入口的訂單頻道分流', () => {
+describe('廣告投放入口的訂單頻道分流', () => {
   it('美食外賣 Tab 給外賣+超市百貨，團購到店 Tab 只給團購到店', () => {
     expect(tabOrderChannels('delivery')).toEqual([2, 3])
     expect(tabOrderChannels('groupBuy')).toEqual([4])

@@ -36,6 +36,12 @@ public class AdPricingTrafficRequest {
     @NotNull(message = "業務頻道不能為空")
     private Integer bizChannel;
 
+    /**
+     * 推广对象: 1=门店 2=商品。可空，不传时服务端从关联算法协议推导；
+     * 前端传了但与服务端推导不一致会直接拒绝（不信任前端传的 target）。
+     */
+    private Integer targetType;
+
     /** 自定义购买最低起购量（曝光次数），缺省 100 */
     private Integer customMinQty;
 

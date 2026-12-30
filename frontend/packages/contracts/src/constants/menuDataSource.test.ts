@@ -48,6 +48,31 @@ describe('Doc Native 菜单登记', () => {
     expect(MENU_ACTIONS_MAP['doc-plans'].map(action => action.key)).toEqual(['view', 'edit', 'confirm', 'export'])
     expect(MENU_ACTIONS_MAP['doc-governance'].map(action => action.key)).toEqual(['view'])
   })
+});
+
+describe('店铺随心推二级菜单登记', () => {
+  it('购买/推广金明细/赠送明细三菜单各自映射，旧深链按维度归属', () => {
+    expect(keyToPath['promotion-sales-config']).toBe('/promotion-sales-config')
+    expect(keyToPath['promotion-sales-insights']).toBe('/promotion-sales-config/credits')
+    expect(keyToPath['promotion-sales-gift']).toBe('/promotion-sales-config/gift-ledger')
+    expect(pathToKey['/promotion-sales-config/credits']).toBe('promotion-sales-insights')
+    expect(pathToKey['/promotion-sales-config/gift-ledger']).toBe('promotion-sales-gift')
+    expect(pathToKey['/promotion-sales-config/purchase']).toBe('promotion-sales-config')
+    expect(pathToKey['/promotion-sales-config/overview']).toBe('promotion-sales-insights')
+    expect(pathToKey['/promotion-sales-config/insights']).toBe('promotion-sales-insights')
+    expect(pathToKey['/promotion-sales-config/balance']).toBe('promotion-sales-insights')
+    // 贈送帳本拆獨立菜單：舊 /gift 深鏈歸贈送明細，不再高亮推廣金菜單
+    expect(pathToKey['/promotion-sales-config/gift']).toBe('promotion-sales-gift')
+    expect(pathToKey['/promotion-sales-config/score']).toBe('promotion-sales-insights')
+    expect(pathToKey['/promotion-sales-config/orders']).toBe('promotion-sales-insights')
+    expect(CONTROLLED_MENU_KEYS).toContain('promotion-sales-insights')
+    expect(CONTROLLED_MENU_KEYS).toContain('promotion-sales-gift')
+    expect(MENU_ACTIONS_MAP['promotion-sales-insights'].map(action => action.key)).toEqual(['view', 'export'])
+    expect(MENU_ACTIONS_MAP['promotion-sales-gift'].map(action => action.key)).toEqual(['view', 'export'])
+    expect(isPathBackendConnected('/promotion-sales-config/credits')).toBe(true)
+    expect(isPathBackendConnected('/promotion-sales-config/gift-ledger')).toBe(true)
+    expect(isPathBackendConnected('/promotion-sales-config/orders')).toBe(true)
+  })
 })
 
 describe('提交需求页返回落点解析', () => {

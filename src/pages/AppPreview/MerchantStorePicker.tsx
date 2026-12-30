@@ -22,6 +22,10 @@ export function readCurrentStore(): StoreItem | null {
   }
 }
 
+export function saveCurrentStore(store: StoreItem): void {
+  sessionStorage.setItem(CURRENT_STORE_KEY, JSON.stringify(store))
+}
+
 export function clearCurrentStore(): void {
   sessionStorage.removeItem(CURRENT_STORE_KEY)
 }

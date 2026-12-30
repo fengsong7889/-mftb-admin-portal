@@ -1,0 +1,17 @@
+/**
+ * Copyright (c) 2026 fengsong7889. All Rights Reserved.
+ *
+ * 本文件为「MFTB 企业一体化管理平台软件」的组成部分。
+ * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
+ * 完整许可条款见仓库根目录 LICENSE 文件。
+ */
+.merchant-score-tabs { margin-bottom: 16px; }
+.merchant-score-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.merchant-score-stats .merchant-ledger-stat {
+  padding: 12px 16px;
+}
+.merchant-score-stats .merchant-ledger-stat b { display: flex; align-items: center; gap: 6px; font-size: 20px; }
+.merchant-score-stat--info { border-color: var(--info-border); background: var(--info-soft); }
+.merchant-score-stat--info b { color: var(--info-deep); }
+.merchant-score-stat--purple { border-color: var(--purple-border); background: var(--purple-soft); }
+.merchant-score-stat--purple b { color: var(--purple); }

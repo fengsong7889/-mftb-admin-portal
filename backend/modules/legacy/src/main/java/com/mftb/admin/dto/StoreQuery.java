@@ -25,7 +25,7 @@ public class StoreQuery extends AuditPageQuery {
     /** 入驻状态：1=已入驻 2=未入驻；商家入駐 / 未入駐商家 视图用 */
     private Integer settleStatus;
 
-    /** 业务频道（历史模糊匹配参数，保留以兼容广告销售等既有调用方） */
+    /** 业务频道（历史模糊匹配参数，保留以兼容广告投放等既有调用方） */
     private String bizChannel;
 
     /** 主营业务类型（精确）：delivery＝含到家业务（1 或 2）；groupBuy＝含到店业务（3） */

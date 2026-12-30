@@ -29,7 +29,7 @@ export interface MerchantPromotionPeriod {
 /** 返回同类型选购时只恢复方案，不恢复已成交的日期、格子和抵扣输入。 */
 export type MerchantPurchaseReturn =
   | { key: 'cells' }
-  | { key: 'buy'; algoType: number; algoId: number; algoName: string; channel: number; algorithms?: AdAlgorithm[]; pricingId?: number }
+  | { key: 'buy'; algoType: number; algoId: number; algoName: string; channel: number; algorithms?: AdAlgorithm[]; pricingId?: number; target?: 'store' | 'product' }
 
 /** 兼容旧客户端只声明订单号的响应；原样保留返回对象，缺少财务字段时由界面显示 --。 */
 export type MerchantPurchaseOrder = Pick<AdOrder, 'orderNo'> & Partial<AdOrder>
@@ -70,9 +70,9 @@ export type MerchantScreen =
    *  businessType 由入口决定（到家商户通=外賣到家、到店商户通=團購到店），两侧额度互不相通 */
   | { key: 'giftDetail'; storeId: number; businessType?: GiftBusinessValue }
   /** 活动介绍页（图2 纯图）：卡片「購買廣告」进入，再点「購買廣告」进购买动线 */
-  | { key: 'intro'; algoType: number; algoId: number; algoName: string; channel: number; algorithms?: AdAlgorithm[]; pricingId?: number }
+  | { key: 'intro'; algoType: number; algoId: number; algoName: string; channel: number; algorithms?: AdAlgorithm[]; pricingId?: number; target?: 'store' | 'product' }
   /** 非无敌星星类型的选购动线（第 3 批）：组件内部自管步骤，不占用导航栈 */
-  | { key: 'buy'; algoType: number; algoId: number; algoName: string; channel: number; algorithms?: AdAlgorithm[]; pricingId?: number }
+  | { key: 'buy'; algoType: number; algoId: number; algoName: string; channel: number; algorithms?: AdAlgorithm[]; pricingId?: number; target?: 'store' | 'product' }
   /** 兼容旧推广数据入口：实际渲染统一订单详情的推广页签。 */
   | { key: 'promoData'; orderNo: string; algoType: number }
   /* ── 2026-12-16 新增：门店经营五 tab（推广业务本轮先隐藏，类型保留）── */

@@ -323,7 +323,7 @@ public class MerchantRoleServiceImpl implements MerchantRoleService {
 
     /**
      * 按本次实际授到的菜单反推系统准入。
-     * <p>不再无条件写 merchant：只授了店鋪經營菜单的角色不应拿到商家中台准入，
+     * <p>不再无条件写 merchant：只授了商家經營菜单的角色不应拿到商家中台准入，
      * 那会把「能进哪个系统」与「被授了什么」解耦，变成一个隐式提权。
      * sys_role_system 只做 INSERT IGNORE，不删既有行（移除准入属授权中心的职责）。
      */

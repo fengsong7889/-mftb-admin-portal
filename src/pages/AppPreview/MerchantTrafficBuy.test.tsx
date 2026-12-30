@@ -17,6 +17,11 @@ const state = vi.hoisted(() => ({
   fetchAdTrafficPricingList: vi.fn(), fetchAdTrafficPricingDetail: vi.fn(), placeAdTrafficOrder: vi.fn(),
   fetchAdTimeSlotPricingList: vi.fn(), fetchAdTimeSlotPurchasedCells: vi.fn(), placeAdTimeSlotOrder: vi.fn(),
   fetchFinAccountBalance: vi.fn(), fetchGiftAvailableDays: vi.fn(), setAdSalesListContext: vi.fn(),
+  searchWaterfallCatalog: vi.fn(),
+}))
+vi.mock('@/api/waterfallCatalog', () => ({
+  searchWaterfallCatalog: state.searchWaterfallCatalog,
+  fetchCatalogGroups: vi.fn().mockResolvedValue([]),
 }))
 vi.mock('@/api/adPromotion', () => ({
   fetchAdTrafficPricingList: state.fetchAdTrafficPricingList,
@@ -71,6 +76,7 @@ beforeEach(async () => {
   state.fetchFinAccountBalance.mockResolvedValue({ virtualBalance: 1000 })
   state.fetchGiftAvailableDays.mockResolvedValue(0)
   state.placeAdTrafficOrder.mockResolvedValue({ orderNo: 'ORDER-TEST' })
+  state.searchWaterfallCatalog.mockResolvedValue({ records: [], total: 0 })
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -300,5 +306,64 @@ describe('商家端购买·折扣渲染回归', () => {
     expect(slot.getByText('限時')).toBeInTheDocument()
     expect(slot.queryByText('優惠期')).not.toBeInTheDocument()
     expect(state.placeAdTrafficOrder).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * 批次 4：团购到店频道 + target=product 开启商品投流，隐藏主营时段、强制 allday，
+ * 先选本集团商品后才能下单；服务端 payload 带 targetType=2 与 productId，不写 giftImpressions。
+ */
+describe('商家端投流·团购商品模式', () => {
+  const gbProductPricing = { id: 301, pricingNo: 'DJTL0301', algoId: 15, algoName: '團購商品投流',
+    adName: '團購商品投流', brand: 'flashBee', bizChannel: 3, status: 1, targetType: 2,
+    tiers: [{ id: 31, tierName: '團購套餐', impressions: 2000, price: 500, onSale: 1 }], ladder: [] }
+  const gbProduct = { id: 'GB-P1', name: '雙人下午茶套餐', enabled: true }
+
+  beforeEach(() => {
+    state.fetchAdTrafficPricingList.mockResolvedValue({ records: [gbProductPricing], total: 1 })
+    state.fetchAdTrafficPricingDetail.mockResolvedValue(gbProductPricing)
+    state.searchWaterfallCatalog.mockResolvedValue({ records: [gbProduct], total: 1 })
+  })
+
+  it('target=product 不写主营时段，未选商品时确认按钮 disabled', async () => {
+    render(<MerchantTrafficBuy nav={nav} algoType={15} algoId={15} algoName="團購商品投流" channel={RecommendChannel.GROUP_BUY} target="product" />)
+    // 商品候选拉取（与门店模式同接口）
+    await waitFor(() => expect(state.searchWaterfallCatalog).toHaveBeenCalledWith(expect.objectContaining({
+      contentType: 'product', brand: 'flashBee', groupCode: 'G1', channel: 'groupBuy',
+    })))
+    // 主营时段选择器隐藏（AppSegmentedControl 使用 role=tab，商品模式下整块不渲染）
+    expect(screen.queryByRole('tab', { name: '主營時段' })).not.toBeInTheDocument()
+    // 未选商品时「確認訂單」不可点
+    const confirmButton = await screen.findByRole('button', { name: /確認訂單/ })
+    expect(confirmButton).toBeDisabled()
+    expect(screen.getByText('請選擇推廣商品')).toBeInTheDocument()
+    // 不拉赠送余额（商品模式 gift 入口隐藏）
+    expect(state.fetchGiftAvailableDays).not.toHaveBeenCalled()
+  })
+
+  it('选商品后提交 payload 带 targetType=2/productId，不写 giftImpressions 与主营时段', async () => {
+    render(<MerchantTrafficBuy nav={nav} algoType={15} algoId={15} algoName="團購商品投流" channel={RecommendChannel.GROUP_BUY} target="product" />)
+    const productBtn = await screen.findByRole('radio', { name: /雙人下午茶套餐/ })
+    fireEvent.click(productBtn)
+    const confirmOrder = await screen.findByRole('button', { name: /確認訂單/ })
+    await waitFor(() => expect(confirmOrder).toBeEnabled())
+    fireEvent.click(confirmOrder)
+    const confirmBuy = await screen.findByRole('button', { name: /確認購買/ })
+    fireEvent.click(confirmBuy)
+    await waitFor(() => expect(state.placeAdTrafficOrder).toHaveBeenCalled())
+    expect(state.placeAdTrafficOrder).toHaveBeenCalledWith(expect.objectContaining({
+      pricingId: 301, tierId: 31, deliverySlot: 'allday',
+      entryLine: 'groupBuy', targetType: 2, productId: 'GB-P1',
+      groupCode: 'G1', storeCode: 'S1',
+      giftImpressions: undefined,
+    }), { silent: true })
+  })
+
+  it('门店模式不传 target，服务端不写 targetType；商品候选接口不会被拉取', async () => {
+    render(<MerchantTrafficBuy nav={nav} algoType={15} algoId={15} algoName="團購門店投流" channel={RecommendChannel.GROUP_BUY} target="store" />)
+    await screen.findByRole('button', { name: /團購套餐/ })
+    expect(state.searchWaterfallCatalog).not.toHaveBeenCalled()
+    // 主营时段步骤仍可见（门店模式保持旧行为）
+    expect(screen.getByRole('tab', { name: '主營時段' })).toBeInTheDocument()
   })
 })

@@ -62,6 +62,14 @@ public interface GiftService {
     GiftAvailableSummaryVO availableSummary(Long storeId, Integer businessType);
 
     /**
+     * 集团+品牌维度的可用赠送汇总（门店推广顶部指标模块与赠送明细）：按当前会话授权门店收敛后合计，
+     * 与门店级汇总共用可用性口径（可用、未过期、有余额），天数/曝光分单位。
+     * <p>赠送发放到门店、由门店消耗：storeId 非 null 时只合计该门店（仍须在授权范围内），
+     * 为 null 时合计授权门店总览；businessType 为 null 时跨业务合计。
+     */
+    GiftAvailableSummaryVO availableSummaryByGroupBrand(String groupCode, String brand, Integer businessType, Long storeId);
+
+    /**
      * 广告下单扣减赠送天数: 按到期时间 FIFO 扣减同业务的可用记录并写消费流水（tradeType=ad_purchase）
      * 余额不足时抛业务异常
      */

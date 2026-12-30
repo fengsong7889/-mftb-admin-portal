@@ -59,7 +59,7 @@ export function SimilarCapabilityContent() {
     {
       key: 'recommendation',
       label: t('recommend.general.recommendationTab', { defaultValue: '推薦能力' }),
-      children: <div className="algo-card-stage" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
+      children: <div className="algo-card-stage">
         {CREATABLE_SCENES.map(item => {
           const enabled = item.code === 1
           const name = t(`recommend.similar.scene.nameOpt.${item.code}`, { defaultValue: item.name })
@@ -80,7 +80,7 @@ export function SimilarCapabilityContent() {
     {
       key: 'global',
       label: t('recommend.general.globalTab', { defaultValue: '全局配置' }),
-      children: <div className="algo-card-stage" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
+      children: <div className="algo-card-stage">
         <div className="algo-card-wrapper algo-card-hero algo-card-hero--similar" onClick={openTagDecay}>
           <div className="algo-card-inner" style={{ background: 'radial-gradient(120% 150% at 86% 0%, rgba(45, 212, 191, 0.55) 0%, rgba(45, 212, 191, 0) 55%), linear-gradient(135deg, #0F172A 0%, #115E59 100%)' }}>
             <div className="algo-card-icon"><SettingOutlined style={{ fontSize: 30 }} /></div>

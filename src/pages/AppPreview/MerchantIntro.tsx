@@ -26,6 +26,7 @@ export default function MerchantIntro({
   channel,
   algorithms,
   pricingId,
+  target,
 }: {
   nav: MobileNavApi<MerchantScreen>
   algoType: number
@@ -34,6 +35,8 @@ export default function MerchantIntro({
   channel: number
   algorithms?: AdAlgorithm[]
   pricingId?: number
+  /** 首页推广对象开关下传：团购频道下门店/商品保持同步，介绍页进 buy 不会默默回到门店。 */
+  target?: 'store' | 'product'
 }) {
   const { store, brand, setStore, setBrand } = useMerchant()
   const display = useAdDisplay(channel, algoType, brand === 'shanfeng' ? 'flashBee' : brand === 'mfood' ? 'mFood' : undefined)
@@ -59,7 +62,7 @@ export default function MerchantIntro({
     }
     // MerchantBuy 吃的是后端展示频道（RecommendChannel：外卖到家=2 / 团购到店=4），
     // 本页拿到的是业务频道（1/2）；不换算的话团购会按外卖口径取数与查库存。
-    nav.push({ key: 'buy', algoType, algoId, algoName, channel: channel === 2 ? 4 : 2, algorithms, pricingId })
+    nav.push({ key: 'buy', algoType, algoId, algoName, channel: channel === 2 ? 4 : 2, algorithms, pricingId, target })
   }
 
   return (

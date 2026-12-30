@@ -97,7 +97,9 @@ export default function AlgorithmAdd() {
   const target = searchParams.get('target')
   const isGroupBuyStar = Number(searchParams.get('type')) === AlgorithmType.INVINCIBLE_STAR && searchParams.get('tab') === 'groupBuy'
   const isGroupBuyOrganic = Number(searchParams.get('type')) === AlgorithmType.ORGANIC_TRAFFIC && searchParams.get('tab') === 'groupBuy'
-  const invalidTarget = (target !== null && target !== 'store' && target !== 'product') || (target === 'product' && !(isGroupBuyStar || isGroupBuyOrganic))
+  /** 团购到店·投流广告：与星星/自然同层开放门店/商品双对象（批次 2 后接）。 */
+  const isGroupBuyTraffic = Number(searchParams.get('type')) === AlgorithmType.TRAFFIC_AD && searchParams.get('tab') === 'groupBuy'
+  const invalidTarget = (target !== null && target !== 'store' && target !== 'product') || (target === 'product' && !(isGroupBuyStar || isGroupBuyOrganic || isGroupBuyTraffic))
   const productListPath = `/promotion-algorithm?type=${AlgorithmType.INVINCIBLE_STAR}&tab=groupBuy&target=product`
   // 仅拒绝非法对象组合；商品记录的新增/编辑/详情已接入真实读写。
   if (invalidTarget) {
@@ -140,7 +142,8 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
   const algorithmIdParam = searchParams.get('id') || ''
   const listQuery = new URLSearchParams({ type: algorithmTypeParam })
   if (searchParams.has('tab')) listQuery.set('tab', searchParams.get('tab') === 'groupBuy' ? 'groupBuy' : 'delivery')
-  if (searchParams.get('target') === 'store') listQuery.set('target', 'store')
+  // 保留完整推广对象：store/product 都要回写，否则从商品页签保存后回到列表会默认落门店。
+  if (searchParams.get('target') === 'store' || searchParams.get('target') === 'product') listQuery.set('target', searchParams.get('target') as 'store' | 'product')
   const algorithmListPath = `/promotion-algorithm?${listQuery.toString()}`
   const modeParam = searchParams.get('mode') || ''
   const isDetailMode = modeParam === 'detail' // 只读详情模式
@@ -154,6 +157,13 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
   /** 团购到店自然流量：按门店/商品计分拆分，参数落 biz_ad_algorithm.params（不复用外卖全局计分） */
   const isGroupBuyOrganic = selectedAlgorithmType === AlgorithmType.ORGANIC_TRAFFIC && searchParams.get('tab') === 'groupBuy'
   const organicTarget = searchParams.get('target') === 'product' ? 2 : 1
+  /**
+   * 团购到店·投流广告：与星星同层同机制，需把 businessType=2 + targetType + eligibilityPolicy
+   * 写入 params 协议键，后端 AdTrafficAlgorithmParams 才能拒绝跨业务/跨对象错配。
+   * 外卖旧无协议 v4 记录 businessTab=delivery 时不写协议键，行为与改造前一致。
+   */
+  const businessTab = searchParams.get('tab') === 'groupBuy' ? 'groupBuy' : 'delivery'
+  const trafficTarget = searchParams.get('target') === 'product' ? 'product' : 'store'
   const [organicScoring, setOrganicScoring] = useState<Record<string, unknown>>({})
   const [organicRevision, setOrganicRevision] = useState(0)
 
@@ -187,6 +197,9 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
   const [algoDetailData, setAlgoDetailData] = useState<{ updatedBy?: string; updatedAt?: string } | null>(null) // 详情模式操作记录数据
   const trafficForm = useTrafficAlgorithmForm({
     enabled: isTrafficAlgorithm, algorithmId: algorithmIdParam, readOnly: isDetailMode, form,
+    // 团购投流需把业务线+推广对象写入 params 协议键；外卖保持旧行为不写。
+    businessType: businessTab === 'groupBuy' ? 'groupBuy' : 'delivery',
+    targetType: trafficTarget,
     onLoaded: setAlgoDetailData,
     onSaved: () => navigate(algorithmListPath),
   })
@@ -947,7 +960,7 @@ function AlgorithmAddForm({ searchParams }: { searchParams: URLSearchParams }) {
       {/* 算法参数区域 */}
       {isTrafficAlgorithm ? (
         <TrafficAlgorithmConfig form={form} readOnly={isDetailMode} errors={trafficForm.errors}
-          businessTab={searchParams.get('tab') === 'groupBuy' ? 'groupBuy' : 'delivery'}
+          businessTab={businessTab} target={trafficTarget}
           onPanorama={trafficForm.loadState === 'ready' ? setTrafficPanoramaValues : undefined} />
       ) : selectedAlgorithmType === AlgorithmType.ORGANIC_TRAFFIC ? (
         /* 外卖自然流量沿用全局 4 维度评分；团购自然流量使用本算法独立计分（编辑器分步接入，本步先落维度与业务范围） */

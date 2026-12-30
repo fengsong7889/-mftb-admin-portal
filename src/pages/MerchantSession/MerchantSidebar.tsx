@@ -6,10 +6,10 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 /**
- * 商家端左侧菜单目录（店鋪經營）。
+ * 商家端左侧菜单目录（商家經營）。
  * <p>数据源只有一个：后端 /menus/my-tree。商家令牌下它走
  * {@code MenuServiceImpl.filterMerchantNavigation}，只返回该商家角色被授了「查看」的
- * 店鋪經營菜单——授权中心一改，商家侧导航同步收敛。前端不自持菜单清单，
+ * 商家經營菜单——授权中心一改，商家侧导航同步收敛。前端不自持菜单清单，
  * 否则会出现「授权已撤、入口还在」的越权面。裁剪规则见 merchantNav.ts。
  * <p>视觉与平台侧栏同一套（深色 Sider + .sidebar / .sidebar-logo / .sidebar-menu），
  * 但不复用 Sidebar 组件：它绑死平台 useAuth / useMenu / 系统切换器，
@@ -66,11 +66,22 @@ export default function MerchantSidebar({ collapsed, menus, status, onRetry }: P
   const selectedKey = useMemo(() => {
     const hit = Array.from(built.pathByKey.entries()).find(([, path]) => path === location.pathname)
     if (hit) return hit[0]
+    // 店铺随心推的购买与数据任务页分别归到两个二级菜单；订单详情按来源归到推广经营。
+    if (location.pathname === '/order-detail' && new URLSearchParams(location.search).get('from') === 'merchant-promotion'
+      && built.pathByKey.has('promotion-sales-insights')) {
+      return 'promotion-sales-insights'
+    }
+    if (location.pathname.startsWith('/promotion-sales-config/')) {
+      const byGlobalKey = pathToKey[location.pathname]
+      if (byGlobalKey && built.pathByKey.has(byGlobalKey)) return byGlobalKey
+      if (built.pathByKey.has('promotion-sales-insights')) return 'promotion-sales-insights'
+      if (built.pathByKey.has('promotion-sales-config')) return 'promotion-sales-config'
+    }
     const byRouteMap = ROUTE_MENU_KEY_MAP[location.pathname]
     if (byRouteMap && built.pathByKey.has(byRouteMap)) return byRouteMap
     const byGlobalKey = pathToKey[location.pathname]
     return byGlobalKey && built.pathByKey.has(byGlobalKey) ? byGlobalKey : ''
-  }, [built, location.pathname])
+  }, [built, location.pathname, location.search])
 
   // 选中项的祖先自动展开：否则「報表分析」这类目录下的菜单进入页面后一直是收起状态
   useEffect(() => {

@@ -174,12 +174,20 @@ function LegacyAlgorithm() {
   const targetParam = searchParams.get('target')
   const isGroupBuyStar = businessType === 'groupBuy' && selectedType === AlgorithmType.INVINCIBLE_STAR
   const isGroupBuyOrganic = businessType === 'groupBuy' && selectedType === AlgorithmType.ORGANIC_TRAFFIC
-  const hasTargetTabs = isGroupBuyStar || isGroupBuyOrganic
+  /**
+   * 团购到店·投流广告。批次 2 已在定价侧开放门店/商品子页签，本批次同步开放算法库侧的
+   * 门店/商品入口，否则商品投流无算法可选。旧无协议 v4 记录在列表后端仍归门店，
+   * 需在新 UI 保存时写 schemaVersion/protocol/targetType 后才进入商品页签。
+   */
+  const isGroupBuyTraffic = businessType === 'groupBuy' && selectedType === AlgorithmType.TRAFFIC_AD
+  const hasTargetTabs = isGroupBuyStar || isGroupBuyOrganic || isGroupBuyTraffic
   const isProductPreview = isGroupBuyStar && targetParam === 'product'
   const invalidTarget = (targetParam !== null && targetParam !== 'store' && targetParam !== 'product') || (targetParam === 'product' && !hasTargetTabs)
   const [dataList, setDataList] = useState<AlgorithmRecord[]>([])
   const [productDataList, setProductDataList] = useState<AlgorithmRecord[]>([])
   const [organicDataList, setOrganicDataList] = useState<AlgorithmRecord[]>([])
+  /** 团购投流列表：服务端按 algoType=15 + businessType=2 + targetType 切片，不借用全量 dataList。 */
+  const [trafficDataList, setTrafficDataList] = useState<AlgorithmRecord[]>([])
   const [searchForm] = Form.useForm()
   const [searchFilters, setSearchFilters] = useState<AlgorithmSearchValues>({})
   const [pagination, setPagination] = useState({ current: 1, pageSize: 10 })
@@ -224,6 +232,8 @@ function LegacyAlgorithm() {
     [productDataList, searchFilters])
   const organicFilteredData = useMemo(() => filterProductRecords(organicDataList, searchFilters),
     [organicDataList, searchFilters])
+  const trafficFilteredData = useMemo(() => filterProductRecords(trafficDataList, searchFilters),
+    [trafficDataList, searchFilters])
 
   /** 加載算法列表 */
   useEffect(() => {
@@ -259,6 +269,20 @@ function LegacyAlgorithm() {
       .catch(() => {})
     return () => { mounted = false }
   }, [isGroupBuyOrganic, targetParam])
+
+  /**
+   * 团购投流列表：与星星/自然同机制，服务端按 algoType=15 + businessType=2 + targetType
+   * 分页前切片（批次 1 已扩展 AdStarAlgorithmQuerySupport 支持 type15 版本化协议）。
+   * 旧无协议 v4 记录会自然落入门店页签的 legacy 分支，与历史 channel=4 数据保持可见。
+   */
+  useEffect(() => {
+    if (!isGroupBuyTraffic) { setTrafficDataList([]); return }
+    let mounted = true
+    fetchAdAlgorithms({ page: 1, size: 500, algoType: AlgorithmType.TRAFFIC_AD, businessType: 2, targetType: targetParam === 'product' ? 2 : 1 })
+      .then(res => { if (mounted) setTrafficDataList((res.records ?? []).map(toAlgorithmRecord)) })
+      .catch(() => {})
+    return () => { mounted = false }
+  }, [isGroupBuyTraffic, targetParam])
 
   // 点击卡片 → 进入列表（同步 type/tab 到 URL，使小蜜蜂 PRD 切换到列表界面）
   const handleSelectType = (type: AlgorithmType, tab: 'delivery' | 'groupBuy') => {
@@ -505,7 +529,7 @@ function LegacyAlgorithm() {
   /** 渲染算法类型卡片（带高级 hover 动效，支持拖拽交换位置） */
   const renderAlgoCard = (card: { type: AlgorithmType; icon: string }, enabled: boolean, tab: 'delivery' | 'groupBuy', dragProps: CardDragProps) => {
     /** 设计师款 hero 卡（美食外卖 tab 全类型）：查 HERO_CARD_STYLES 命中即走新样式。
-     *  约束：底部动作沿用算法库自身的 Tag（不得换成广告销售的 查看訂單/購買廣告 按钮）；
+     *  约束：底部动作沿用算法库自身的 Tag（不得换成广告投放的 查看訂單/購買廣告 按钮）；
      *  渐变底色是品牌装饰面（不随主题翻面），色值按既有先例写在渐变串内联
      *  （同文件页面头部渐变同模式；渐变串内色值不进 cssHex/inlineHex 棘轮口径）。 */
     const hero = HERO_CARD_STYLES[card.type]
@@ -566,11 +590,9 @@ function LegacyAlgorithm() {
                 key: 'delivery',
                 label: t('algorithm.bizDelivery'),
                 children: (
-                  <div className="algo-card-stage" style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-                    gap: 16,
-                  }}>
+                  /* 栅格由 index.css 的 `.algorithm-business-tabs .algo-card-stage` 统一定义，
+                     避免四处内联值散落导致团购/通用比外卖窄一档（详见 CSS 注释）。 */
+                  <div className="algo-card-stage">
                     {deliveryCardOrder.sortCards(
                       ALGORITHM_TYPE_CARDS.filter(card => TAB_ALGORITHM_MAP.delivery.includes(card.type)),
                       card => card.type,
@@ -585,11 +607,7 @@ function LegacyAlgorithm() {
                 key: 'groupBuy',
                 label: t('algorithm.bizGroupBuy'),
                 children: (
-                  <div className="algo-card-stage" style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-                    gap: 16,
-                  }}>
+                  <div className="algo-card-stage">
                     {groupBuyCardOrder.sortCards(
                       ALGORITHM_TYPE_CARDS.filter(card => TAB_ALGORITHM_MAP.groupBuy.includes(card.type)),
                       card => card.type,
@@ -653,7 +671,12 @@ function LegacyAlgorithm() {
         </div>
       </div>
 
-      {/* 门店/商品双对象入口：无敌星星=门店/商品算法，自然流量=门店/商品计分。 */}
+      {/*
+        门店/商品双对象入口：
+        - 无敌星星 = 門店推廣算法 / 商品推廣算法
+        - 自然流量 = 門店計分 / 商品計分（同层不同维度）
+        - 投流广告 = 門店推廣算法 / 商品推廣算法（与星星同层同维度，同层级 Tab 必须处于同一分类维度）
+      */}
       {hasTargetTabs && <Tabs activeKey={targetParam === 'product' ? 'product' : 'store'} onChange={handleTargetChange}
         items={isGroupBuyOrganic
           ? [{ key: 'store', label: t('algorithm.organicScoringStore') }, { key: 'product', label: t('algorithm.organicScoringProduct') }]
@@ -692,7 +715,13 @@ function LegacyAlgorithm() {
       {/* 功能区域 */}
       <div className="action-section">
         <Space>
-          <Button type="primary" icon={<PlusOutlined />} onClick={handleGoToAdd}>{isGroupBuyStar ? t(isProductPreview ? 'algorithm.addProductAlgo' : 'algorithm.addStoreAlgo') : t('algorithm.addAlgorithm')}</Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={handleGoToAdd}>{
+            isGroupBuyStar || isGroupBuyTraffic
+              ? t(targetParam === 'product' ? 'algorithm.addProductAlgo' : 'algorithm.addStoreAlgo')
+              : isGroupBuyOrganic
+                ? t('algorithm.addAlgorithm')
+                : t('algorithm.addAlgorithm')
+          }</Button>
         </Space>
         {configComponent}
       </div>
@@ -702,8 +731,8 @@ function LegacyAlgorithm() {
         <Table<AlgorithmRecord>
           rowKey="id"
           columns={applyConfig(columns)}
-          dataSource={isGroupBuyOrganic ? organicFilteredData : isProductPreview ? productFilteredData : filteredData}
-          locale={isGroupBuyStar || isGroupBuyOrganic ? { emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={isGroupBuyStar ? t(isProductPreview ? 'algorithm.productAlgoEmpty' : 'algorithm.storeAlgoEmpty') : t('algorithm.productEmpty')} /> } : undefined}
+          dataSource={isGroupBuyOrganic ? organicFilteredData : isGroupBuyTraffic ? trafficFilteredData : isProductPreview ? productFilteredData : filteredData}
+          locale={isGroupBuyStar || isGroupBuyOrganic || isGroupBuyTraffic ? { emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={isGroupBuyTraffic || isGroupBuyStar ? t(targetParam === 'product' ? 'algorithm.productAlgoEmpty' : 'algorithm.storeAlgoEmpty') : t('algorithm.productEmpty')} /> } : undefined}
           scroll={{ x: 'max-content' }}
           pagination={{
             ...pagination,

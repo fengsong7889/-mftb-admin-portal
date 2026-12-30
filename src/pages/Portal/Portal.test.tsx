@@ -480,7 +480,7 @@ describe('场景区分与低干扰动效', () => {
       { code: 'custom-language', name: '翻译中心' },
     ], superAdmin: false })
     const { container } = mount()
-    await screen.findByRole('button', { name: '店鋪經營系統 · 進入系統' })
+    await screen.findByRole('button', { name: '商家經營系統 · 進入系統' })
     expect(Array.from(container.querySelectorAll('[data-scene]'), node => node.getAttribute('data-scene')))
       .toEqual(['merchantWorkbench', 'platform', 'translation'])
     const scenes = Array.from(container.querySelectorAll('svg[data-scene]'))
@@ -488,7 +488,7 @@ describe('场景区分与低干扰动效', () => {
     for (const scene of scenes) expect(scene.querySelector('.portal-art-motion')).toBeInTheDocument()
     expect(container.querySelector('.portal-card-body .anticon')).toBeNull()
     await act(async () => { await i18n.changeLanguage('en') })
-    expect(screen.getByRole('button', { name: 'Store Operations · Enter system' })).toHaveTextContent(en.portal.systems.merchantWorkbench.description)
+    expect(screen.getByRole('button', { name: 'Merchant Operations · Enter system' })).toHaveTextContent(en.portal.systems.merchantWorkbench.description)
     expect(screen.getByRole('button', { name: 'Translation Management · Enter system' })).toHaveTextContent(en.portal.systems.translation.description)
     expect(Array.from(container.querySelectorAll('[data-scene]'), node => node.getAttribute('data-scene')))
       .toEqual(['merchantWorkbench', 'platform', 'translation'])

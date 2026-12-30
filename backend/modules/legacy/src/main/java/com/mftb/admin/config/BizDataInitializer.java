@@ -125,6 +125,12 @@ public class BizDataInitializer implements CommandLineRunner {
      */
     private static final String V_GIFT_BUSINESS_TYPE = "biz:gift-business-type-v1";
 
+    /** 财务明细业务频道字典化：粗标签「外賣/團購」→ biz_channel 字典标签，订单关联行按订单频道回填 */
+    private static final String V_FIN_CHANNEL_DICTIONARY = "fin:detail-channel-dictionary-v1";
+
+    /** 商家 PC 推广明细查询索引；只加索引，不改业务数据。 */
+    private static final String V_MERCHANT_PROMOTION_INDEXES = "biz:merchant-promotion-indexes-v1";
+
     /** 演示数据时间字面量格式 */
     private static final DateTimeFormatter DEMO_TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -248,6 +254,13 @@ public class BizDataInitializer implements CommandLineRunner {
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce(V_GIFT_BUSINESS_TYPE, this::addGiftBusinessTypeColumns,
                         this::verifyGiftBusinessTypeColumns));
+        // 财务明细频道字典化：数据类一次性迁移 + 后置校验（不改结构）；依赖财务表与订单表已建。
+        versionTracker.applyOnce(V_FIN_CHANNEL_DICTIONARY, this::normalizeFinDetailChannels,
+                this::verifyFinDetailChannels);
+        // 商家 PC 钱包与赠送账本索引：依赖本初始化器先建好赠送表，财务表由 @Order(5) 的 DataInitializer 先建。
+        migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
+                versionTracker.applyOnce(V_MERCHANT_PROMOTION_INDEXES, this::addMerchantPromotionIndexes,
+                        this::verifyMerchantPromotionIndexes));
         // 商家中台批次4 超市百貨：依赖批次2 的到家表已建好，只补 channel=2 的演示行。
         migrationLock.runExclusive("mftb:schema:" + schema, 120, () ->
                 versionTracker.applyOnce(V_SUPERMARKET_DEMO, this::seedSupermarketDemo,
@@ -2021,6 +2034,72 @@ public class BizDataInitializer implements CommandLineRunner {
                 throw new IllegalStateException(table + " 缺列 business_type，赠送额度按业务隔离未就绪");
             }
         }
+    }
+
+    /**
+     * 存量粗标签回填：订单关联行（flow_no=订单号）按订单 RecommendChannel 换算字典标签；
+     * 其余粗标签行（集团级充值/扣款等无频道归属）诚实记 '--'，不得默认挂外卖。
+     */
+    private void normalizeFinDetailChannels() {
+        if (!tableExistsByProbe("biz_fin_detail")) {
+            return;
+        }
+        if (tableExistsByProbe("biz_ad_order")) {
+            jdbcTemplate.update("UPDATE biz_fin_detail SET channel = '團購到店' WHERE channel IN ('外賣','團購') "
+                    + "AND flow_no IN (SELECT order_no FROM biz_ad_order WHERE channel = 4)");
+            jdbcTemplate.update("UPDATE biz_fin_detail SET channel = '超市百貨' WHERE channel IN ('外賣','團購') "
+                    + "AND flow_no IN (SELECT order_no FROM biz_ad_order WHERE channel = 3)");
+            jdbcTemplate.update("UPDATE biz_fin_detail SET channel = '美食外賣' WHERE channel IN ('外賣','團購') "
+                    + "AND flow_no IN (SELECT order_no FROM biz_ad_order WHERE channel = 2 OR channel IS NULL)");
+        }
+        jdbcTemplate.update("UPDATE biz_fin_detail SET channel = '--' WHERE channel IN ('外賣','團購')");
+    }
+
+    /** 后置校验：不得残留粗标签，否则商家端三值字典筛选会串频道 */
+    private void verifyFinDetailChannels() {
+        if (!tableExistsByProbe("biz_fin_detail")) {
+            return;
+        }
+        Integer coarse = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_fin_detail WHERE channel IN ('外賣','團購')", Integer.class);
+        if (coarse != null && coarse > 0) {
+            throw new IllegalStateException("biz_fin_detail 仍存粗频道标签，字典化未就绪");
+        }
+    }
+
+    private void addMerchantPromotionIndexes() {
+        addIndexIfAbsent("biz_fin_detail", "idx_fin_detail_group_brand_currency_time",
+                "ALTER TABLE biz_fin_detail ADD INDEX idx_fin_detail_group_brand_currency_time (group_code, brand, currency_code, trade_time)");
+        addIndexIfAbsent("biz_gift_record", "idx_gift_store_business_ad_status_expire",
+                "ALTER TABLE biz_gift_record ADD INDEX idx_gift_store_business_ad_status_expire (store_id, business_type, ad_type, status, expire_date)");
+        addIndexIfAbsent("biz_gift_consume", "idx_gift_consume_store_business_date_ad",
+                "ALTER TABLE biz_gift_consume ADD INDEX idx_gift_consume_store_business_date_ad (store_id, business_type, change_date, ad_type)");
+    }
+
+    private void verifyMerchantPromotionIndexes() {
+        requireIndex("biz_fin_detail", "idx_fin_detail_group_brand_currency_time");
+        requireIndex("biz_gift_record", "idx_gift_store_business_ad_status_expire");
+        requireIndex("biz_gift_consume", "idx_gift_consume_store_business_date_ad");
+    }
+
+    private void addIndexIfAbsent(String table, String indexName, String ddl) {
+        if (!indexExists(table, indexName)) {
+            jdbcTemplate.execute(ddl);
+            log.info("商家推广明细索引已补齐: {}.{}", table, indexName);
+        }
+    }
+
+    private void requireIndex(String table, String indexName) {
+        if (!indexExists(table, indexName)) {
+            throw new IllegalStateException("商家推广明细索引未就绪: " + table + "." + indexName);
+        }
+    }
+
+    private boolean indexExists(String table, String indexName) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?",
+                Integer.class, table, indexName);
+        return count != null && count > 0;
     }
 
     /**

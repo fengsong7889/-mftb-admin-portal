@@ -18,6 +18,7 @@ import dayjs from 'dayjs'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { AlgorithmType, AppType, APP_OPTIONS, ServiceStatus } from '@mftb/contracts/recommendConstants'
+import { AdBusinessType, StarTarget } from '@mftb/contracts/starAlgorithm'
 import { BIZ_CHANNEL, BIZ_CHANNEL_OPTIONS, type BizChannelValue } from '@/constants/bizChannel'
 import {
   fetchAdAlgorithms,
@@ -50,6 +51,16 @@ const channelOptionsOf = (module: string) =>
     ? BIZ_CHANNEL_OPTIONS.filter(o => o.value === BIZ_CHANNEL.GROUP_BUY)
     : BIZ_CHANNEL_OPTIONS.filter(o => o.value !== BIZ_CHANNEL.GROUP_BUY)
 
+/**
+ * 保存/返回时保留团购到店 module+target，避免回到列表后默认落外卖。
+ * 外卖入口不写 target，保持旧链接行为（列表无推广对象子页签）。
+ */
+const backToListPath = (module: string, target: 'store' | 'product'): string => {
+  const params = new URLSearchParams({ type: String(AlgorithmType.TRAFFIC_AD), module })
+  if (module === 'groupBuy') params.set('target', target)
+  return `/promotion-waterfall?${params.toString()}`
+}
+
 export default function TrafficPackagePricing() {
   const { t } = useTranslation()
   const tAd = useTranslation('adSales').t
@@ -59,9 +70,14 @@ export default function TrafficPackagePricing() {
   const urlModule = searchParams.get('module') || 'delivery'
   const isDetailMode = searchParams.get('mode') === 'detail'
   const isEditMode = !!urlId && !isDetailMode
+  /**
+   * 团购到店推广对象：旧链接不传默认门店，显式 target=product 不回落门店。
+   * 外卖到家不存在商品形态（BizStore 没有团购商品目录），强制归为 store。
+   */
+  const urlTarget: 'store' | 'product' = urlModule === 'groupBuy' && searchParams.get('target') === 'product' ? 'product' : 'store'
   const [form] = Form.useForm()
 
-  /* ── 狀態 ── */
+  /* ── 状態 ── */
   const [bizChannel, setBizChannel] = useState<BizChannelValue>(() => defaultChannelOf(urlModule))
   /** 當前編輯的單條定價（算法 × 業務頻道），初值為後端默認檔位模板 */
   const [current, setCurrent] = useState<TrafficChannelPricing>(
@@ -83,10 +99,17 @@ export default function TrafficPackagePricing() {
 
   /* ── 初始化：關聯算法下拉（僅投流廣告算法）──
      不按算法状态过滤：已停用的也要读得回来，否则编辑一条沿用原绑定的定价时下拉只剩裸 ID
-     （算法停用/删除不影响已启用定价，2026-12-03 定版）；"新选"只给启用中的算法。 */
+     （算法停用/删除不影响已启用定价，2026-12-03 定版）；"新选"只给启用中的算法。
+     团购到店需按「業務線+推廣對象」过滤（批次 1 AdStarAlgorithmQuerySupport 已支持 type15 版本化协议），
+     避免外卖算法列表泄露到团购商品页签或反之。 */
   useEffect(() => {
     form.setFieldsValue({ brand: AppType.SHANFENG, bizChannel })
-    fetchAdAlgorithms({ page: 1, size: 500, algoType: AlgorithmType.TRAFFIC_AD })
+    const query: Parameters<typeof fetchAdAlgorithms>[0] = { page: 1, size: 500, algoType: AlgorithmType.TRAFFIC_AD }
+    if (urlModule === 'groupBuy') {
+      query.businessType = AdBusinessType.GROUP_BUY
+      query.targetType = urlTarget === 'product' ? StarTarget.PRODUCT : StarTarget.STORE
+    }
+    fetchAdAlgorithms(query)
       .then(res => {
         const list = res.records ?? []
         setAlgorithmOptions(list)
@@ -118,6 +141,13 @@ export default function TrafficPackagePricing() {
       .catch(() => message.error(t('common.loadFailed')))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlId])
+
+  /** 新建时按 URL target 预设定价行的推广对象，后端仍会从算法协议推导并校验。 */
+  useEffect(() => {
+    if (urlId) return
+    const presetTarget = urlModule === 'groupBuy' && urlTarget === 'product' ? StarTarget.PRODUCT : StarTarget.STORE
+    setCurrent(prev => (prev.targetType === presetTarget ? prev : { ...prev, targetType: presetTarget }))
+  }, [urlId, urlModule, urlTarget])
 
   /** 新增模式下切換頻道：換到該頻道的默認檔位（後端按頻道獨立存儲） */
   const handleChannelChange = (val: BizChannelValue) => {
@@ -218,7 +248,7 @@ export default function TrafficPackagePricing() {
         message.success(tAd('trafficPricingSaved'))
         setCurrent(prev => ({ ...prev, pricingId: created?.id, pricingNo: created?.pricingNo }))
       }
-      navigate(`/promotion-waterfall?type=${AlgorithmType.TRAFFIC_AD}`)
+      navigate(backToListPath(urlModule, urlTarget))
     } catch (err) {
       message.error((err as Error).message || tAd('trafficPricingSaveFailed'))
     } finally {
@@ -227,7 +257,7 @@ export default function TrafficPackagePricing() {
   }
 
   const handleBack = () => {
-    navigate(`/promotion-waterfall?type=${AlgorithmType.TRAFFIC_AD}`)
+    navigate(backToListPath(urlModule, urlTarget))
   }
 
   /* ── 計價示例 ── */

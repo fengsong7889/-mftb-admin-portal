@@ -5,7 +5,7 @@ import com.mftb.admin.dto.AdSignboardInventoryVO;
 import com.mftb.admin.dto.AdSignboardOrderRequest;
 
 /**
- * 金字招牌广告销售服务
+ * 金字招牌广告投放服务
  */
 public interface AdSalesSignboardService {
 

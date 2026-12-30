@@ -45,7 +45,7 @@ import './index.css'
 const PORTAL_SYSTEM_CATALOG: readonly PortalSystem[] = [
   {
     code: 'ads', name: '廣告推薦系統', nameEn: 'Ads & Recommendation',
-    description: '廣告銷售、商家推廣、推廣通、團購秒殺', icon: 'AimOutlined',
+    description: '廣告投放、商家推廣、推廣通、團購秒殺', icon: 'AimOutlined',
   },
   {
     code: 'merchant', name: '商家中台系統', nameEn: 'Merchant Middle Platform',
@@ -67,7 +67,7 @@ const PORTAL_SYSTEM_CATALOG: readonly PortalSystem[] = [
     description: '超市門店、商品與訂單退款台账', icon: 'ShoppingCartOutlined',
   },
   {
-    code: 'seller', name: '店鋪經營系統',
+    code: 'seller', name: '商家經營系統',
   },
   {
     code: 'search', name: '搜索運營系統', nameEn: 'Search Ops',
@@ -161,7 +161,7 @@ const PORTAL_DOMAINS: readonly PortalDomain[] = [
   {
     /*
      * 商家自助经营：这两个系统的**使用者是商家本身**，而不是平台内部运营——
-     * 店铺经营系統（店鋪隨心推/推广报表）与商家工作台都由集团账号登录后自助操作。
+     * 商家经营系統（店鋪隨心推/推广报表）与商家工作台都由集团账号登录后自助操作。
      * 把它们留在「營銷與商家增長」（平台侧投放与运营视角）或掉进「其他應用」，
      * 会让运营侧与商家侧两套权限受众混在同一板块，门户也无法按受众裁剪卡片。
      */

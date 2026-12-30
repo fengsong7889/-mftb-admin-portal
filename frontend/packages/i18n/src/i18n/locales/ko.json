@@ -220,8 +220,8 @@
         "description": "회의실 대장, 실시간 예약 현황과 초대 이력을 한곳에서 관리합니다."
       },
       "merchantWorkbench": {
-        "name": "매장 경영 시스템",
-        "description": "매장 운영, 주문 처리, 영업 데이터를 한곳에서 관리합니다."
+        "name": "상인 경영 시스템",
+        "description": "상인 운영, 광고 집행 및 프로모션 성과를 한곳에서 확인합니다."
       },
       "translation": {
         "name": "번역 관리 시스템",
@@ -1089,7 +1089,7 @@
     "merchantAccountLabel": "상점 계정",
     "merchantAccountPlaceholder": "상점 로그인 계정을 입력하세요.",
     "merchantAccountRequired": "상점 로그인 계정을 입력하세요.",
-    "merchantHint": "상점 계정은 매장 경영 시스템에만 로그인할 수 있습니다.",
+    "merchantHint": "상점 계정은 상인 경영 시스템에만 로그인할 수 있습니다.",
     "success": "로그인 성공",
     "videoBrand": "MFTB//검색 프로모션 시스템",
     "wechat": "위챗",

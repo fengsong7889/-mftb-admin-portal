@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>背景：AGENTS.md「菜单图标唯一性规范」要求同一业务系统内所有菜单图标（一级分组、二级目录、叶子）
  * 互不重复，但此前只有 AI 系统有静态断言，ads 系统靠人工核对，已经攒下两组重复
- * （{@code FileTextOutlined} = 商品管理 + 消費明細；{@code ShoppingFilled} = 廣告銷售 + 到店業務(團購)）。
+ * （{@code FileTextOutlined} = 商品管理 + 消費明細；{@code ShoppingFilled} = 廣告投放 + 到店業務(團購)）。
  * 本用例先把门禁立起来，历史重复以「例外登记」形式挂账（含原因/风险/补偿/负责人/到期），
  * 之后任何新增或改动的图标只要在本系统内撞色就直接红，杜绝继续无声累积。
  *
@@ -50,7 +50,7 @@ class AdsMenuIconUniquenessTest {
     private static final List<String> ADS_MENU_KEYS = List.of(
             "promotion-dashboard", "promotion-waterfall", "promotion-slot-config", "promotion-algorithm",
             "promotion-word-library", "ad-sales", "merchant_promotion", "gift-manage", "gift-detail",
-            "gift-consume-detail", "group-purchase", "group-purchase-dashboard", "flash-sale-register",
+            "gift-consume-detail", "group-purchase", "group-purchase-dashboard",
             "flash-sale-price", "flash-sale-stats", "traffic-sandbox", "merchant-score-insight",
             "waterfall-simulation", "algorithm-simulation", "merchant-promotion-diagnose");
 
@@ -72,13 +72,9 @@ class AdsMenuIconUniquenessTest {
     }
 
     private static final List<IconException> REGISTERED_EXCEPTIONS = List.of(
-            new IconException("FileTextOutlined", "flash-sale-register", "gift-consume-detail",
-                    "两项建项时都取了「明细/登记」语义的文档图标，当时无查重门禁",
-                    "侧边栏两处同图标叠在一起，用户无法靠图标区分入口",
-                    "下一批次按本门禁换掉 gift-consume-detail 的图标（同步 MenuIcon.tsx 注册表与 inventory.md）",
-                    "fengsong7889", "2026-12-31"),
+            // P3 菜单合并：flash-sale-register 退役后 FileTextOutlined 不再与 gift-consume-detail 重复，该例外作废
             new IconException("ShoppingFilled", "ad-sales", "group-purchase",
-                    "到店業務(團購)沿用廣告銷售的购物车图标，当时无查重门禁",
+                    "到店業務(團購)沿用廣告投放的购物车图标，当时无查重门禁",
                     "两个不同业务域同图标，跨域浏览时易点错",
                     "下一批次把 group-purchase 改为 ShoppingCartOutlined 之类的未占用图标",
                     "fengsong7889", "2026-12-31"));

@@ -5,7 +5,7 @@ import com.mftb.admin.dto.AdOrderVO;
 import com.mftb.admin.dto.AdStarOrderRequest;
 
 /**
- * 无敌星星广告销售服务（库存查询 + 下单扣款）
+ * 无敌星星广告投放服务（库存查询 + 下单扣款）
  */
 public interface AdSalesStarService {
 

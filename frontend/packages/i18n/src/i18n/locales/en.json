@@ -1,4 +1,16 @@
 {
+  "saleTag": {
+    "title": "Sale Tag Configuration",
+    "hint": "Only sale tags of this business channel can be selected, up to {{max}} per product; over-limit, duplicates and cross-channel bindings are blocked by the server.",
+    "selectedCount": "Selected {{n}}/{{max}}",
+    "selectPlaceholder": "Select sale tags",
+    "noOptions": "No selectable tags in this channel, add one below",
+    "addNewLabel": "Add a tag to this channel's library",
+    "newTagPlaceholder": "Enter tag name (Chinese)",
+    "limitReached": "Limit reached, up to {{max}} sale tags",
+    "tagCreated": "Tag created",
+    "saved": "Sale tags saved"
+  },
   "waterfallInsight": {
     "title": "Waterfall Insight",
     "subtitle": "Explain merchant placement using saved strategies",
@@ -130,9 +142,33 @@
     "created": "Snapshot created",
     "updatedBy": "Configuration updated by",
     "updatedAt": "Configuration last updated",
-    "sources": { "star": "Star selection", "paid": "Paid algorithm selection", "natural": "Organic", "fallback": "Organic fallback", "refill": "Cross-source refill", "custom": "Fixed list", "empty": "Unfilled" },
-    "outcomes": { "pass": "Passed", "fail": "Failed", "missing": "Missing data", "unsupported": "Unsupported", "disabled": "Disabled", "notExecuted": "Not executed" },
-    "states": { "active": "Delivering", "pending": "Not started", "expired": "Expired", "refunded": "Refunded", "cancelled": "Cancelled", "exhausted": "Impressions exhausted", "outsideWindow": "Outside current delivery window", "missing": "Missing data" },
+    "sources": {
+      "star": "Star selection",
+      "paid": "Paid algorithm selection",
+      "natural": "Organic",
+      "fallback": "Organic fallback",
+      "refill": "Cross-source refill",
+      "custom": "Fixed list",
+      "empty": "Unfilled"
+    },
+    "outcomes": {
+      "pass": "Passed",
+      "fail": "Failed",
+      "missing": "Missing data",
+      "unsupported": "Unsupported",
+      "disabled": "Disabled",
+      "notExecuted": "Not executed"
+    },
+    "states": {
+      "active": "Delivering",
+      "pending": "Not started",
+      "expired": "Expired",
+      "refunded": "Refunded",
+      "cancelled": "Cancelled",
+      "exhausted": "Impressions exhausted",
+      "outsideWindow": "Outside current delivery window",
+      "missing": "Missing data"
+    },
     "selected": "Selected in slot {{position}}",
     "notSelected": "Eligible, not selected in this batch",
     "randomHelp": "Draws without replacement within an algorithm pool, without scores or bidding. An eligible nonselection does not invalidate advertising.",
@@ -187,7 +223,11 @@
     "switchContent": "Release the original inventory locks and clear unsubmitted carts and quotes. Historical orders and submitted applications retain their original currency. If unlocking fails, keep the current territory and draft.",
     "switchConfirm": "Clear and Switch",
     "switchNotApplied": "Territory was not changed. Finish the current transaction or verify that the original inventory locks have been released before retrying.",
-    "territories": { "CN": "China (Mainland)", "MO": "China - Macao", "US": "United States" }
+    "territories": {
+      "CN": "China (Mainland)",
+      "MO": "China - Macao",
+      "US": "United States"
+    }
   },
   "pageRule": {
     "emptyTitle": "No rule notes for this page yet",
@@ -1628,8 +1668,24 @@
     "purchasePurchased": "Purchased",
     "purchaseUnconfigured": "Not configured",
     "purchaseCalendarNote": "Multiple time slots can be selected for the same date.",
-    "purchaseWeekdayShort": ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"],
-    "purchaseWeekdays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+    "purchaseWeekdayShort": [
+      "Su",
+      "Mo",
+      "Tu",
+      "We",
+      "Th",
+      "Fr",
+      "Sa"
+    ],
+    "purchaseWeekdays": [
+      "Sun",
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri",
+      "Sat"
+    ],
     "purchaseMonthDayFormat": "MMM D",
     "purchaseFullDateFormat": "MMM D, YYYY",
     "purchaseMonthFormat": "MMM",
@@ -1848,56 +1904,193 @@
     "enrollmentQuestions": "Enrollment and Approval Questions",
     "consultNote": "Contact your account manager about eligibility, offers or approval progress. Support contact details are currently unavailable.",
     "marketingBenefits": {
-      "newProducts": "New Products", "bestSellers": "Best Sellers", "promotion": "Promotion", "orderValue": "Order Value",
-      "traffic": "Traffic", "newCustomers": "New Customers", "repeat": "Repeat Orders", "gifts": "Gift Offers",
-      "followers": "Followers", "retention": "Retention", "cost": "Lower Costs"
+      "newProducts": "New Products",
+      "bestSellers": "Best Sellers",
+      "promotion": "Promotion",
+      "orderValue": "Order Value",
+      "traffic": "Traffic",
+      "newCustomers": "New Customers",
+      "repeat": "Repeat Orders",
+      "gifts": "Gift Offers",
+      "followers": "Followers",
+      "retention": "Retention",
+      "cost": "Lower Costs"
     },
     "marketing": {
-      "discount": { "name": "Discounted Products", "description": "Offer discounts on selected products to encourage orders and increase sales." },
-      "reduction": { "name": "Spend and Save", "description": "Discount orders above a spending threshold to encourage larger purchases." },
-      "shipping": { "name": "Delivery Fee Discount", "description": "Lower delivery fees to reduce order barriers and attract more customers." },
-      "exchange": { "name": "Value Add-on", "description": "Offer discounted add-on products when an order meets the conditions." },
-      "newCustomer": { "name": "First Order Discount", "description": "Offer exclusive discounts to first-time customers to improve conversion." },
-      "orderCoupon": { "name": "Order Reward Coupon", "description": "Reward completed orders with coupons that encourage another visit." },
-      "buyGift": { "name": "Gift with Purchase", "description": "Gift selected products with a purchase to promote new and featured items." },
-      "spendGift": { "name": "Spend and Get a Gift", "description": "Offer a gift when an order reaches a spending threshold." },
-      "bundle": { "name": "Bundle Price", "description": "Combine several products into a value-priced bundle to encourage sales." },
-      "favorite": { "name": "Favorite Store Rewards", "description": "Offer exclusive rewards for saving the store as a favorite." },
-      "entryCoupon": { "name": "Store Entry Coupon", "description": "Let customers claim a coupon when visiting the store to encourage orders." },
-      "secondHalf": { "name": "Second Item Half Price", "description": "Offer the second selected item at half price to increase product sales." },
-      "points": { "name": "Loyalty Stamp Coupon", "description": "Reward repeat purchases with stamps that can be exchanged for coupons." },
-      "pickup": { "name": "Pickup Order Discount", "description": "Offer a discount on pickup orders to encourage in-store collection." }
+      "discount": {
+        "name": "Discounted Products",
+        "description": "Offer discounts on selected products to encourage orders and increase sales."
+      },
+      "reduction": {
+        "name": "Spend and Save",
+        "description": "Discount orders above a spending threshold to encourage larger purchases."
+      },
+      "shipping": {
+        "name": "Delivery Fee Discount",
+        "description": "Lower delivery fees to reduce order barriers and attract more customers."
+      },
+      "exchange": {
+        "name": "Value Add-on",
+        "description": "Offer discounted add-on products when an order meets the conditions."
+      },
+      "newCustomer": {
+        "name": "First Order Discount",
+        "description": "Offer exclusive discounts to first-time customers to improve conversion."
+      },
+      "orderCoupon": {
+        "name": "Order Reward Coupon",
+        "description": "Reward completed orders with coupons that encourage another visit."
+      },
+      "buyGift": {
+        "name": "Gift with Purchase",
+        "description": "Gift selected products with a purchase to promote new and featured items."
+      },
+      "spendGift": {
+        "name": "Spend and Get a Gift",
+        "description": "Offer a gift when an order reaches a spending threshold."
+      },
+      "bundle": {
+        "name": "Bundle Price",
+        "description": "Combine several products into a value-priced bundle to encourage sales."
+      },
+      "favorite": {
+        "name": "Favorite Store Rewards",
+        "description": "Offer exclusive rewards for saving the store as a favorite."
+      },
+      "entryCoupon": {
+        "name": "Store Entry Coupon",
+        "description": "Let customers claim a coupon when visiting the store to encourage orders."
+      },
+      "secondHalf": {
+        "name": "Second Item Half Price",
+        "description": "Offer the second selected item at half price to increase product sales."
+      },
+      "points": {
+        "name": "Loyalty Stamp Coupon",
+        "description": "Reward repeat purchases with stamps that can be exchanged for coupons."
+      },
+      "pickup": {
+        "name": "Pickup Order Discount",
+        "description": "Offer a discount on pickup orders to encourage in-store collection."
+      }
     },
     "rules": {
-      "COM_01": { "name": "Spend and Save", "description": "After enrollment, the system assesses and credits the corresponding score according to the activity rules." },
-      "COM_02": { "name": "Delivery Fee Discount", "description": "After enrollment, the system assesses and credits the corresponding score according to the activity rules." },
-      "COM_03": { "name": "Store Entry Coupon", "description": "Participation earns a corresponding score assessed according to the activity rules." },
-      "COM_04": { "name": "New Customer Coupon", "description": "Participation earns a corresponding score assessed according to the activity rules." },
-      "COM_05": { "name": "Favorite Store Coupon", "description": "Participation earns a corresponding score assessed according to the activity rules." },
-      "COM_06": { "name": "Platform Member Voucher", "description": "After enrollment, the system assesses and credits the corresponding score according to the activity rules." },
-      "COM_07": { "name": "Platform Official Coupon", "description": "Participation earns a corresponding score assessed according to the activity rules." },
-      "COM_10": { "name": "Golden Signboard", "description": "Active purchased signboard labels earn the corresponding score during their placement period." },
-      "COM_SLOT": { "name": "Time-slot Promotion", "description": "Purchased time-slot promotions earn the corresponding score while active. Unpurchased or expired promotions do not score." },
-      "COM_POPULAR": { "name": "Popular Merchant", "description": "Active purchased skins earn the corresponding score. Only the highest score applies when multiple skins are held." },
-      "STB_01": { "name": "Primary Operating Period", "description": "The store earns the corresponding score when its primary operating period matches the current display period." },
-      "STB_04": { "name": "Store Label", "description": "The system assesses the corresponding score using the label set in the store profile." },
-      "STB_02": { "name": "Business Status", "description": "Open stores can earn points. Temporarily paused stores are placed later, while closed stores are excluded from display and scoring." },
-      "STB_03": { "name": "Overall Store Rating", "description": "The system uses the latest store rating. Higher ratings can earn more points." },
-      "STB_05": { "name": "On-time Preparation", "description": "The system assesses on-time food preparation. Higher on-time rates can earn more points." },
-      "STB_06": { "name": "Automatic Order Acceptance", "description": "Enabling automatic order acceptance can earn the corresponding score. No points apply when it is disabled." },
-      "STB_07": { "name": "Preparation Time", "description": "With preparation-time auto-correction enabled, qualifying stores earn the corresponding score." },
-      "STB_08": { "name": "Order Cancellation Rate", "description": "The system assesses delivery order cancellations. Lower cancellation rates can earn more points." },
-      "STB_09": { "name": "Activity Bonus", "description": "Enrolled ongoing activities earn points according to their rules. Multiple valid activities can score separately." },
-      "PLT_02": { "name": "Macau Price Comparison", "description": "The system assesses the store's delivery prices against comparable merchants." },
-      "PLT_03": { "name": "Traffic Balancing", "description": "The system assesses recent valid delivery and pickup order volumes to distribute traffic support." },
-      "GB_COM_01": { "name": "Popular Merchant", "description": "Active purchased skins earn the corresponding score. Only the highest score applies when multiple skins are held." },
-      "GB_COM_03": { "name": "New Store Label", "description": "Stores meeting the new-store label rules can earn the corresponding new-store bonus." },
-      "GB_COM_04": { "name": "Platform Official Coupon", "description": "Participation earns a corresponding score assessed according to the activity rules." },
-      "GB_STB_03": { "name": "Overall Store Rating", "description": "The system uses the latest store rating. Higher ratings can earn more points." },
-      "GB_STB_04": { "name": "Business Status", "description": "Open stores can earn points. Temporarily paused stores are placed later, while closed stores are excluded from display and scoring." },
-      "GB_STB_05": { "name": "Activity Bonus", "description": "Enrolled ongoing activities earn points according to their rules. Multiple valid activities can score separately." },
-      "GB_PLT_02": { "name": "Macau Price Comparison", "description": "The system assesses the store's group-buy prices against comparable merchants." },
-      "GB_PLT_03": { "name": "Traffic Balancing", "description": "The system assesses valid in-store redemptions. Unredeemed, expired, refunded, and reversed redemptions are excluded." }
+      "COM_01": {
+        "name": "Spend and Save",
+        "description": "After enrollment, the system assesses and credits the corresponding score according to the activity rules."
+      },
+      "COM_02": {
+        "name": "Delivery Fee Discount",
+        "description": "After enrollment, the system assesses and credits the corresponding score according to the activity rules."
+      },
+      "COM_03": {
+        "name": "Store Entry Coupon",
+        "description": "Participation earns a corresponding score assessed according to the activity rules."
+      },
+      "COM_04": {
+        "name": "New Customer Coupon",
+        "description": "Participation earns a corresponding score assessed according to the activity rules."
+      },
+      "COM_05": {
+        "name": "Favorite Store Coupon",
+        "description": "Participation earns a corresponding score assessed according to the activity rules."
+      },
+      "COM_06": {
+        "name": "Platform Member Voucher",
+        "description": "After enrollment, the system assesses and credits the corresponding score according to the activity rules."
+      },
+      "COM_07": {
+        "name": "Platform Official Coupon",
+        "description": "Participation earns a corresponding score assessed according to the activity rules."
+      },
+      "COM_10": {
+        "name": "Golden Signboard",
+        "description": "Active purchased signboard labels earn the corresponding score during their placement period."
+      },
+      "COM_SLOT": {
+        "name": "Time-slot Promotion",
+        "description": "Purchased time-slot promotions earn the corresponding score while active. Unpurchased or expired promotions do not score."
+      },
+      "COM_POPULAR": {
+        "name": "Popular Merchant",
+        "description": "Active purchased skins earn the corresponding score. Only the highest score applies when multiple skins are held."
+      },
+      "STB_01": {
+        "name": "Primary Operating Period",
+        "description": "The store earns the corresponding score when its primary operating period matches the current display period."
+      },
+      "STB_04": {
+        "name": "Store Label",
+        "description": "The system assesses the corresponding score using the label set in the store profile."
+      },
+      "STB_02": {
+        "name": "Business Status",
+        "description": "Open stores can earn points. Temporarily paused stores are placed later, while closed stores are excluded from display and scoring."
+      },
+      "STB_03": {
+        "name": "Overall Store Rating",
+        "description": "The system uses the latest store rating. Higher ratings can earn more points."
+      },
+      "STB_05": {
+        "name": "On-time Preparation",
+        "description": "The system assesses on-time food preparation. Higher on-time rates can earn more points."
+      },
+      "STB_06": {
+        "name": "Automatic Order Acceptance",
+        "description": "Enabling automatic order acceptance can earn the corresponding score. No points apply when it is disabled."
+      },
+      "STB_07": {
+        "name": "Preparation Time",
+        "description": "With preparation-time auto-correction enabled, qualifying stores earn the corresponding score."
+      },
+      "STB_08": {
+        "name": "Order Cancellation Rate",
+        "description": "The system assesses delivery order cancellations. Lower cancellation rates can earn more points."
+      },
+      "STB_09": {
+        "name": "Activity Bonus",
+        "description": "Enrolled ongoing activities earn points according to their rules. Multiple valid activities can score separately."
+      },
+      "PLT_02": {
+        "name": "Macau Price Comparison",
+        "description": "The system assesses the store's delivery prices against comparable merchants."
+      },
+      "PLT_03": {
+        "name": "Traffic Balancing",
+        "description": "The system assesses recent valid delivery and pickup order volumes to distribute traffic support."
+      },
+      "GB_COM_01": {
+        "name": "Popular Merchant",
+        "description": "Active purchased skins earn the corresponding score. Only the highest score applies when multiple skins are held."
+      },
+      "GB_COM_03": {
+        "name": "New Store Label",
+        "description": "Stores meeting the new-store label rules can earn the corresponding new-store bonus."
+      },
+      "GB_COM_04": {
+        "name": "Platform Official Coupon",
+        "description": "Participation earns a corresponding score assessed according to the activity rules."
+      },
+      "GB_STB_03": {
+        "name": "Overall Store Rating",
+        "description": "The system uses the latest store rating. Higher ratings can earn more points."
+      },
+      "GB_STB_04": {
+        "name": "Business Status",
+        "description": "Open stores can earn points. Temporarily paused stores are placed later, while closed stores are excluded from display and scoring."
+      },
+      "GB_STB_05": {
+        "name": "Activity Bonus",
+        "description": "Enrolled ongoing activities earn points according to their rules. Multiple valid activities can score separately."
+      },
+      "GB_PLT_02": {
+        "name": "Macau Price Comparison",
+        "description": "The system assesses the store's group-buy prices against comparable merchants."
+      },
+      "GB_PLT_03": {
+        "name": "Traffic Balancing",
+        "description": "The system assesses valid in-store redemptions. Unredeemed, expired, refunded, and reversed redemptions are excluded."
+      }
     }
   },
   "portal": {
@@ -1994,7 +2187,7 @@
       "growth": "Marketing & Merchant Growth",
       "growthDesc": "Ad delivery, store operations and search conversion",
       "merchantOps": "Merchant Self-Service",
-      "merchantOpsDesc": "Store operations and promotions managed by merchants themselves",
+      "merchantOpsDesc": "Operations, promotion and performance insights managed by merchants themselves",
       "biz": "Finance & Asset Support",
       "bizDesc": "Accounts, reconciliation, assets and consumables",
       "org": "People & Organization",
@@ -2096,8 +2289,8 @@
         "description": "Reserve meeting rooms from a live availability board and keep every invitation traceable."
       },
       "merchantWorkbench": {
-        "name": "Store Operations",
-        "description": "Self-service store operations, orders and business insights for merchants."
+        "name": "Merchant Operations",
+        "description": "A one-stop workspace for merchant operations, advertising and promotion insights."
       },
       "translation": {
         "name": "Translation Management",
@@ -5947,7 +6140,7 @@
     "merchantAccountLabel": "Merchant Account",
     "merchantAccountPlaceholder": "Enter merchant login account",
     "merchantAccountRequired": "Merchant account is required",
-    "merchantHint": "Merchant accounts can only access the Seller system",
+    "merchantHint": "Merchant accounts can only access Merchant Operations",
     "success": "Login successful",
     "failed": "Login failed",
     "switchToPwd": "Switch to password login",
@@ -9076,7 +9269,7 @@
   },
   "merchantGroup": {
     "merchantNav": {
-      "logoutConfirmBody": "You will need to sign in again to use Store Operations. Your group portal session stays signed in.",
+      "logoutConfirmBody": "You will need to sign in again to use Merchant Operations. Your group portal session stays signed in.",
       "staffFallback": "Store staff",
       "loadFailed": "Failed to load the menu. Please try again.",
       "reloadAria": "Reload menu",
@@ -9436,7 +9629,7 @@
     "authReportOrder": "Order Performance",
     "authReportCompare": "Recommendation Compare",
     "authGroupMerchant": "Merchant Middle Platform",
-    "authGroupSeller": "Store Operations",
+    "authGroupSeller": "Merchant Operations",
     "authCenterTitle": "Merchant Permission Center",
     "authCenterHint": "Configure which systems and menus a group-side role can reach; the merchant middle platform is out of scope",
     "authCenterPickRole": "Select role",
@@ -9708,8 +9901,8 @@
     "notAvailable": "This type is not yet available, stay tuned",
     "noInventory": "No ad inventory available for purchase",
     "buyAd": "Buy Ad",
-    "adSalesTitle": "Ad Sales",
-    "adSalesDesc": "Browse available plans for each ad type, then select a type to purchase.",
+    "adSalesTitle": "Ad Placement",
+    "adSalesDesc": "Platform-side ad placement, pricing and purchases on behalf of merchants.",
     "viewOrders": "View Orders",
     "deliveryTab": "Delivery",
     "groupBuyTab": "Group Buy",
@@ -10222,7 +10415,15 @@
       "dateRange": "Within 7 days from today",
       "today": "Today",
       "tomorrow": "Tomorrow",
-      "weekdays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+      "weekdays": [
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat"
+      ],
       "selected": "Selected",
       "unavailable": "Unavailable",
       "unconfigured": "Not configured",
@@ -12222,6 +12423,9 @@
       "currentFormula": "Current configured formula"
     },
     "trafficCfg": {
+      "productNormalSale": "In Normal Sale",
+      "productNormalSaleLocked": "This switch is decided uniformly by the platform, fixed on and not operable.",
+      "groupBuyOpenLocked": "This switch is decided uniformly by the platform, fixed on and not operable.",
       "truncation": {
         "caption": "Direct-match tag scope",
         "helpAria": "Tag truncation exemption details",
@@ -12254,6 +12458,8 @@
         "soldOutFilterEnabled": "Sold-out & delisted filter",
         "consistencyCheckInterval": "Data consistency check interval",
         "productCheckInterval": "Product availability check interval",
+        "groupBuyRegionAreas": "Group-buy recall regions",
+        "groupBuyRegionRequired": "Select at least one recall region",
         "merchantExposureStrategy": "Saved exposure strategy",
         "merchantKeywordStatsMode": "Merchant tag stats scope",
         "merchantKeywordStatsDays": "Merchant stats window",
@@ -12611,8 +12817,54 @@
     },
     "targetObjectLabel": "Promotion Target",
     "productDailyPriceLabel": "Daily price (product all-day sale)",
+    "productTagPolicy": {
+      "title": "Product Tag Scoring Policy",
+      "loading": "Loading product tag scoring policy…",
+      "invalidFields": "Enter product tag scoring values within the allowed ranges",
+      "saveConfirmTitle": "Save product tag scoring policy?",
+      "saveConfirmBody": "This only saves configuration. Product tag scores are not recalculated immediately; order accumulation and recommendation execution are integrated in later phases.",
+      "saveConfirmOk": "Confirm save",
+      "saved": "Product tag scoring policy saved",
+      "saveFailed": "Save failed, please retry",
+      "helpTitle": "Product tag scoring policy",
+      "helpAria": "Product tag scoring policy details",
+      "helpIndependent": "Independent policy",
+      "helpIndependentBody": "Product tag scores are independent from aggregated store tag scores. Product traffic must never fall back to store scores.",
+      "helpBoundary": "Integration boundary",
+      "helpBoundaryBody": "Configuration contract only. Completed-order scoring, refund reversal, decay and recommendation queries are integrated in later phases.",
+      "unsaved": "Unsaved",
+      "savedConfig": "Saved",
+      "edit": "Edit product policy",
+      "save": "Save product policy",
+      "retry": "Retry",
+      "fieldRange": "Enter an integer within range; idle cleanup may be left empty to disable",
+      "noCleanup": "Leave empty to disable",
+      "lastUpdatedBy": "Last updated by",
+      "lastUpdatedAt": "Last updated at",
+      "productThresholdLabel": "Product tag minimum score",
+      "referenceAria": "Product tag scoring policy reference",
+      "referenceTitle": "Product tag scoring policy reference",
+      "referenceHelpTitle": "Product tag policy reference",
+      "referenceHelpAria": "Product tag policy reference details",
+      "referenceIndependent": "Independent entities",
+      "referenceIndependentBody": "Store traffic keeps using aggregated store tag scores; product traffic uses only the product's own tag scores.",
+      "referenceBoundary": "Integration boundary",
+      "referenceBoundaryBody": "Policy source is unified first; order accumulation and recommendation execution are integrated in later phases.",
+      "referenceLink": "View product tag scoring policy",
+      "field": {
+        "productOrderItemPoints": "Product sale points",
+        "productDecayDays": "Product tag decay period",
+        "productDecayPoints": "Product tag decay points",
+        "productTagIdleClearDays": "Product tag idle cleanup",
+        "productSaturationCap": "Product effective score cap"
+      },
+      "unit": {
+        "分": "points",
+        "天": "days"
+      }
+    },
     "tagDecay": {
-      "title": "Tag Scoring Policy",
+      "title": "Tag Scoring Policies",
       "capabilityDesc": "Manage merchant and user tag scores, decay, and global scoring rules",
       "capabilityTag": "Global configuration",
       "workbench": {
@@ -12816,7 +13068,6 @@
         "idleNote": "Periodic decay never resets the idle clock. Cleanup affects recommendation scores, not original order history. idle ≤ t always holds (the initial activation is itself a new count). Cleanup window: {{days}}.",
         "boundary": "This example covers linear decay and idle cleanup only, not order increments or saturation compression. It uses no real profiles and does not represent live execution."
       },
-      "title": "Tag Scoring Policies",
       "notice": "Global defaults with business-channel overrides are persisted and versioned on the server. Real tag profiles and recommendation execution are not yet integrated; saving does not mean the live algorithm is using this policy.",
       "edit": "Edit",
       "save": "Save",
@@ -22084,6 +22335,7 @@
     }
   },
   "foodDelivery": {
+    "configSaleTags": "Sale Tags",
     "searchStoreIdName": "Store ID/Name",
     "searchGroupIdName": "Group ID/Name",
     "deliverySystemName": "Food Delivery",
@@ -22349,6 +22601,7 @@
     "productAudited": "Review recorded"
   },
   "groupbuyAdmin": {
+    "configSaleTags": "Sale Tags",
     "categoryTitle": "Store Categories",
     "districtTitle": "Custom Districts",
     "facilityTitle": "Store Facilities",
@@ -22895,6 +23148,177 @@
       "convZeroBody": "Shows \"-\" instead of 0% when clicks are zero.",
       "convBoundaryLabel": "Boundary",
       "convBoundaryBody": "It is an order/click ratio within the same path, not a proven attributed conversion; real attribution requires the deliveryId-to-order chain."
+    }
+  },
+  "merchantPromotion": {
+    "loadingStores": "Loading stores…",
+    "retry": "Retry",
+    "noStores": "No managed stores. Ask your group administrator for access.",
+    "store": "Store",
+    "selectStore": "Select a store",
+    "selectStoreHint": "Select a store to continue",
+    "brand": "Brand",
+    "noBrand": "No brand configured for this store",
+    "deliveryPortal": "Delivery Merchant Hub",
+    "groupBuyPortal": "In-store Merchant Hub",
+    "overview": "Promotion Overview",
+    "purchase": "Ad Purchase",
+    "purchaseTitle": "Store Promotion · Ad Purchase",
+    "purchaseSubtitle": "Choose an available ad card to start purchasing directly",
+    "purchaseMetricsTitle": "Promotion Assets",
+    "purchaseMetricsDesc": "Credits follow the group brand wallet; gifts follow the selected store. Click Search after switching stores to refresh gifts and scores",
+    "giftScopeHintGift": "Available gifts = total of all ad gifts granted to the selected store.",
+    "giftScopeHintCredits": "Credits are accounted in the group brand wallet and do not change with the store.",
+    "group": "Group",
+    "colGroup": "Group ID / Name",
+    "selectGroup": "Select a group",
+    "scoreStoreHint": "Select a store and click Search to show its weight score and region rank per brand",
+    "brandMetricsHelpTitle": "Metric definitions",
+    "brandMetricsHelp": "Virtual promotion credits are accounted in the group + brand wallet (recharges are also credited per brand) and shared by all stores of that brand. Gifts are granted to stores; the brand total aggregates the stores authorized for the current account and is split into delivery and in-store group buy channels, whose quotas are not interchangeable. The weight score is store-level; scores and region ranks (rank only) appear per brand after submitting the store query. Switching stores only edits a draft — click Search to refresh gifts and scores; credits never change with the store. Merchant accounts are fixed to one group; group staff can pick any group within their data scope.",
+    "scoreQueryHint": "Select a store and click Search to show its weight score and region rank",
+    "purchaseMetricsContext": "Current store",
+    "creditsBalanceNote": "The total is the current available balance, gifts included",
+    "giftNoneAvailable": "No gifts available",
+    "creditsDetailTitle": "Promotion Credits Details",
+    "creditsDetailSubtitle": "Group + brand wallet ledger; recharges are credited per brand and all stores spend from the same wallet",
+    "backToPurchase": "Back to Store Promotion",
+    "balanceTab": "Credit details",
+    "giftTab": "Gift details",
+    "virtualPromo": "Total Virtual Promotion Credits",
+    "giftIncluded": "Gifts included",
+    "orders": "Promotion Orders",
+    "loadFailed": "Failed to load. Please retry.",
+    "loading": "Loading…",
+    "virtualBalance": "Total Virtual Promotion Funds (Including Gifts)",
+    "sharedWallet": "Group brand wallet",
+    "sharedWalletHint": "Recharged by group and separated by brand; delivery and group buy share one wallet",
+    "sharedWalletHelp": "Promotion funds are accounted by group, brand and currency, not by store or business channel. Delivery and group buy use the same brand wallet.",
+    "viewBalanceDetail": "View account details",
+    "availableGift": "Available gifts",
+    "dayUnit": "days",
+    "exposureUnit": "impressions",
+    "viewGiftDetail": "View gift details",
+    "giftType": {
+      "new_store": "New Store Ad",
+      "revival": "Revival Ad",
+      "popular_merchant": "Popular Merchant",
+      "golden_signboard": "Golden Signboard",
+      "traffic_ad": "Traffic Ad"
+    },
+    "weightScore": "Weight score",
+    "scoreDisplay": "Score definition",
+    "scoreDisplayHint": "Display score using the same definition as the app",
+    "scoreDisplayHelp": "The score and rank are stable display values generated from real stores and scoring rules. They do not represent actual recommendation results or business performance.",
+    "viewScoreDetail": "View score details",
+    "regionRank": "Region rank",
+    "regionRankHint": "Population is the number of visible stores in the current business scope",
+    "businessNotEnabled": "This business is not enabled for the current store",
+    "pending": "Pending",
+    "promoting": "Promoting",
+    "completed": "Completed",
+    "refunded": "Refunded",
+    "buyAd": "Buy ad",
+    "balanceDetail": "Virtual promotion fund details",
+    "colDetailId": "Detail ID",
+    "colTradeTime": "Trade time",
+    "colTradeType": "Trade type",
+    "colChangeType": "Change type",
+    "colStore": "Store",
+    "colStoreIdName": "Store ID / Name",
+    "colChannel": "Business channel",
+    "colChangeAmount": "Change detail",
+    "colRemark": "Remark",
+    "accountStatus": "Account status",
+    "deductMethod": "Deduction method",
+    "deductConsume": "Consumption deduction",
+    "deductBatch": "Batch deduction",
+    "deductAccount": "Account deduction",
+    "search": "Search",
+    "reset": "Reset",
+    "total": "{{count}} records",
+    "exportCsv": "Export CSV",
+    "exportEmpty": "No records to export under the current filters",
+    "exportDone": "Exported {{count}} records",
+    "exportFailed": "Export failed. Please retry.",
+    "statVirtualIn": "Credits in (filtered)",
+    "statVirtualOut": "Credits out (filtered)",
+    "statOutOrderHint": "**Actual recharges** are consumed first, then **gifted credits**",
+    "statFilterHint": "Follows the current filters",
+    "statGiftIn": "Gifts received (filtered)",
+    "statGiftOut": "Gifts used (filtered)",
+    "statGiftCount": "{{count}} entries",
+    "giftAccountTitle": "Available quota by ad type",
+    "giftAccountHint": "Click a quota chip to filter its ad ledger",
+    "giftDetail": "Gift Details",
+    "giftDetailSubtitle": "Store-level gift ledger (received / consumed / expired), aligned with the merchant app gift detail screen",
+    "colDate": "Date",
+    "colAdType": "Ad type",
+    "colChange": "Change",
+    "colRemaining": "Remaining after change",
+    "colGiftId": "Gift ID",
+    "colOrderNo": "Order no.",
+    "availableDays": "Available gift days",
+    "availableExposures": "Available gift impressions",
+    "giftIncoming": "Incoming",
+    "giftTrade": {
+      "incoming": "Incoming",
+      "consume": "Consumption",
+      "deduct": "Deduction",
+      "expire": "Expired",
+      "refund": "Refund restore"
+    },
+    "scoreDetail": "Score and rank details",
+    "colRuleName": "Rule",
+    "colDimension": "Dimension",
+    "colRuleScore": "Score",
+    "colRuleDescription": "Description",
+    "rankPopulation": "Rank population",
+    "rankTrend": "Rank trend",
+    "dimensions": "Dimension scores",
+    "scoreRules": "Score rules",
+    "noData": "No data",
+    "dimension": {
+      "1": "Commercial",
+      "2": "Store",
+      "3": "Platform"
+    },
+    "colAdName": "Ad name",
+    "colTarget": "Target",
+    "colBrand": "Brand",
+    "colAmount": "Paid amount",
+    "colGift": "Gift deduction",
+    "colStatus": "Status",
+    "colOrderTime": "Order time",
+    "colAction": "Action",
+    "targetProduct": "Product promotion",
+    "targetStore": "Store promotion",
+    "colProduct": "Promoted product",
+    "viewDetail": "Details",
+    "statusPending": "Pending",
+    "statusPromoting": "Promoting",
+    "statusCompleted": "Completed",
+    "statusRefunded": "Refunded",
+    "statusCancelled": "Cancelled",
+    "tabActive": "Active",
+    "tabAll": "All",
+    "tabPending": "Pending",
+    "tabPromoting": "Promoting",
+    "tabCompleted": "Completed",
+    "tabRefunded": "Refunded",
+    "adType": {
+      "1": "Invincible Star",
+      "2": "New Store Ad",
+      "3": "Revival Ad",
+      "5": "Popular Merchant",
+      "13": "Golden Signboard",
+      "15": "Traffic Ad",
+      "16": "Time Slot Recommendation"
+    },
+    "channel": {
+      "1": "Home",
+      "2": "Food Delivery",
+      "3": "Supermarket",
+      "4": "Group Buy In-store"
     }
   }
 }

@@ -14,14 +14,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 商家令牌可达面（S3b，2026-12-14 用户定版：员工账号只登录店鋪經營）。
+ * 商家令牌可达面（S3b，2026-12-14 用户定版：员工账号只登录商家經營）。
  * <p>白名单是「商家与平台双向隔离」里商家这一侧的硬边界：漏一条前缀，商家能碰到只要求已登录的平台接口；
  * 多一条前缀，等于把不该开放的接口交给商家。所以两侧都要有用例钉住。
  */
 class MerchantPathGuardTest {
 
     @Test
-    @DisplayName("店鋪經營（买广告）链路实际用到的接口对商家令牌开放")
+    @DisplayName("商家經營（买广告）链路实际用到的接口对商家令牌开放")
     void sellerFlowApisAreAllowed() {
         assertTrue(MerchantPathGuard.isAllowed("/api/ad/sales/star/order"));
         assertTrue(MerchantPathGuard.isAllowed("/api/ad/pricing/star/active"));
@@ -42,7 +42,7 @@ class MerchantPathGuardTest {
     @Test
     @DisplayName("外賣/團購/超市业务接口与平台运营接口一律拒绝")
     void businessAndPlatformApisAreRejected() {
-        // 员工账号只登录店鋪經營：三个业务系统的接口不再对商家令牌开放
+        // 员工账号只登录商家經營：三个业务系统的接口不再对商家令牌开放
         assertFalse(MerchantPathGuard.isAllowed("/api/delivery/products"));
         assertFalse(MerchantPathGuard.isAllowed("/api/groupbuy/orders"));
         assertFalse(MerchantPathGuard.isAllowed("/api/supermarket/products"));

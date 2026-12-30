@@ -462,4 +462,40 @@ describe('投流参数契约', () => {
     expect(readTrafficParams({ matchingUserSimilarThreshold: null }).matchingUserSimilarThreshold).toBeNull()
     expect(() => readTrafficParams({ matchingUserSimilarEnabled: 'true' })).toThrow('配置')
   })
+
+  /**
+   * 批次 6 团购到店投流界面归一（方案 §3.6/§3.7/§4）：
+   * - 默认召回区域为澳门+氹仔显式数组（非空），read 不会静默洗成空
+   * - serialize(businessType=groupBuy) 把四个外卖开关强制 false、coldStartRegionScope 强制 tradeArea、
+   *   mealPeriod 分层关闭且补齐层清空
+   * - 未知区域值被丢弃；外卖分支不触发归一
+   */
+  it('团购到店投流区域多选与外卖字段归一', () => {
+    expect(TRAFFIC_DEFAULTS.groupBuyRegionAreas).toEqual(['macau', 'taipa'])
+    // read 保留显式子集，空数组按原样保留（不默认补全）
+    expect(readTrafficParams({ groupBuyRegionAreas: ['macau'] }).groupBuyRegionAreas).toEqual(['macau'])
+    expect(readTrafficParams({ groupBuyRegionAreas: [] }).groupBuyRegionAreas).toEqual([])
+    const base = readTrafficParams({})
+    const groupBuy = serializeTrafficParams({ ...base, groupBuyRegionAreas: ['macau'],
+      statusRest: true, statusOverwhelmed: true, statusClosedReservation: true, coldStartRegionScope: 'delivery',
+      mealPeriodPriorityEnabled: true, mealPeriodFallbackLayers: ['secondary'] } as unknown as Record<string, unknown>, 4, 'groupBuy')
+    expect(groupBuy.groupBuyRegionAreas).toEqual(['macau'])
+    expect(groupBuy.statusRest).toBe(false)
+    expect(groupBuy.statusOverwhelmed).toBe(false)
+    expect(groupBuy.statusClosed).toBe(false)
+    expect(groupBuy.statusClosedReservation).toBe(false)
+    expect(groupBuy.coldStartRegionScope).toBe('tradeArea')
+    expect(groupBuy.mealPeriodPriorityEnabled).toBe(false)
+    expect(groupBuy.mealPeriodFallbackLayers).toEqual([])
+    // 未知值丢弃，只保留 macau/taipa 显式子集
+    expect(serializeTrafficParams({ ...base, groupBuyRegionAreas: ['macau', 'zh', 'taipa', 'macau'] } as unknown as Record<string, unknown>, 4, 'groupBuy').groupBuyRegionAreas).toEqual(['macau', 'taipa'])
+    // 外卖分支不触发归一（旧值保持）
+    const delivery = serializeTrafficParams({ ...base, statusRest: true, mealPeriodPriorityEnabled: true } as unknown as Record<string, unknown>, 4, 'delivery')
+    expect(delivery.statusRest).toBe(true)
+    expect(delivery.mealPeriodPriorityEnabled).toBe(true)
+    // 商品投流资格硬准入：即使旧记录关过售罄过滤或检查周期为空，也强制写出可执行配置。
+    const product = serializeTrafficParams({ ...base, soldOutFilterEnabled: false, productCheckInterval: null } as unknown as Record<string, unknown>, 4, 'groupBuy', 'product')
+    expect(product.soldOutFilterEnabled).toBe(true)
+    expect(product.productCheckInterval).toBe(5)
+  })
 })

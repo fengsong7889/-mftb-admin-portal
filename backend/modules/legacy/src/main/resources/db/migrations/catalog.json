@@ -97,6 +97,40 @@
       "comment": "标签策略中心：全局默认与三个业务频道差量覆盖，当前版本及不可变历史两表。命名锁内建表、补空种子及后置校验；已有配置不覆盖。每次启动检查列、主键、FK/CHECK 与当前版本快照一致。仅配置管理，不伪造消费者订单或线上画像接入；回滚应用保留两表与历史，配置回退通过预期版本校验生成新版本。"
     },
     {
+      "versionKey": "adpromo:product-tag-policy-v1.0",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "productTagScoringPolicySchema",
+      "status": "ACTIVE",
+      "dependencies": [
+        "core:schema-v10"
+      ],
+      "selfHealContract": "product-tag-policy",
+      "scriptFiles": [
+        "412_product_tag_scoring_policy.sql"
+      ],
+      "author": "fengsong7889",
+      "comment": "商品标签计分策略独立单例与不可变历史两表，刻意不扩展现有门店/用户标签策略 schema。默认值只定义配置契约，不宣称商品订单计分、衰减或推荐执行已接入；保存采用 expectedRevision 行锁并同事务追加历史。契约 product-tag-policy / product-tag-policy-revision 每次启动自愈，回滚保留表与历史。"
+    },
+    {
+      "versionKey": "merchant:sale-tag-v1.0",
+      "module": "merchant",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "saleTagSchema",
+      "status": "ACTIVE",
+      "dependencies": [
+        "core:schema-v10"
+      ],
+      "selfHealContract": "sale-tag",
+      "scriptFiles": [
+        "416_product_sale_tag.sql"
+      ],
+      "author": "fengsong7889",
+      "comment": "商品售卖标签独立词库两表（biz_sale_tag 字典 + biz_sale_tag_rel 赋值）。刻意与计分词库 prom_word_library、门店身份标签 biz_store.store_group、计分策略 biz_ad_product_tag_policy 分离，不改旧商品标签字典 biz_groupbuy_tag/biz_delivery_tag，也不接订单计分/召回。赋值单商品≤10、去重、频道一致、商品归属由服务端裁决。契约 sale-tag / sale-tag-rel 每次启动自愈，全加法，回滚保留表。"
+    },
+    {
       "versionKey": "core:schema-v10",
       "module": "core",
       "phase": "BASE_STRUCTURE",
@@ -200,6 +234,165 @@
       ],
       "status": "ACTIVE",
       "comment": "v46: 搜索运营系统新增「配置發佈」叶子 config-release（挂 search-config-new 下，sort=3，图标 DeploymentUnitOutlined，英文名 Config Release）。源自搜索运营系统重构方案 §18.4 第二阶段：配置发布能力此前只能经原型落地页横线入口进入，无正式菜单与权限锚点；本次注册后 release 控制器可将其纳入 anyOf。SystemPortalSchemaInitializer 的 search 归属只列根节点、级联到子节点，故无需改归属表。"
+    },
+    {
+      "versionKey": "core:menu-seed-v48",
+      "module": "core",
+      "phase": "MENU_SEED",
+      "executionType": "JAVA",
+      "executor": "dataInitializer",
+      "dependencies": [
+        "core:menu-seed-v46"
+      ],
+      "status": "SUPERSEDED",
+      "supersededBy": "core:menu-seed-v49",
+      "author": "fengsong7889",
+      "comment": "v48: 店铺随心推改为父目录 promotion-sales-group + 门店推广 promotion-sales-config / 推广经营 promotion-sales-insights 两个二级页面；平台端广告销售种子名改为广告代投。存量结构由 core:seller-promotion-ia-v2 收敛，旧菜单 ID 与授权保留。"
+    },
+    {
+      "versionKey": "core:menu-seed-v49",
+      "module": "core",
+      "phase": "MENU_SEED",
+      "executionType": "JAVA",
+      "executor": "dataInitializer",
+      "dependencies": [
+        "core:menu-seed-v46"
+      ],
+      "status": "SUPERSEDED",
+      "supersededBy": "core:menu-seed-v50",
+      "author": "fengsong7889",
+      "comment": "v49: 「推广经营」概览退役，promotion-sales-insights 种子名改为「推廣金與贈送明細」（英文名 Credits & Gift Details），路由收敛到 /promotion-sales-config/credits；额度与经营水平指标迁到门店推广顶部指标模块。存量库由 core:seller-promotion-ia-v3 收敛（保留菜单 ID 与角色/部门授权），新库种子直接落明细页。"
+    },
+    {
+      "versionKey": "core:menu-seed-v50",
+      "module": "core",
+      "phase": "MENU_SEED",
+      "executionType": "JAVA",
+      "executor": "dataInitializer",
+      "dependencies": [
+        "core:menu-seed-v46"
+      ],
+      "status": "ACTIVE",
+      "author": "fengsong7889",
+      "comment": "v50: 明细拆两菜单——promotion-sales-insights 种子名改为「推廣金明細」（Credits Details，集团+品牌钱包维度），新增「贈送明細」promotion-sales-gift（Gift Details，/promotion-sales-config/gift-ledger，GiftOutlined，sort=3，门店维度，动作 view/export）；商家演示角色 MG_GROUP_OPERATOR/MG_STORE_MANAGER 同步补赠送明细授权。存量库由 core:seller-promotion-ia-v4 收敛（授权复制不断权）。"
+    },
+    {
+      "versionKey": "core:seller-promotion-ia-v2",
+      "module": "core",
+      "phase": "MENU_SEED",
+      "executionType": "JAVA",
+      "executor": "systemPortalSchemaInitializer",
+      "dependencies": [
+        "core:menu-seed-v48",
+        "core:seller-workbench-menu-v1.0"
+      ],
+      "scriptFiles": [
+        "413_merchant_promotion_ia_v2.sql"
+      ],
+      "status": "SUPERSEDED",
+      "supersededBy": "core:seller-promotion-ia-v3",
+      "author": "fengsong7889",
+      "comment": "店铺随心推信息架构 v2：创建父目录与推广经营二级菜单，保留门店推广原 ID；将原购买菜单的角色/部门授权复制到推广经营，保证存量不失权。父目录不授权，两个子菜单均归属 seller。附后置校验与启动自愈；不再由旧 seller-workbench 自愈逻辑把购买入口强制回顶级。"
+    },
+    {
+      "versionKey": "core:seller-promotion-ia-v3",
+      "module": "core",
+      "phase": "MENU_SEED",
+      "executionType": "JAVA",
+      "executor": "systemPortalSchemaInitializer",
+      "dependencies": [
+        "core:menu-seed-v49",
+        "core:seller-workbench-menu-v1.0"
+      ],
+      "scriptFiles": [
+        "415_seller_promotion_ia_v3.sql"
+      ],
+      "status": "SUPERSEDED",
+      "supersededBy": "core:seller-promotion-ia-v4",
+      "author": "fengsong7889",
+      "comment": "店铺随心推信息架构 v3：「推广经营」概览退役，promotion-sales-insights 更名为「推廣金與贈送明細」（Credits & Gift Details）并把路由收敛到 /promotion-sales-config/credits；保留原菜单 ID，存量购买菜单的角色/部门授权复制到明细菜单，admin 角色补齐两菜单授权，父目录不授权。后置校验：层级/类型/动作集/路由必须就绪，失败不记版本下次启动重试。参考 SQL: sql/415_seller_promotion_ia_v3.sql"
+    },
+    {
+      "versionKey": "core:seller-promotion-ia-v4",
+      "module": "core",
+      "phase": "MENU_SEED",
+      "executionType": "JAVA",
+      "executor": "systemPortalSchemaInitializer",
+      "dependencies": [
+        "core:menu-seed-v50",
+        "core:seller-workbench-menu-v1.0"
+      ],
+      "scriptFiles": [
+        "418_seller_promotion_ia_v4.sql"
+      ],
+      "status": "ACTIVE",
+      "author": "fengsong7889",
+      "comment": "店铺随心推信息架构 v4：合并明细页拆两菜单——推广金是集团+品牌钱包（不同门店消耗），赠送发放到门店由门店自行消耗，查询维度不同。insights 保留原 ID/路由更名「推廣金明細」（Credits Details）；新增 promotion-sales-gift「贈送明細」（Gift Details，/promotion-sales-config/gift-ledger，GiftOutlined，sort=3），存量明细菜单的角色/部门授权复制到赠送菜单，admin 补齐三菜单授权。后置校验含赠送菜单动作集与路由；启动重放自愈。参考 SQL: sql/418_seller_promotion_ia_v4.sql"
+    },
+    {
+      "versionKey": "ads:ad-sales-menu-rename-v1",
+      "module": "ads",
+      "phase": "MENU_SEED",
+      "executionType": "JAVA",
+      "executor": "dataInitializer",
+      "dependencies": [
+        "core:menu-seed-v48"
+      ],
+      "scriptFiles": [
+        "414_ad_sales_menu_rename.sql"
+      ],
+      "status": "ACTIVE",
+      "author": "fengsong7889",
+      "comment": "平台端广告销售更名为广告代投：仅更新历史默认名 name/name_en 与 sys_translation.menu.ad-sales，保留 ad-sales key、/ad-sales 路由、角色/部门授权、API 与存量链接。运营自定义名称不覆盖。"
+    },
+    {
+      "versionKey": "ads:ad-sales-menu-rename-v2",
+      "module": "ads",
+      "phase": "MENU_SEED",
+      "executionType": "JAVA",
+      "executor": "dataInitializer",
+      "dependencies": [
+        "ads:ad-sales-menu-rename-v1"
+      ],
+      "scriptFiles": [
+        "420_ad_sales_menu_rename_v2.sql"
+      ],
+      "status": "ACTIVE",
+      "author": "fengsong7889",
+      "comment": "平台端广告代投更名为广告投放：仅更新 414 的默认名 name/name_en 与 sys_translation.menu.ad-sales（zh-TW/en 改写，zh-CN/ja/ko/ru 删旧键交启动回填与机翻），保留 ad-sales key、/ad-sales 路由、角色/部门授权、API 与存量链接。运营自定义名称不覆盖。后置校验：菜单不得仍为「廣告代投」；失败不记版本、下次启动重试。参考 SQL: sql/420_ad_sales_menu_rename_v2.sql"
+    },
+    {
+      "versionKey": "ads:ad-sales-placement-wording-v1",
+      "module": "ads",
+      "phase": "DATA_MIGRATION",
+      "executionType": "JAVA",
+      "executor": "dataInitializer",
+      "dependencies": [
+        "ads:ad-sales-menu-rename-v2"
+      ],
+      "scriptFiles": [
+        "421_ad_sales_placement_wording_align.sql"
+      ],
+      "status": "ACTIVE",
+      "author": "fengsong7889",
+      "comment": "广告投放定版名的库侧词条对齐：adSales.adSalesTitle 的 zh-TW/en/zh-CN 由前端静态镜像每次启动刷新，但镜像不含 ja/ko/ru（TranslationDataInitializer 保留镜像外语言），机翻批次未重跑前会一直显示「广告销售」的旧译，本迁移删除该键的 ja/ko/ru 使界面按 fallbackLng 退回 Ad Placement；system.ads.description 不走语言包镜像（门户卡片真源是 Portal 常量），仅在 zh-TW 仍是旧默认文案时改写 zh-TW/en/zh-CN 并删机翻旧值，运营在詞條管理改过的不接管。附后置校验，失败不记版本、下次启动重试。参考 SQL: sql/421_ad_sales_placement_wording_align.sql"
+    },
+    {
+      "versionKey": "core:rule-ad-sales-menu-rename-v1",
+      "module": "core",
+      "phase": "MENU_SEED",
+      "executionType": "JAVA",
+      "executor": "dataInitializer",
+      "dependencies": [
+        "core:menu-seed-v44",
+        "ads:ad-sales-menu-rename-v2"
+      ],
+      "scriptFiles": [
+        "422_rule_ad_sales_menu_rename.sql"
+      ],
+      "status": "ACTIVE",
+      "author": "fengsong7889",
+      "comment": "規則中心「廣告銷售規則」随平台端广告菜单同步更名為「廣告投放規則」（Ad Sales Rules → Ad Placement Rules）：菜单名与购买菜单同属一条入口链，不同步会让规则页标题、侧栏与编号规则的所属菜单三处口径分裂。仅更新历史默认名 name/name_en 与 sys_translation.menu.rule-ad-sales（ja/ko/ru 删旧键交回填与机翻），保留 rule-ad-sales key、/rule-center/ad-sales 路由、RuleConfigKeyRegistry 归属、角色/部门授权与 sys_config 规则 key。运营自定义名称不覆盖。后置校验：菜单不得仍为「廣告銷售規則」。参考 SQL: sql/422_rule_ad_sales_menu_rename.sql"
     },
     {
       "versionKey": "adpromo:gift-exclusive-menu-v1.0",
@@ -481,6 +674,22 @@
       "comment": "AI 使用申請流程編號規則 key 對齊：sys_biz_seq_rule 對 prefix 有唯一鍵，AI 前綴早被舊種子 rule_key=ai_access 佔住，v6 種子按 ai_access_request 寫入時被 INSERT IGNORE 靜默吞掉，導致提交 AI 使用申請 fail-closed 報「編號生成規則未配置或已停用: ai_access_request」。本遷移原地把舊行 rule_key 改名為 ai_access_request（prefix/位數/起點與 sys_biz_seq 流水一律不動，已發單號保持連續），已有規範 key 時不動，兩者皆無時補種子；附后置校驗，失敗不記版本、下次啟動重試。參考 SQL: sql/289_fix_ai_access_seq_rule_key.sql"
     },
     {
+      "versionKey": "seq:init-v25",
+      "module": "seq",
+      "phase": "DATA_MIGRATION",
+      "executionType": "JAVA",
+      "executor": "bizSeqRuleInitializer",
+      "dependencies": [
+        "seq:init-v1"
+      ],
+      "scriptFiles": [
+        "421_ad_sales_placement_wording_align.sql"
+      ],
+      "status": "ACTIVE",
+      "author": "fengsong7889",
+      "comment": "平台端「廣告銷售」菜单定版名為「廣告投放」（菜单侧见 ads:ad-sales-menu-rename-v2），本遷移同步存量 sys_biz_seq_rule.biz_menu 的归属文案（7 条 ad_order_* 規則）。种子与本类的 AD_ORDER_BIZ_MENU、前端 ruleConfig.tsx 的 menu 字段必须逐字一致，否则「編號生成規則」的「所屬菜單」列与侧栏对不上；只接管旧默认名，运营自定义的归属不碰，改完失效 BizSeqService 规则缓存。附后置校验，失败不记版本、下次启动重试。参考 SQL: sql/421_ad_sales_placement_wording_align.sql"
+    },
+    {
       "versionKey": "eam:schema-v1",
       "module": "eam",
       "phase": "MODULE_STRUCTURE",
@@ -720,6 +929,32 @@
       "status": "ACTIVE",
       "selfHealContract": "star-order-product-cols",
       "comment": "团购商品星星订单：biz_ad_order 补 target_type/product_id/product_name 快照列与商品索引；存量订单默认 1=门店无需回填，明细复用 biz_ad_order_item_star 的 meal_slot='fullDay'。参考 SQL: sql/343_star_product_order.sql；契约每次启动自愈。"
+    },
+    {
+      "versionKey": "adpromo:traffic_pricing_target_col:v1",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adPromotionDataInitializer",
+      "dependencies": [
+        "adpromo:star_order_product_cols:v1"
+      ],
+      "status": "ACTIVE",
+      "selfHealContract": "traffic-pricing-target-type",
+      "comment": "团购投流目标化改造批次 1：biz_ad_pricing_traffic 补推广对象快照列 target_type（默认 1=门店）。存量行一律语义正确，本期不改现有写入；商品投流 target_type=2 行由后续批次从算法协议推导写入，保证同算法同频道同目标下多条启用定价并存。参考 SQL: sql/410_groupbuy_traffic_target_type.sql；契约每次启动自愈。"
+    },
+    {
+      "versionKey": "adpromo:display_config_target_col:v1",
+      "module": "adpromo",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "adPromotionDataInitializer",
+      "dependencies": [
+        "adpromo:traffic_pricing_target_col:v1"
+      ],
+      "status": "ACTIVE",
+      "selfHealContract": "display-config-target-type",
+      "comment": "团购投流目标化改造批次 1：biz_ad_display_config 补推广对象维度 target_type（默认 1=门店），作为卡片级封面/介绍图/停售开关的第三种切片。本期仅加列，findExact/findEffective/assertSalesEnabled 仍按「算法×频道×品牌」命中，商品卡片 target_type=2 行由后续批次接入时同步扩展唯一键。参考 SQL: sql/410_groupbuy_traffic_target_type.sql；契约每次启动自愈。"
     },
     {
       "versionKey": "adpromo:groupbuy_product_catalog:v1",
@@ -5076,6 +5311,23 @@
       "comment": "商品管理将作为团购到店商品主数据入口，父菜单同步改为「到店業務(團購)」。种子只新增不覆盖存量 name，name_en 也只填 NULL/空值，因此用独立版本键收敛存量菜单与菜单翻译。守卫：只更新 name 仍等於「團購管理」或「秒殺商品登記」的行，name_en 额外接管 NULL/空串与上一版默认英文名 Group Purchase / Flash Sale Register；运营自定义名称不命中。命中后同步 sys_translation 的 zh-TW/en，移除 zh-CN/ja/ko/ru 旧值交给启动期回填与机翻。后置校验只确认菜单存在且不再等於上一版默认名，保留运营自定义名称。menu_key、路由、权限矩阵、父子层级与排序均不变。参考 SQL: sql/354_rename_group_purchase_product_menus.sql"
     },
     {
+      "versionKey": "ads:retire-flash-sale-register-menu-v1",
+      "module": "ads",
+      "phase": "MENU_SEED",
+      "executionType": "JAVA",
+      "executor": "dataInitializer",
+      "status": "ACTIVE",
+      "dependencies": [
+        "core:menu-seed-v46"
+      ],
+      "scriptFiles": [
+        "417_retire_flash_sale_register_menu.sql"
+      ],
+      "intent": "下线广告推荐·到店业务·商品管理(flash-sale-register)，保留入口收敛到商家中台·团购到店·商品列表(groupbuy-product-list)",
+      "author": "fengsong7889",
+      "comment": "P3 菜单合并（加法，可回滚）。先把 flash-sale-register 的角色/部门授权 INSERT IGNORE 复制到 groupbuy-product-list（已授权者不覆盖），再把旧菜单软删除 deleted=1 从侧栏隐藏；不物理删行、不删授权审计。秒杀报名接口 /api/flash-sale/registers 已改锚 groupbuy-product-list（anyOf 兜底 flash-sale-register 过渡），GroupbuyProductAdminController 随 ADS 商品管理页退役删除。回滚：把 flash-sale-register 的 deleted 置 0 即恢复侧栏入口。"
+    },
+    {
       "versionKey": "core:menu-rename-translation-repair-v1",
       "module": "core",
       "phase": "DATA_MIGRATION",
@@ -5443,9 +5695,9 @@
       ],
       "status": "ACTIVE",
       "scriptFiles": [],
-      "intent": "批次6 第一步：回填 seller（店鋪經營系統）四个页面菜单的 sys_menu.actions，并按存量菜单授权反推补 sys_role_system 的 seller 准入，配合 RoleScopes.MERCHANT_GRANTABLE_SYSTEMS 把集團權限可授面从 merchant 扩到 {merchant, seller}",
+      "intent": "批次6 第一步：回填 seller（商家經營系統）四个页面菜单的 sys_menu.actions，并按存量菜单授权反推补 sys_role_system 的 seller 准入，配合 RoleScopes.MERCHANT_GRANTABLE_SYSTEMS 把集團權限可授面从 merchant 扩到 {merchant, seller}",
       "author": "fengsong7889",
-      "comment": "商家中台的集团角色最终用途是控制商家能否登录店铺经营系統并看到对应菜单，可授面只限 merchant 会让授权面与实际使用面不相交。seller 这 5 个菜单的 actions 至今为 NULL，服务层据此把可授动作回退成仅 view，商家角色拿不到店鋪隨心推的下单与导出能力，等于扩了面却没用。动作集逐字对齐前端真值 MENU_ACTIONS_MAP（两侧不一致会让授权中心勾不到）；promotion-report-group 是目录节点，不开放授权故不回填。UPDATE 只填 NULL/空值，不覆盖管理员在菜單配置里改过的动作集；准入用 INSERT IGNORE ... SELECT 从存量 sys_role_menu 反推，排除内置 admin（它走 SUPER_ADMIN 直通，不需要行）。后置校验 fail-closed：四个页面菜单仍缺动作集即不记版本——动作缺失不报错只静默降级，比失败更难发现。白名单外的系统（ads/search/finance/iam 等平台面）不受本迁移影响，服务端仍一律拒绝。"
+      "comment": "商家中台的集团角色最终用途是控制商家能否登录商家经营系統并看到对应菜单，可授面只限 merchant 会让授权面与实际使用面不相交。seller 这 5 个菜单的 actions 至今为 NULL，服务层据此把可授动作回退成仅 view，商家角色拿不到店鋪隨心推的下单与导出能力，等于扩了面却没用。动作集逐字对齐前端真值 MENU_ACTIONS_MAP（两侧不一致会让授权中心勾不到）；promotion-report-group 是目录节点，不开放授权故不回填。UPDATE 只填 NULL/空值，不覆盖管理员在菜單配置里改过的动作集；准入用 INSERT IGNORE ... SELECT 从存量 sys_role_menu 反推，排除内置 admin（它走 SUPER_ADMIN 直通，不需要行）。后置校验 fail-closed：四个页面菜单仍缺动作集即不记版本——动作缺失不报错只静默降级，比失败更难发现。白名单外的系统（ads/search/finance/iam 等平台面）不受本迁移影响，服务端仍一律拒绝。"
     },
     {
       "versionKey": "biz:groupbuy-store-menus-v1",
@@ -5553,7 +5805,7 @@
       ],
       "status": "ACTIVE",
       "scriptFiles": [],
-      "intent": "批次6 第二步 S1：商家侧可授系统面改为外賣/團購/超市/店鋪經營四个并移出商家中台；清掉 role_scope=2 角色上的 merchant 菜单授权与 merchant 系统准入，并按新白名单重授三个演示集团角色",
+      "intent": "批次6 第二步 S1：商家侧可授系统面改为外賣/團購/超市/商家經營四个并移出商家中台；清掉 role_scope=2 角色上的 merchant 菜单授权与 merchant 系统准入，并按新白名单重授三个演示集团角色",
       "author": "fengsong7889",
       "comment": "商家中台（merchant）是平台维护商家档案的主数据治理面（集团/门店/合同/品牌），授给商家员工等于把平台侧治理权发出去。清理范围严格限定 role_scope=2 且只动 merchant 系统的行：平台各模块初始化器给所有角色补的基线授权（rdm/meeting/cpm 等）不动——那些行重启会被重新补上，且不属于本次可授面。重授时动作取「想要的动作 ∩ sys_menu.actions」，交集为空回落 view，不写后端不认的授权行；准入按实授系统重算，只删白名单四个系统的旧行。后置校验 fail-closed：集团角色不得再持有 merchant 授权或准入——残留不会报错，只会让商家员工登录后安静多出平台侧菜单。"
     },
@@ -5770,9 +6022,9 @@
       ],
       "status": "ACTIVE",
       "scriptFiles": [],
-      "intent": "商家可授面由外賣/團購/超市/店鋪經營四个系统收敛为店鋪經營一个（2026-12-14 用户定版：员工账号只登录店鋪經營）",
+      "intent": "商家可授面由外賣/團購/超市/商家經營四个系统收敛为商家經營一个（2026-12-14 用户定版：员工账号只登录商家經營）",
       "author": "fengsong7889",
-      "comment": "只清外賣/團購/超市/商家中台四类授权与准入；平台各模块给所有角色补的基线授权（rdm/meeting/cpm 等）不动——它们每次启动都会被初始化器补回，删了留不住，而商家登录侧权限判定只认 seller 白名单，持有平台基线授权对商家令牌没有效果。三个演示角色按店鋪經營口径重授：集团运营可下单与看报表，店长可为本门店下单，财务只对账。后置校验 fail-closed：集團角色不得再持有这四类系统的授权与准入。"
+      "comment": "只清外賣/團購/超市/商家中台四类授权与准入；平台各模块给所有角色补的基线授权（rdm/meeting/cpm 等）不动——它们每次启动都会被初始化器补回，删了留不住，而商家登录侧权限判定只认 seller 白名单，持有平台基线授权对商家令牌没有效果。三个演示角色按商家經營口径重授：集团运营可下单与看报表，店长可为本门店下单，财务只对账。后置校验 fail-closed：集團角色不得再持有这四类系统的授权与准入。"
     },
     {
       "versionKey": "biz:store-level-reset-v1.0",
@@ -5974,6 +6226,40 @@
       "intent": "推廣贈送按業務分類拆分：biz_gift_record / biz_gift_consume 補 business_type 列（1=外賣到家 2=團購到店）",
       "author": "fengsong7889",
       "comment": "赠送额度此前只按「门店 × 广告类型」记账，移动 APP 商家端「到家商户通」与「到店商户通」读到同一份可用赠送，无法各自只取本业务额度，团购订单还可能扣掉外卖侧发放的天数/曝光。列取值与 biz_ad_waterfall.business_type、前端 AdBusinessType 同口径；NOT NULL DEFAULT 1 让 MySQL 给存量行回填 1，即「存量一律归外卖到家」（2026-12-28 用户定版），因此不提供批量改判入口，外卖侧行为与改造前完全一致。列存在性探测用「SELECT 该列 WHERE 1=0」，不用 INFORMATION_SCHEMA + DATABASE()（后者在 H2 下恒判缺列、会每次启动重复 ALTER）；ALTER 不 catch，失败必须让启动暴露。后置校验断言两表 business_type 均就绪，表未播种跳过不算失败，与守卫同口径。新库由 BizDataInitializer 的 createGift*TableIfAbsent DDL 直接带列，两条路径收敛到同一状态。回滚=回退代码并保留列（读取侧回落外卖不报错），禁止 DROP COLUMN。參考 SQL: sql/409_gift_business_type.sql"
+    },
+    {
+      "versionKey": "biz:merchant-promotion-indexes-v1",
+      "module": "biz",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "bizDataInitializer",
+      "dependencies": [
+        "biz:gift-business-type-v1"
+      ],
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "411_merchant_promotion_indexes.sql"
+      ],
+      "intent": "商家 PC 推广经营明细补充集团品牌币种钱包索引与门店业务赠送账本索引",
+      "author": "fengsong7889",
+      "comment": "仅新增查询索引，不修改余额、赠送、订单或任何业务字段。Java 迁移先查 information_schema.STATISTICS 再补索引，失败不吞并带后置校验；回滚保留索引。參考 SQL: sql/411_merchant_promotion_indexes.sql"
+    },
+    {
+      "versionKey": "fin:detail-channel-dictionary-v1",
+      "module": "biz",
+      "phase": "DATA_MIGRATION",
+      "executionType": "JAVA",
+      "executor": "bizDataInitializer",
+      "dependencies": [
+        "biz:merchant-promotion-indexes-v1"
+      ],
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "419_fin_detail_channel_dictionary.sql"
+      ],
+      "intent": "財務明細業務頻道字典化：粗標籤外賣/團購按 flow_no→訂單 RecommendChannel 回填為美食外賣/超市百貨/團購到店，無頻道歸屬行記 '--'",
+      "author": "fengsong7889",
+      "comment": "商家端推廣金明細業務頻道篩選固定三值字典（biz_channel 域），存量粗標籤無法區分美食外賣與超市百貨，直接篩選會串頻道；訂單關聯行按訂單頻道回填，其餘粗標籤行（集團級充值/扣款）無頻道歸屬诚实記 '--'。寫入鏈同步改寫字典標籤（AdOrderSupport.financeChannelLabel）。只改 channel 列，不碰金額/餘額/權限。參考 SQL: sql/419_fin_detail_channel_dictionary.sql"
     }
   ]
 }
