@@ -7,6 +7,8 @@ import type { AdAlgorithm } from '@/api/adPromotion'
 import { message } from 'antd'
 import { useAdDisplayImageUrl } from '../_shared/ad-promotion/adDisplayAssets'
 import { useAdDisplay } from './adDisplay'
+import { PREVIEW_INTRO_IMG } from './merchantPreviewFixtures'
+import type { MerchantPreviewSpec } from './merchantPreview'
 import { useMerchant } from './merchantContext'
 import { readCurrentStore } from './MerchantStorePicker'
 import type { MobileNavApi } from './nav'
@@ -15,7 +17,7 @@ import type { MerchantScreen } from './nav'
 /**
  * 活动介绍页（图2，纯图）。
  *
- * 动线：广告卡片点「購買廣告」→ 本页看活动介绍 → 再点「購買廣告」进购买动线。
+ * 动线：广告卡片点「購買廣告」→ 有介绍图才进本页 → 再点「購買廣告」进购买动线；无图由首页直接进购买页。
  * 纯图口径（2026-12-15 用户定版）：页面不放文字块，活动内容全部做进介绍图里。
  */
 export default function MerchantIntro({
@@ -27,6 +29,7 @@ export default function MerchantIntro({
   algorithms,
   pricingId,
   target,
+  preview,
 }: {
   nav: MobileNavApi<MerchantScreen>
   algoType: number
@@ -37,10 +40,16 @@ export default function MerchantIntro({
   pricingId?: number
   /** 首页推广对象开关下传：团购频道下门店/商品保持同步，介绍页进 buy 不会默默回到门店。 */
   target?: 'store' | 'product'
+  /** 交付预览：只展示已配置介绍图的有效页面，不触网 */
+  preview?: MerchantPreviewSpec
 }) {
   const { store, brand, setStore, setBrand } = useMerchant()
-  const display = useAdDisplay(channel, algoType, brand === 'shanfeng' ? 'flashBee' : brand === 'mfood' ? 'mFood' : undefined)
-  const introUrl = useAdDisplayImageUrl(display?.introImg)
+  const pv = preview ?? null
+  const display = useAdDisplay(channel, algoType, brand === 'shanfeng' ? 'flashBee' : brand === 'mfood' ? 'mFood' : undefined, !pv)
+  const liveIntroUrl = useAdDisplayImageUrl(display?.introImg)
+  const introUrl = pv ? PREVIEW_INTRO_IMG : liveIntroUrl
+  // 介绍图是进入本页的前置条件；无图由首页跳过本页，不存在独立占位页。
+  if (!introUrl) return null
 
   /** 进入购买动线：复用登录时已选择的门店，不再展示选店页 */
   const apply = () => {
@@ -66,16 +75,8 @@ export default function MerchantIntro({
   }
 
   return (
-    <div className="ap-body ap-intro">
-      {introUrl ? (
-        <img className="ap-intro-img" src={introUrl} alt={`${algoName} 活動介紹`} />
-      ) : (
-        <div className="ap-img-placeholder is-intro" role="img" aria-label="活動介紹圖（未配置）">
-          <span>活動介紹圖</span>
-          <em>1920×1080 · 純圖</em>
-          <em>在後台「銷售定價」卡片齒輪上傳</em>
-        </div>
-      )}
+    <div className={`ap-body ap-intro${pv ? ' ap-atlas-intro' : ''}`}>
+      <img className="ap-intro-img" src={introUrl} alt={`${algoName} 活動介紹`} />
       <div className="ap-intro-bar">
         <button type="button" className="ap-btn is-block" onClick={apply}>購買廣告</button>
       </div>

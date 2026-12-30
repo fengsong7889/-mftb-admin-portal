@@ -30,24 +30,39 @@ import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import { useMerchant } from './merchantContext'
 import { readCurrentStore } from './MerchantStorePicker'
 import { useMerchantAppScoreData } from './useMerchantAppScoreData'
+import { resolvePreviewStore, PREVIEW_SCORE } from './merchantPreviewFixtures'
+import type { MerchantPreviewSpec } from './merchantPreview'
 
 /** 距离分依赖用户位置，只在商家详情隐藏，不改变算法计分目录 */
 const USER_LOCATION_RULE_IDS = new Set(['PLT_01', 'GB_PLT_01'])
 const LEGACY_HIDDEN_RULE_IDS = new Set(['COM_08', 'COM_11', 'PLT_02B', 'PLT_02C', 'PLT_02D', 'PLT_02E'])
 const isActivityScoreRule = (id: string): boolean => id === 'STB_09' || id === 'GB_STB_05'
 
-export default function MerchantWeightScore() {
+export default function MerchantWeightScore({ preview }: { preview?: MerchantPreviewSpec }) {
   const { t } = useTranslation()
-  const { channel, brand, store } = useMerchant()
-  const currentStore = readCurrentStore() ?? store
+  const { channel: ctxChannel, brand: ctxBrand, store } = useMerchant()
+  // 交付预览：注入频道/门店/示意分数，并让权重分链路不触网（enabled=false），按 state 呈现各态；正式调用不传 preview，行为不变
+  const pv = preview ?? null
+  const pvState = preview?.state
+  const channel = pv ? pv.channel : ctxChannel
+  const brand = pv ? 'shanfeng' : ctxBrand
+  const currentStore = pv ? resolvePreviewStore(pv.store) : (readCurrentStore() ?? store)
   const storeCode = currentStore?.storeCode
   const storeBrand = currentStore?.brand
   const backendBrand = brand ? UI_TO_BACKEND_BRAND[brand] : undefined
   const storeReady = !!storeCode && !!backendBrand && (storeBrand ?? '').split(',').map(value => value.trim()).includes(backendBrand)
-  const { snapshot, catalog, loading, failed, businessEnabled, message, retry } = useMerchantAppScoreData({
-    channel, brand: backendBrand, storeCode, enabled: storeReady,
+  const { snapshot, catalog, loading: liveLoading, failed: liveFailed, businessEnabled: liveEnabled, message, retry } = useMerchantAppScoreData({
+    channel, brand: backendBrand, storeCode, enabled: !pv && storeReady,
   })
-  const score = snapshot.stores.find(item => item.storeCode === storeCode)
+  const liveScore = snapshot.stores.find(item => item.storeCode === storeCode)
+  // 预览正常态注入示意分数；notEnabled/error/loading 不注入（走各自缺省/失败/骨架分支）
+  const previewScore = pv && pvState !== 'notEnabled' && pvState !== 'error' && pvState !== 'loading'
+    ? { storeCode, totalScore: PREVIEW_SCORE.totalScore, regionRank: PREVIEW_SCORE.regionRank, regionId: PREVIEW_SCORE.regionId, rules: [] } as unknown as NonNullable<typeof liveScore>
+    : null
+  const score = pv ? previewScore ?? undefined : liveScore
+  const loading = pv ? pvState === 'loading' : liveLoading
+  const failed = pv ? pvState === 'error' : liveFailed
+  const businessEnabled = pv ? pvState !== 'notEnabled' : liveEnabled
   const rankTrend = useMerchantRankTrend(`${backendBrand ?? ''}:${channel}:${storeCode ?? ''}:${score?.regionId ?? ''}`, score?.regionRank)
   const rules = useMemo(() => {
     const fallback = channel === 1 ? DEFAULT_ORGANIC_SCORE_RULES : GROUP_BUY_ORGANIC_RULES
@@ -100,20 +115,20 @@ export default function MerchantWeightScore() {
       {loading && <div className="ap-ws-config-note"><Spin size="small" /> {t('merchantApp.loadingConfig')}</div>}
       {/* ── 计分项明细（平铺） ── */}
       <div className="ap-ws-rule-list">
-        {rules.map(rule => <RuleRow key={rule.id} rule={rule} score={score?.rules.find(item => item.ruleCode === normalizeOrganicRuleId(rule.id))?.rawScore} />)}
+        {rules.map(rule => <RuleRow key={rule.id} rule={rule} expanded={pvState === 'activityExpanded'} score={score?.rules.find(item => item.ruleCode === normalizeOrganicRuleId(rule.id))?.rawScore} />)}
       </div>
     </div>
   )
 }
 
 /** 单条计分项展示行：活动配置不等于商家已参与活动 */
-function RuleRow({ rule, score }: { rule: OrganicScoreRule; score?: number | null }) {
+function RuleRow({ rule, score, expanded = false }: { rule: OrganicScoreRule; score?: number | null; expanded?: boolean }) {
   const { t } = useTranslation()
   const name = t(`merchantApp.rules.${rule.id}.name`, { defaultValue: rule.name })
   const description = t(`merchantApp.rules.${rule.id}.description`, { defaultValue: t('merchantApp.ruleDescription') })
   if (isActivityScoreRule(rule.id)) {
     return (
-      <details className="ap-ws-rule-item ap-ws-activity-item">
+      <details className="ap-ws-rule-item ap-ws-activity-item" open={expanded}>
         <summary className="ap-ws-activity-toggle">
           <span className="ap-ws-rule-name">{name}</span>
           <span className="ap-ws-activity-summary-right">

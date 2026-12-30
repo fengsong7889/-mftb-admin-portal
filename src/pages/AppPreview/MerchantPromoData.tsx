@@ -23,6 +23,8 @@ import type { MerchantPromotionView, MerchantScreen, MobileNavApi, MerchantPromo
 import { useTranslation } from 'react-i18next'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { useAdPromotionReport } from '@/utils/useAdPromotionReport'
+import { previewPromoReport } from './merchantPreviewFixtures'
+import type { MerchantPreviewSpec } from './merchantPreview'
 import { aggregatePromotionPaths, promotionRecordsForDisplay } from '@/utils/adPromotionReport'
 import { adTypeName } from './adCatalog'
 
@@ -275,14 +277,19 @@ function DailyPromotionChart({
   )
 }
 
-export default function MerchantPromoData({ orderNo, algoType, orderStatus, nav, embedded = false, view, selectedDate, period: controlledPeriod, onViewChange, onPeriodChange }: {
+export default function MerchantPromoData({ orderNo, algoType, orderStatus, nav, embedded = false, view, selectedDate, period: controlledPeriod, onViewChange, onPeriodChange, preview }: {
   orderNo: string; algoType: number; orderStatus?: number; nav?: MobileNavApi<MerchantScreen>; embedded?: boolean
   view?: MerchantPromotionView; selectedDate?: string; period?: MerchantPromotionPeriod
   onViewChange?: (view: MerchantPromotionView, date?: string) => void
   onPeriodChange?: (period: MerchantPromotionPeriod) => void
+  /** 交付预览：注入固定推广报表，不触网 */
+  preview?: MerchantPreviewSpec
 }) {
   const { t } = useTranslation()
-  const { data: report, loading, error, reload } = useAdPromotionReport(orderNo)
+  const previewReport = useMemo(() => preview ? previewPromoReport(preview.state) : null, [preview])
+  const { data: report, loading: liveLoading, error: liveError, reload } = useAdPromotionReport(orderNo, { enabled: !preview, previewReport })
+  const loading = preview?.state === 'loading' || liveLoading
+  const error = preview?.state === 'error' || liveError
   const records = promotionRecordsForDisplay(report, key => t(key))
   const daily = useMemo(() => dailyPoints(records), [records])
   const [localView, setLocalView] = useState<MerchantPromotionView>('chart')
@@ -663,13 +670,16 @@ function PromotionPathsContent({ paths }: { paths: AdPromotionPathData }) {
 }
 
 /** 独立屏内路径页：纵向查看全部路径，不把长列表塞进底部弹层。 */
-export function MerchantPromotionPaths({ orderNo, recordKeys, date, dateFrom, dateTo }: { orderNo: string; recordKeys?: string[]; date?: string; dateFrom?: string; dateTo?: string }) {
+export function MerchantPromotionPaths({ orderNo, recordKeys, date, dateFrom, dateTo, preview }: { orderNo: string; recordKeys?: string[]; date?: string; dateFrom?: string; dateTo?: string; preview?: MerchantPreviewSpec }) {
   const { t } = useTranslation()
-  const { data: report, loading, error, reload } = useAdPromotionReport(orderNo)
+  const previewReport = useMemo(() => preview ? previewPromoReport(preview.state) : null, [preview])
+  const { data: report, loading: liveLoading, error: liveError, reload } = useAdPromotionReport(orderNo, { enabled: !preview, previewReport })
+  const loading = preview?.state === 'loading' || liveLoading
+  const error = preview?.state === 'error' || liveError
   if (loading || (!report && !error)) return <div className="ap-body"><div className="ap-empty-tip"><Spin /></div></div>
   if (error || !report) return <div className="ap-body"><div className="ap-empty-title">{t('orderDetail.promoLoadFailed')}</div><button type="button" className="ap-retry" onClick={reload}>{t('common.retry')}</button></div>
   const wanted = new Set(recordKeys)
-  const records = report.records.filter(record => {
+  const records = preview?.state === 'empty' ? [] : report.records.filter(record => {
     if (wanted.size > 0) return wanted.has(record.recordKey)
     if (date) return record.date === date
     return (!dateFrom || record.date >= dateFrom) && (!dateTo || record.date <= dateTo)

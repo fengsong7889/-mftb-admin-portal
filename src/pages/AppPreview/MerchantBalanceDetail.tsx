@@ -24,12 +24,15 @@ import { EyeOutlined, EyeInvisibleOutlined, FilterOutlined, CloseOutlined, LeftO
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
 import { fetchFinAccountBalance, fetchFinDetails, type FinDetail } from '@/api/finance'
+import { PREVIEW_BALANCE, PREVIEW_FIN_DETAILS } from './merchantPreviewFixtures'
+import type { MerchantPreviewSpec } from './merchantPreview'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import { PURCHASABLE_TYPES, adTypeName } from './adCatalog'
 import { useMerchant } from './merchantContext'
 import AppSegmentedControl from './AppSegmentedControl'
 import MerchantDateRangeSheet from './MerchantDateRangeSheet'
+import { useAppToast } from './useAppToast'
 import { getFinDetailDisplay, getFinTradeTone, detailText, CONSUME_DEDUCT_TYPES, CONSUME_DEDUCT_LABEL_KEYS } from './finDetailDisplay'
 
 /** 时间范围：近 7 天 / 近 30 天 / 自定义 */
@@ -135,10 +138,15 @@ export function PromoWalletArt() {
   )
 }
 
-export default function MerchantBalanceDetail({ groupCode }: { groupCode: string | null }) {
+export default function MerchantBalanceDetail({ groupCode: groupCodeProp, preview }: { groupCode: string | null; preview?: MerchantPreviewSpec }) {
   const { brand } = useMerchant()
   const { i18n, t } = useTranslation()
-  const backendBrand = UI_TO_BACKEND_BRAND[brand ?? 'mfood']
+  // 交付预览：注入集团/品牌并按 state 铺设明细，取数 effect 早返回、不触网；正式调用不传 preview，行为不变
+  const pv = preview ?? null
+  const pvState = preview?.state
+  const { showToast, toastNode } = useAppToast(undefined, pvState === 'filterError')
+  const groupCode = pv ? (pvState === 'noGroup' ? null : (groupCodeProp ?? 'G001')) : groupCodeProp
+  const backendBrand = pv ? 'flashBee' : UI_TO_BACKEND_BRAND[brand ?? 'mfood']
   const consumeTypes = new Set(CONSUME_DEDUCT_TYPES)
   const loadedLanguages = new Set([...Object.keys(i18n.options.resources ?? {}), ...i18n.languages])
   for (const language of loadedLanguages) {
@@ -149,8 +157,8 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
   }
 
   const [range, setRange] = useState<RangeDays>(30)
-  const [tradeFilter, setTradeFilter] = useState<TradeFilter>('all')
-  const [transferDirection, setTransferDirection] = useState<TransferDirection>('all')
+  const [tradeFilter, setTradeFilter] = useState<TradeFilter>(preview?.variant === 'transfer' ? '轉帳' : 'all')
+  const [transferDirection, setTransferDirection] = useState<TransferDirection>(preview?.variant === 'transfer' ? '轉入' : 'all')
   const [adTypeFilter, setAdTypeFilter] = useState<number | 0>(0)
   const [deductMethod, setDeductMethod] = useState<DeductMethodFilter>('all')
   const [customFrom, setCustomFrom] = useState('')
@@ -158,20 +166,20 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
   const [rows, setRows] = useState<FinDetail[]>([])
   const [page, setPage] = useState(1)
   const [hasMore, setHasMore] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [initialLoading, setInitialLoading] = useState(true)
+  const [loading, setLoading] = useState(pvState === 'loading' || pvState === 'loadMoreFailed')
+  const [initialLoading, setInitialLoading] = useState(pvState !== 'loading')
   const [failed, setFailed] = useState(false)
   const [balance, setBalance] = useState<number | null>(null)
-  const [hideBalance, setHideBalance] = useState(false)
-  const [filterOpen, setFilterOpen] = useState(false)
-  const [dateRangeOpen, setDateRangeOpen] = useState(false)
+  const [hideBalance, setHideBalance] = useState(pvState === 'hiddenBalance')
+  const [filterOpen, setFilterOpen] = useState(['chooseSheet', 'filterError', 'dateRangeSheet'].includes(pvState ?? ''))
+  const [dateRangeOpen, setDateRangeOpen] = useState(pvState === 'dateRangeSheet')
   const [draftTradeFilter, setDraftTradeFilter] = useState<TradeFilter>('all')
   const [draftTransferDirection, setDraftTransferDirection] = useState<TransferDirection>('all')
   const [draftAdTypeFilter, setDraftAdTypeFilter] = useState<number | 0>(0)
   const [draftDeductMethod, setDraftDeductMethod] = useState<DeductMethodFilter>('all')
-  const [draftRange, setDraftRange] = useState<RangeDays>(30)
-  const [draftCustomFrom, setDraftCustomFrom] = useState('')
-  const [draftCustomTo, setDraftCustomTo] = useState('')
+  const [draftRange, setDraftRange] = useState<RangeDays>(pvState === 'dateRangeSheet' || pvState === 'filterError' ? 'custom' : 30)
+  const [draftCustomFrom, setDraftCustomFrom] = useState(pvState === 'dateRangeSheet' ? '2026-12-01' : '')
+  const [draftCustomTo, setDraftCustomTo] = useState(pvState === 'dateRangeSheet' ? '2026-12-30' : '')
   const tradeScrollRef = useRef<HTMLDivElement>(null)
   const [tradeScrollEdges, setTradeScrollEdges] = useState({ left: false, right: false })
 
@@ -197,6 +205,10 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
     }
   }, [handleTradeScroll])
 
+  useEffect(() => {
+    if (pvState === 'filterError') showToast('請選擇完整的自定義日期區間', 'fail')
+  }, [pvState, showToast])
+
   const handleScrollTrades = (direction: -1 | 1) => {
     const el = tradeScrollRef.current
     if (!el) return
@@ -207,15 +219,27 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
   const requestSeq = useRef(0)
 
   useEffect(() => {
+    if (pv) { setBalance(pvState === 'metricsEmpty' ? null : PREVIEW_BALANCE); return }
     if (!groupCode || !backendBrand) { setBalance(null); return }
     let alive = true
     fetchFinAccountBalance(groupCode, backendBrand)
       .then((bal) => { if (alive) setBalance(bal ? Number(bal.virtualBalance) : null) })
       .catch(() => { if (alive) setBalance(null) })
     return () => { alive = false }
-  }, [groupCode, backendBrand])
+  }, [groupCode, backendBrand, pv, pvState])
 
   const loadPage = useCallback(async (nextPage: number) => {
+    // 预览：不触网，按注入 state 直接铺设「正常流水 / 空 / 失败」态
+    if (pv) {
+      setRows(pvState === 'empty' || pvState === 'error' ? [] : PREVIEW_FIN_DETAILS)
+      setFailed(pvState === 'error')
+      setHasMore(false)
+      setPage(1)
+      setLoading(false)
+      setInitialLoading(pvState === 'loading')
+      if (pvState === 'loadMoreFailed') setHasMore(true)
+      return
+    }
     if (!groupCode || !backendBrand) {
       setInitialLoading(false)
       return
@@ -297,7 +321,7 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
         setInitialLoading(false)
       }
     }
-  }, [groupCode, backendBrand, range, tradeFilter, transferDirection, customFrom, customTo, adTypeFilter, deductMethod])
+  }, [groupCode, backendBrand, range, tradeFilter, transferDirection, customFrom, customTo, adTypeFilter, deductMethod, pv, pvState])
 
   useEffect(() => {
     setInitialLoading(true)
@@ -509,7 +533,7 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
               const positive = amount > 0
               const display = getFinDetailDisplay(row, consumeTypes)
               return (
-                <details key={row.id ?? row.detailId ?? `${row.flowNo}-${row.batchNo}`} className="ap-bd-row">
+                <details key={row.id ?? row.detailId ?? `${row.flowNo}-${row.batchNo}`} className="ap-bd-row" open={pvState === 'detailsOpen'}>
                   <summary className="ap-bd-summary">
                     <span className="ap-bd-summary-top">
                       <span className="ap-bd-row-head">
@@ -534,7 +558,9 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
             })}
           </div>
           <div className="ap-bd-foot">
-            {loading ? (
+            {pvState === 'loadMoreFailed' ? (
+              <button type="button" className="ap-bd-more" onClick={() => loadPage(page + 1)}>載入更多失敗，點擊重試</button>
+            ) : loading ? (
               <Spin size="small" />
             ) : hasMore ? (
               <button type="button" className="ap-bd-more" onClick={() => loadPage(page + 1)}>
@@ -669,6 +695,7 @@ export default function MerchantBalanceDetail({ groupCode }: { groupCode: string
         }}
       />
     )}
+    {toastNode}
     </>
   )
 }

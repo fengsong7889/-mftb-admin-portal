@@ -40,14 +40,15 @@ const readSavedOrder = (storageKey: string): number[] => {
  * @param storageKey  localStorage 存儲鍵（每個頁面/Tab 使用獨立的 key）
  * @param defaultTypes 該卡片組默認的類型順序（新增類型會自動追加到末尾）
  * @param menuKey     可選，菜單標識（algorithm / waterfall / ad-sales），傳入後啟用數據庫持久化
+ * @param remote      是否與服務端雙向同步；置 false 時只讀本地順序、完全不發請求（交付預覽用）
  */
-export function useCardOrder(storageKey: string, defaultTypes: number[], menuKey?: string) {
+export function useCardOrder(storageKey: string, defaultTypes: number[], menuKey?: string, remote = true) {
   const [savedOrder, setSavedOrder] = useState<number[]>(() => readSavedOrder(storageKey))
   const dragTypeRef = useRef<number | null>(null)
 
-  /** 從數據庫加載卡片排序（組件掛載時執行一次） */
+  /** 從數據庫加載卡片排序（組件掛載時執行一次）；remote=false 時跳過，避免交付預覽批量觸發鉴权请求 */
   useEffect(() => {
-    if (!menuKey) return
+    if (!menuKey || !remote) return
     const tabKey = storageKey.split('-').pop() ?? ''
     fetchCardOrder(menuKey, tabKey)
       .then(order => {
@@ -63,7 +64,7 @@ export function useCardOrder(storageKey: string, defaultTypes: number[], menuKey
       .catch(() => {
         // API 不可用時靜默降級到 localStorage 順序
       })
-  }, [menuKey, storageKey])
+  }, [menuKey, storageKey, remote])
 
   /** 合併後的實際順序：已保存順序（過濾失效類型）+ 未保存過的新類型 */
   const cardOrder = useMemo(() => {

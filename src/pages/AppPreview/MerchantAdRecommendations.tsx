@@ -10,23 +10,29 @@ import { adTypeName, isPendingBackend, isTypeInChannel, merchantAdCatalogScope }
 import { useMerchantPurchaseText } from './useMerchantPurchaseText'
 import { useMerchant } from './merchantContext'
 import { readCurrentStore } from './MerchantStorePicker'
+import type { StoreItem } from '@/api/store'
+import type { MerchantAdCatalogItem } from './adCatalog'
 import type { MerchantScreen, MobileNavApi } from './nav'
 
 /** 只消费首页已加载的真实目录，不为成功页新增目录请求或伪造可售数据。 */
-export default function MerchantAdRecommendations({ currentType, catalogScope, nav }: {
+export default function MerchantAdRecommendations({ currentType, catalogScope, nav, previewStore, previewItems }: {
   currentType?: number
   catalogScope?: string
   nav: MobileNavApi<MerchantScreen>
+  /** 交付图集显式传入门店与目录，避免读取真实会话里的上次门店。 */
+  previewStore?: StoreItem
+  previewItems?: MerchantAdCatalogItem[]
 }) {
   const purchaseText = useMerchantPurchaseText()
   const { adCatalog, adTarget, brand, store, channel } = useMerchant()
-  const currentStore = readCurrentStore() ?? store
+  const currentStore = previewStore ?? readCurrentStore() ?? store
+  const catalogItems = previewItems ?? adCatalog?.items ?? []
   if (!adCatalog || !catalogScope || !brand || !currentStore
     || adCatalog.scope !== catalogScope
     || adCatalog.scope !== merchantAdCatalogScope(currentStore.storeCode, brand, channel, adTarget)
     || !(currentStore.brand ?? '').split(',').map(value => value.trim()).includes(UI_TO_BACKEND_BRAND[brand])) return null
   const seen = new Set<number>()
-  const items = adCatalog.items.filter(item => {
+  const items = catalogItems.filter(item => {
     if (item.type === currentType || seen.has(item.type) || !item.algorithms.some(algorithm => algorithm.id != null)
       || !isTypeInChannel(item.type, adCatalog.channel, adCatalog.target) || isPendingBackend(item.type)) return false
     seen.add(item.type)

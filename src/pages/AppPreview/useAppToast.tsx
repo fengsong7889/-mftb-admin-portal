@@ -30,7 +30,7 @@ const DEFAULT_DURATION_MS = 2400
  * 用法：页面把 toastNode 渲染为 .ap-screen--dialog-host 的直接子节点（与 MerchantBottomSheet 同层），
  * 它会浮在底部面板之上。同一时刻只保留最新一条，新提示顶掉旧提示并重新计时。
  */
-export function useAppToast(duration = DEFAULT_DURATION_MS): {
+export function useAppToast(duration = DEFAULT_DURATION_MS, frozen = false): {
   showToast: (content: string, type?: AppToastType) => void
   toastNode: ReactNode
 } {
@@ -42,11 +42,12 @@ export function useAppToast(duration = DEFAULT_DURATION_MS): {
     if (timerRef.current != null) window.clearTimeout(timerRef.current)
     seqRef.current += 1
     setToast({ id: seqRef.current, content, type })
+    if (frozen) return
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null
       setToast(null)
     }, duration)
-  }, [duration])
+  }, [duration, frozen])
 
   useEffect(() => () => {
     if (timerRef.current != null) window.clearTimeout(timerRef.current)

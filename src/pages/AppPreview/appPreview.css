@@ -198,6 +198,8 @@
 .ap-navbar--borderless {
   border-bottom-color: transparent;
 }
+/* 购买动线静态图：确认浮层打开时仍保留右上角查看订单入口。 */
+.ap-atlas-navbar { z-index: 70; }
 .ap-navbar-title {
   position: absolute;
   left: 50%;
@@ -7644,6 +7646,10 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-intro-img { display: block; width: 100%; }
 .ap-img-placeholder.is-intro { flex: 1; aspect-ratio: auto; border-bottom: none; }
 .ap-intro-bar { position: sticky; bottom: 12px; z-index: 3; flex: none; margin: 0 12px 12px; padding: 8px; border: 1px solid rgba(0, 0, 0, 0.06); border-radius: 16px; background: rgba(255, 255, 255, 0.96); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16); }
+/* 静态交付：整张长图收缩到手机视口，底部购买按钮保持悬浮覆盖，避免只看到图的顶部。 */
+.ap-atlas-intro { position: relative; height: 100%; overflow: hidden; padding: 0; }
+.ap-atlas-intro .ap-intro-img { width: 100%; height: 100%; object-fit: contain; background: rgb(38, 38, 38); }
+.ap-atlas-intro .ap-intro-bar { position: absolute; right: 12px; bottom: 12px; left: 12px; margin: 0; }
 
 /* ── 购买界面顶部：活动示例图 ───────────────────────────────────── */
 .ap-example-img { display: block; width: 100%; max-height: 180px; object-fit: cover; border-radius: 14px; margin-bottom: 12px; }
@@ -8408,3 +8414,246 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-star-day-calendar .ap-cal-card { margin-bottom: 0; border-color: #F0F0F0; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04); }
 .ap-star-day-calendar .ap-cal-cell.is-selected { border-color: #E8720C; background: #FFF7E6; color: #E8720C; }
 .ap-star-day-calendar .ap-cal-price { color: #E8720C; }
+
+/* ════════════════════════════════════════════════════════════════
+   商家端「到家 / 到店商户通」界面交付总览 + 说明页
+   壳外平台侧 chrome（画廊 / 面板 / 灯箱 / 说明卡 / 模式切换）：一律走主题令牌，
+   不新增裸色 / rgba(0,0,0)。手机壳内（.ap-phone 及 .ap-* 内容）仍按既有固定色板（排除区）。
+   ════════════════════════════════════════════════════════════════ */
+
+/* 承载壳三态布局 */
+.ap-stage--hub {
+  /* 锁定为视口高度让 overflow:auto 真正成为滚动容器：
+     基础 .ap-stage 只有 min-height:100vh，画廊长列表会把自身撑高、被固定高度的 app 根裁切，导致无法上滑 */
+  height: 100vh;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 60px 24px 40px;
+  overflow: auto;
+}
+.ap-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+}
+.ap-hub-modes {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ap-hub-mode {
+  padding: 8px 18px;
+  border: 1px solid var(--brand-border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, border-color 0.2s;
+}
+.ap-hub-mode:hover { border-color: var(--brand); color: var(--brand); }
+.ap-hub-mode.is-on { background: var(--brand); border-color: var(--brand); color: var(--surface-1); }
+.ap-hub-live { display: flex; justify-content: center; }
+.ap-hub-dual { display: flex; gap: 24px; align-items: flex-start; }
+.ap-hub-phone { display: flex; flex-direction: column; align-items: center; gap: 12px; flex: none; }
+.ap-hub-phone-label { font-size: 13px; font-weight: 700; color: var(--spec-ink-strong); }
+
+/* 画廊工具栏 */
+.ap-gallery { display: flex; flex-direction: column; gap: 16px; }
+.ap-gallery-toolbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.ap-gallery-tabs { display: flex; gap: 6px; background: var(--surface-2); padding: 4px; border-radius: 12px; }
+.ap-gallery-tab {
+  padding: 6px 14px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.ap-gallery-tab.is-on { background: var(--brand); color: var(--surface-1); }
+.ap-gallery-channel { display: flex; gap: 4px; }
+.ap-gallery-adtypes { flex-wrap: wrap; }
+.ap-gallery-channel-btn {
+  padding: 5px 12px;
+  border: 1px solid var(--brand-border);
+  border-radius: 999px;
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ap-gallery-channel-btn.is-on { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
+.ap-gallery-empty { padding: 24px; color: var(--text-3); font-size: 13px; }
+
+/* 画廊网格与瓦片（缩放手机壳） */
+.ap-gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: 22px; align-items: start; }
+.ap-gallery-tile {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--spec-row-line);
+  border-radius: 16px;
+  padding: 14px;
+  box-shadow: var(--shadow-card-soft);
+}
+.ap-gallery-phone {
+  display: block;
+  width: 207px;
+  height: 392px;
+  margin: 0 auto;
+  overflow: hidden;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: zoom-in;
+}
+/* 手机壳 414×780 → 缩放到约一半，容器固定尺寸兜住溢出 */
+.ap-gallery-phone .ap-phone { transform: scale(0.5); transform-origin: top left; }
+
+/* 瓦片速览 caption */
+.ap-gallery-caption { display: flex; flex-direction: column; gap: 5px; }
+.ap-cap-name { margin: 2px 0 0; font-size: 13px; font-weight: 800; color: var(--spec-ink-strong); }
+.ap-cap-line { margin: 0; font-size: 11px; line-height: 1.5; color: var(--text-2); display: flex; gap: 6px; }
+.ap-cap-line b { flex: none; color: var(--text-3); font-weight: 700; }
+.ap-cap-more {
+  margin-top: 4px;
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  color: var(--text-brand);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+}
+
+/* 状态 / 频道徽标（画廊与说明卡共用） */
+.ap-cap-badge {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+}
+.ap-cap-badge--ok { background: var(--success-soft); color: var(--success); }
+.ap-cap-badge--warn { background: var(--warning-soft); color: var(--warning-deep); }
+.ap-cap-badge--danger { background: var(--danger-soft); color: var(--danger); }
+.ap-cap-badge--muted { background: var(--surface-3); color: var(--text-3); }
+.ap-cap-portal { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 800; align-self: flex-start; }
+.ap-cap-portal--delivery { background: var(--brand-soft); color: var(--brand-deep); }
+.ap-cap-portal--groupbuy { background: var(--purple-soft); color: var(--purple); }
+
+/* 大图灯箱 */
+.ap-lightbox-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 28px;
+  padding: 48px;
+  overflow: auto;
+  background: color-mix(in srgb, var(--text-1) 55%, transparent);
+}
+.ap-lightbox-panel {
+  position: relative;
+  display: flex;
+  gap: 28px;
+  align-items: flex-start;
+  width: 100%;
+  max-width: 1080px;
+  padding: 24px;
+  border-radius: 20px;
+  background: var(--surface-2);
+  box-shadow: var(--shadow-3);
+}
+.ap-lightbox-close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  border: none;
+  background: transparent;
+  font-size: 24px;
+  line-height: 1;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.ap-lightbox-phone { flex: none; }
+.ap-lightbox-doc { flex: 1; min-width: 0; }
+
+/* 说明面板与说明卡 */
+.ap-doc-panel { max-height: none; }
+.ap-doc-panel-tools { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.ap-doc-panel-hint { font-size: 11px; color: var(--text-3); }
+.ap-doc-panel-empty { padding: 20px 4px; color: var(--text-3); font-size: 13px; }
+.ap-doc-list { display: flex; flex-direction: column; gap: 14px; }
+.ap-doc-card {
+  border: 1px solid var(--spec-row-line);
+  border-radius: 14px;
+  padding: 14px 16px;
+  background: var(--surface-1);
+  cursor: pointer;
+  transition: box-shadow 0.2s, border-color 0.2s;
+}
+.ap-doc-card.is-selected { border-color: var(--brand); box-shadow: var(--shadow-card-soft); }
+.ap-doc-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.ap-doc-card-title { margin: 2px 0 0; width: 100%; font-size: 14px; font-weight: 800; color: var(--spec-ink-strong); }
+.ap-doc-field { display: flex; gap: 10px; margin-top: 8px; }
+.ap-doc-field-label { flex: none; width: 76px; font-size: 11px; font-weight: 700; color: var(--text-3); padding-top: 1px; }
+.ap-doc-field-label.is-ok { color: var(--success); }
+.ap-doc-field-label.is-warn { color: var(--warning-deep); }
+.ap-doc-field-label.is-danger { color: var(--danger); }
+.ap-doc-field-label.is-muted { color: var(--text-brand); }
+.ap-doc-field-text { flex: 1; font-size: 12px; line-height: 1.55; color: var(--text-1); white-space: pre-line; }
+.ap-doc-field-text.is-blank { color: var(--text-4); }
+.ap-doc-field-input {
+  flex: 1;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 6px 8px;
+  border: 1px solid var(--brand-border);
+  border-radius: 8px;
+  background: var(--surface-1);
+  color: var(--text-1);
+  resize: vertical;
+}
+.ap-doc-changed {
+  margin: 10px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--info-soft);
+  color: var(--info-deep);
+  font-size: 11px;
+}
+
+/* 预览导航栏右侧操作占位（对齐 MerchantShell 尾部 spacer） */
+.ap-navbar-action-slot { display: inline-flex; }
+
+/* 购买成功交付图：单屏完整展示结果与下方推荐，不依赖手机内滚动。 */
+.ap-atlas-success .ap-purchase-result { padding: 12px; }
+.ap-atlas-success .ap-purchase-result-header { margin-bottom: 8px; gap: 8px; }
+.ap-atlas-success .ap-purchase-result-icon { font-size: 26px; }
+.ap-atlas-success .ap-purchase-result-header h2 { font-size: 16px; }
+.ap-atlas-success .ap-purchase-result-header p { margin-top: 2px; font-size: 11px; }
+.ap-atlas-success .ap-purchase-result-details .ap-buy-sheet-row { padding: 6px 0; font-size: 12px; }
+.ap-atlas-success .ap-purchase-result-actions { margin-top: 8px; }
+.ap-atlas-success .ap-purchase-result-actions > .ap-adcard-btn { min-height: 36px; }
+.ap-atlas-success .ap-ad-recommendations { margin-top: 10px; }
+.ap-atlas-success .ap-ad-recommendations h3 { margin-bottom: 6px; font-size: 13px; }
+.ap-atlas-success .ap-ad-recommendations-grid { gap: 8px; }
+.ap-atlas-success .ap-adcard--compact .ap-adcard-cover-wrap { height: 48px; }
+.ap-atlas-success .ap-adcard--compact .ap-adcard-cover-slogan { padding: 12px 6px 4px; font-size: 9px; }
+.ap-atlas-success .ap-adcard--compact .ap-adcard-body { padding: 6px; }
+.ap-atlas-success .ap-adcard--compact .ap-adcard-title { font-size: 11px; }
+.ap-atlas-success .ap-adcard--compact .ap-adcard-buy { min-height: 28px; height: 28px; padding: 0 6px; font-size: 11px; }

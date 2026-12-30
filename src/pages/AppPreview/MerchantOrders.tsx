@@ -39,7 +39,10 @@ import { ORDER_STATUS_COLOR, ORDER_STATUS_LABEL_KEY, regionName, mealSlotLabel }
 import { adTypeName, adTypeOrder, adIdSuffix, formatMerchantBusinessId, PURCHASABLE_TYPES } from './adCatalog'
 import { useMerchant } from './merchantContext'
 import { readCurrentStore } from './MerchantStorePicker'
+import { PREVIEW_REFUND_PREVIEW, PREVIEW_STORE, previewOrderDetail, previewOrders } from './merchantPreviewFixtures'
+import type { MerchantPreviewSpec } from './merchantPreview'
 import MerchantDateRangeSheet, { MerchantPurchaseDates } from './MerchantDateRangeSheet'
+import { useAppToast } from './useAppToast'
 import AppSegmentedControl from './AppSegmentedControl'
 import MerchantPromoData from './MerchantPromoData'
 import AdRefundNotice from '../_shared/ad-promotion/AdRefundNotice'
@@ -148,20 +151,28 @@ function dateRange(range: RangeDays, customFrom: string, customTo: string) {
   }
 }
 
-export function OrdersScreen({ nav, initialAlgoType }: {
+export function OrdersScreen({ nav, initialAlgoType, preview }: {
   nav: MobileNavApi<MerchantScreen>
   /** 从购买页进入时预设广告类型；有值时默认展示全部状态 */
   initialAlgoType?: number
+  /** 交付预览注入：按 state 铺设列表/加载/失败/空/筛选态，不触网 */
+  preview?: MerchantPreviewSpec
 }) {
   const { t } = useTranslation()
-  const { brand, channel, store } = useMerchant()
-  const currentStore = readCurrentStore() ?? store
+  const { brand: ctxBrand, channel: ctxChannel, store } = useMerchant()
+  const pv = preview ?? null
+  const pvState = preview?.state
+  const { showToast, toastNode } = useAppToast(undefined, pvState === 'filterError')
+  const brand = pv ? 'shanfeng' : ctxBrand
+  const channel = pv ? pv.channel : ctxChannel
+  const currentStore = pv ? PREVIEW_STORE : (readCurrentStore() ?? store)
   const backendBrand = brand ? UI_TO_BACKEND_BRAND[brand] : undefined
   const channels = channel === 2 ? '4' : '2,3'
-  const initialTab: RecordTab = initialAlgoType != null ? 'all' : 'active'
+  const previewTab: RecordTab = pvState === 'emptyAll' ? 'all' : pvState === 'emptyPending' ? 'pending' : pvState === 'emptyActive' ? 'active' : pvState === 'emptyCompleted' ? 'completed' : pvState === 'emptyRefunded' ? 'refunded' : (preview?.variant as RecordTab | undefined) ?? 'active'
+  const initialTab: RecordTab = initialAlgoType != null ? 'all' : previewTab
   const [orders, setOrders] = useState<AdOrder[]>([])
-  const [loading, setLoading] = useState(true)
-  const [loadingMore, setLoadingMore] = useState(false)
+  const [loading, setLoading] = useState(pvState !== 'loading')
+  const [loadingMore, setLoadingMore] = useState(pvState === 'loadingMore')
   const [failed, setFailed] = useState(false)
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
@@ -170,15 +181,29 @@ export function OrdersScreen({ nav, initialAlgoType }: {
   const [range, setRange] = useState<RangeDays>(30)
   const [customFrom, setCustomFrom] = useState('')
   const [customTo, setCustomTo] = useState('')
-  const [filterOpen, setFilterOpen] = useState(false)
+  const [filterOpen, setFilterOpen] = useState(['chooseSheet', 'filterError', 'dateRangeSheet'].includes(pvState ?? ''))
   const [draftTab, setDraftTab] = useState<RecordTab>(initialTab)
   const [draftAdTypeFilter, setDraftAdTypeFilter] = useState<number | 0>(initialAlgoType ?? 0)
-  const [draftRange, setDraftRange] = useState<RangeDays>(30)
-  const [draftCustomFrom, setDraftCustomFrom] = useState('')
-  const [draftCustomTo, setDraftCustomTo] = useState('')
-  const [dateRangeOpen, setDateRangeOpen] = useState(false)
+  const [draftRange, setDraftRange] = useState<RangeDays>(pvState === 'dateRangeSheet' || pvState === 'filterError' ? 'custom' : 30)
+  const [draftCustomFrom, setDraftCustomFrom] = useState(pvState === 'dateRangeSheet' ? '2026-12-01' : '')
+  const [draftCustomTo, setDraftCustomTo] = useState(pvState === 'dateRangeSheet' ? '2026-12-30' : '')
+  const [dateRangeOpen, setDateRangeOpen] = useState(pvState === 'dateRangeSheet')
+
+  useEffect(() => {
+    if (pvState === 'filterError') showToast('請選擇完整的自定義日期區間', 'fail')
+  }, [pvState, showToast])
 
   const load = useCallback((nextPage: number, append: boolean) => {
+    if (pv) {
+      const status = tabStatus(tab)
+      const seeded = pvState === 'empty' || pvState === 'error' || pvState?.startsWith('empty') ? [] : previewOrders(channel).filter(order => !status || order.status === status).slice(0, pvState === 'loadingMore' ? 2 : undefined)
+      setOrders(seeded)
+      setTotal(seeded.length + (pvState === 'loadingMore' ? 1 : 0))
+      setPage(1)
+      setFailed(pvState === 'error')
+      setLoading(pvState === 'loading')
+      return
+    }
     if (append) setLoadingMore(true); else setLoading(true)
     setFailed(false)
     const dates = dateRange(range, customFrom, customTo)
@@ -206,7 +231,7 @@ export function OrdersScreen({ nav, initialAlgoType }: {
       .finally(() => {
         if (append) setLoadingMore(false); else setLoading(false)
       })
-  }, [adTypeFilter, backendBrand, channels, currentStore?.groupCode, currentStore?.storeCode, customFrom, customTo, range, tab])
+  }, [adTypeFilter, backendBrand, channels, currentStore?.groupCode, currentStore?.storeCode, customFrom, customTo, range, tab, pv, pvState])
 
   useEffect(() => { load(1, false) }, [load])
 
@@ -472,6 +497,7 @@ export function OrdersScreen({ nav, initialAlgoType }: {
         }}
       />
     )}
+    {toastNode}
     </>
   )
 }
@@ -499,15 +525,19 @@ function RefundEstimate({ preview }: { preview: AdRefundPreview }) {
 
 /* ───────────────── 订单详情 ───────────────── */
 
-export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', initialPromotionView = 'chart', initialPromotionDate, initialPromotionPeriod = { range: 'all' } }: {
+export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', initialPromotionView = 'chart', initialPromotionDate, initialPromotionPeriod = { range: 'all' }, preview }: {
   orderNo: string
   nav: MobileNavApi<MerchantScreen>
   initialSection?: MerchantOrderSection
   initialPromotionView?: MerchantPromotionView
   initialPromotionDate?: string
   initialPromotionPeriod?: MerchantPromotionPeriod
+  /** 交付预览注入：按 state 铺设详情/加载/失败态，不触网 */
+  preview?: MerchantPreviewSpec
 }) {
   const { t } = useTranslation()
+  const pv = preview ?? null
+  const pvState = preview?.state
   const [section, setSection] = useState<MerchantOrderSection>(initialSection)
   const [promotionView, setPromotionView] = useState<MerchantPromotionView>(initialPromotionView)
   const [promotionDate, setPromotionDate] = useState<string | undefined>(initialPromotionDate)
@@ -528,11 +558,17 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
   const [detail, setDetail] = useState<AdOrderDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
-  const [refundTarget, setRefundTarget] = useState<{ productId?: string } | null>(null)
-  const [refunding, setRefunding] = useState(false)
-  const [refundError, setRefundError] = useState('')
-  const [refundQuote, setRefundQuote] = useState<AdRefundPreview | null>(null)
-  const [refundQuoteLoading, setRefundQuoteLoading] = useState(false)
+  const refundStates = ['refundSheet', 'refundLoading', 'refundError', 'refundNotAllowed', 'refundSubmitting', 'refundNewStore', 'refundProduct']
+  const [refundTarget, setRefundTarget] = useState<{ productId?: string } | null>(refundStates.includes(pvState ?? '') ? (pvState === 'refundProduct' ? { productId: 'P1' } : {}) : null)
+  const [refunding, setRefunding] = useState(pvState === 'refundSubmitting')
+  const [refundError, setRefundError] = useState(pvState === 'refundError' ? '退款預估載入失敗，請重試。實付金額不代表退款金額。' : '')
+  const [refundQuote, setRefundQuote] = useState<AdRefundPreview | null>(() => {
+    if (pvState === 'refundSheet' || pvState === 'refundProduct' || pvState === 'refundSubmitting') return PREVIEW_REFUND_PREVIEW
+    if (pvState === 'refundNotAllowed') return { ...PREVIEW_REFUND_PREVIEW, refundEnabled: 2, canSubmit: false }
+    if (pvState === 'refundNewStore') return { ...PREVIEW_REFUND_PREVIEW, mode: 'newStore', canSubmit: true }
+    return null
+  })
+  const [refundQuoteLoading, setRefundQuoteLoading] = useState(pvState === 'refundLoading')
   const [refundQuoteRetry, setRefundQuoteRetry] = useState(0)
   const refundInFlight = useRef(false)
   const refundPanel = useRef<HTMLDivElement>(null)
@@ -577,9 +613,16 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
       if (refundTrigger.current?.isConnected) refundTrigger.current.focus()
     }
   }, [refundTarget, closeRefund])
-  useEffect(() => { setRefundTarget(null); setRefundError('') }, [orderNo])
+  useEffect(() => { if (pv) return; setRefundTarget(null); setRefundError('') }, [orderNo, pv])
 
   const load = useCallback(() => {
+    if (pv) {
+      const next = previewOrderDetail(preview?.adType ?? AlgorithmType.INVINCIBLE_STAR, preview?.channel ?? 1)
+      setDetail(pvState === 'error' ? null : pvState === 'promotionPending' ? { ...next, status: 1 } : next)
+      setFailed(pvState === 'error')
+      setLoading(false)
+      return
+    }
     let alive = true
     setLoading(true)
     setFailed(false)
@@ -588,7 +631,7 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
       .catch(() => { if (alive && refundAlive.current && activeOrder.current === orderNo) { setDetail(null); setFailed(true) } })
       .finally(() => { if (alive && refundAlive.current && activeOrder.current === orderNo) setLoading(false) })
     return () => { alive = false }
-  }, [orderNo])
+  }, [orderNo, pv, pvState])
 
   useEffect(() => load(), [load])
 
@@ -608,6 +651,7 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
   // 每次打开确认重新读服务端成交快照预估；关闭或切单后丢弃响应，不使用当前定价或前端重算。
   useEffect(() => {
     if (!refundTarget) return
+    if (pv) return
     let alive = true
     setRefundQuoteLoading(true)
     setRefundQuote(null)
@@ -851,7 +895,7 @@ export function OrderDetailScreen({ orderNo, nav, initialSection = 'order', init
           <p className="ap-sheet-rule-line">{detail.refundPreview?.reason || '未取得成交時退款規則，請重新載入或聯繫客服核驗。'}</p>
         </>}
       </div>
-      </> : <MerchantPromoData embedded nav={nav} orderNo={detail.orderNo} algoType={detail.algoType} orderStatus={detail.status}
+      </> : <MerchantPromoData embedded nav={nav} orderNo={detail.orderNo} algoType={detail.algoType} orderStatus={detail.status} preview={preview}
         view={promotionView} selectedDate={promotionDate} period={promotionPeriod} onViewChange={changePromotionView} onPeriodChange={changePromotionPeriod} />}
     </div>
     {/* 遮罩与滚动区同级，直接挂在手机屏容器内，不使用后台 body 传送门。 */}

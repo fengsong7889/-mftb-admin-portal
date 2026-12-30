@@ -773,6 +773,7 @@ export const EXCLUDE_SELECTOR_PREFIXES = [
  */
 export const APP_PREVIEW_PLATFORM_ROOTS = [
   '.ap-spec-', '.ap-dual-', '.ap-stage', '.ap-exit', '.ap-preview-', '.ap-page', '.ap-toolbar',
+  '.ap-hub', '.ap-gallery', '.ap-cap', '.ap-doc', '.ap-lightbox',
 ]
 
 /**

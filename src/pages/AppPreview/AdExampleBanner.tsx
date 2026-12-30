@@ -22,14 +22,17 @@ export default function AdExampleBanner({
   algoType,
   brand,
   exampleImg,
+  enabled = true,
 }: {
   channel: number
   algoType: number
   brand?: string | null
   exampleImg?: string | null
+  /** 交付预览置 false：不拉展示配置（示例图） */
+  enabled?: boolean
 }) {
   const { t } = useTranslation()
-  const display = useAdDisplay(channel, algoType, brand)
+  const display = useAdDisplay(channel, algoType, brand, enabled)
   const exampleUrl = useAdDisplayImageUrl(exampleImg || display?.exampleImg)
   return exampleUrl
     ? <img className="ap-example-img" src={exampleUrl} alt={t('merchantApp.purchaseExampleImage', { defaultValue: '活動示例圖' })} />
@@ -52,6 +55,8 @@ export interface MerchantAdPreviewProps {
   showBusinessChannel?: boolean
   businessChannel?: string
   onOpenPlans?: () => void
+  /** 交付预览置 false：不拉展示配置 */
+  enabled?: boolean
 }
 
 /** 算法编号明确标注来源，保留真实业务前缀和数字末四位；不回显中间数字。 */
@@ -66,10 +71,10 @@ export function MerchantAlgorithmId({ algorithmNo }: { algorithmNo?: string | nu
 /** 示例图与当前方案共用一张卡片；无图或图片失败时直接展示方案，不保留空图占位。 */
 export function MerchantAdPreview({
   channel, algoType, brand, exampleImg, name, pricingNo, showPricingNo = true, algorithmNo,
-  showBusinessChannel = true, businessChannel, onOpenPlans,
+  showBusinessChannel = true, businessChannel, onOpenPlans, enabled = true,
 }: MerchantAdPreviewProps) {
   const { t } = useTranslation()
-  const display = useAdDisplay(channel, algoType, brand)
+  const display = useAdDisplay(channel, algoType, brand, enabled)
   const imageKey = exampleImg || display?.exampleImg
   const imageUrl = useAdDisplayImageUrl(imageKey)
   const [failedKey, setFailedKey] = useState<string | null>(null)

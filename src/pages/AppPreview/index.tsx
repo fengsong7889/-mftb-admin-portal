@@ -11,7 +11,7 @@
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import PhoneFrame from './PhoneFrame'
-import MerchantApp from './MerchantApp'
+import MerchantDeliveryHub from './MerchantDeliveryHub'
 import { setSessionType } from '@/api/merchantAuth'
 import ConsumerApp from './ConsumerApp'
 import MfoodApp from './MfoodApp'
@@ -197,7 +197,7 @@ export default function AppPreview() {
   // 单 APP 模式（商家端或指定用户端）
   if (appParam === 'merchant') {
     return (
-      <div ref={stageRef} className="ap-stage">
+      <div ref={stageRef} className="ap-stage ap-stage--hub">
         {/* 商家端登录会把本标签页切成商家会话，返回门户前切回平台（平台令牌仍在） */}
         <button
           type="button"
@@ -206,7 +206,8 @@ export default function AppPreview() {
         >
           ‹ 返回企業門戶
         </button>
-        <PhoneFrame><MerchantApp /></PhoneFrame>
+        {/* 商家端预览承载壳：实时原型 / 交付总览 / 界面说明 三态（默认实时原型，行为与旧版一致） */}
+        <MerchantDeliveryHub />
       </div>
     )
   }

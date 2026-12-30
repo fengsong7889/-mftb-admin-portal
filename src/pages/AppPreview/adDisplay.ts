@@ -58,31 +58,33 @@ function loadConfigList(channel: number, brand?: string | null): Promise<AdDispl
   return task
 }
 
-/** 读取单个广告类型的展示配置；未登记或加载失败时返回 undefined */
-export function useAdDisplay(channel: number, algoType: number, brand?: string | null): AdDisplayConfig | undefined {
+/** 读取单个广告类型的展示配置；未登记或加载失败时返回 undefined；enabled=false 时不触网（交付预览用） */
+export function useAdDisplay(channel: number, algoType: number, brand?: string | null, enabled = true): AdDisplayConfig | undefined {
   const key = `${channel}:${algoType}:${brand ?? ''}`
-  const [config, setConfig] = useState<AdDisplayConfig | undefined>(() => configCache.get(key))
+  const [config, setConfig] = useState<AdDisplayConfig | undefined>(() => (enabled ? configCache.get(key) : undefined))
 
   useEffect(() => {
+    if (!enabled) { setConfig(undefined); return }
     let alive = true
     const list = listCache.get(channel)
     setConfig(configCache.get(key) ?? list?.find((item) => item.algoType === algoType && (!brand || item.brand === brand || !item.brand)))
     loadConfig(channel, algoType, brand).then((next) => { if (alive) setConfig(next) })
     return () => { alive = false }
-  }, [channel, algoType, brand, key])
+  }, [channel, algoType, brand, key, enabled])
 
   return config
 }
 
-/** 按频道一次拉取展示配置，供首页广告卡片批量消费 */
-export function useAdDisplayConfigs(channel: number, brand?: string | null): {
+/** 按频道一次拉取展示配置，供首页广告卡片批量消费；enabled=false 时完全不触网（交付预览用固定样例） */
+export function useAdDisplayConfigs(channel: number, brand?: string | null, enabled = true): {
   configs: AdDisplayConfig[]
   loading: boolean
 } {
-  const [configs, setConfigs] = useState<AdDisplayConfig[]>(() => listCache.get(channel) ?? [])
-  const [loading, setLoading] = useState(() => !listCache.has(channel))
+  const [configs, setConfigs] = useState<AdDisplayConfig[]>(() => (enabled ? listCache.get(channel) ?? [] : []))
+  const [loading, setLoading] = useState(() => enabled && !listCache.has(channel))
 
   useEffect(() => {
+    if (!enabled) { setConfigs([]); setLoading(false); return }
     let alive = true
     const cached = listCache.get(channel)
     setConfigs(cached ?? [])
@@ -93,7 +95,7 @@ export function useAdDisplayConfigs(channel: number, brand?: string | null): {
       setLoading(false)
     })
     return () => { alive = false }
-  }, [channel, brand])
+  }, [channel, brand, enabled])
 
   return { configs, loading }
 }

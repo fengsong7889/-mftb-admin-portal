@@ -115,18 +115,31 @@ interface MerchantState {
 
 const MerchantContext = createContext<MerchantState | null>(null)
 
-export function MerchantProvider({ children }: { children: ReactNode }) {
-  // 懒初始化只读一次草稿；放在最前，后续各屏初值都从这份 draft 取
+/** 交付预览种子：画廊把购买动线各屏以固定门店 / 算法 / 库存 / 购物车直接注入，不触网、不依赖会话 */
+export interface MerchantPreviewSeed {
+  brand?: MobileBrand | null
+  store?: StoreItem | null
+  algo?: AdAlgorithm | null
+  starPricing?: AdPricingStar | null
+  inventory?: AdInventoryVO | null
+  cart?: ChosenCell[]
+  channel?: MerchantChannel
+  adTarget?: GroupBuyTarget
+  adCatalog?: MerchantAdCatalogSnapshot | null
+}
+
+export function MerchantProvider({ children, seed }: { children: ReactNode; seed?: MerchantPreviewSeed }) {
+  // 懒初始化只读一次草稿；放在最前，后续各屏初值都从这份 draft 取；seed 存在时（交付预览）以种子为准
   const [draft] = useState(readMerchantDraft)
-  const [brand, setBrand] = useState<MobileBrand | null>(draft.brand)
-  const [store, setStore] = useState<StoreItem | null>(draft.store)
-  const [algo, setAlgo] = useState<AdAlgorithm | null>(draft.algo)
-  const [starPricing, setStarPricing] = useState<AdPricingStar | null>(null)
-  const [inventory, setInventory] = useState<AdInventoryVO | null>(null)
-  const [cart, setCart] = useState<ChosenCell[]>(draft.cart)
-  const [channel, setChannel] = useState<MerchantChannel>(1)
-  const [adTarget, setAdTarget] = useState<GroupBuyTarget>('store')
-  const [adCatalog, setAdCatalog] = useState<MerchantAdCatalogSnapshot | null>(null)
+  const [brand, setBrand] = useState<MobileBrand | null>(seed?.brand ?? draft.brand)
+  const [store, setStore] = useState<StoreItem | null>(seed?.store ?? draft.store)
+  const [algo, setAlgo] = useState<AdAlgorithm | null>(seed?.algo ?? draft.algo)
+  const [starPricing, setStarPricing] = useState<AdPricingStar | null>(seed?.starPricing ?? null)
+  const [inventory, setInventory] = useState<AdInventoryVO | null>(seed?.inventory ?? null)
+  const [cart, setCart] = useState<ChosenCell[]>(seed?.cart ?? draft.cart)
+  const [channel, setChannel] = useState<MerchantChannel>(seed?.channel ?? 1)
+  const [adTarget, setAdTarget] = useState<GroupBuyTarget>(seed?.adTarget ?? 'store')
+  const [adCatalog, setAdCatalog] = useState<MerchantAdCatalogSnapshot | null>(seed?.adCatalog ?? null)
 
   // 目录只在本次会话有效；门店、品牌、业务线或团购对象切换后，不复活旧推荐快照。
   useEffect(() => {
@@ -135,10 +148,11 @@ export function MerchantProvider({ children }: { children: ReactNode }) {
       || (channel === 2 && current.target !== adTarget)) ? null : current)
   }, [brand, store?.storeCode, channel, adTarget])
 
-  /** 动线草稿跟随选择结果落盘（库存是取数结果，不参与持久化） */
+  /** 动线草稿跟随选择结果落盘（库存是取数结果，不参与持久化）；交付预览 seed 下不写盘，避免污染真实会话草稿 */
   useEffect(() => {
+    if (seed) return
     writeMerchantDraft({ brand, store, algo, cart })
-  }, [brand, store, algo, cart])
+  }, [brand, store, algo, cart, seed])
 
   const toggleCell = useCallback((cell: ChosenCell) => {
     setCart((prev) => {

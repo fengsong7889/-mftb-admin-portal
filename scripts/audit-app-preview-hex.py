@@ -62,7 +62,7 @@ for arg in sys.argv[1:]:
 CSS = 'src/pages/AppPreview/appPreview.css'
 # 名单必须与 scripts/lib/theme-token-map.mjs 的 APP_PREVIEW_PLATFORM_ROOTS 逐个相等，
 # 单测跨文件钉住；两边各改一半会让「平台侧优先」判定静默失效。
-PLATFORM_ROOTS = ('.ap-spec-', '.ap-dual-', '.ap-stage', '.ap-exit', '.ap-preview-', '.ap-page', '.ap-toolbar')
+PLATFORM_ROOTS = ('.ap-spec-', '.ap-dual-', '.ap-stage', '.ap-exit', '.ap-preview-', '.ap-page', '.ap-toolbar', '.ap-hub', '.ap-gallery', '.ap-cap', '.ap-doc', '.ap-lightbox')
 
 
 def blob(rev, path):

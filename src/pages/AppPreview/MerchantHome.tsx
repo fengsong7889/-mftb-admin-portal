@@ -70,6 +70,8 @@ import { PromoWalletArt } from './MerchantBalanceDetail'
 import { readCurrentStore } from './MerchantStorePicker'
 import { merchantRankTrendText, useMerchantRankTrend } from '../TrafficSandbox/organic/display'
 import { useMerchantAppScoreData } from './useMerchantAppScoreData'
+import { PREVIEW_ACTIVE_ORDER_COUNT, PREVIEW_BALANCE, PREVIEW_GIFT_SUMMARY, PREVIEW_HOT_PRICINGS, PREVIEW_SCORE, resolvePreviewAlgos, resolvePreviewStore } from './merchantPreviewFixtures'
+import type { MerchantPreviewSpec } from './merchantPreview'
 
 /** 金额展示：千分位 + 两位小数，与财务报表口径一致；无数据时由调用方显示 `--` */
 function formatMop(value: number): string {
@@ -97,15 +99,22 @@ const WATERFALL_GROUP_BUY_TYPES = [
   AlgorithmType.POPULAR_MERCHANT_KA,
 ]
 
-export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen> }) {
+export default function MerchantHome({ nav, preview }: { nav: MobileNavApi<MerchantScreen>; preview?: MerchantPreviewSpec }) {
   const { t } = useTranslation()
-  const { brand, setBrand, setStore, store, channel, adTarget, setAdTarget, setAdCatalog } = useMerchant()
-  const { showToast, toastNode } = useAppToast()
-  const currentStore = readCurrentStore() ?? store
+  const { brand, setBrand, setStore, store, channel: ctxChannel, adTarget, setAdTarget, setAdCatalog } = useMerchant()
+  // 交付预览注入：preview 存在（画廊传入的稳定对象）时，频道以注入值为准、门店用 fixture，
+  // 并在各取数 effect 早返回，保证画廊离线、确定、可复现；正式调用不传 preview，行为与现状一致。
+  const pv = preview ?? null
+  const pvState = preview?.state
+  const { showToast, toastNode } = useAppToast(undefined, pvState === 'brandToast')
+  const channel = pv ? pv.channel : ctxChannel
+  const currentStore = pv ? resolvePreviewStore(pv.store) : (readCurrentStore() ?? store)
   const { sortCards: sortAdCards } = useCardOrder(
     channel === 2 ? 'waterfall-card-order-groupBuy' : 'waterfall-card-order-delivery',
     channel === 2 ? WATERFALL_GROUP_BUY_TYPES : WATERFALL_DELIVERY_TYPES,
     'waterfall',
+    // 交付预览不拉服务端排序（卡片顺序 fixture 无关紧要），避免平铺时批量触发鉴权请求
+    !pv,
   )
   /** 品牌只允许取当前门店实际拥有的品牌；单品牌门店锁定，多品牌门店才允许切换 */
   const allowedBrands = useMemo(() => {
@@ -117,18 +126,26 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
     : allowedBrands[0]?.value ?? null
   const backendBrand = activeBrand ? UI_TO_BACKEND_BRAND[activeBrand] : undefined
   const { snapshot: scoreSnapshot, loading: scoreLoading, failed: scoreFailed, businessEnabled: scoreEnabled } = useMerchantAppScoreData({ brand: backendBrand, channel,
-    storeCode: currentStore?.storeCode, enabled: !!currentStore?.storeCode && !!backendBrand })
-  const currentScore = scoreSnapshot.stores.find(item => item.storeCode === currentStore?.storeCode)
+    storeCode: currentStore?.storeCode, enabled: !pv && !!currentStore?.storeCode && !!backendBrand })
+  const liveScore = scoreSnapshot.stores.find(item => item.storeCode === currentStore?.storeCode)
+  // 预览：正常态注入示意分数让指标呈现「已就绪」；metricsEmpty 留空演示 `--`。真实门店分链路仍走后端，此处仅画廊示意。
+  const previewScore = pv && pvState !== 'metricsEmpty'
+    ? { storeCode: currentStore?.storeCode, totalScore: PREVIEW_SCORE.totalScore, regionRank: PREVIEW_SCORE.regionRank, regionId: PREVIEW_SCORE.regionId } as NonNullable<typeof liveScore>
+    : null
+  const currentScore = pv ? previewScore ?? undefined : liveScore
   /** 分数链路就绪（非加载中／非失败／业务开启）才把「无数据」显示为 0；否则显示未知 `--`，避免伪造零 */
-  const scoreReady = !scoreLoading && !scoreFailed && scoreEnabled
-  const rankTrend = useMerchantRankTrend(`${backendBrand ?? ''}:${channel}:${currentStore?.storeCode ?? ''}:${currentScore?.regionId ?? ''}`, currentScore?.regionRank)
-  const { configs: displayConfigs, loading: displayLoading } = useAdDisplayConfigs(channel, backendBrand)
+  const scoreReady = pv ? pvState !== 'metricsEmpty' && pvState !== 'metricsLoading' : (!scoreLoading && !scoreFailed && scoreEnabled)
+  const liveRankTrend = useMerchantRankTrend(`${backendBrand ?? ''}:${channel}:${currentStore?.storeCode ?? ''}:${currentScore?.regionId ?? ''}`, currentScore?.regionRank)
+  const rankTrend = pv ? (pvState === 'metricsEmpty' || pvState === 'metricsLoading' ? null : 2) : liveRankTrend
+  // 预览传 enabled=!pv：hook 直接返回空数组且不发请求（售罄 / 自定义封面由独立原子瓦片演示）
+  const { configs: displayConfigs, loading: displayLoading } = useAdDisplayConfigs(channel, backendBrand, !pv)
 
   // 與後台 AdSales 一致：商家端定價列表統一走「可售」口徑，離開頁面時清除上下文
   useEffect(() => {
+    if (pv) return
     setAdSalesListContext({ salesChannel: channel })
     return () => setAdSalesListContext(null)
-  }, [channel])
+  }, [channel, pv])
 
   const isTypeSoldOut = useCallback(
     (type: number) => displayConfigs.some((item) => item.algoType === type && item.salesEnabled === false),
@@ -138,30 +155,36 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
   /** 团购频道的推广对象：门店推广 / 商品推广（对应后台 groupBuyStarTarget） */
   const target = adTarget ?? 'store'
   const setTarget = setAdTarget
-  const [adTypeFilter, setAdTypeFilter] = useState<number | 0>(0)
-  const [filterOpen, setFilterOpen] = useState(false)
-  const [algos, setAlgos] = useState<AdAlgorithm[]>([])
+  const [adTypeFilter, setAdTypeFilter] = useState<number | 0>(pvState === 'filteredEmpty' ? AlgorithmType.POPULAR_MERCHANT_KA : 0)
+  const [filterOpen, setFilterOpen] = useState(pvState === 'filterSheet')
+  const [algos, setAlgos] = useState<AdAlgorithm[]>(() => pv && pvState !== 'empty' && pvState !== 'error' && pvState !== 'loading' && pvState !== 'noBrand' ? resolvePreviewAlgos(pv.channel) : [])
   const [hotPricings, setHotPricings] = useState<AdPricingHot[]>([])
-  const [loading, setLoading] = useState(true)
-  const [loadFailed, setLoadFailed] = useState(false)
+  const [loading, setLoading] = useState(() => (pv ? pvState === 'loading' : true))
+  const [loadFailed, setLoadFailed] = useState(() => (pv ? pvState === 'error' : false))
 
   /** 余额所需集团：优先沿用购买动线里已选门店的集团（含草稿恢复），否则取本账号可见门店的集团 */
   const [groupCode, setGroupCode] = useState<string | null>(currentStore?.groupCode ?? null)
-  const [balance, setBalance] = useState<number | null>(null)
-  const [balanceLoading, setBalanceLoading] = useState(false)
-  const [hideBalance, setHideBalance] = useState(false)
-  const [activeOrderCount, setActiveOrderCount] = useState<number | null>(null)
-  const [giftSummary, setGiftSummary] = useState<GiftAvailableSummary | null>(null)
-  const [giftSummaryLoading, setGiftSummaryLoading] = useState(false)
+  const [balance, setBalance] = useState<number | null>(() => (pv ? (pvState === 'metricsEmpty' ? null : PREVIEW_BALANCE) : null))
+  const [balanceLoading, setBalanceLoading] = useState(pvState === 'metricsLoading')
+  const [hideBalance, setHideBalance] = useState(pvState === 'hiddenBalance')
+  const [activeOrderCount, setActiveOrderCount] = useState<number | null>(() => (pv ? (pvState === 'metricsEmpty' || pvState === 'metricsLoading' ? null : PREVIEW_ACTIVE_ORDER_COUNT) : null))
+  const [giftSummary, setGiftSummary] = useState<GiftAvailableSummary | null>(() => (pv ? (pvState === 'metricsEmpty' ? null : pvState === 'giftZero' ? { totalDays: 0, totalExposures: 0, items: [] } : PREVIEW_GIFT_SUMMARY) : null))
+  const [giftSummaryLoading, setGiftSummaryLoading] = useState(pvState === 'metricsLoading')
+
+  useEffect(() => {
+    if (pvState === 'brandToast') showToast('尚未開通此品牌，如有疑問請聯絡業務助理', 'fail')
+  }, [pvState, showToast])
 
   /* 品牌与购买动线共享同一份 brand；门店品牌变化时自动收敛到首个允许品牌 */
   useEffect(() => {
+    if (pv) return
     if (activeBrand && brand !== activeBrand) setBrand(activeBrand)
-  }, [activeBrand, brand, setBrand])
+  }, [activeBrand, brand, setBrand, pv])
 
   useEffect(() => {
+    if (pv) return
     if (currentStore && currentStore.storeCode !== store?.storeCode) setStore(currentStore)
-  }, [currentStore, store?.storeCode, setStore])
+  }, [currentStore, store?.storeCode, setStore, pv])
 
   useEffect(() => {
     if (currentStore?.groupCode) { setGroupCode(currentStore.groupCode); return }
@@ -173,6 +196,7 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
   }, [currentStore?.groupCode])
 
   useEffect(() => {
+    if (pv) return
     if (!groupCode || !backendBrand) { setBalance(null); return }
     let alive = true
     setBalanceLoading(true)
@@ -181,9 +205,10 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
       .catch(() => { if (alive) setBalance(null) })
       .finally(() => { if (alive) setBalanceLoading(false) })
     return () => { alive = false }
-  }, [groupCode, backendBrand])
+  }, [groupCode, backendBrand, pv])
 
   useEffect(() => {
+    if (pv) return
     if (!groupCode || !backendBrand) { setActiveOrderCount(null); return }
     let alive = true
     fetchAdOrderSummary({
@@ -195,9 +220,10 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
       .then((result) => { if (alive) setActiveOrderCount(result?.active ?? 0) })
       .catch(() => { if (alive) setActiveOrderCount(null) })
     return () => { alive = false }
-  }, [backendBrand, channel, currentStore?.storeCode, groupCode])
+  }, [backendBrand, channel, currentStore?.storeCode, groupCode, pv])
 
   useEffect(() => {
+    if (pv) return
     if (currentStore?.id == null) { setGiftSummary(null); setGiftSummaryLoading(false); return }
     let alive = true
     setGiftSummaryLoading(true)
@@ -208,9 +234,18 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
       .catch(() => { if (alive) setGiftSummary(null) })
       .finally(() => { if (alive) setGiftSummaryLoading(false) })
     return () => { alive = false }
-  }, [currentStore?.id, channel])
+  }, [currentStore?.id, channel, pv])
 
   const loadAlgos = useCallback(async () => {
+    // 预览：不触网，按注入 state 直接铺设「可购买列表 / 加载 / 失败 / 空 / 未配置品牌」态，其余保持真实取数
+    if (pv) {
+      const wantList = pvState !== 'empty' && pvState !== 'filteredEmpty' && pvState !== 'error' && pvState !== 'loading' && pvState !== 'noBrand'
+      setAlgos(wantList ? resolvePreviewAlgos(pv.channel) : [])
+      setHotPricings(wantList ? PREVIEW_HOT_PRICINGS : [])
+      setLoading(pvState === 'loading')
+      setLoadFailed(pvState === 'error')
+      return
+    }
     if (!backendBrand) {
       setAlgos([])
       setHotPricings([])
@@ -322,10 +357,11 @@ export default function MerchantHome({ nav }: { nav: MobileNavApi<MerchantScreen
   const catalogStoreCode = currentStore?.storeCode
   useEffect(() => {
     if (!setAdCatalog) return
+    if (pv) return
     if (loading || loadFailed || displayLoading || !catalogStoreCode || !activeBrand) { setAdCatalog(null); return }
     setAdCatalog({ scope: merchantAdCatalogScope(catalogStoreCode, activeBrand, channel, target),
       storeCode: catalogStoreCode, brand: activeBrand, channel, target, items: catalogItems })
-  }, [loading, loadFailed, displayLoading, catalogStoreCode, activeBrand, channel, target, catalogItems, setAdCatalog])
+  }, [loading, loadFailed, displayLoading, catalogStoreCode, activeBrand, channel, target, catalogItems, setAdCatalog, pv])
 
   /** 筛选项与当前推广对象下真正有入口的类型对齐，不列出选了必然为空的类型 */
   const filterTypes = useMemo(

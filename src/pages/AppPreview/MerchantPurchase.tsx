@@ -74,6 +74,8 @@ import MerchantMonthCalendar, { type MerchantMonthCalendarDateCell } from './Mer
 import MerchantDiscountBadge, { MerchantDiscountDate } from './MerchantDiscount'
 import MerchantPricingSwitcher, { type MerchantPricingOption } from './MerchantPricingSwitcher'
 import { readCurrentStore } from './MerchantStorePicker'
+import { PREVIEW_STORES, PREVIEW_STORE, PREVIEW_INVENTORY, PREVIEW_STAR_PRICINGS, PREVIEW_BALANCE } from './merchantPreviewFixtures'
+import type { MerchantPreviewSpec } from './merchantPreview'
 import { useAdDisplay } from './adDisplay'
 import { adBusinessChannel, adBusinessChannelCode, adIdSuffix } from './adCatalog'
 import { useMerchantPurchaseText } from './useMerchantPurchaseText'
@@ -120,8 +122,10 @@ function groupChosenCellsByDateRegion(cells: ChosenCell[]) {
 }
 
 /* ───────────────────────── 選門店（兼容保留） ───────────────────────── */
-export function StoreStep({ nav }: { nav: Nav; channel?: number }) {
+export function StoreStep({ nav, preview }: { nav: Nav; channel?: number; preview?: MerchantPreviewSpec }) {
   const { brand, setBrand, setStore } = useMerchant()
+  const pv = preview ?? null
+  const pvState = preview?.state
   const [stores, setStores] = useState<StoreItem[]>([])
   const [loading, setLoading] = useState(false)
   const [keyword, setKeyword] = useState('')
@@ -129,6 +133,12 @@ export function StoreStep({ nav }: { nav: Nav; channel?: number }) {
   const activeBrand: MobileBrand = brand || BRAND_OPTIONS[0].value
 
   useEffect(() => {
+    // 交付预览：不触网，按 state 铺设「有门店 / 该品牌无门店」态
+    if (pv) {
+      setStores(pvState === 'empty' || pvState === 'error' || pvState === 'notAllowed' ? [] : PREVIEW_STORES)
+      setLoading(pvState === 'loading')
+      return
+    }
     let alive = true
     setLoading(true)
     const backendBrand = UI_TO_BACKEND_BRAND[activeBrand]
@@ -141,7 +151,7 @@ export function StoreStep({ nav }: { nav: Nav; channel?: number }) {
       .catch(() => alive && setStores([]))
       .finally(() => alive && setLoading(false))
     return () => { alive = false }
-  }, [activeBrand])
+  }, [activeBrand, pv, pvState])
 
   const shown = keyword ? stores.filter((s) => `${s.storeName}${s.groupName}`.includes(keyword)) : stores
 
@@ -166,7 +176,7 @@ export function StoreStep({ nav }: { nav: Nav; channel?: number }) {
           </button>
         ))}
       </div>
-      <div className="ap-section-title">選擇門店（真實數據）</div>
+      <div className="ap-section-title">選擇門店</div>
       <input
         className="ap-card"
         style={{ width: '100%', boxSizing: 'border-box', marginBottom: 12, fontSize: 14 }}
@@ -174,7 +184,11 @@ export function StoreStep({ nav }: { nav: Nav; channel?: number }) {
         value={keyword}
         onChange={(e) => setKeyword(e.target.value)}
       />
-      {loading ? (
+      {pvState === 'notAllowed' ? (
+        <div className="ap-empty"><div className="ap-empty-icon">🔒</div><div className="ap-empty-title">暫無選店權限</div><div className="ap-empty-sub">請聯繫管理員開通權限後重試</div><button type="button" className="ap-retry">重新載入</button></div>
+      ) : pvState === 'error' ? (
+        <div className="ap-empty"><div className="ap-empty-icon">⚠️</div><div className="ap-empty-title">門店列表加載失敗</div><div className="ap-empty-sub">請檢查網絡或權限後重試</div><button type="button" className="ap-retry">重新載入</button></div>
+      ) : loading ? (
         <div className="ap-empty-tip"><Spin /></div>
       ) : shown.length === 0 ? (
         <div className="ap-empty-tip">該品牌下暫無門店，請換個品牌</div>
@@ -200,10 +214,13 @@ export function AlgoStep({ nav }: { nav: Nav }) {
 }
 
 /* ───────────────────────── 選方案 + 選格子 + 購物車 + 鎖格下單 ───────────────────────── */
-export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?: AdPricingStar[] }) {
+export function CellsStep({ nav, initialPricings, preview }: { nav: Nav; initialPricings?: AdPricingStar[]; preview?: MerchantPreviewSpec }) {
   const { t } = useTranslation()
   const purchaseText = useMerchantPurchaseText()
   const { showToast, toastNode } = useAppToast()
+  // 交付预览：以固定门店 / 库存 / 方案直接呈现选购格子，取数 effect 早返回、不触网；正式调用不传 preview 行为不变
+  const pv = preview ?? null
+  const pvState = preview?.state
   const {
     brand,
     store: contextStore,
@@ -212,7 +229,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
     starPricing,
     setStarPricing,
     setAlgo,
-    inventory,
+    inventory: ctxInventory,
     setInventory,
     cart,
     toggleCell,
@@ -223,9 +240,12 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
     adCatalog,
   } = useMerchant()
 
+  // 预览直接以 fixture 库存渲染（ctxInventory 仍保留给正式路径）
+  const inventory = pv ? PREVIEW_INVENTORY : ctxInventory
+
   // readCurrentStore() 每次調用都會 JSON.parse 返回新對象，必須以 useState 鎖定引用，否則會觸發 loadPricings 無限重跑導致永久加載態
   const [savedStore] = useState(() => readCurrentStore())
-  const store = savedStore ?? contextStore
+  const store = pv ? (pvState === 'noStore' ? null : PREVIEW_STORE) : (savedStore ?? contextStore)
   const storeCode = store?.storeCode
   const groupCode = store?.groupCode
   const activeBrand: MobileBrand = brand ?? 'mfood'
@@ -236,14 +256,15 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
   const lockSeconds = getSystemRuleValue<number>('ad_click_cart_lock_seconds') || DEFAULT_LOCK_SECONDS
 
   // 卡片級銷售總開關：與後台 AdSales 同源，已停售則展示停售提示
-  const display = useAdDisplay(channel, AlgorithmType.INVINCIBLE_STAR, backendBrand)
+  const display = useAdDisplay(channel, AlgorithmType.INVINCIBLE_STAR, backendBrand, !pv)
   const salesDisabled = display?.salesEnabled === false
 
   // 商家端取價一律走「可售」口徑：服務端按卡片級總開關過濾
   useEffect(() => {
+    if (pv) return
     setAdSalesListContext({ salesChannel: channel })
     return () => setAdSalesListContext(null)
-  }, [channel])
+  }, [channel, pv])
 
   const [rawPricings, setRawPricings] = useState<AdPricingStar[]>(initialPricings ?? [])
   const [pricingLoading, setPricingLoading] = useState(() => !initialPricings)
@@ -255,7 +276,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
 
   const [inventoryLoading, setInventoryLoading] = useState(false)
   const [inventoryError, setInventoryError] = useState(false)
-  const [activeDate, setActiveDate] = useState<string>('')
+  const [activeDate, setActiveDate] = useState<string>(pv ? PREVIEW_INVENTORY.cells[0].bizDate : '')
   const [activeRegion, setActiveRegion] = useState<number | null>(null)
   const [regionSheetOpen, setRegionSheetOpen] = useState(false)
   const [regionKeyword, setRegionKeyword] = useState('')
@@ -293,6 +314,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
 
   // 加載啟用中的無敵星星定價方案
   const loadPricings = useCallback(async () => {
+    if (pv) { setRawPricings(PREVIEW_STAR_PRICINGS); setPricingLoading(false); setPricingError(false); return }
     if (initialPricings) {
       setRawPricings(initialPricings)
       setPricingLoading(false)
@@ -343,7 +365,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
     return () => { pricingRequestRef.current += 1 }
   }, [loadPricings])
 
-  const eligiblePricings = useMemo(
+  const eligibleLive = useMemo(
     () => filterEligibleStarPricings(rawPricings, {
       brand: backendBrand,
       channel,
@@ -352,11 +374,14 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
     }),
     [rawPricings, backendBrand, channel, productMode, storeCode, groupCode],
   )
+  // 预览直接以 fixture 方案作为可选列表，绕过后端资格过滤
+  const eligiblePricings = pv ? PREVIEW_STAR_PRICINGS : eligibleLive
 
-  const selectedPricing = useMemo(
+  const selectedLive = useMemo(
     () => eligiblePricings.find((item) => item.id === selectedPricingId) ?? null,
     [eligiblePricings, selectedPricingId],
   )
+  const selectedPricing = pv ? PREVIEW_STAR_PRICINGS[0] : selectedLive
 
   const pricingOptions = useMemo<MerchantPricingOption[]>(
     () => eligiblePricings.flatMap((pricing) => (
@@ -386,6 +411,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
 
   // 加載推廣金餘額
   const loadBalance = useCallback(async () => {
+    if (pv) { setBalance(PREVIEW_BALANCE); return }
     if (!store?.groupCode || !backendBrand) {
       setBalance(null)
       return
@@ -445,6 +471,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
 
   // 加載庫存（透傳 channel 與 pricingId，商品模式不傳 storeCode）
   const loadInventory = useCallback(async (resetDate: boolean) => {
+    if (pv) return
     const requestId = ++inventoryRequestRef.current
     if (!selectedPricing?.id || !store?.groupCode || salesDisabled) {
       setInventory(null)
@@ -990,6 +1017,7 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
                 brand: backendBrand,
                 exampleImg: selectedPricing?.exampleImg,
                 businessChannel: adBusinessChannel(selectedPricing ?? { channel: channel === 2 ? RecommendChannel.GROUP_BUY : RecommendChannel.DELIVERY }),
+                enabled: !pv,
               }}
             />
 
@@ -1649,10 +1677,12 @@ export function CellsStep({ nav, initialPricings }: { nav: Nav; initialPricings?
 }
 
 /* ───────────────────────── 購物車 / 結算獨立屏（兼容直接導航） ───────────────────────── */
-export function CartStep({ nav, businessChannel }: { nav: Nav; businessChannel?: string }) {
+export function CartStep({ nav, businessChannel, preview }: { nav: Nav; businessChannel?: string; preview?: MerchantPreviewSpec }) {
   const { t } = useTranslation()
   const purchaseText = useMerchantPurchaseText()
   const { brand, store: contextStore, channel, adTarget, algo, starPricing, inventory, cart, removeCell, clearCart, adCatalog } = useMerchant()
+  // 交付预览：购物车 / 方案 / 库存均由 context 种子注入，仅拦余额取数；正式调用不传 preview 行为不变
+  const pv = preview ?? null
   const [savedStore] = useState(() => readCurrentStore())
   const store = savedStore ?? contextStore
   const storeGroupCode = store?.groupCode
@@ -1664,11 +1694,12 @@ export function CartStep({ nav, businessChannel }: { nav: Nav; businessChannel?:
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   useEffect(() => {
+    if (pv) { setBalance(PREVIEW_BALANCE); return }
     if (!storeGroupCode || !brand) return
     fetchFinAccountBalance(storeGroupCode, UI_TO_BACKEND_BRAND[brand])
       .then((bal) => setBalance(bal ? Number(bal.virtualBalance) : null))
       .catch(() => setBalance(null))
-  }, [storeGroupCode, brand])
+  }, [storeGroupCode, brand, pv])
 
   const slotDiscountMap = useMemo(
     () => parseSlotDiscountMap(inventory?.slotDiscounts ?? starPricing?.slotDiscounts),

@@ -39,15 +39,21 @@ function load(objectKey: string): Promise<string | null> {
 /** 取展示图的可渲染地址；未配置或加载失败返回 undefined（调用方回落渐变底/不渲染入口） */
 export function useAdDisplayImageUrl(objectKey?: string | null): string | undefined {
   const initialKey = objectKey ?? null
+  const inlineUrl = objectKey?.startsWith('data:image/') ? objectKey : undefined
   const [resolved, setResolved] = useState<{ key: string | null; url?: string }>(() => ({
     key: initialKey,
-    url: initialKey ? urlCache.get(initialKey) : undefined,
+    url: inlineUrl ?? (initialKey ? urlCache.get(initialKey) : undefined),
   }))
 
   useEffect(() => {
     let cancelled = false
     if (!objectKey) {
       setResolved({ key: null, url: undefined })
+      return () => { cancelled = true }
+    }
+    // 交付图集使用内联 SVG，直接作为图片地址，不能误走后端资产接口。
+    if (inlineUrl) {
+      setResolved({ key: objectKey, url: inlineUrl })
       return () => { cancelled = true }
     }
     const cached = urlCache.get(objectKey)
@@ -59,7 +65,7 @@ export function useAdDisplayImageUrl(objectKey?: string | null): string | undefi
       if (!cancelled) setResolved({ key: objectKey, url: next ?? undefined })
     })
     return () => { cancelled = true }
-  }, [objectKey])
+  }, [objectKey, inlineUrl])
 
   // objectKey 已切换但新图尚未解析完成时返回空，避免短暂展示上一套方案的旧图
   return objectKey && resolved.key === objectKey ? resolved.url : undefined

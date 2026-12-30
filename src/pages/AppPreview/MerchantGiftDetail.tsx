@@ -13,6 +13,8 @@
  * 两类明细合并为一个可按类型、日期筛选的列表，避免多年记录纵向堆叠。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { PREVIEW_GIFT_CONSUMES, PREVIEW_GIFT_RECORDS, PREVIEW_GIFT_SUMMARY } from './merchantPreviewFixtures'
+import type { MerchantPreviewSpec } from './merchantPreview'
 import { Spin } from 'antd'
 import { CloseOutlined, FilterOutlined, GiftOutlined, RightOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
@@ -142,9 +144,12 @@ function EmptyRows({ title, description }: { title: string; description: string 
 }
 
 export default function MerchantGiftDetail({
-  storeId, businessType,
-}: { storeId: number; businessType?: GiftBusinessValue }) {
+  storeId, businessType, preview,
+}: { storeId: number; businessType?: GiftBusinessValue; preview?: MerchantPreviewSpec }) {
   const { t } = useTranslation('merchantApp')
+  // 交付预览：注入 summary/记录/流水并按 state 早返回、不触网；正式调用不传 preview 行为不变
+  const pv = preview ?? null
+  const pvState = preview?.state
   /** 当前入口的业务分类：不传时后端按跨业务合计回落，传了则两侧额度各自独立 */
   const visibleAdTypes = useMemo(
     () => businessType == null
@@ -154,37 +159,43 @@ export default function MerchantGiftDetail({
   )
   const expiringRemindDays = getSystemRuleValue<number>('gift_expire_remind_days') || 15
   const [summary, setSummary] = useState<GiftAvailableSummary | null>(null)
-  const [summaryLoading, setSummaryLoading] = useState(true)
+  const [summaryLoading, setSummaryLoading] = useState(pvState === 'summaryLoading' || pvState === 'loading')
   const [summaryFailed, setSummaryFailed] = useState(false)
   const [summaryReload, setSummaryReload] = useState(0)
   const [incoming, setIncoming] = useState<GiftRecordItem[]>([])
-  const [incomingLoading, setIncomingLoading] = useState(true)
+  const [incomingLoading, setIncomingLoading] = useState(pvState === 'loading')
   const [incomingFailed, setIncomingFailed] = useState(false)
   const [incomingReload, setIncomingReload] = useState(0)
   const [consumes, setConsumes] = useState<GiftConsumeItem[]>([])
   const [consumePage, setConsumePage] = useState(1)
   const [consumeHasMore, setConsumeHasMore] = useState(false)
-  const [consumeLoading, setConsumeLoading] = useState(true)
+  const [consumeLoading, setConsumeLoading] = useState(pvState === 'loading')
   const [consumeFailed, setConsumeFailed] = useState(false)
   const [consumeMoreFailed, setConsumeMoreFailed] = useState(false)
   const [consumeReload, setConsumeReload] = useState(0)
-  const [tradeFilter, setTradeFilter] = useState<TradeFilter>('all')
+  const [tradeFilter, setTradeFilter] = useState<TradeFilter>(pvState === 'incomingOnly' ? 'incoming' : pvState === 'consumeOnly' ? 'consume' : pvState === 'deductOnly' ? 'deduct' : pvState === 'expireOnly' ? 'expire' : pvState === 'refundOnly' ? 'refund' : 'all')
   const [selectedAdType, setSelectedAdType] = useState<GiftFilter>('all')
   const [range, setRange] = useState<RangeDays>(30)
   const [customFrom, setCustomFrom] = useState('')
   const [customTo, setCustomTo] = useState('')
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
-  const [filterOpen, setFilterOpen] = useState(false)
-  const [dateRangeOpen, setDateRangeOpen] = useState(false)
-  const [filterError, setFilterError] = useState('')
+  const [filterOpen, setFilterOpen] = useState(['chooseSheet', 'filterError', 'dateRangeSheet'].includes(pvState ?? ''))
+  const [dateRangeOpen, setDateRangeOpen] = useState(pvState === 'dateRangeSheet')
+  const [filterError, setFilterError] = useState(pvState === 'filterError' ? '請選擇完整的自定義日期區間' : '')
   const [draftTradeFilter, setDraftTradeFilter] = useState<TradeFilter>('all')
   const [draftAdType, setDraftAdType] = useState<GiftFilter>('all')
-  const [draftRange, setDraftRange] = useState<RangeDays>(30)
-  const [draftCustomFrom, setDraftCustomFrom] = useState('')
-  const [draftCustomTo, setDraftCustomTo] = useState('')
+  const [draftRange, setDraftRange] = useState<RangeDays>(pvState === 'dateRangeSheet' || pvState === 'filterError' ? 'custom' : 30)
+  const [draftCustomFrom, setDraftCustomFrom] = useState(pvState === 'dateRangeSheet' ? '2026-12-01' : '')
+  const [draftCustomTo, setDraftCustomTo] = useState(pvState === 'dateRangeSheet' ? '2026-12-30' : '')
   const consumeRequestSeq = useRef(0)
 
   useEffect(() => {
+    if (pv) {
+      setSummary(pvState === 'error' || pvState === 'summaryLoading' || pvState === 'loading' ? null : pvState === 'giftZero' ? { totalDays: 0, totalExposures: 0, items: [] } : PREVIEW_GIFT_SUMMARY)
+      setSummaryFailed(pvState === 'error')
+      setSummaryLoading(pvState === 'summaryLoading' || pvState === 'loading')
+      return
+    }
     let alive = true
     setSummaryLoading(true)
     setSummaryFailed(false)
@@ -193,9 +204,15 @@ export default function MerchantGiftDetail({
       .catch(() => { if (alive) { setSummary(null); setSummaryFailed(true) } })
       .finally(() => { if (alive) setSummaryLoading(false) })
     return () => { alive = false }
-  }, [storeId, businessType, summaryReload])
+  }, [storeId, businessType, summaryReload, pv, pvState])
 
   useEffect(() => {
+    if (pv) {
+      setIncoming(['empty', 'error', 'giftZero', 'summaryLoading', 'loading'].includes(pvState ?? '') ? [] : PREVIEW_GIFT_RECORDS)
+      setIncomingFailed(pvState === 'error' || pvState === 'partialError')
+      setIncomingLoading(pvState === 'loading')
+      return
+    }
     let alive = true
     setIncomingLoading(true)
     setIncomingFailed(false)
@@ -211,11 +228,22 @@ export default function MerchantGiftDetail({
       })
       .finally(() => { if (alive) setIncomingLoading(false) })
     return () => { alive = false }
-  }, [storeId, businessType, visibleAdTypes, incomingReload])
+  }, [storeId, businessType, visibleAdTypes, incomingReload, pv, pvState])
 
   const dateRange = useMemo(() => resolveDateRange(range, customFrom, customTo), [range, customFrom, customTo])
 
   const loadConsumes = useCallback(async (nextPage: number) => {
+    if (pv) {
+      const emptyStates = ['empty', 'error', 'giftZero', 'summaryLoading', 'loading']
+      const seeded = emptyStates.includes(pvState ?? '') ? [] : PREVIEW_GIFT_CONSUMES.map(record => ({ ...record,
+        tradeType: pvState === 'refundOnly' ? 'ad_refund' : pvState === 'deductOnly' ? 'manual_deduct' : pvState === 'expireOnly' ? 'auto_expire' : record.tradeType }))
+      setConsumes(seeded)
+      setConsumeFailed(pvState === 'error')
+      setConsumeHasMore(pvState === 'loadMoreFailed')
+      setConsumeMoreFailed(pvState === 'loadMoreFailed')
+      setConsumeLoading(pvState === 'loading')
+      return
+    }
     if (!dateRange) return
     const seq = ++consumeRequestSeq.current
     setConsumeLoading(true)
@@ -252,7 +280,7 @@ export default function MerchantGiftDetail({
     } finally {
       if (seq === consumeRequestSeq.current) setConsumeLoading(false)
     }
-  }, [dateRange, selectedAdType, storeId, businessType, tradeFilter])
+  }, [dateRange, selectedAdType, storeId, businessType, tradeFilter, pv, pvState])
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE)
@@ -504,7 +532,7 @@ export default function MerchantGiftDetail({
                 const record = entry.record
                 const tag = expiryTag(record, expiringRemindDays)
                 return (
-                  <details key={`incoming-${record.id}`} className="ap-bd-row">
+                  <details key={`incoming-${record.id}`} className="ap-bd-row" open={pvState === 'detailsOpen'}>
                     <summary className="ap-bd-summary">
                       <span className="ap-bd-summary-top">
                         <span className="ap-bd-row-head">
@@ -533,7 +561,7 @@ export default function MerchantGiftDetail({
               const amountTone = change > 0 ? 'is-in' : change < 0 ? 'is-out' : ''
               const amountText = change > 0 ? `+${formatCount(change)}` : change < 0 ? `-${formatCount(Math.abs(change))}` : '0'
               return (
-                <details key={`consume-${record.id}`} className="ap-bd-row">
+                <details key={`consume-${record.id}`} className="ap-bd-row" open={pvState === 'detailsOpen'}>
                   <summary className="ap-bd-summary">
                     <span className="ap-bd-summary-top">
                       <span className="ap-bd-row-head">
