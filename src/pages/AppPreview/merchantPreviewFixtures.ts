@@ -25,6 +25,8 @@ import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import type { ChosenCell } from './merchantContext'
 import type { MerchantAdCatalogSnapshot } from './adCatalog'
 import type { MerchantPurchaseResult } from './nav'
+import merchantPromoImage from '@/assets/app-merchant-promo.jpg?inline'
+import foodBannerImage from '@/assets/consumer-home/banner.jpg?inline'
 
 /**
  * 类型展示名：与 adCatalog.adTypeName 同口径的静态副本。
@@ -257,18 +259,11 @@ export const PREVIEW_INTRO_IMG = svgImage(1080, 1920, `
   <text x="80" y="1810" fill="rgb(216,198,242)" font-size="26">本圖為靜態交付示意，不代表真實活動資料</text>
 `)
 
-/** 每种广告的顶部示例图：尺寸与 MerchantAdPreview 真实组件一致。 */
+/** 购买页顶部示例图直接复用项目真实设计资源，不再生成带「示意」文案的临时图。 */
 export function previewExampleImage(type: number): string {
-  return svgImage(1200, 675, `
-    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="rgb(46,26,71)"/><stop offset=".55" stop-color="rgb(123,75,181)"/><stop offset="1" stop-color="rgb(243,166,74)"/></linearGradient></defs>
-    <rect width="1200" height="675" fill="url(#g)"/>
-    <circle cx="1050" cy="90" r="210" fill="rgb(255,255,255)" opacity=".12"/><circle cx="120" cy="620" r="240" fill="rgb(255,255,255)" opacity=".08"/>
-    <text x="70" y="110" fill="rgb(255,255,255)" font-size="34" font-weight="700">廣告示例圖</text>
-    <text x="70" y="330" fill="rgb(255,255,255)" font-size="82" font-weight="700">${typeLabel(type)}</text>
-    <text x="70" y="410" fill="rgb(244,233,255)" font-size="36">${typeLabel(type)} · 推廣方案示例</text>
-    <rect x="70" y="500" width="360" height="70" rx="35" fill="rgb(255,255,255)" opacity=".18"/>
-    <text x="250" y="547" fill="rgb(255,255,255)" font-size="30" text-anchor="middle">活動示例 · 僅供界面交付</text>
-  `)
+  return type === AlgorithmType.INVINCIBLE_STAR || type === AlgorithmType.TIME_SLOT_AD
+    ? foodBannerImage
+    : merchantPromoImage
 }
 
 /* ───────────────── 购买动线格子 / 购物车 / 退款 / 曝光路径 预览样例 ───────────────── */

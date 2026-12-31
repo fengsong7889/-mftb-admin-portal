@@ -6,7 +6,7 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 import { describe, expect, it, vi } from 'vitest'
-import { PROTOTYPE_DEFAULTS, readSimilarParams, serializeSimilarParams, serializeSimilarParamsForBusinesses, simulatePreview, validatePrototype, type PreviewBinding, type PrototypeValues } from './prototype'
+import { PROTOTYPE_DEFAULTS, applyBusinessConfig, readSimilarParams, serializeSimilarParams, serializeSimilarParamsForBusinesses, simulatePreview, validatePrototype, type PreviewBinding, type PrototypeValues } from './prototype'
 import { TAG_DECAY_POLICY, getTagDecayPolicy, loadTagDecayPolicy, saveTagDecayScope } from '../TagDecaySettings/store'
 import { fetchTagPolicyV3, updateTagPolicyV3 } from '@/api/tagDecay'
 import { policyFixture } from '../TagDecaySettings/testFixtures'
@@ -85,35 +85,72 @@ describe('通用相似推荐 P1 匿名试算', () => {
 })
 
 describe('服务端参数契约', () => {
-  it('序列化只写语义需要的条件字段，业务范围来自 Tab', () => {
+  it('序列化只写语义需要的条件字段，业务频道来自单选', () => {
     const params = serializeSimilarParams({ ...values, triggerMode: 'dwell', dailyMode: 'limited', rankPreset: 'custom', factors: ['match'] }, 'groupBuy')
-    expect(params).toMatchObject({ schemaVersion: 1, targetType: 1, applicableBusinessTypes: [2], supportedScenes: [1] })
-    const rules = params.similarRules as Record<string, unknown>
+    expect(params).toMatchObject({ schemaVersion: 2, applicableBusinessTypes: [2], supportedScenes: [1] })
+    const config = (params.businessConfigs as Record<string, { similarRules: Record<string, unknown> }>)['2']
+    const rules = config.similarRules
     expect(rules).toMatchObject({ dwellSeconds: 10, dailyLimit: 3, rankFactors: ['match'], resultCount: 2 })
     expect(rules).not.toHaveProperty('userSimilarityThreshold')
-    const instant = serializeSimilarParams(values, 'delivery').similarRules as Record<string, unknown>
+    const instant = (serializeSimilarParams(values, 'delivery').businessConfigs as Record<string, { similarRules: Record<string, unknown> }>)['1'].similarRules
     expect(instant).not.toHaveProperty('dwellSeconds')
     expect(instant).not.toHaveProperty('dailyLimit')
     expect(instant).not.toHaveProperty('rankFactors')
   })
-  it('跨业务能力域序列化多个适用业务并可回填', () => {
-    const params = serializeSimilarParamsForBusinesses(values, ['delivery', 'groupBuy', 'delivery'])
-    expect(params.applicableBusinessTypes).toEqual([1, 2])
-    expect(readSimilarParams(params, 'delivery')).toMatchObject({ business: 'delivery', businessTypes: ['delivery', 'groupBuy'] })
+  it('一条算法仅序列化一个业务频道并拒绝多业务', () => {
+    const params = serializeSimilarParamsForBusinesses(values, ['groupBuy'])
+    expect(params.applicableBusinessTypes).toEqual([2])
+    expect(readSimilarParams(params, 'groupBuy')).toMatchObject({ business: 'groupBuy', businessTypes: ['groupBuy'] })
+    expect(() => serializeSimilarParamsForBusinesses(values, ['delivery', 'groupBuy'])).toThrow()
     expect(validatePrototype({ ...values, businessTypes: [] }).map(issue => issue.name)).toContain('businessTypes')
+  })
+  it('外卖子业务频道独立序列化，团购不携带外卖频道', () => {
+    const params = serializeSimilarParams({ ...values, bizChannel: 'supermarket' }, 'delivery')
+    const configs = params.businessConfigs as Record<string, Record<string, unknown>>
+    expect(configs['1'].bizChannel).toBe('supermarket')
+    const groupBuy = serializeSimilarParams(values, 'groupBuy').businessConfigs as Record<string, Record<string, unknown>>
+    expect(groupBuy['2']).not.toHaveProperty('bizChannel')
+  })
+  it('团购商品配置独立序列化且不携带外卖时段字段', () => {
+    const groupBuy = { ...values.businessConfigs.groupBuy, targetType: 2 as const, threshold: 75, groupBuyRegionAreas: ['macau'], modes: ['merchantSimilar', 'sameCategory'] as PrototypeValues['modes'], slot2: 'sameCategory' as const, categoryAnchor: 'product' as const }
+    const params = serializeSimilarParams({ ...values, ...groupBuy }, 'groupBuy')
+    const configs = params.businessConfigs as Record<string, { targetType: number; similarRules: Record<string, unknown> }>
+    expect(configs['2']).toMatchObject({ targetType: 2, similarRules: { merchantSimilarityThreshold: 75, groupBuyRegionAreas: ['macau'], categoryAnchor: 'product' } })
+    expect(configs['2'].similarRules).not.toHaveProperty('timeSlotPriority')
+    expect(readSimilarParams(params, 'groupBuy')).toMatchObject({ targetType: 2, threshold: 75, groupBuyRegionAreas: ['macau'] })
+  })
+  it('团购区域、状态与商品售罄强制参与分业务校验', () => {
+    const groupBuy = applyBusinessConfig({ ...values, businessTypes: ['groupBuy'] }, 'groupBuy', { ...values.businessConfigs.groupBuy, targetType: 2, groupBuyRegionAreas: [] })
+    expect(validatePrototype(groupBuy).map(issue => issue.name)).toContain('groupBuyRegionAreas')
+    const soldOutOff = applyBusinessConfig({ ...values, businessTypes: ['groupBuy'] }, 'groupBuy', { ...values.businessConfigs.groupBuy, targetType: 2, soldOutFilterEnabled: false })
+    expect(validatePrototype(soldOutOff).map(issue => issue.name)).toContain('soldOutFilterEnabled')
+    expect(validatePrototype({ ...values, businessTypes: ['delivery', 'groupBuy'] as PrototypeValues['businessTypes'] }).map(issue => issue.name)).toContain('businessTypes')
+  })
+  it('团购商品同品类按商品类目与区域筛选，排除锚点和不可售商品', () => {
+    const productValues = applyBusinessConfig({ ...values, businessTypes: ['groupBuy'] }, 'groupBuy', {
+      ...values.businessConfigs.groupBuy, targetType: 2, categoryAnchor: 'product', modes: ['sameCategory'], slot1: 'sameCategory', slot2: 'sameCategory',
+      slotFallbackOrder: ['sameCategory'], categoryLevel: 'secondary', groupBuyRegionAreas: ['macau'],
+    })
+    const result = simulatePreview(productValues, paid)
+    expect(result.items.length).toBeGreaterThan(0)
+    expect(result.items.every(item => item.kind === 'product')).toBe(true)
+    expect(result.items.map(item => item.id)).toEqual(['sample-product-a'])
+    const taipa = simulatePreview({ ...productValues, groupBuyRegionAreas: ['taipa'] }, paid)
+    expect(taipa.items.map(item => item.id)).toEqual(['sample-product-b'])
   })
   it('读取回环保留取值，缺字段回默认且不静默吞掉非法结构', () => {
     const params = serializeSimilarParams({ ...values, modes: ['merchantSimilar', 'userSimilar'], slot2: 'userSimilar' }, 'delivery')
     const back = readSimilarParams(params, 'delivery')
     // 名称不属于参数协议：回环后保留默认名，其余取值不变。
-    expect(back).toMatchObject({ ...values, name: PROTOTYPE_DEFAULTS.name, modes: ['merchantSimilar', 'userSimilar'], slot2: 'userSimilar' })
+    const { businessConfigs: _businessConfigs, ...flatValues } = values
+    expect(back).toMatchObject({ ...flatValues, name: PROTOTYPE_DEFAULTS.name, modes: ['merchantSimilar', 'userSimilar'], slot2: 'userSimilar' })
     expect(readSimilarParams({}, 'delivery').merchantMinimum).toBe(PROTOTYPE_DEFAULTS.merchantMinimum)
     expect(() => readSimilarParams('broken', 'delivery')).toThrow()
   })
   it('召回/插入扩展键随参数下发并可回填；补齐层为真源、存量单值派生，v1 无键时回默认', () => {
     const next: PrototypeValues = { ...values, modes: ['merchantSimilar', 'sameCategory'], slot2: 'sameCategory',
       categoryLevel: 'tertiary', regionScope: 'tradeArea', timeSlotEnabled: false, mealPeriodFallbackLayers: [], insertStyle: 'slide', insertAnimMs: 720 }
-    const rules = serializeSimilarParams(next, 'delivery').similarRules as Record<string, unknown>
+    const rules = (serializeSimilarParams(next, 'delivery').businessConfigs as Record<string, { similarRules: Record<string, unknown> }>)['1'].similarRules
     // timeSlotFill 已退化为派生键：真源是补齐层，本例无相邻层 → 派生 any，与存量口径一致。
     expect(rules).toMatchObject({ categoryMatchLevel: 'tertiary', regionScope: 'tradeArea', timeSlotPriority: false,
       timeSlotFill: 'any', mealPeriodFallbackLayers: [], insertStyle: 'slide', insertAnimMs: 720 })
@@ -121,11 +158,13 @@ describe('服务端参数契约', () => {
     expect(back).toMatchObject({ categoryLevel: 'tertiary', regionScope: 'tradeArea', timeSlotEnabled: false,
       timeSlotFill: 'any', mealPeriodFallbackLayers: [], insertStyle: 'slide', insertAnimMs: 720 })
     // 含相邻层时派生回 adjacent，保证旧单值读取方不丢语义
-    const adjacentRules = serializeSimilarParams({ ...next, mealPeriodFallbackLayers: ['secondary', 'adjacent'] }, 'delivery').similarRules as Record<string, unknown>
+    const adjacentRules = (serializeSimilarParams({ ...next, mealPeriodFallbackLayers: ['secondary', 'adjacent'] }, 'delivery').businessConfigs as Record<string, { similarRules: Record<string, unknown> }>)['1'].similarRules
     expect(adjacentRules).toMatchObject({ mealPeriodFallbackLayers: ['secondary', 'adjacent'], timeSlotFill: 'adjacent' })
     // 存量 v1：剔除扩展键后读取 → 回默认，不抛错不静默清空
-    const legacy = serializeSimilarParams(values, 'delivery')
-    const legacyRules = { ...(legacy.similarRules as Record<string, unknown>) }
+    const current = serializeSimilarParams(values, 'delivery')
+    const currentConfig = (current.businessConfigs as Record<string, { tagPolicy: Record<string, unknown>; similarRules: Record<string, unknown> }>)['1']
+    const legacy = { schemaVersion: 1, targetType: 1, applicableBusinessTypes: [1], supportedScenes: [1], tagPolicy: currentConfig.tagPolicy, similarRules: currentConfig.similarRules }
+    const legacyRules = { ...currentConfig.similarRules }
     for (const key of ['categoryMatchLevel', 'regionScope', 'timeSlotPriority', 'timeSlotFill', 'mealPeriodFallbackLayers',
       'insertStyle', 'insertAnimMs', 'soldOutFilterEnabled', 'statusOpen', 'statusRest', 'statusOverwhelmed', 'statusClosedReservation']) delete legacyRules[key]
     const legacyBack = readSimilarParams({ ...legacy, similarRules: legacyRules }, 'delivery')
@@ -179,11 +218,11 @@ describe('候补链与位次口径', () => {
   })
 
   it('两路相似门槛仅在对应来源启用时下发（与后端条件必填同构）', () => {
-    const rules = serializeSimilarParams({ ...values, modes: ['sameCategory'], slot1: 'sameCategory', slot2: 'sameCategory', categoryLevel: 'secondary' }, 'delivery').similarRules as Record<string, unknown>
+    const rules = (serializeSimilarParams({ ...values, modes: ['sameCategory'], slot1: 'sameCategory', slot2: 'sameCategory', categoryLevel: 'secondary' }, 'delivery').businessConfigs as Record<string, { similarRules: Record<string, unknown> }>)['1'].similarRules
     expect(rules).not.toHaveProperty('merchantSimilarityThreshold')
     expect(rules).not.toHaveProperty('userSimilarityThreshold')
     expect(rules).toMatchObject({ categoryMatchLevel: 'secondary', slotFallbackOrder: [] })
-    const withMerchant = serializeSimilarParams(values, 'delivery').similarRules as Record<string, unknown>
+    const withMerchant = (serializeSimilarParams(values, 'delivery').businessConfigs as Record<string, { similarRules: Record<string, unknown> }>)['1'].similarRules
     expect(withMerchant).toMatchObject({ merchantSimilarityThreshold: values.threshold })
   })
 })

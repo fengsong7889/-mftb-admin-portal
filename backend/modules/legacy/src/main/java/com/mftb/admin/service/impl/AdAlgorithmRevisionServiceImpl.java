@@ -56,7 +56,7 @@ public class AdAlgorithmRevisionServiceImpl implements AdAlgorithmRevisionServic
         AdAlgorithmRevision entity = new AdAlgorithmRevision();
         entity.setAlgorithmId(algorithmId);
         entity.setRevision(current + 1);
-        entity.setSchemaVersion(AdSimilarAlgorithmParams.SCHEMA_VERSION);
+        entity.setSchemaVersion(AdSimilarAlgorithmParams.schemaVersion(params));
         entity.setParamsSnapshot(AdSimilarAlgorithmParams.encode(params));
         entity.setContentHash(AdSimilarAlgorithmParams.contentHash(params));
         entity.setCreatedBy(operatorResolver.currentOperatorName());

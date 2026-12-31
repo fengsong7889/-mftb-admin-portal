@@ -38,6 +38,9 @@ export type MerchantPreviewState =
   | 'noStore' | 'paused' | 'noPlans' | 'noSlots' | 'chooseSheet' | 'confirmSheet'
   | 'detailSheet' | 'batchSheet' | 'regionSheet' | 'productSheet' | 'noGift' | 'noRegion' | 'noQualifiedLabels' | 'scheduleInvalid' | 'channelClosed' | 'inventoryError'
   | 'notAllowed' | 'insufficientBalance' | 'submitting' | 'expired' | 'switchSheet' | 'scheduleSheet' | 'customQty' | 'noExample' | 'success'
+  | 'skinLarge' | 'skinPreview' | 'noSkins' | 'showUnqualified' | 'qualificationSheet' | 'dateSyncSheet'
+  | 'locking' | 'purchasedLoading' | 'purchasedError' | 'invalidDates'
+  | 'scheduledStart' | 'allDayTraffic' | 'detailLoading' | 'detailError' | 'noTiers' | 'noProducts' | 'mainPeriodMissing' | 'customQtyInvalid'
   | 'deliveryOnly'
   /* 账户与明细 */
   | 'noGroup' | 'notEnabled' | 'activityPending' | 'activityExpanded'

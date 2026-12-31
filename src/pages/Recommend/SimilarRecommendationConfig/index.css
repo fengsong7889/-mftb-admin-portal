@@ -5,6 +5,27 @@
  */
 .similar-prototype { color: var(--text-1); }
 .similar-prototype__notice { margin-bottom: 16px; }
+.similar-form-steps { margin: 0 0 20px; padding: 16px 20px; background: var(--surface-2); border: 1px solid var(--border-3); border-radius: 12px; box-shadow: var(--shadow-1), var(--card-outline); }
+.similar-business-tabs { margin-bottom: 12px; padding: 0 20px; background: var(--surface-2); border: 1px solid var(--border-3); border-radius: 12px; box-shadow: var(--shadow-1), var(--card-outline); }
+.similar-target-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 16px; padding: 12px 16px; background: var(--surface-2); border: 1px solid var(--border-3); border-radius: 8px; }
+.similar-target-bar > span:first-child { color: var(--text-2); font-size: 13px; font-weight: 600; }
+.similar-target-bar .traffic-config__hint { margin: 0; }
+.similar-channel-fields { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.similar-channel-fields .traffic-config__hint { margin: 0; }
+.similar-business-overview { margin-bottom: 16px; padding: 20px 24px; background: var(--surface-2); border: 1px solid var(--border-3); border-radius: 12px; box-shadow: var(--shadow-1), var(--card-outline); }
+.similar-business-overview__title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 16px; }
+.similar-business-overview__title strong { color: var(--text-1); font-size: 15px; }
+.similar-business-overview__title span { color: var(--text-3); font-size: 12px; }
+.similar-business-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.similar-business-card { min-width: 0; padding: 16px; border: 1px solid var(--border-3); border-radius: 8px; background: var(--surface-2); }
+.similar-business-card.has-errors { border-color: var(--danger-border); }
+.similar-business-card__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.similar-business-card__head strong { color: var(--text-1); font-size: 14px; }
+.similar-business-card dl { margin: 0 0 16px; }
+.similar-business-card dl > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border-2); }
+.similar-business-card dt { color: var(--text-3); font-size: 12px; }
+.similar-business-card dd { margin: 0; color: var(--text-2); font-size: 12px; line-height: 1.6; }
+.similar-business-card__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .similar-prototype__header { background: var(--surface-2); border-radius: 12px; overflow: hidden; margin-bottom: 16px; box-shadow: var(--shadow-1), var(--card-outline); border: 1px solid var(--border-3); }
 .similar-prototype__accent { height: 3px; background: linear-gradient(90deg, var(--brand), var(--brand-hover), var(--warning), var(--brand-hover), var(--brand)); background-size: 200% 100%; animation: headerGradientShift 4s ease infinite; }
 .similar-prototype__header-body { padding: 16px 24px; display: flex; align-items: center; gap: 16px; }
@@ -152,6 +173,9 @@
 .insert-trial__actions .ant-btn { flex: 1; }
 /* 动效作用于卡片外包层；壳内为真实商家卡（DeliveryStoreCard 单一真源），配色随消费者端 mock 不翻面。 */
 .insert-trial__rec-wrap { border-radius: 12px; }
+.insert-trial-product-card { display: flex; flex-direction: column; gap: 6px; width: 100%; min-height: 96px; padding: 14px; text-align: left; background: var(--surface-2); color: var(--text-1); border: 1px solid var(--border-3); border-radius: 12px; cursor: pointer; }
+.insert-trial-product-card strong { font-size: 14px; line-height: 1.5; }
+.insert-trial-product-card span { color: var(--text-3); font-size: 12px; }
 /* 左上角标覆盖层：不改消费端卡片本体，沿用外层包装扩展点惯例。 */
 .insert-trial-card-wrap { position: relative; }
 .insert-trial-card-flag { position: absolute; top: 6px; left: 6px; z-index: 6; margin: 0; }

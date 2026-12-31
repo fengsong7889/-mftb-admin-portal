@@ -48,6 +48,8 @@ public class AdAlgorithmQuery {
     /** 不传维持旧消费者的门店口径，商品必须显式传 2。 */
     @Min(1) @Max(2) private Integer targetType;
     @Min(1) @Max(2) private Integer businessType;
+    /** 交互式推荐外卖子频道：food/supermarket；仅 type17 + businessType=1 使用。 */
+    @Size(max = 20) private String bizChannel;
     /** 相似推荐场景：1=交互式推荐 4=找相似 5=收藏页推荐 6=搜索引导推荐；仅 type17 使用。 */
     @Min(1) @Max(6) private Integer scene;
     @Size(max = 100) private String code;

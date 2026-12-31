@@ -1,5 +1,6 @@
 package com.mftb.admin.service;
 
+import com.mftb.admin.dto.AdAlgorithmBusinessConfigRequest;
 import com.mftb.admin.dto.AdAlgorithmRequest;
 import com.mftb.admin.dto.AdAlgorithmQuery;
 import com.mftb.admin.dto.AdAlgorithmVO;
@@ -44,6 +45,9 @@ public interface AdAlgorithmService {
 
     /** 编辑算法 */
     AdAlgorithmVO update(Long id, AdAlgorithmRequest request);
+
+    /** 按业务保存交互式推荐配置，只更新当前记录的唯一业务块。 */
+    AdAlgorithmVO updateBusinessConfig(Long id, AdAlgorithmBusinessConfigRequest request);
 
     /** 启用/停用 */
     void updateStatus(Long id, Integer status);

@@ -28,15 +28,24 @@ import java.util.Set;
  */
 public final class AdSimilarAlgorithmParams {
     public static final int ALGORITHM_TYPE = 17;
-    public static final int SCHEMA_VERSION = 1;
+    public static final int SCHEMA_VERSION = 2;
+    public static final int LEGACY_SCHEMA_VERSION = 1;
     public static final int STORE_TARGET = 1;
+    public static final int PRODUCT_TARGET = 2;
+    public static final int DELIVERY_BUSINESS = 1;
+    public static final int GROUP_BUY_BUSINESS = 2;
     public static final int SCENE_DETAIL_RETURN = 1;
+    public static final String POLICY_DELIVERY_STATUS_V1 = "deliveryStatusV1";
+    public static final String POLICY_GROUP_BUY_STRICT_V1 = "groupBuyStrictV1";
 
     private static final ObjectMapper JSON = new ObjectMapper()
             .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-    private static final Set<String> ROOT_KEYS = Set.of("schemaVersion", "targetType", "applicableBusinessTypes",
+    private static final Set<String> ROOT_KEYS_V1 = Set.of("schemaVersion", "targetType", "applicableBusinessTypes",
             "supportedScenes", "tagPolicy", "similarRules");
+    private static final Set<String> ROOT_KEYS_V2 = Set.of("schemaVersion", "applicableBusinessTypes",
+            "supportedScenes", "businessConfigs");
+    private static final Set<String> BUSINESS_CONFIG_KEYS = Set.of("targetType", "eligibilityPolicy", "bizChannel", "tagPolicy", "similarRules");
     private static final Set<String> TAG_POLICY_KEYS = Set.of("merchantMinimum", "userMinimum");
     private static final Set<String> RULE_KEYS = Set.of("metric", "merchantSimilarityThreshold", "userSimilarityThreshold",
             "modes", "resultCount", "slot1Source", "slot2Source", "triggerMode", "dwellSeconds",
@@ -44,7 +53,7 @@ public final class AdSimilarAlgorithmParams {
             "rankPreset", "rankFactors", "rankTieBreak",
             // 2026-11-25 协议扩展：召回区域/时段优先、类目层级、插入动效进入白名单；
             // 均为可选键（存量 v1 参数无这些键仍合法），出现则必须取值合法。
-            "categoryMatchLevel", "regionScope", "timeSlotPriority", "timeSlotFill", "insertStyle", "insertAnimMs",
+            "categoryMatchLevel", "categoryAnchor", "regionScope", "timeSlotPriority", "timeSlotFill", "insertStyle", "insertAnimMs",
             // 售罄与下架过滤开关：与投流 soldOutFilterEnabled 同一语义（候选来自召回内商家，执行侧即时校验，
             // 故不配商品检查周期）；可选键，存量 v1 参数无键仍合法。
             "soldOutFilterEnabled",
@@ -53,6 +62,8 @@ public final class AdSimilarAlgorithmParams {
             "statusOpen", "statusRest", "statusOverwhelmed", "statusClosedReservation",
             // 时段补齐层：可配层有序数组（secondary 辅营 / adjacent 相邻）；全时段与瀑布流兜底为固定层不入数组。
             "mealPeriodFallbackLayers",
+            // 团购专属召回区域：仅 macau/taipa，空数组非法。
+            "groupBuyRegionAreas",
             // 候补链：某位优先来源取不到时的回补顺序（有序数组，元素须为已启用来源）；空数组＝不回补、缺口保留。
             "slotFallbackOrder");
     private static final Set<String> METRICS = Set.of("cosine", "weightedJaccard");
@@ -86,25 +97,82 @@ public final class AdSimilarAlgorithmParams {
         Map<String, Object> copy = new LinkedHashMap<>(params);
         JsonNode node = JSON.valueToTree(copy);
         if (!node.isObject()) throw invalid();
+        int version = integer(node.get("schemaVersion"), LEGACY_SCHEMA_VERSION, SCHEMA_VERSION);
+        if (version == LEGACY_SCHEMA_VERSION) validateV1(node);
+        else validateV2(node);
+        return copy;
+    }
+
+    private static void validateV1(JsonNode node) {
         node.fieldNames().forEachRemaining(key -> {
-            if (!ROOT_KEYS.contains(key)) throw invalid();
+            if (!ROOT_KEYS_V1.contains(key)) throw invalid();
         });
-        if (integer(node.get("schemaVersion"), SCHEMA_VERSION, SCHEMA_VERSION) != SCHEMA_VERSION) throw invalid();
         if (integer(node.get("targetType"), STORE_TARGET, STORE_TARGET) != STORE_TARGET) throw invalid();
-        JsonNode businesses = node.get("applicableBusinessTypes");
+        validateBusinesses(node.get("applicableBusinessTypes"));
+        validateScenes(node.get("supportedScenes"));
+        validateTagPolicy(node.get("tagPolicy"));
+        validateRules(node.get("similarRules"), null, STORE_TARGET, false);
+    }
+
+    private static void validateV2(JsonNode node) {
+        node.fieldNames().forEachRemaining(key -> {
+            if (!ROOT_KEYS_V2.contains(key)) throw invalid();
+        });
+        Set<Integer> businesses = validateBusinesses(node.get("applicableBusinessTypes"));
+        if (businesses.size() != 1) throw invalid();
+        validateScenes(node.get("supportedScenes"));
+        JsonNode configs = node.get("businessConfigs");
+        if (configs == null || !configs.isObject() || configs.size() != businesses.size()) throw invalid();
+        configs.fieldNames().forEachRemaining(key -> {
+            if (!key.equals("1") && !key.equals("2")) throw invalid();
+            if (!businesses.contains(Integer.valueOf(key))) throw invalid();
+        });
+        for (Integer business : businesses) {
+            JsonNode config = configs.get(String.valueOf(business));
+            if (config == null || !config.isObject()) throw invalid();
+            config.fieldNames().forEachRemaining(key -> {
+                if (!BUSINESS_CONFIG_KEYS.contains(key)) throw invalid();
+            });
+            int target = integer(config.get("targetType"), STORE_TARGET, PRODUCT_TARGET);
+            if (business == DELIVERY_BUSINESS) {
+                if (target != STORE_TARGET) throw invalid();
+                text(config.get("bizChannel"), Set.of("food", "supermarket"));
+            } else if (config.has("bizChannel")) {
+                throw invalid();
+            }
+            String policy = text(config.get("eligibilityPolicy"),
+                    business == DELIVERY_BUSINESS ? Set.of(POLICY_DELIVERY_STATUS_V1) : Set.of(POLICY_GROUP_BUY_STRICT_V1));
+            if (policy == null) throw invalid();
+            validateTagPolicy(config.get("tagPolicy"));
+            validateRules(config.get("similarRules"), business, target, true);
+        }
+    }
+
+    private static Set<Integer> validateBusinesses(JsonNode businesses) {
         if (businesses == null || !businesses.isArray() || businesses.isEmpty()) throw invalid();
-        businesses.forEach(b -> integer(b, 1, 2));
-        JsonNode scenes = node.get("supportedScenes");
+        Set<Integer> result = new java.util.LinkedHashSet<>();
+        businesses.forEach(b -> {
+            int value = integer(b, DELIVERY_BUSINESS, GROUP_BUY_BUSINESS);
+            if (!result.add(value)) throw invalid();
+        });
+        return result;
+    }
+
+    private static void validateScenes(JsonNode scenes) {
         if (scenes == null || !scenes.isArray() || scenes.size() != 1
                 || integer(scenes.get(0), SCENE_DETAIL_RETURN, SCENE_DETAIL_RETURN) != SCENE_DETAIL_RETURN) throw invalid();
-        JsonNode tagPolicy = node.get("tagPolicy");
+    }
+
+    private static void validateTagPolicy(JsonNode tagPolicy) {
         if (tagPolicy == null || !tagPolicy.isObject()) throw invalid();
         tagPolicy.fieldNames().forEachRemaining(key -> {
             if (!TAG_POLICY_KEYS.contains(key)) throw invalid();
         });
         integer(tagPolicy.get("merchantMinimum"), 1, 1000);
         integer(tagPolicy.get("userMinimum"), 1, 100);
-        JsonNode rules = node.get("similarRules");
+    }
+
+    private static void validateRules(JsonNode rules, Integer business, int target, boolean strictBusiness) {
         if (rules == null || !rules.isObject()) throw invalid();
         rules.fieldNames().forEachRemaining(key -> {
             if (!RULE_KEYS.contains(key)) throw invalid();
@@ -123,13 +191,10 @@ public final class AdSimilarAlgorithmParams {
         String slot2 = text(rules.get("slot2Source"), MODES);
         if (!modeList.contains(slot1)) throw invalid();
         if (resultCount == 2 && !modeList.contains(slot2)) throw invalid();
-        // 两路相似门槛同构：仅在对应来源启用时必填；未启用却出现该键一律拒绝（前端已改为条件下发）。
-        // 修正前商家门槛是无条件必填，与「未启用不得出现」自相矛盾，导致不含商家相似的配置永远无法保存。
         if (!modeList.contains("merchantSimilar") && rules.has("merchantSimilarityThreshold")) throw invalid();
         if (modeList.contains("merchantSimilar")) integer(rules.get("merchantSimilarityThreshold"), 1, 100);
         if (!modeList.contains("userSimilar") && rules.has("userSimilarityThreshold")) throw invalid();
         if (modeList.contains("userSimilar")) integer(rules.get("userSimilarityThreshold"), 1, 100);
-        // 候补链：可选数组；元素必须取自来源词表、不得重复，且只能是已启用来源；空数组＝不回补、缺口保留。
         if (rules.has("slotFallbackOrder")) {
             JsonNode order = rules.get("slotFallbackOrder");
             if (order == null || !order.isArray()) throw invalid();
@@ -158,9 +223,18 @@ public final class AdSimilarAlgorithmParams {
         } else if (factors != null && factors.isArray() && factors.size() != 0) throw invalid();
         String tieBreak = text(rules.get("rankTieBreak"), TIE_BREAKS);
         requireLiveTieBreak(preset, factorList, tieBreak);
-        // 可选扩展键：勾了同類目來源则类目层级必存在；其余出现即校值。
-        if (modeList.contains("sameCategory")) text(rules.get("categoryMatchLevel"), CATEGORY_LEVELS);
-        else optionalText(rules.get("categoryMatchLevel"), CATEGORY_LEVELS);
+        if (modeList.contains("sameCategory")) {
+            text(rules.get("categoryMatchLevel"), CATEGORY_LEVELS);
+            if (strictBusiness) {
+                String anchor = text(rules.get("categoryAnchor"), Set.of("merchant", "product"));
+                if (!anchor.equals(target == PRODUCT_TARGET ? "product" : "merchant")) throw invalid();
+            } else {
+                optionalText(rules.get("categoryAnchor"), Set.of("merchant", "product"));
+            }
+        } else {
+            optionalText(rules.get("categoryMatchLevel"), CATEGORY_LEVELS);
+            optionalText(rules.get("categoryAnchor"), Set.of("merchant", "product"));
+        }
         optionalText(rules.get("regionScope"), REGION_SCOPES);
         optionalBoolean(rules.get("timeSlotPriority"));
         optionalText(rules.get("timeSlotFill"), TIME_SLOT_FILLS);
@@ -171,7 +245,6 @@ public final class AdSimilarAlgorithmParams {
         optionalBoolean(rules.get("statusRest"));
         optionalBoolean(rules.get("statusOverwhelmed"));
         optionalBoolean(rules.get("statusClosedReservation"));
-        // 补齐层：可选数组，元素必须取自可配层词表且不得重复（顺序即补齐顺序，由前端维护）。
         if (rules.has("mealPeriodFallbackLayers")) {
             JsonNode layers = rules.get("mealPeriodFallbackLayers");
             if (layers == null || !layers.isArray()) throw invalid();
@@ -181,8 +254,94 @@ public final class AdSimilarAlgorithmParams {
                 if (value == null || !MEAL_PERIOD_LAYERS.contains(value) || !seen.add(value)) throw invalid();
             });
         }
+        if (business != null && business == GROUP_BUY_BUSINESS) {
+            if (rules.has("regionScope") || rules.has("timeSlotPriority")
+                    || rules.has("timeSlotFill") || rules.has("mealPeriodFallbackLayers")) throw invalid();
+            JsonNode areas = rules.get("groupBuyRegionAreas");
+            if (areas == null || !areas.isArray() || areas.isEmpty()) throw invalid();
+            Set<String> seen = new java.util.HashSet<>();
+            areas.forEach(area -> {
+                String value = area == null || !area.isTextual() ? null : area.asText();
+                if (value == null || !(value.equals("macau") || value.equals("taipa")) || !seen.add(value)) throw invalid();
+            });
+        } else if (rules.has("groupBuyRegionAreas")) {
+            throw invalid();
+        }
+        if (strictBusiness) {
+            if (!rules.has("statusOpen") || !rules.get("statusOpen").isBoolean() || !rules.get("statusOpen").booleanValue()) throw invalid();
+            if (business == GROUP_BUY_BUSINESS) {
+                requireFalse(rules, "statusRest");
+                requireFalse(rules, "statusOverwhelmed");
+                requireFalse(rules, "statusClosedReservation");
+                if (target == PRODUCT_TARGET && (!rules.has("soldOutFilterEnabled")
+                        || !rules.get("soldOutFilterEnabled").isBoolean() || !rules.get("soldOutFilterEnabled").booleanValue())) throw invalid();
+            }
+        }
         if (metric == null) throw invalid();
-        return copy;
+    }
+
+    private static void requireFalse(JsonNode rules, String key) {
+        if (!rules.has(key) || !rules.get(key).isBoolean() || rules.get(key).booleanValue()) throw invalid();
+    }
+
+    public static int schemaVersion(Map<String, Object> params) {
+        if (params == null) throw invalid();
+        return integer(JSON.valueToTree(params).get("schemaVersion"), LEGACY_SCHEMA_VERSION, SCHEMA_VERSION);
+    }
+
+    public static boolean supportsBusinessTarget(Map<String, Object> params, int businessType, int targetType) {
+        Map<String, Object> validated = validate(params);
+        JsonNode node = JSON.valueToTree(validated);
+        JsonNode businesses = node.get("applicableBusinessTypes");
+        if (businesses == null || !businesses.isArray()) return false;
+        boolean supportedBusiness = false;
+        for (JsonNode business : businesses) {
+            if (business.isIntegralNumber() && business.intValue() == businessType) supportedBusiness = true;
+        }
+        if (!supportedBusiness) return false;
+        if (schemaVersion(validated) == LEGACY_SCHEMA_VERSION) {
+            return node.path("targetType").asInt() == targetType;
+        }
+        JsonNode config = node.path("businessConfigs").path(String.valueOf(businessType));
+        return config.path("targetType").isIntegralNumber() && config.path("targetType").intValue() == targetType;
+    }
+
+    /** 外卖子频道匹配；v1 存量未声明子频道时按美食外卖兼容，v2 必须精确匹配。 */
+    public static boolean supportsBusinessChannel(Map<String, Object> params, int businessType, String bizChannel) {
+        Map<String, Object> validated = validate(params);
+        if (businessType != DELIVERY_BUSINESS) return false;
+        if (schemaVersion(validated) == LEGACY_SCHEMA_VERSION) return "food".equals(bizChannel);
+        JsonNode config = JSON.valueToTree(validated).path("businessConfigs").path(String.valueOf(DELIVERY_BUSINESS));
+        return config.path("bizChannel").asText().equals(bizChannel);
+    }
+
+    /** 已保存业务的目标类型不可修改；v1 存量根级目标按门店锁定，升级 v2 时也不能静默变商品。 */
+    public static void requireTargetUnchanged(Map<String, Object> current, Map<String, Object> next) {
+        if (current == null) return;
+        Map<String, Object> oldParams = validate(current);
+        Map<String, Object> newParams = validate(next);
+        JsonNode oldNode = JSON.valueToTree(oldParams);
+        JsonNode newNode = JSON.valueToTree(newParams);
+        if (schemaVersion(oldParams) == LEGACY_SCHEMA_VERSION) {
+            int oldTarget = oldNode.path("targetType").asInt();
+            JsonNode businesses = newNode.get("applicableBusinessTypes");
+            if (businesses != null && businesses.isArray()) {
+                for (JsonNode business : businesses) {
+                    if (!supportsBusinessTarget(newParams, business.intValue(), oldTarget)) throw invalid();
+                }
+            }
+            return;
+        }
+        JsonNode oldBusinesses = oldNode.get("applicableBusinessTypes");
+        if (oldBusinesses == null || !oldBusinesses.isArray()) throw invalid();
+        for (JsonNode business : oldBusinesses) {
+            int code = business.intValue();
+            JsonNode nextConfig = newNode.path("businessConfigs").path(String.valueOf(code));
+            if (!nextConfig.isMissingNode() && !nextConfig.isNull()) {
+                int oldTarget = oldNode.path("businessConfigs").path(String.valueOf(code)).path("targetType").asInt();
+                if (nextConfig.path("targetType").asInt() != oldTarget) throw invalid();
+            }
+        }
     }
 
     /**

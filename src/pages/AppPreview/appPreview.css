@@ -7650,6 +7650,12 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-atlas-intro { position: relative; height: 100%; overflow: hidden; padding: 0; }
 .ap-atlas-intro .ap-intro-img { width: 100%; height: 100%; object-fit: contain; background: rgb(38, 38, 38); }
 .ap-atlas-intro .ap-intro-bar { position: absolute; right: 12px; bottom: 12px; left: 12px; margin: 0; }
+/* 人气商家皮肤放大预览：保留背景页遮罩，画布在底部 sheet 内全幅展示。 */
+.ap-atlas-skin-preview-sheet .ap-sheet-content { padding: 12px; }
+.ap-atlas-skin-preview-sheet .ap-popular-preview-stage,
+.ap-atlas-skin-preview-sheet .ap-popular-gb-preview-stage { min-height: 0; padding: 18px 8px; border: 0; }
+.ap-atlas-skin-preview-sheet .skin-preview { width: 100%; }
+.ap-gsb-unqualified-variant { width: 100%; margin-bottom: 8px; border-style: dashed !important; color: #8C8C8C; }
 
 /* ── 购买界面顶部：活动示例图 ───────────────────────────────────── */
 .ap-example-img { display: block; width: 100%; max-height: 180px; object-fit: cover; border-radius: 14px; margin-bottom: 12px; }

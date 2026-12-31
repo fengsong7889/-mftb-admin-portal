@@ -13,7 +13,7 @@ import { useDocTrialLabel } from '../AlgorithmForm/panelSlot'
 import { TrafficMath } from '../TrafficAlgorithmConfig/TrafficMath'
 import type { HelpSection } from '@/components/HelpPopover'
 import {
-  PAID_TRIAL_BINDING, SOURCE_OPTIONS, buildSourcePools, normalizeSlotFallbackOrder, simulatePreview, sourceLabel,
+  PAID_TRIAL_BINDING, SOURCE_OPTIONS, buildSourcePools, normalizeSlotFallbackOrder, simulatePreview, sourceLabelFor,
   type PrototypeValues, type Source,
 } from './prototype'
 
@@ -33,6 +33,7 @@ const REASON_TEXT: Record<string, string> = {
 export default function SlotAllocationTrial({ values, doc, sections }: { values: PrototypeValues; doc?: ReactNode; sections?: readonly HelpSection[] }) {
   const { t } = useTranslation()
   const label = useDocTrialLabel()
+  const product = values.targetType === 2
   const [open, setOpen] = useState(false)
   const [local, setLocal] = useState<LocalOverrides>({})
   if (!open) {
@@ -48,7 +49,7 @@ export default function SlotAllocationTrial({ values, doc, sections }: { values:
   const merged: PrototypeValues = { ...values, ...local, slotFallbackOrder: order, name: values.name || '試算' }
   const result = simulatePreview(merged, binding)
   const { pools } = buildSourcePools(merged, binding)
-  const labelOf = (source: string) => sourceLabel(source as Source)
+  const labelOf = (source: string) => sourceLabelFor(source as Source, values.targetType)
   const toggleOrder = (source: string, checked: boolean) =>
     patch({ slotFallbackOrder: checked ? [...order, source] : order.filter(item => item !== source) })
   const moveOrder = (source: string, delta: number) => {
@@ -91,14 +92,14 @@ export default function SlotAllocationTrial({ values, doc, sections }: { values:
         <div className="traffic-trial__module">
           <div className="traffic-trial__module-title">參數</div>
           <div className="traffic-trial__fields">
-            <Num label="推薦數量 N_req" value={merged.count} min={1} max={2} unit="家" onChange={value => patch({ count: value === 2 ? 2 : 1 })} />
+            <Num label="推薦數量 N_req" value={merged.count} min={1} max={2} unit={product ? '個' : '家'} onChange={value => patch({ count: value === 2 ? 2 : 1 })} />
             <label className="traffic-trial__field"><span>第 1 位優先來源</span>
               <Select size="small" aria-label="第 1 位優先來源" style={{ width: 150 }} value={merged.slot1} options={sourceOptions.map(o => ({ value: o.value, label: labelOf(o.value) }))} onChange={value => patch({ slot1: value })} />
             </label>
             <label className="traffic-trial__field"><span>第 2 位優先來源</span>
               <Select size="small" aria-label="第 2 位優先來源" style={{ width: 150 }} value={merged.slot2} disabled={merged.count !== 2} options={sourceOptions.map(o => ({ value: o.value, label: labelOf(o.value) }))} onChange={value => patch({ slot2: value })} />
             </label>
-            {merged.modes.includes('merchantSimilar') && <Num label="商家相似度門檻" value={merged.threshold} min={1} max={100} unit="%" onChange={value => patch({ threshold: value })} />}
+            {merged.modes.includes('merchantSimilar') && <Num label={product ? '商品相似度門檻' : '商家相似度門檻'} value={merged.threshold} min={1} max={100} unit="%" onChange={value => patch({ threshold: value })} />}
             {merged.modes.includes('userSimilar') && <Num label="相似用戶門檻" value={merged.userThreshold} min={1} max={100} unit="%" onChange={value => patch({ userThreshold: value })} />}
             {/* 候选范围固定为仅投流商家：召回锁定口径，不提供自然推荐选项。 */}
             <Button size="small" onClick={() => setLocal({})}>還原配置參數</Button>
@@ -126,10 +127,10 @@ export default function SlotAllocationTrial({ values, doc, sections }: { values:
           {values.modes.map(source => {
             const items = pools.get(source) ?? []
             return <div className="traffic-trial__rows" key={source}>
-              <div className="traffic-trial__row"><strong>{labelOf(source)}</strong><span>共 {items.length} 家</span></div>
+              <div className="traffic-trial__row"><strong>{labelOf(source)}</strong><span>共 {items.length} {product ? '個' : '家'}</span></div>
               {items.map(item => <div className="traffic-trial__row" key={item.id}>
                 <span>{item.name}</span>
-                <span>{item.similarity === null ? '同類目補充，無相似度（匹配分記 0）' : `${source === 'userSimilar' ? 'CF' : '商家相似度'} ${(item.similarity * 100).toFixed(2)}%`}</span>
+                <span>{item.similarity === null ? '同類目補充，無相似度（匹配分記 0）' : `${source === 'userSimilar' ? 'CF' : product ? '商品相似度' : '商家相似度'} ${(item.similarity * 100).toFixed(2)}%`}</span>
                 <span>排序值 {item.score.toFixed(4)}</span>
               </div>)}
               {items.length === 0 && <p className="traffic-trial__note">本來源無合格候選。</p>}
@@ -150,8 +151,8 @@ export default function SlotAllocationTrial({ values, doc, sections }: { values:
             {result.picks.length === 0 && <p className="traffic-trial__note">本輪沒有可取到的候選：不插入，保留原列表。</p>}
           </div>
           <div className="traffic-trial__result">
-            <span>k = {result.picks.length} 家（配置 {merged.count} 家）</span>
-            <span>缺口 L − k = {result.shortfall} 家</span>
+            <span>k = {result.picks.length} {product ? '個' : '家'}（配置 {merged.count} {product ? '個' : '家'}）</span>
+            <span>缺口 L − k = {result.shortfall} {product ? '個' : '家'}</span>
             <Tag color={result.shortfall === 0 ? 'success' : 'warning'}>{result.shortfall === 0 ? '名額填滿' : '缺口保留，不湊數'}</Tag>
           </div>
           <p className="traffic-trial__note">缺口不複製商家補滿，也不放寬准入去拉自然流湊數。</p>

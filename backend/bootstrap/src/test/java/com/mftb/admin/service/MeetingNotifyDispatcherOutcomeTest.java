@@ -238,8 +238,10 @@ class MeetingNotifyDispatcherOutcomeTest {
                 dispatcher.buildCard(booking, MeetingConstants.NOTIFY_EVT_CREATED, "https://portal.example.com");
 
         org.junit.jupiter.api.Assertions.assertEquals("产品周会", card.title());
+        String expectedTime = "<font color=\"#8C8C8C\">會議時間：</font>"
+                + booking.getStartTime().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
         org.junit.jupiter.api.Assertions.assertTrue(
-                card.body().contains("<font color=\"#8C8C8C\">會議時間：</font>2026-"),
+                card.body().contains(expectedTime),
                 "字段名必须是灰色、值黑色且单独成段，实际: " + card.body());
         org.junit.jupiter.api.Assertions.assertFalse(card.body().contains("會議單號"),
                 "会议单号不再进卡片，避免挤占重点");

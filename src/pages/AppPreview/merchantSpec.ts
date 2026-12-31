@@ -40,6 +40,11 @@ export const STATE_LABEL: Record<MerchantPreviewState, string> = {
   loadingMore: '載入更多', promotionChart: '推廣趨勢圖', promotionList: '推廣明細表', promotionPending: '待推廣無數據', promotionEmpty: '推廣無數據',
   refundLoading: '退款預估載入中', refundError: '退款預估失敗', refundNotAllowed: '不允許退款', refundSubmitting: '退款提交中',
   refundNewStore: '新店退款說明', refundProduct: '商品退款', renew: '人氣商家續購',
+  skinLarge: '人氣商家大圖模式', skinPreview: '皮膚效果放大預覽', noSkins: '暫無可購買皮膚',
+  showUnqualified: '顯示不合格標籤', qualificationSheet: '購買條件浮窗', dateSyncSheet: '複製日期浮窗',
+  locking: '鎖定準備中', purchasedLoading: '已購時段載入中', purchasedError: '已購時段載入失敗', invalidDates: '日期時段失效',
+  scheduledStart: '預約起投', allDayTraffic: '全天投流', detailLoading: '流量包載入中', detailError: '流量包載入失敗',
+  noTiers: '暫無可售套餐', noProducts: '暫無可投商品', mainPeriodMissing: '主營時段缺失', customQtyInvalid: '曝光量校验失敗',
 }
 
 /** 交付分组 Tab：阶段1 先落「首页」，其余分组阶段2 补齐 */
@@ -319,6 +324,24 @@ const PURCHASE_STATES: { state: MerchantPreviewState; label: string; normal: str
   { state: 'scheduleInvalid', label: '起投时间已失效', normal: '保留已选流量包。', empty: '—', dialog: '起投安排显示失效错误 + 修改入口。', notes: '投流预约时间校验独立出图。' },
   { state: 'channelClosed', label: '门店频道未开通', normal: '保留已选方案。', dialog: '屏内提示门店尚未开通对应业务频道。', notes: '投流频道前置拦截独立出图。' },
   { state: 'inventoryError', label: '库存加载失败', normal: '广告方案卡保留。', empty: '庫存加載失敗 + 重新载入。', dialog: '—', notes: '方案成功但库存失败，与方案失败区分。' },
+  { state: 'skinLarge', label: '大图模式', normal: '小图 / 大图切换控件 + 4 套大图皮肤 + 真实海报与商品图预览。', dialog: '—', notes: '人气商家专属；大图模式独立出图，不依赖点击切换。' },
+  { state: 'skinPreview', label: '皮肤效果放大预览', normal: '背景为小图模式选购页。', dialog: '半透明遮罩 + 底部「皮膚效果預覽」大图 + 关闭按钮 + 效果说明。', notes: '人气商家专属；必须保留背景变暗与浮层关系。' },
+  { state: 'noSkins', label: '暂无可购买皮肤', normal: '保留大小图切换与皮肤页签结构。', empty: '暫無可購買皮膚 + 重试提示。', dialog: '—', notes: '人气商家专属缺省态，不画成整页加载失败。' },
+  { state: 'showUnqualified', label: '显示不合格标签', normal: '「隱藏不滿足標籤」开关关闭，列表追加不合格标签及条件入口。', dialog: '—', notes: '金字招牌专属切换态。' },
+  { state: 'qualificationSheet', label: '购买条件浮窗', normal: '背景为金字招牌选购页。', dialog: '遮罩 + 購買條件 + 資格門檻說明 + 知道了。', notes: '金字招牌专属点击浮层。' },
+  { state: 'dateSyncSheet', label: '复制日期浮窗', normal: '背景为已选日期的金字招牌选购页。', dialog: '遮罩 + 來源日期 + 替換 / 合併 + 接收標籤 + 確認同步。', notes: '金字招牌专属点击浮层。' },
+  { state: 'locking', label: '锁定准备中', normal: '已选日期与金额保留。', dialog: '底部确认按钮变为「準備中…」且禁用。', notes: '盘活复苏锁格请求进行中的独立瞬时态。' },
+  { state: 'purchasedLoading', label: '已购时段载入中', normal: '时段选择保留，日期区显示加载指示。', dialog: '—', notes: '时段推荐专属，不冻结错误或空态。' },
+  { state: 'purchasedError', label: '已购时段载入失败', normal: '时段选择保留。', empty: '日期区失败提示 + 重新载入。', dialog: '—', notes: '时段推荐专属，与无可用时段区分。' },
+  { state: 'invalidDates', label: '日期时段失效', normal: '保留原选择。', dialog: '日期区与结算栏显示重新选择提示。', notes: '时段推荐专属校验态。' },
+  { state: 'scheduledStart', label: '预约起投', normal: '起投方式选中「自定義日期」，显示预约日期与修改入口。', dialog: '—', notes: '投流专属切换态；正常选购展示立即投流。' },
+  { state: 'allDayTraffic', label: '全天投流', normal: '投流时段选中「全天投流」，预约态显示日期与时刻。', dialog: '—', notes: '仅门店投流适用，商品投流无时段语义。' },
+  { state: 'detailLoading', label: '流量包载入中', normal: '方案卡保留，套餐区显示加载指示。', dialog: '—', notes: '投流专属，与方案加载区分。' },
+  { state: 'detailError', label: '流量包载入失败', normal: '方案卡保留。', empty: '流量包失败提示 + 重新载入。', dialog: '—', notes: '投流专属二级加载失败。' },
+  { state: 'noTiers', label: '暂无可售套餐', normal: '保留购买方式切换。', empty: '當前定價未配置可售檔位，可切換自選曝光量。', dialog: '—', notes: '投流专属空态。' },
+  { state: 'noProducts', label: '暂无可投商品', normal: '保留方案与套餐区。', empty: '當前集團暫無可投團購商品。', dialog: '—', notes: '仅团购商品投流适用。' },
+  { state: 'mainPeriodMissing', label: '主营时段缺失', normal: '保留套餐选择。', dialog: '主營時段尚未同步，請選擇全天投流。', notes: '仅门店投流适用。' },
+  { state: 'customQtyInvalid', label: '曝光量校验失败', normal: '自選曝光量输入 5550。', dialog: '步長校验错误 + 结算栏禁用。', notes: '投流专属输入校验态。' },
 ]
 
 function purchaseDocs(): MerchantScreenDoc[] {
@@ -333,6 +356,14 @@ function purchaseDocs(): MerchantScreenDoc[] {
         && (!['scheduleInvalid', 'channelClosed'].includes(state) || type === AlgorithmType.TRAFFIC_AD)
         && (state !== 'expired' || type === AlgorithmType.INVINCIBLE_STAR || type === AlgorithmType.HOT_REVIVE_AD)
         && (state !== 'insufficientBalance' || type !== AlgorithmType.NEW_STORE_AD)
+        && (!['skinLarge', 'skinPreview', 'noSkins'].includes(state) || type === AlgorithmType.POPULAR_MERCHANT_KA)
+        && (!['showUnqualified', 'qualificationSheet', 'dateSyncSheet'].includes(state) || type === AlgorithmType.GOLDEN_SIGNBOARD)
+        && (state !== 'locking' || type === AlgorithmType.HOT_REVIVE_AD)
+        && (!['purchasedLoading', 'purchasedError', 'invalidDates'].includes(state) || type === AlgorithmType.TIME_SLOT_AD)
+        && (!['scheduledStart', 'detailLoading', 'detailError', 'noTiers', 'customQtyInvalid'].includes(state) || type === AlgorithmType.TRAFFIC_AD)
+        && (state !== 'allDayTraffic' || type === AlgorithmType.TRAFFIC_AD && target === 'store')
+        && (state !== 'noProducts' || type === AlgorithmType.TRAFFIC_AD && target === 'product')
+        && (state !== 'mainPeriodMissing' || type === AlgorithmType.TRAFFIC_AD && target === 'store')
       const sheetApplicable = !['regionSheet', 'productSheet', 'batchSheet'].includes(state)
         || (state === 'regionSheet' && type === AlgorithmType.INVINCIBLE_STAR)
         || (state === 'productSheet' && target === 'product')
@@ -740,7 +771,7 @@ export const MERCHANT_SCREEN_DOCS: MerchantScreenDoc[] = [
 ]
 
 /** 分組 localStorage key（與用戶端同規則，改默認值即讓舊緩存失效） */
-const STORAGE_VERSION = 6
+const STORAGE_VERSION = 7
 function storageKey(group: MerchantDeliveryGroup): string {
   return `app-preview:merchant-docs:v${STORAGE_VERSION}:${group}`
 }

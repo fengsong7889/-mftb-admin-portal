@@ -13,7 +13,7 @@ import { PhoneShell } from '../../waterfallConfig/WaterfallPreview'
 import DeliveryStoreCard, { type DeliveryStore } from '../../AppPreview/DeliveryStoreCard'
 import { HOME_DELIVERY_STORES, HOME_DELIVERY_AD_STORES } from '../../AppPreview/consumerHomeFeed'
 import '../../AppPreview/appPreview.css'
-import { INSERT_STYLE_OPTIONS, type InsertStyle, type PrototypeValues } from './prototype'
+import { INSERT_STYLE_OPTIONS, SAMPLE_PRODUCTS, type InsertStyle, type PrototypeValues } from './prototype'
 
 type Scenario = 'normal' | 'partial' | 'empty'
 interface Plan { above: number; below: number }
@@ -68,9 +68,16 @@ function allocateInsertion(index: number, total: number, count: number): Plan {
   return { above: 0, below: count }
 }
 
+function ProductCard({ name, onOpen }: { name: string; onOpen?: () => void }) {
+  return <button type="button" className="insert-trial-product-card" onClick={onOpen}><strong>{name}</strong><span>團購商品 · 匿名示例</span></button>
+}
+
 function TrialSession({ values }: { values: PrototypeValues }) {
   const id = useId()
   const { t } = useTranslation()
+  const product = values.targetType === 2
+  const feedProducts = SAMPLE_PRODUCTS.filter(item => item.enabled && item.userSellable && item.saleStatus === 'on' && item.stock !== 0 && item.storeEligible).slice(0, 8)
+  const recProducts = feedProducts.slice(0, 2)
   const [style, setStyle] = useState<InsertStyle>(values.insertStyle)
   const [ms, setMs] = useState(values.insertAnimMs)
   const [scenario, setScenario] = useState<Scenario>('normal')
@@ -85,8 +92,9 @@ function TrialSession({ values }: { values: PrototypeValues }) {
   useEffect(() => { if (plan) setPlayKey(k => k + 1) }, [style, ms]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setPlan(null); setClickedKey(null); setView('feed') }, [scenario, count])
 
-  const clickedIndex = clickedKey === null ? -1 : FEED_KEYS.indexOf(clickedKey)
-  const perc = clickedIndex < 0 ? null : perception(clickedIndex, FEED_KEYS.length)
+  const clickedIndex = clickedKey === null ? -1 : product ? feedProducts.findIndex(item => item.id === clickedKey) : FEED_KEYS.indexOf(clickedKey)
+  const feedCount = product ? feedProducts.length : FEED_KEYS.length
+  const perc = clickedIndex < 0 ? null : perception(clickedIndex, feedCount)
   // 位置/盲区标签与分配算法同源（同一阈值），避免展示与落位口径漂移。
   const positionLabel = !perc ? '' : !perc.aboveOk ? t('recommend.similar.trial.posTop', { defaultValue: '列表頂部' }) : !perc.belowOk ? t('recommend.similar.trial.posBottom', { defaultValue: '列表底部' }) : t('recommend.similar.trial.posMiddle', { defaultValue: '列表中間' })
   const blindLabel = !perc ? '' : !perc.aboveOk && !perc.belowOk ? t('recommend.similar.trial.blindBoth', { defaultValue: '雙側盲區' }) : !perc.aboveOk ? t('recommend.similar.trial.blindAbove', { defaultValue: '上方盲區' }) : !perc.belowOk ? t('recommend.similar.trial.blindBelow', { defaultValue: '下方盲區' }) : t('recommend.similar.trial.blindNone', { defaultValue: '雙側可感知' })
@@ -94,7 +102,7 @@ function TrialSession({ values }: { values: PrototypeValues }) {
   /** 返回事件：系统校验被点商家上下两侧的可感知空间后分配插入位置（盲区不插入）。 */
   const handleReturn = () => {
     if (clickedIndex < 0) { setView('feed'); return }
-    setPlan(allocateInsertion(clickedIndex, FEED_KEYS.length, inserted))
+    setPlan(allocateInsertion(clickedIndex, feedCount, inserted))
     setPlayKey(k => k + 1)
     setView('feed')
   }
@@ -103,6 +111,12 @@ function TrialSession({ values }: { values: PrototypeValues }) {
     <div className="insert-trial-card-wrap insert-trial-anchor">
       {flag && <Tag className="insert-trial-card-flag" color={flag.color}>{flag.text}</Tag>}
       <DeliveryStoreCard store={store} onOpenStore={() => { setClickedKey(store.key); setPlan(null); setView('detail') }} />
+    </div>
+  )
+  const productCard = (item: typeof feedProducts[number], flag?: { text: string; color: string }) => (
+    <div className="insert-trial-card-wrap insert-trial-anchor">
+      {flag && <Tag className="insert-trial-card-flag" color={flag.color}>{flag.text}</Tag>}
+      <ProductCard name={item.name} onOpen={() => { setClickedKey(item.id); setPlan(null); setView('detail') }} />
     </div>
   )
   const recCard = (store: DeliveryStore, i: number) => (
@@ -114,6 +128,12 @@ function TrialSession({ values }: { values: PrototypeValues }) {
       </div>
     </div>
   )
+  const productRecCard = (item: typeof feedProducts[number], i: number) => (
+    <div key={`${playKey}-${item.id}`} className={`insert-trial__rec-wrap similar-insert--${style}`}
+      style={{ animationDuration: `${ms}ms`, animationDelay: `${i * 90}ms` }}>
+      <div className="insert-trial-card-wrap"><Tag className="insert-trial-card-flag" color="blue">{t('recommend.similar.trial.flagRecommendedProduct', { defaultValue: '推薦商品' })}</Tag><ProductCard name={item.name} /></div>
+    </div>
+  )
 
   const scenarioHint = scenario === 'empty'
     ? t('recommend.similar.trial.noteEmpty', { defaultValue: '本輪沒有匹配到相似商家：返回後保留原列表，不產生插入動畫，也不放寬門檻湊數。' })
@@ -122,13 +142,23 @@ function TrialSession({ values }: { values: PrototypeValues }) {
       : t('recommend.similar.trial.noteNormal', { count, defaultValue: `返回後按配置推薦數量插入 ${count} 家相似商家。` })
 
   const detail = FEED_STORES.find(s => s.key === clickedKey) ?? FEED_STORES[0]
+  const productDetail = feedProducts.find(item => item.id === clickedKey) ?? feedProducts[0]
   // 语言包里的 statusPlan 带 {{inserted}}/{{position}}/{{above}}/{{below}}/{{blind}} 插值，必须逐项传参，
   // 否则界面会直接裸露占位符（defaultValue 只在键缺失时生效，键存在时仍走语言包模板）。
   const statusText = plan
     ? t('recommend.similar.trial.statusPlan', { inserted, position: positionLabel, above: plan.above, below: plan.below, blind: blindLabel, defaultValue: `本次插入 ${inserted} 家 · ${positionLabel} · 上 ${plan.above} · 下 ${plan.below} · ${blindLabel}` })
-    : clickedKey ? t('recommend.similar.trial.anchorWaiting', { defaultValue: '已選「{{name}}」· 待返回觸發', name: detail.name }) : t('recommend.similar.trial.anchNotClicked', { defaultValue: '尚未觸發' })
+    : clickedKey ? t('recommend.similar.trial.anchorWaiting', { defaultValue: '已選「{{name}}」· 待返回觸發', name: product ? productDetail.name : detail.name }) : t('recommend.similar.trial.anchNotClicked', { defaultValue: '尚未觸發' })
 
-  const feed: ReactNode[] = FEED_STORES.map(store => {
+  const feed: ReactNode[] = product ? feedProducts.map(item => {
+    const isClicked = item.id === clickedKey
+    return <Fragment key={item.id}>
+      {isClicked && plan && recProducts.slice(0, plan.above).map((r, j) => productRecCard(r, j))}
+      {productCard(item, isClicked ? { text: t('recommend.similar.trial.flagClickedProduct', { defaultValue: '被點擊商品' }), color: 'orange' } : undefined)}
+      {isClicked && plan && recProducts.slice(plan.above, inserted).map((r, j) => productRecCard(r, j))}
+      {isClicked && plan && inserted === 0 && <div className="insert-trial-empty-flag">{t('recommend.similar.trial.productEmptyFlag', { defaultValue: '沒有匹配到相似商品 · 保留原列表' })}</div>}
+      {isClicked && plan && inserted < count && <div className="insert-trial-empty-flag">{t('recommend.similar.trial.productPartialFlag', { defaultValue: '只有 {{n}} 個商品合格 · 剩餘名額交回原瀑布流', n: inserted })}</div>}
+    </Fragment>
+  }) : FEED_STORES.map(store => {
     const isClicked = store.key === clickedKey
     return <Fragment key={store.key}>
       {isClicked && plan && REC_STORES.slice(0, plan.above).map((r, j) => recCard(r, j))}
@@ -170,8 +200,8 @@ function TrialSession({ values }: { values: PrototypeValues }) {
       </div>
       <p className="insert-trial__hint">{t('recommend.similar.trial.persistHint', { defaultValue: '此處調整僅影響預覽、不回寫表單；如需持久化請使用表單「④ 插入樣式」配置項。動效不改變召回、準入、排序、頻控與計費。' })}</p>
     </div>
-    <PhoneShell title={view === 'detail' ? t('recommend.similar.trial.phoneDetail', { defaultValue: '商家詳情' }) : t('recommend.similar.trial.phoneFeed', { defaultValue: '商家瀑布流' })} hint={t('recommend.similar.trial.phoneHint', { defaultValue: '匿名示例 · 僅預覽插入動效，不產生真實曝光' })} width={400} height={760} contentClassName="insert-trial-feed">
-      {view === 'detail' ? <div className="insert-trial-detail">
+    <PhoneShell title={view === 'detail' ? (product ? t('recommend.similar.trial.phoneProductDetail', { defaultValue: '商品詳情' }) : t('recommend.similar.trial.phoneDetail', { defaultValue: '商家詳情' })) : (product ? t('recommend.similar.trial.phoneProductFeed', { defaultValue: '商品瀑布流' }) : t('recommend.similar.trial.phoneFeed', { defaultValue: '商家瀑布流' }))} hint={t('recommend.similar.trial.phoneHint', { defaultValue: '匿名示例 · 僅預覽插入動效，不產生真實曝光' })} width={400} height={760} contentClassName="insert-trial-feed">
+      {view === 'detail' ? product ? <div className="insert-trial-detail"><ProductCard name={productDetail.name} /><p>{t('recommend.similar.trial.productDetailNote', { defaultValue: '查看商品只選定本次推薦錨點；返回後按商品位置插入相似商品。' })}</p><Button type="primary" block icon={<ArrowLeftOutlined />} onClick={handleReturn}>{t('recommend.similar.trial.backToFeed', { defaultValue: '返回瀑布流' })}</Button></div> : <div className="insert-trial-detail">
         <img className="insert-trial-detail__cover" src={detail.image} alt={detail.name} />
         <strong>{detail.name}</strong>
         <span>{t('recommend.similar.trial.detailMeta', { defaultValue: '★ {{rating}} · 月售 {{sales}} · {{time}} · {{distance}}', rating: detail.rating, sales: detail.monthlySales, time: detail.deliveryTime, distance: detail.distance ?? '—' })}</span>

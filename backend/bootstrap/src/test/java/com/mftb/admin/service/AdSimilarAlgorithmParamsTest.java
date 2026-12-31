@@ -49,6 +49,36 @@ class AdSimilarAlgorithmParamsTest {
         return params;
     }
 
+    static Map<String, Object> v2() {
+        Map<String, Object> deliveryRules = rules();
+        deliveryRules.put("statusOpen", true);
+        Map<String, Object> params = new java.util.LinkedHashMap<>();
+        params.put("schemaVersion", 2);
+        params.put("applicableBusinessTypes", List.of(1));
+        params.put("supportedScenes", List.of(1));
+        params.put("businessConfigs", Map.of("1", Map.of("targetType", 1, "bizChannel", "food",
+                "eligibilityPolicy", "deliveryStatusV1", "tagPolicy", Map.of("merchantMinimum", 50, "userMinimum", 10),
+                "similarRules", deliveryRules)));
+        return params;
+    }
+
+    static Map<String, Object> v2GroupBuy() {
+        Map<String, Object> groupBuyRules = rules();
+        groupBuyRules.put("groupBuyRegionAreas", List.of("macau", "taipa"));
+        groupBuyRules.put("statusOpen", true);
+        groupBuyRules.put("statusRest", false);
+        groupBuyRules.put("statusOverwhelmed", false);
+        groupBuyRules.put("statusClosedReservation", false);
+        groupBuyRules.put("soldOutFilterEnabled", true);
+        Map<String, Object> params = new java.util.LinkedHashMap<>();
+        params.put("schemaVersion", 2);
+        params.put("applicableBusinessTypes", List.of(2));
+        params.put("supportedScenes", List.of(1));
+        params.put("businessConfigs", Map.of("2", Map.of("targetType", 2, "eligibilityPolicy", "groupBuyStrictV1",
+                "tagPolicy", Map.of("merchantMinimum", 60, "userMinimum", 12), "similarRules", groupBuyRules)));
+        return params;
+    }
+
     @Test
     void validParamsPassAndRoundTrip() {
         Map<String, Object> params = valid();
@@ -287,6 +317,93 @@ class AdSimilarAlgorithmParamsTest {
         rules.remove("userSimilarityThreshold");
         rules.put("slotFallbackOrder", List.of("userSimilar"));
         assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(params));
+    }
+
+    @Test
+    void v2SingleBusinessConfigsPassAndDualBusinessRejected() {
+        Map<String, Object> params = assertDoesNotThrow(() -> AdSimilarAlgorithmParams.validate(v2()));
+        assertEquals(2, AdSimilarAlgorithmParams.schemaVersion(params));
+        assertDoesNotThrow(() -> AdSimilarAlgorithmParams.supportsBusinessTarget(params, 1, 1));
+        assertEquals(false, AdSimilarAlgorithmParams.supportsBusinessTarget(params, 1, 2));
+        assertDoesNotThrow(() -> AdSimilarAlgorithmParams.supportsBusinessChannel(params, 1, "food"));
+        assertEquals(false, AdSimilarAlgorithmParams.supportsBusinessChannel(params, 1, "supermarket"));
+        Map<String, Object> groupBuy = assertDoesNotThrow(() -> AdSimilarAlgorithmParams.validate(v2GroupBuy()));
+        assertDoesNotThrow(() -> AdSimilarAlgorithmParams.supportsBusinessTarget(groupBuy, 2, 2));
+        Map<String, Object> dual = v2();
+        dual.put("applicableBusinessTypes", List.of(1, 2));
+        dual.put("businessConfigs", Map.of("1", ((Map<?, ?>) v2().get("businessConfigs")).get("1"),
+                "2", ((Map<?, ?>) v2GroupBuy().get("businessConfigs")).get("2")));
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(dual));
+    }
+
+    @Test
+    void v2RejectsMissingBusinessBlockAndCrossBusinessFields() {
+        Map<String, Object> missing = new java.util.HashMap<>(v2());
+        Map<String, Object> configs = new java.util.HashMap<>(castMap(missing.get("businessConfigs")));
+        configs.remove("1");
+        missing.put("businessConfigs", configs);
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(missing));
+
+        Map<String, Object> deliveryProduct = new java.util.HashMap<>(v2());
+        Map<String, Object> mutableConfigs = new java.util.HashMap<>(castMap(deliveryProduct.get("businessConfigs")));
+        Map<String, Object> delivery = new java.util.HashMap<>(castMap(mutableConfigs.get("1")));
+        delivery.put("targetType", 2);
+        mutableConfigs.put("1", delivery);
+        deliveryProduct.put("businessConfigs", mutableConfigs);
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(deliveryProduct));
+
+        Map<String, Object> badChannel = new java.util.HashMap<>(v2());
+        Map<String, Object> channelConfigs = new java.util.HashMap<>(castMap(badChannel.get("businessConfigs")));
+        Map<String, Object> channelDelivery = new java.util.HashMap<>(castMap(channelConfigs.get("1")));
+        channelDelivery.put("bizChannel", "groupBuy");
+        channelConfigs.put("1", channelDelivery);
+        badChannel.put("businessConfigs", channelConfigs);
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(badChannel));
+
+        Map<String, Object> groupBuyTimeSlot = new java.util.HashMap<>(v2GroupBuy());
+        Map<String, Object> groupBuyConfigs = new java.util.HashMap<>(castMap(groupBuyTimeSlot.get("businessConfigs")));
+        Map<String, Object> groupBuy = new java.util.HashMap<>(castMap(groupBuyConfigs.get("2")));
+        Map<String, Object> groupBuyRules = new java.util.HashMap<>(castMap(groupBuy.get("similarRules")));
+        groupBuyRules.put("timeSlotPriority", true);
+        groupBuy.put("similarRules", groupBuyRules);
+        groupBuyConfigs.put("2", groupBuy);
+        groupBuyTimeSlot.put("businessConfigs", groupBuyConfigs);
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(groupBuyTimeSlot));
+    }
+
+    @Test
+    void v2GroupBuyRequiresNonEmptyRegionAndStrictStatus() {
+        Map<String, Object> params = new java.util.HashMap<>(v2GroupBuy());
+        Map<String, Object> configs = new java.util.HashMap<>(castMap(params.get("businessConfigs")));
+        Map<String, Object> groupBuy = new java.util.HashMap<>(castMap(configs.get("2")));
+        Map<String, Object> groupBuyRules = new java.util.HashMap<>(castMap(groupBuy.get("similarRules")));
+        groupBuyRules.put("groupBuyRegionAreas", List.of());
+        groupBuy.put("similarRules", groupBuyRules);
+        configs.put("2", groupBuy);
+        params.put("businessConfigs", configs);
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(params));
+
+        groupBuyRules.put("groupBuyRegionAreas", List.of("macau"));
+        groupBuyRules.put("statusRest", true);
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(params));
+    }
+
+    @Test
+    void savedBusinessTargetCannotChange() {
+        Map<String, Object> current = v2GroupBuy();
+        Map<String, Object> next = new java.util.HashMap<>(v2GroupBuy());
+        Map<String, Object> configs = new java.util.HashMap<>(castMap(next.get("businessConfigs")));
+        Map<String, Object> groupBuy = new java.util.HashMap<>(castMap(configs.get("2")));
+        groupBuy.put("targetType", 1);
+        configs.put("2", groupBuy);
+        next.put("businessConfigs", configs);
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.requireTargetUnchanged(current, next));
+        assertDoesNotThrow(() -> AdSimilarAlgorithmParams.requireTargetUnchanged(valid(), valid()));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> castMap(Object value) {
+        return (Map<String, Object>) value;
     }
 
     @Test

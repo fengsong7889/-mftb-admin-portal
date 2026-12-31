@@ -13,6 +13,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.dto.AdAlgorithmBusinessConfigRequest;
 import com.mftb.admin.dto.AdAlgorithmQuery;
 import com.mftb.admin.dto.AdAlgorithmRequest;
 import com.mftb.admin.entity.AdAlgorithm;
@@ -32,6 +33,7 @@ import com.mftb.admin.util.OperatorResolver;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -195,6 +197,21 @@ class AdAlgorithmQueryScopeTest {
     }
 
     @Test
+    void similarProductQueryUsesV2BusinessConfigTarget() {
+        AdAlgorithmQuery query = new AdAlgorithmQuery();
+        query.setUsage("scenario");
+        query.setAlgoType(AdSimilarAlgorithmParams.ALGORITHM_TYPE);
+        query.setBusinessType(2);
+        query.setTargetType(2);
+        String sql = segmentOf(query);
+        assertTrue(sql.contains("businessConfigs.*.targetType"));
+        assertTrue(sql.contains("applicableBusinessTypes"));
+
+        query.setBusinessType(1);
+        assertEquals(422, assertThrows(BusinessException.class, () -> service.query(query)).getCode());
+    }
+
+    @Test
     void businessFilterReadsType17ScopeFromParamsNotLegacyChannel() {
         AdAlgorithmQuery query = new AdAlgorithmQuery();
         query.setUsage("library");
@@ -202,6 +219,25 @@ class AdAlgorithmQueryScopeTest {
         String sql = segmentOf(query);
         assertTrue(sql.contains("applicableBusinessTypes"));
         assertTrue(sql.contains("algo_type ="));
+    }
+
+    @Test
+    void deliveryBizChannelFilterUsesType17BusinessConfig() {
+        AdAlgorithmQuery query = new AdAlgorithmQuery();
+        query.setUsage("library");
+        query.setAlgoType(AdSimilarAlgorithmParams.ALGORITHM_TYPE);
+        query.setBusinessType(1);
+        query.setBizChannel("supermarket");
+        LambdaQueryWrapper<AdAlgorithm> wrapper = captureWrapper(query);
+        assertTrue(wrapper.getSqlSegment().contains("businessConfigs"));
+        assertTrue(wrapper.getSqlSegment().contains("bizChannel"));
+        assertTrue(wrapper.getParamNameValuePairs().containsValue("supermarket"));
+
+        query.setBizChannel("groupBuy");
+        assertEquals(422, assertThrows(BusinessException.class, () -> service.query(query)).getCode());
+        query.setBizChannel("food");
+        query.setBusinessType(2);
+        assertEquals(422, assertThrows(BusinessException.class, () -> service.query(query)).getCode());
     }
 
     @Test
@@ -221,6 +257,40 @@ class AdAlgorithmQueryScopeTest {
         query.setAlgoType(AdStarAlgorithmParams.ALGORITHM_TYPE);
         query.setScene(1);
         assertEquals(422, assertThrows(BusinessException.class, () -> service.query(query)).getCode());
+    }
+
+    @Test
+    void businessConfigSaveKeepsSingleBusinessAndChecksTimestamp() {
+        Map<String, Object> params = AdSimilarAlgorithmParamsTest.v2GroupBuy();
+        AdAlgorithm existing = new AdAlgorithm();
+        existing.setId(17L);
+        existing.setAlgoType(17);
+        existing.setParams(AdSimilarAlgorithmParams.encode(params));
+        existing.setUpdatedAt(LocalDateTime.of(2026, 12, 31, 10, 0));
+        when(algorithmMapper.selectOne(any())).thenReturn(existing);
+
+        Map<String, Object> configs = (Map<String, Object>) params.get("businessConfigs");
+        Map<String, Object> groupBuy = new java.util.HashMap<>((Map<String, Object>) configs.get("2"));
+        Map<String, Object> rules = new java.util.HashMap<>((Map<String, Object>) groupBuy.get("similarRules"));
+        rules.put("merchantSimilarityThreshold", 80);
+        groupBuy.put("similarRules", rules);
+        AdAlgorithmBusinessConfigRequest request = new AdAlgorithmBusinessConfigRequest();
+        request.setBusinessType(2);
+        request.setExpectedUpdatedAt(existing.getUpdatedAt());
+        request.setConfig(groupBuy);
+        service.updateBusinessConfig(17L, request);
+
+        ArgumentCaptor<AdAlgorithm> captor = ArgumentCaptor.forClass(AdAlgorithm.class);
+        org.mockito.Mockito.verify(algorithmMapper).updateById(captor.capture());
+        Map<String, Object> saved = AdSimilarAlgorithmParams.read(captor.getValue().getParams());
+        assertEquals(java.util.List.of(2), saved.get("applicableBusinessTypes"));
+        Map<String, Object> savedConfigs = (Map<String, Object>) saved.get("businessConfigs");
+        assertEquals(java.util.Set.of("2"), savedConfigs.keySet());
+        Map<String, Object> savedGroupBuyRules = (Map<String, Object>) ((Map<String, Object>) savedConfigs.get("2")).get("similarRules");
+        assertEquals(80, savedGroupBuyRules.get("merchantSimilarityThreshold"));
+
+        request.setExpectedUpdatedAt(existing.getUpdatedAt().minusSeconds(1));
+        assertEquals(409, assertThrows(BusinessException.class, () -> service.updateBusinessConfig(17L, request)).getCode());
     }
 
     @Test

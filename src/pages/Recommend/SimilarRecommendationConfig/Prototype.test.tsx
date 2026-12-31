@@ -13,11 +13,11 @@ import AlgorithmList from '../Algorithm'
 import AlgorithmAdd from '../AlgorithmAdd'
 import ReturnPreview from './ReturnPreview'
 import WaterfallBinding from './WaterfallBinding'
-import { PROTOTYPE_DEFAULTS, SIMILAR_ALGO_NAME, serializeSimilarParams, type PrototypeValues } from './prototype'
+import { PROTOTYPE_DEFAULTS, SIMILAR_ALGO_NAME, applyBusinessConfig, serializeSimilarParams, type PrototypeValues } from './prototype'
 import { RANK_FACTOR_OPTIONS } from '../TrafficAlgorithmConfig/config'
 
 const api = vi.hoisted(() => ({
-  list: vi.fn(), detail: vi.fn(), create: vi.fn(), update: vi.fn(), status: vi.fn(), remove: vi.fn(),
+  list: vi.fn(), detail: vi.fn(), create: vi.fn(), update: vi.fn(), businessUpdate: vi.fn(), status: vi.fn(), remove: vi.fn(),
   references: vi.fn(), revisions: vi.fn(), publish: vi.fn(), getBinding: vi.fn(), putBinding: vi.fn(),
 }))
 const auth = vi.hoisted(() => ({ user: { username: 'similar-ui-test' }, hasPermission: vi.fn(() => true), hasMenuPermission: vi.fn(() => true) }))
@@ -25,7 +25,7 @@ vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
 vi.mock('@/api/adPromotion', async original => ({
   ...await original<typeof import('@/api/adPromotion')>(),
   fetchAdAlgorithms: api.list, fetchAdAlgorithmDetail: api.detail, createAdAlgorithm: api.create,
-  updateAdAlgorithm: api.update, updateAdAlgorithmStatus: api.status, deleteAdAlgorithm: api.remove,
+  updateAdAlgorithm: api.update, updateAdAlgorithmBusinessConfig: api.businessUpdate, updateAdAlgorithmStatus: api.status, deleteAdAlgorithm: api.remove,
   fetchAlgorithmWaterfallReferences: api.references, fetchAdAlgorithmRevisions: api.revisions,
   publishAdAlgorithmRevision: api.publish, fetchWaterfallRecommendation: api.getBinding,
   updateWaterfallRecommendation: api.putBinding,
@@ -116,10 +116,28 @@ describe('算法库列表与真实读写', () => {
     expect(screen.queryByText('推薦能力')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /algorithm\.addAlgorithm/ })).toBeInTheDocument()
   })
-  it('跨业务列表把业务与场景条件交给服务端分页', async () => {
-    mount('/promotion-algorithm?area=general&type=17&scene=1&business=groupBuy')
+  it('三档业务频道筛选与场景条件交给服务端分页', async () => {
+    mount('/promotion-algorithm?area=general&type=17&scene=1')
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ algoType: 17, usage: 'library', scene: 1 })))
+    await choose('業務頻道', '超市百貨')
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ algoType: 17, usage: 'library', scene: 1, businessType: 1, bizChannel: 'supermarket' })))
+    await choose('業務頻道', '團購到店')
     await waitFor(() => expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ algoType: 17, usage: 'library', scene: 1, businessType: 2 })))
     expect(screen.getByRole('button', { name: /返回/ })).toBeInTheDocument()
+  })
+  it('列表用业务频道字段区分美食外卖、超市百货与团购推广对象', async () => {
+    const groupBuy = applyBusinessConfig(values, 'groupBuy', { ...values.businessConfigs.groupBuy, targetType: 2 })
+    api.list.mockResolvedValue({ records: [
+      { id: 51, algoCode: 'SFJH0001', algoName: '团购商品', algoType: 17, brand: 'mFood', status: 1, params: JSON.stringify(serializeSimilarParams(groupBuy, 'groupBuy')) },
+      { id: 52, algoCode: 'SFJH0002', algoName: '团购门店', algoType: 17, brand: 'mFood', status: 1, params: JSON.stringify(serializeSimilarParams(values, 'groupBuy')) },
+      { id: 53, algoCode: 'SFJH0003', algoName: '美食外卖', algoType: 17, brand: 'flashBee', status: 1, params: JSON.stringify(serializeSimilarParams(values, 'delivery')) },
+      { id: 54, algoCode: 'SFJH0004', algoName: '超市百货', algoType: 17, brand: 'flashBee', status: 1, params: JSON.stringify(serializeSimilarParams({ ...values, bizChannel: 'supermarket' }, 'delivery')) },
+    ], total: 4 })
+    mount('/promotion-algorithm?area=general&type=17&scene=1')
+    expect(await screen.findByText('團購到店 · 商品推廣')).toBeInTheDocument()
+    expect(screen.getByText('團購到店 · 門店推廣')).toBeInTheDocument()
+    expect(screen.getByText('美食外賣 · 門店推廣')).toBeInTheDocument()
+    expect(screen.getByText('超市百貨 · 門店推廣')).toBeInTheDocument()
   })
   it('旧 type17 业务链接继续按原业务进入场景列表', async () => {
     mount('/promotion-algorithm?type=17&tab=groupBuy')
@@ -129,30 +147,44 @@ describe('算法库列表与真实读写', () => {
     api.create.mockResolvedValue({ id: 41 })
     mount('/promotion-algorithm-add?type=17&tab=delivery')
     fireEvent.change(screen.getByRole('textbox', { name: '算法名稱' }), { target: { value: '漢堡相似算法' } })
-    fireEvent.change(screen.getByRole('spinbutton', { name: '每次推薦商家數' }), { target: { value: '2' } })
-    fireEvent.blur(screen.getByRole('spinbutton', { name: '每次推薦商家數' }))
-    expect(screen.getByRole('combobox', { name: '第 2 位優先來源' })).toBeInTheDocument()
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /保\s*存/ })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^save.*保存/ })) })
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1))
     const payload = api.create.mock.calls[0][0]
     expect(payload).toMatchObject({ algoType: 17, algoName: '漢堡相似算法', brand: 'flashBee' })
-    expect(payload.params).toEqual(serializeSimilarParams({ ...PROTOTYPE_DEFAULTS, name: '漢堡相似算法', count: 2 }, 'delivery'))
+    expect(payload.params).toEqual(serializeSimilarParams({ ...PROTOTYPE_DEFAULTS, name: '漢堡相似算法' }, 'delivery'))
     expect(payload).not.toHaveProperty('channel')
   })
-  it('跨业务能力域可保存多个适用业务', async () => {
+  it('三档业务频道与团购推广对象互斥且一条记录只保存一个业务', async () => {
     api.create.mockResolvedValue({ id: 42 })
     mount('/promotion-algorithm-add?type=17&area=general&scene=1')
-    fireEvent.change(screen.getByRole('textbox', { name: '算法名稱' }), { target: { value: '跨业务相似算法' } })
-    await choose('適用業務範圍', '團購到店')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /保\s*存/ })) })
+    fireEvent.change(screen.getByRole('textbox', { name: '算法名稱' }), { target: { value: '团购商品相似算法' } })
+    fireEvent.click(screen.getByText('團購到店'))
+    fireEvent.click(screen.getByText('商品推廣'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^save.*保存/ })) })
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1))
-    expect(api.create.mock.calls[0][0].params.applicableBusinessTypes).toEqual([1, 2])
+    const params = api.create.mock.calls[0][0].params
+    expect(params.applicableBusinessTypes).toEqual([2])
+    expect(Object.keys(params.businessConfigs)).toEqual(['2'])
+    expect(params.businessConfigs['2'].targetType).toBe(2)
+  })
+  it('外卖超市百货作为单业务频道保存', async () => {
+    api.create.mockResolvedValue({ id: 43 })
+    mount('/promotion-algorithm-add?type=17&tab=delivery')
+    fireEvent.change(screen.getByRole('textbox', { name: '算法名稱' }), { target: { value: '超市相似算法' } })
+    fireEvent.click(screen.getByText('超市百貨'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^save.*保存/ })) })
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1))
+    const params = api.create.mock.calls[0][0].params
+    expect(params.applicableBusinessTypes).toEqual([1])
+    expect(Object.keys(params.businessConfigs)).toEqual(['1'])
+    expect(params.businessConfigs['1'].bizChannel).toBe('supermarket')
   })
   it('编辑回填服务端参数，保存走更新，发布版本携带期望版本', async () => {
     const params = serializeSimilarParams({ ...values, name: '漢堡相似算法' }, 'delivery')
     api.detail.mockResolvedValue({ id: 31, algoCode: 'SFJH0001', algoName: '漢堡相似算法', algoType: 17, brand: 'flashBee', status: 1, params: JSON.stringify(params), updatedBy: '運營', updatedAt: '2026-11-20 10:00:00' })
     api.revisions.mockResolvedValue([revision(91, 31, 1, params)])
     api.publish.mockResolvedValue(revision(92, 31, 2, params))
+    api.businessUpdate.mockResolvedValue({ id: 31, params: JSON.stringify(params), updatedAt: '2026-11-20 10:00:00' })
     mount('/promotion-algorithm-add?type=17&id=31&tab=delivery')
     expect(await screen.findByRole('spinbutton', { name: '商家相似度門檻' })).toHaveValue('60')
     expect(screen.getByRole('heading', { name: /編輯算法/ })).toBeInTheDocument()
@@ -161,8 +193,8 @@ describe('算法库列表与真实读写', () => {
     expect(publishButton).not.toBeDisabled()
     await act(async () => { fireEvent.click(publishButton) })
     await waitFor(() => expect(api.publish).toHaveBeenCalledWith(31, { expectedRevision: 1 }))
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /保\s*存/ })) })
-    await waitFor(() => expect(api.update).toHaveBeenCalledWith(31, expect.objectContaining({ algoType: 17 })))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^save.*保存/ })) })
+    await waitFor(() => expect(api.businessUpdate).toHaveBeenCalledWith(31, expect.objectContaining({ businessType: 1, config: expect.objectContaining({ targetType: 1, bizChannel: 'food' }) })))
     expect(api.create).not.toHaveBeenCalled()
   })
   it('详情只读无保存，试算弹窗仍可用且不改参数', async () => {
@@ -171,8 +203,8 @@ describe('算法库列表与真实读写', () => {
     api.revisions.mockResolvedValue([revision(91, 31, 1, params)])
     mount('/promotion-algorithm-add?type=17&id=31&tab=delivery&mode=detail')
     expect(await screen.findByRole('heading', { name: /算法詳情/ })).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: '算法名稱' })).toBeDisabled()
-    expect(screen.queryByRole('button', { name: /保\s*存/ })).not.toBeInTheDocument()
+    expect(await screen.findByRole('spinbutton', { name: '商家相似度門檻' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /^save.*保存/ })).not.toBeInTheDocument()
     // 试算入口已与投流同源合并（Prototype 不再另造一个「相似推薦試算」弹层，见 index.tsx 推荐模式行注释）。
     // 页面上有两处相似度試算（相似度公式行 + 推荐模式行），取哪一处钉的是同一条契约：
     // 只读详情里弹层仍可交互，且试算不会把参数回写成一次 update 请求。
@@ -231,7 +263,7 @@ describe('瀑布流场景绑定', () => {
   const params = serializeSimilarParams(values, 'delivery')
   it('选择已发布版本才启用，保存走独立 PUT 且带期望版本', async () => {
     api.list.mockImplementation(query => Promise.resolve(
-      query.algoType === 17 ? { records: [{ id: 31, algoCode: 'SFJH0001', algoName: '漢堡相似算法', algoType: 17, brand: 'flashBee', status: 1 }], total: 1 }
+      query.algoType === 17 ? { records: [{ id: 31, algoCode: 'SFJH0001', algoName: '漢堡相似算法', algoType: 17, brand: 'flashBee', status: 1, params: JSON.stringify(params) }], total: 1 }
         : { records: [{ id: 51, algoCode: 'SFTL0001', algoName: '投流A', algoType: 15, brand: 'flashBee', status: 1 }], total: 1 }))
     api.revisions.mockResolvedValue([revision(91, 31, 1, params)])
     api.putBinding.mockResolvedValue({ configured: true, id: 1, waterfallId: 9, sceneCode: 1, algorithmId: 31, algorithmRevisionId: 91, enabled: 1, candidateScope: 1, version: 1, trafficAlgorithmIds: [] })
@@ -251,7 +283,7 @@ describe('瀑布流场景绑定', () => {
   })
   it('仅投流候选未选允许集合时阻止保存，试算标注付费口径', async () => {
     api.list.mockImplementation(query => Promise.resolve(
-      query.algoType === 17 ? { records: [{ id: 31, algoCode: 'SFJH0001', algoName: '漢堡相似算法', algoType: 17, brand: 'flashBee', status: 1 }], total: 1 }
+      query.algoType === 17 ? { records: [{ id: 31, algoCode: 'SFJH0001', algoName: '漢堡相似算法', algoType: 17, brand: 'flashBee', status: 1, params: JSON.stringify(params) }], total: 1 }
         : { records: [{ id: 51, algoCode: 'SFTL0001', algoName: '投流A', algoType: 15, brand: 'flashBee', status: 1 }], total: 1 }))
     api.revisions.mockResolvedValue([revision(91, 31, 1, params)])
     render(<ConfigProvider theme={{ token: { motion: false } }}><WaterfallBinding {...props} /></ConfigProvider>)
@@ -270,12 +302,19 @@ describe('瀑布流场景绑定', () => {
     expect(screen.getAllByText('廣告 · 上線後有效曝光扣量').length).toBeGreaterThan(0)
     expect(api.putBinding).not.toHaveBeenCalled()
   })
-  it('本地草稿与商品内容不开放绑定', async () => {
+  it('外卖超市百货只拉取同频道交互式推荐算法', async () => {
+    render(<ConfigProvider theme={{ token: { motion: false } }}><WaterfallBinding {...props} bizChannel={2} /></ConfigProvider>)
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ algoType: 17, businessType: 1, bizChannel: 'supermarket', targetType: 1 })))
+  })
+  it('本地草稿不可绑定，团购商品内容开放绑定', async () => {
     const local = render(<ConfigProvider theme={{ token: { motion: false } }}><WaterfallBinding {...props} waterfallId={undefined} /></ConfigProvider>)
     expect(screen.getByText('請先保存為正式瀑布流記錄，再配置場景綁定。')).toBeInTheDocument()
     local.unmount()
-    render(<ConfigProvider theme={{ token: { motion: false } }}><WaterfallBinding {...props} contentType="product" /></ConfigProvider>)
-    expect(screen.getByRole('combobox', { name: '交互式推薦算法' })).toBeDisabled()
+    api.list.mockResolvedValue({ records: [], total: 0 })
+    render(<ConfigProvider theme={{ token: { motion: false } }}><WaterfallBinding {...props} businessType={2} bizChannel={3} contentType="product" /></ConfigProvider>)
+    fireEvent.click(await screen.findByRole('switch', { name: '啟用交互式推薦' }))
+    expect(screen.getByRole('combobox', { name: '交互式推薦算法' })).not.toBeDisabled()
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ algoType: 17, businessType: 2, targetType: 2 })))
   })
 })
 
@@ -288,7 +327,7 @@ describe('插入优先级与频控分区（表单契约）', () => {
     return [...drop.querySelectorAll('.ant-select-item-option-content')].map(e => e.textContent ?? '')
   }
 
-  it('标签模块只留两级编号子标题（相似度计算已移入来源模块）；频控/排序/插入样式为独立模块，排序在频控之前', () => {
+  it('标签模块只留两级编号子标题（相似度计算已移入来源模块）；频控/排序/插入样式为独立模块，排序在频控之前', async () => {
     mount('/promotion-algorithm-add?type=17&tab=delivery')
     // 相似度算法改为两路相似来源共用项后已移入「推薦來源與門檻」，标签模块只剩数据口径与有效分门槛两级。
     expect([...document.querySelectorAll('.traffic-config__subtitle')].map(e => e.textContent))

@@ -72,6 +72,17 @@ class SimilarRecommendationServiceTest {
                 + "\"merchantFreqHours\":2,\"merchantFreqTimes\":1,\"rankPreset\":\"matchFirst\",\"rankTieBreak\":\"storeId\"}}";
     }
 
+    private static String similarParamsV2Food() {
+        return "{\"schemaVersion\":2,\"applicableBusinessTypes\":[1],\"supportedScenes\":[1],"
+                + "\"businessConfigs\":{\"1\":{\"targetType\":1,\"bizChannel\":\"food\",\"eligibilityPolicy\":\"deliveryStatusV1\","
+                + "\"tagPolicy\":{\"merchantMinimum\":50,\"userMinimum\":10},"
+                + "\"similarRules\":{\"metric\":\"cosine\",\"merchantSimilarityThreshold\":60,"
+                + "\"modes\":[\"merchantSimilar\"],\"resultCount\":1,\"slot1Source\":\"merchantSimilar\","
+                + "\"slot2Source\":\"merchantSimilar\",\"triggerMode\":\"instant\",\"dailyLimitMode\":\"unlimited\","
+                + "\"merchantFreqHours\":2,\"merchantFreqTimes\":1,\"rankPreset\":\"matchFirst\",\"rankTieBreak\":\"storeId\","
+                + "\"statusOpen\":true}}}}";
+    }
+
     @Test
     void publishRejectsNonSimilarAlgorithm() {
         when(algorithmMapper.selectOne(any())).thenReturn(algorithm(15L, 15, "flashBee", 1));
@@ -113,9 +124,16 @@ class SimilarRecommendationServiceTest {
     }
 
     private void stubHappyPath(String brand) {
+        stubHappyPath(brand, 1, 1);
+    }
+
+    private void stubHappyPath(String brand, int businessType, int contentType) {
         AdWaterfall waterfall = new AdWaterfall();
         waterfall.setId(5L);
         waterfall.setBrand(brand);
+        waterfall.setBusinessType(businessType);
+        waterfall.setContentType(contentType);
+        waterfall.setBizChannel(businessType == 2 ? "groupBuy" : "food");
         when(waterfallMapper.selectOne(any())).thenReturn(waterfall);
         when(recommendationMapper.selectOne(any())).thenReturn(null);
         AdAlgorithmRevision revision = new AdAlgorithmRevision();
@@ -194,6 +212,74 @@ class SimilarRecommendationServiceTest {
         missing.setAlgorithmId(17L);
         assertEquals(422, assertThrows(BusinessException.class,
                 () -> recommendationService.put(5L, missing)).getCode());
+        verify(recommendationMapper, never()).insert(any(AdWaterfallRecommendation.class));
+    }
+
+    @Test
+    void putRejectsBusinessAndDimensionMismatch() {
+        stubHappyPath("flashBee", 2, 2);
+        AdWaterfallRecommendationRequest wrongBusiness = request(1, List.of());
+        wrongBusiness.setBusinessType(1);
+        wrongBusiness.setBizChannel(1);
+        wrongBusiness.setContentType(2);
+        assertEquals(422, assertThrows(BusinessException.class,
+                () -> recommendationService.put(5L, wrongBusiness)).getCode());
+
+        stubHappyPath("flashBee", 2, 2);
+        AdWaterfallRecommendationRequest wrongDimension = request(1, List.of());
+        wrongDimension.setBusinessType(2);
+        wrongDimension.setBizChannel(3);
+        wrongDimension.setContentType(2);
+        assertEquals(422, assertThrows(BusinessException.class,
+                () -> recommendationService.put(5L, wrongDimension)).getCode());
+    }
+
+    @Test
+    void putAcceptsV2GroupBuyProductAlgorithm() {
+        stubHappyPath("flashBee", 2, 2);
+        AdAlgorithmRevision revision = new AdAlgorithmRevision();
+        revision.setId(91L);
+        revision.setAlgorithmId(17L);
+        revision.setRevision(1);
+        revision.setParamsSnapshot("{\"schemaVersion\":2,\"applicableBusinessTypes\":[2],\"supportedScenes\":[1],"
+                + "\"businessConfigs\":{\"2\":{\"targetType\":2,\"eligibilityPolicy\":\"groupBuyStrictV1\","
+                + "\"tagPolicy\":{\"merchantMinimum\":50,\"userMinimum\":10},\"similarRules\":{\"metric\":\"cosine\","
+                + "\"modes\":[\"merchantSimilar\"],\"merchantSimilarityThreshold\":60,\"resultCount\":1,"
+                + "\"slot1Source\":\"merchantSimilar\",\"slot2Source\":\"merchantSimilar\",\"triggerMode\":\"instant\","
+                + "\"dailyLimitMode\":\"unlimited\",\"merchantFreqHours\":2,\"merchantFreqTimes\":1,"
+                + "\"rankPreset\":\"matchFirst\",\"rankTieBreak\":\"storeId\",\"groupBuyRegionAreas\":[\"macau\",\"taipa\"],"
+                + "\"statusOpen\":true,\"statusRest\":false,\"statusOverwhelmed\":false,\"statusClosedReservation\":false,"
+                + "\"soldOutFilterEnabled\":true}}}}");
+        when(revisionMapper.selectById(91L)).thenReturn(revision);
+        AdWaterfallRecommendationRequest request = request(1, List.of());
+        request.setBusinessType(2);
+        request.setBizChannel(3);
+        request.setContentType(2);
+        recommendationService.put(5L, request);
+        ArgumentCaptor<AdWaterfallRecommendation> captor = ArgumentCaptor.forClass(AdWaterfallRecommendation.class);
+        verify(recommendationMapper).insert(captor.capture());
+        assertEquals(2, captor.getValue().getBusinessType());
+    }
+
+    @Test
+    void putRejectsDeliveryAlgorithmFromAnotherBizChannel() {
+        stubHappyPath("flashBee");
+        AdWaterfall waterfall = new AdWaterfall();
+        waterfall.setId(5L);
+        waterfall.setBrand("flashBee");
+        waterfall.setBusinessType(1);
+        waterfall.setContentType(1);
+        waterfall.setBizChannel("supermarket");
+        when(waterfallMapper.selectOne(any())).thenReturn(waterfall);
+        AdAlgorithmRevision revision = new AdAlgorithmRevision();
+        revision.setId(91L);
+        revision.setAlgorithmId(17L);
+        revision.setRevision(1);
+        revision.setParamsSnapshot(similarParamsV2Food());
+        when(revisionMapper.selectById(91L)).thenReturn(revision);
+        AdWaterfallRecommendationRequest request = request(1, List.of());
+        request.setBizChannel(2);
+        assertEquals(422, assertThrows(BusinessException.class, () -> recommendationService.put(5L, request)).getCode());
         verify(recommendationMapper, never()).insert(any(AdWaterfallRecommendation.class));
     }
 

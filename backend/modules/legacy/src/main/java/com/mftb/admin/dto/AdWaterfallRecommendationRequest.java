@@ -36,6 +36,9 @@ public class AdWaterfallRecommendationRequest {
     @NotNull(message = "業務頻道不能為空")
     @Min(1) @Max(3)
     private Integer bizChannel;
+    /** 展示维度：1=门店 2=商品；旧客户端可缺省，由服务端从瀑布流推导 */
+    @Min(1) @Max(2)
+    private Integer contentType;
     /** 仅投流候选时必须的允许投流算法主键集合（type15） */
     private List<Long> trafficAlgorithmIds;
     /** 乐观锁期望版本；新建绑定传空 */

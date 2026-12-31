@@ -15,7 +15,7 @@ import {
   type AdAlgorithm, type AlgorithmRevision, type WaterfallRecommendation,
 } from '@/api/adPromotion'
 import SimilarTrialButton from './TrialButton'
-import { SIMILAR_ALGO_NAME, readSimilarParams, type PrototypeValues } from './prototype'
+import { SIMILAR_ALGO_NAME, readSimilarParams, similarParamsSupportTarget, type PrototypeValues } from './prototype'
 import { sceneFromParams } from './scenes'
 import './index.css'
 
@@ -57,11 +57,16 @@ function BindingSession({ waterfallId, brand, businessType, bizChannel, contentT
   const [enabled, setEnabled] = useState(false)
   const [trafficIds, setTrafficIds] = useState<number[]>([])
   const [saving, setSaving] = useState(false)
-  const disabled = readOnly || waterfallId == null || contentType !== 'store'
+  const targetType = contentType === 'product' ? 2 : 1
+  const algorithmBizChannel = businessType === 1 ? (bizChannel === 2 ? 'supermarket' : 'food') : undefined
+  const disabled = readOnly || waterfallId == null
   // 引用过滤：只列出交互式推薦（场景 1）的引擎算法，APP 側同口径，不串場景。
   const sceneAlgorithms = useMemo(() => algorithms.filter(a => {
-    try { return sceneFromParams(a.params ? JSON.parse(a.params) : null) === 1 } catch { return false }
-  }), [algorithms])
+    try {
+      const params = a.params ? JSON.parse(a.params) : null
+      return sceneFromParams(params) === 1 && similarParamsSupportTarget(params, businessType === 2 ? 'groupBuy' : 'delivery', targetType === 2 ? 2 : 1)
+    } catch { return false }
+  }), [algorithms, businessType, targetType])
   const selectedAlgorithm = sceneAlgorithms.find(a => a.id === algorithmId)
   // 引擎版本不再手选：保存时自动引用该算法最新已发布版本（列表首项即最新版本）。
   const selectedRevision = selectedAlgorithm ? revisionsByAlgo[selectedAlgorithm.id as number]?.[0] : undefined
@@ -69,12 +74,12 @@ function BindingSession({ waterfallId, brand, businessType, bizChannel, contentT
   useEffect(() => {
     if (!brand) { setAlgorithms([]); setTrafficOptions([]); return }
     let active = true
-    fetchAdAlgorithms({ page: 1, size: 100, algoType: 17, status: 1, brand, usage: 'scenario' })
+    fetchAdAlgorithms({ page: 1, size: 100, algoType: 17, status: 1, brand, usage: 'scenario', businessType, bizChannel: algorithmBizChannel, targetType })
       .then(res => { if (active) setAlgorithms(res.records ?? []) }).catch(() => { if (active) setAlgorithms([]) })
-    fetchAdAlgorithms({ page: 1, size: 200, algoType: 15, status: 1, brand })
+    fetchAdAlgorithms({ page: 1, size: 200, algoType: 15, status: 1, brand, businessType, targetType })
       .then(res => { if (active) setTrafficOptions(res.records ?? []) }).catch(() => { if (active) setTrafficOptions([]) })
     return () => { active = false }
-  }, [brand])
+  }, [algorithmBizChannel, brand, businessType, targetType])
   useEffect(() => {
     if (waterfallId == null) { setBinding(null); return }
     let active = true
@@ -115,8 +120,7 @@ function BindingSession({ waterfallId, brand, businessType, bizChannel, contentT
   }, [selectedRevision, businessType])
   // 试算使用匿名权益样例：真实扣量以服务端允许集合与订单权益为准；候选固定为仅投流商家。
   const trialBinding = { enabled: !!selectedRevision && enabled, trafficOnly: true, trafficSources: trafficIds.length > 0 ? ['sample-traffic-a', 'sample-traffic-b'] : [] }
-  const blocked = contentType !== 'store' ? t('recommend.similar.binding.productBlocked', { defaultValue: '本期僅支援商家內容；商品瀑布流暫不開放相似推薦綁定。' })
-    : waterfallId == null ? t('recommend.similar.binding.draftBlocked', { defaultValue: '請先保存為正式瀑布流記錄，再配置場景綁定。' })
+  const blocked = waterfallId == null ? t('recommend.similar.binding.draftBlocked', { defaultValue: '請先保存為正式瀑布流記錄，再配置場景綁定。' })
     : enabled && !selectedAlgorithm ? t('recommend.similar.binding.needAlgorithm', { defaultValue: '開啟後須選擇交互式推薦算法；不需要請關閉開關。' })
     : enabled && selectedAlgorithm && !selectedRevision ? t('recommend.similar.binding.needRevision', { defaultValue: '所選算法尚未發布版本，請先在算法庫發布新版本後再保存綁定。' })
     : enabled && selectedAlgorithm && trafficIds.length === 0 ? t('recommend.similar.binding.needTraffic', { defaultValue: '僅投流候選必須至少選擇一個允許的投流算法。' }) : ''
@@ -131,7 +135,7 @@ function BindingSession({ waterfallId, brand, businessType, bizChannel, contentT
       // 停用/清空时不传 algorithmId，服务端沿用上次绑定版本持久化 enabled=0。
       const saved = await updateWaterfallRecommendation(waterfallId, {
         sceneCode: 1, algorithmId: selectedAlgorithm?.id, enabled: enabled ? 1 : 0,
-        candidateScope: CANDIDATE_SCOPE_TRAFFIC_ONLY, businessType, bizChannel, trafficAlgorithmIds: trafficIds,
+        candidateScope: CANDIDATE_SCOPE_TRAFFIC_ONLY, businessType, bizChannel, contentType: targetType, trafficAlgorithmIds: trafficIds,
         expectedVersion: binding?.configured ? binding.version : null,
       })
       setBinding(saved)
@@ -165,7 +169,7 @@ function BindingSession({ waterfallId, brand, businessType, bizChannel, contentT
       <label htmlFor={`${id}-scope`}>{t('recommend.similar.binding.candidateScope', { defaultValue: '候選範圍' })}</label>
       {/* 锁定口径：与算法表单「商家召回範圍」一致，不提供自然模式，避免两处口径分裂。 */}
       <Select id={`${id}-scope`} value={CANDIDATE_SCOPE_TRAFFIC_ONLY} disabled
-        options={[{ value: 2, label: t('recommend.similar.binding.scopeTraffic', { defaultValue: '僅有效投流商家（有效曝光扣量）' }) }]} />
+        options={[{ value: 2, label: contentType === 'product' ? t('recommend.similar.binding.scopeTrafficProduct', { defaultValue: '僅有效投流商品（有效曝光扣量）' }) : t('recommend.similar.binding.scopeTraffic', { defaultValue: '僅有效投流商家（有效曝光扣量）' }) }]} />
       <label htmlFor={`${id}-traffic`}>{t('recommend.similar.binding.trafficAlgorithms', { defaultValue: '允許的投流算法' })}</label>
       <Select id={`${id}-traffic`} mode="multiple" allowClear disabled={disabled} placeholder={t('recommend.similar.binding.trafficPlaceholder', { defaultValue: '至少選擇一個' })}
         value={trafficIds} onChange={setTrafficIds}

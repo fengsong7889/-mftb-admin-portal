@@ -20,11 +20,11 @@ import {
   updateAdAlgorithmStatus, type AdAlgorithm,
 } from '@/api/adPromotion'
 import { PrototypeHeader, SimilarEngineIcon } from './PrototypeParts'
-import { SIMILAR_ALGO_NAME, SIMILAR_HERO_GRADIENT, SIMILAR_PREVIEW_TYPE } from './prototype'
+import { SIMILAR_ALGO_NAME, SIMILAR_HERO_GRADIENT, SIMILAR_PREVIEW_TYPE, type BusinessChannel } from './prototype'
 import { CREATABLE_SCENES, sceneByCode } from './scenes'
 
 interface SearchValues { code?: string; name?: string; brand?: string; status?: number; updatedBy?: string; updatedAt?: [dayjs.Dayjs, dayjs.Dayjs] }
-type BusinessFilter = 'delivery' | 'groupBuy' | null
+type BusinessFilter = BusinessChannel | null
 
 /** 跨业务能力域默认进入能力中枢；旧 type17+tab 链接仍直接进入场景列表。 */
 export default function SimilarAlgorithmLibrary() {
@@ -102,9 +102,9 @@ function SimilarAlgorithmList() {
   const capabilityArea = params.get('area') === 'general' || params.get('area') === 'similar'
   const tab = params.get('tab') === 'groupBuy' ? 'groupBuy' : 'delivery'
   const requestedBusiness = params.get('business')
-  const businessFilter: BusinessFilter = requestedBusiness === 'delivery' || requestedBusiness === 'groupBuy'
+  const businessFilter: BusinessFilter = requestedBusiness === 'food' || requestedBusiness === 'supermarket' || requestedBusiness === 'groupBuy'
     ? requestedBusiness
-    : capabilityArea ? null : tab
+    : requestedBusiness === 'delivery' ? null : capabilityArea ? null : tab === 'groupBuy' ? 'groupBuy' : null
   const scene = Number(params.get('scene')) || 1
   const { hasPermission } = useAuth()
   const [form] = Form.useForm<SearchValues>()
@@ -119,7 +119,8 @@ function SimilarAlgorithmList() {
     try {
       const res = await fetchAdAlgorithms({
         page, size, algoType: SIMILAR_PREVIEW_TYPE, usage: 'library', scene,
-        businessType: businessFilter === 'groupBuy' ? 2 : businessFilter === 'delivery' ? 1 : undefined,
+        businessType: businessFilter === 'groupBuy' ? 2 : businessFilter ? 1 : undefined,
+        bizChannel: businessFilter === 'food' || businessFilter === 'supermarket' ? businessFilter : undefined,
         code: values.code || undefined, name: values.name || undefined,
         brand: values.brand || undefined, status: values.status, updatedBy: values.updatedBy || undefined,
         updatedFrom: values.updatedAt?.[0]?.startOf('day').toISOString(),
@@ -140,7 +141,7 @@ function SimilarAlgorithmList() {
 
   const columnMeta = useMemo(() => [
     { key: 'code', title: t('algorithm.colAlgorithmId') }, { key: 'name', title: t('algorithm.colAlgorithmName') },
-    { key: 'brand', title: t('common.colBrand') }, { key: 'status', title: t('common.colStatus') },
+    { key: 'brand', title: t('common.colBrand') }, { key: 'businessChannel', title: t('recommend.similar.form.businessChannel', { defaultValue: '業務頻道' }) }, { key: 'status', title: t('common.colStatus') },
     { key: 'updatedBy', title: t('algorithm.colLastUpdater') }, { key: 'updatedAt', title: t('algorithm.colLastUpdateTime') },
     { key: 'action', title: t('common.colAction') },
   ], [t])
@@ -162,7 +163,7 @@ function SimilarAlgorithmList() {
   const backPath = capabilityArea ? `/promotion-algorithm?area=general&generalTab=recommendation` : `/promotion-algorithm?tab=${tab}`
   const updateBusiness = (value: string | undefined) => {
     const next = new URLSearchParams(params)
-    if (value === 'delivery' || value === 'groupBuy') next.set('business', value)
+    if (value === 'food' || value === 'supermarket' || value === 'groupBuy') next.set('business', value)
     else next.delete('business')
     setParams(next)
     setPagination(p => ({ ...p, current: 1 }))
@@ -205,10 +206,28 @@ function SimilarAlgorithmList() {
       } })
   }
 
+  const businessChannelInfo = (record: AdAlgorithm): { label: string; product: boolean } => {
+    try {
+      const params = JSON.parse(record.params || '{}') as { applicableBusinessTypes?: number[]; businessConfigs?: Record<string, { targetType?: number; bizChannel?: string }>; targetType?: number }
+      const business = params.applicableBusinessTypes?.[0] ?? (record.channel === 4 ? 2 : 1)
+      const config = params.businessConfigs?.[String(business)]
+      const target = config?.targetType ?? params.targetType ?? 1
+      if (business === 2) {
+        return target === 2
+          ? { label: t('recommend.similar.library.channelGroupBuyProduct', { defaultValue: '團購到店 · 商品推廣' }), product: true }
+          : { label: t('recommend.similar.library.channelGroupBuyStore', { defaultValue: '團購到店 · 門店推廣' }), product: false }
+      }
+      return config?.bizChannel === 'supermarket'
+        ? { label: t('recommend.similar.library.channelSupermarketStore', { defaultValue: '超市百貨 · 門店推廣' }), product: false }
+        : { label: t('recommend.similar.library.channelFoodStore', { defaultValue: '美食外賣 · 門店推廣' }), product: false }
+    } catch { return { label: '-', product: false } }
+  }
+
   const columns: ColumnsType<AdAlgorithm> = [
     { key: 'code', dataIndex: 'algoCode', title: t('algorithm.colAlgorithmId'), width: 120, render: (v: string) => <Tag color="blue">{v}</Tag> },
     { key: 'name', dataIndex: 'algoName', title: t('algorithm.colAlgorithmName'), width: 200 },
     { key: 'brand', dataIndex: 'brand', title: t('common.colBrand'), width: 100, render: (v: string) => { const app = brandToAppType(v); return app ? <BrandTag value={app} /> : '-' } },
+    { key: 'businessChannel', title: t('recommend.similar.form.businessChannel', { defaultValue: '業務頻道' }), width: 180, render: (_: unknown, record) => { const info = businessChannelInfo(record); return <Tag color={info.product ? 'purple' : 'blue'}>{info.label}</Tag> } },
     { key: 'status', dataIndex: 'status', title: t('common.colStatus'), width: 100, render: (_: unknown, r) => <Switch checked={r.status === 1} disabled={!canEdit}
       checkedChildren={t('common.enable')} unCheckedChildren={t('common.disable')} onChange={() => handleToggleStatus(r)} /> },
     { key: 'updatedBy', dataIndex: 'updatedBy', title: t('algorithm.colLastUpdater'), width: 120, render: (v: string) => <span style={{ whiteSpace: 'nowrap' }}>{v || '-'}</span> },
@@ -229,10 +248,14 @@ function SimilarAlgorithmList() {
         options={[{ value: 'flashBee', label: t('common.flashBee') }, { value: 'mFood', label: t('recommend.appMfood') }]} /></Form.Item>
       <Form.Item name="status" label={t('common.colStatus')}><Select placeholder={t('common.all')} allowClear
         options={[{ value: 1, label: t('common.enable') }, { value: 2, label: t('common.disable') }]} /></Form.Item>
-      <Form.Item label={t('recommend.similar.library.businessFilter', { defaultValue: '適用業務' })}>
-        <Select value={businessFilter ?? undefined} allowClear onChange={updateBusiness}
+      <Form.Item label={t('recommend.similar.form.businessChannel', { defaultValue: '業務頻道' })}>
+        <Select aria-label={t('recommend.similar.form.businessChannel', { defaultValue: '業務頻道' })} value={businessFilter ?? undefined} allowClear onChange={updateBusiness}
           placeholder={t('common.all')}
-          options={[{ value: 'delivery', label: t('algorithm.bizDelivery') }, { value: 'groupBuy', label: t('algorithm.bizGroupBuy') }]} />
+          options={[
+            { value: 'food', label: t('recommend.similar.form.bizFood', { defaultValue: '美食外賣' }) },
+            { value: 'supermarket', label: t('recommend.similar.form.bizSupermarket', { defaultValue: '超市百貨' }) },
+            { value: 'groupBuy', label: t('algorithm.bizGroupBuy', { defaultValue: '團購到店' }) },
+          ]} />
       </Form.Item>
       <Form.Item name="updatedBy" label={t('algorithm.colLastUpdater')}><Input placeholder={t('waterfall.placeholderSearch')} allowClear /></Form.Item>
       <Form.Item name="updatedAt" label={t('algorithm.colLastUpdateTime')}><DatePicker.RangePicker placeholder={[t('common.startDate'), t('common.endDate')]} allowClear /></Form.Item>

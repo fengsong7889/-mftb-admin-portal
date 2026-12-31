@@ -27,6 +27,7 @@ import com.mftb.admin.mapper.GroupbuyProductMapper;
 import com.mftb.admin.mapper.GroupbuyProductStoreMapper;
 import com.mftb.admin.mapper.GroupbuyTagMapper;
 import com.mftb.admin.service.GroupbuyProductAdminService;
+import com.mftb.admin.service.support.GroupbuyCategorySupport;
 import com.mftb.admin.util.BizSeqService;
 import com.mftb.admin.util.OperatorResolver;
 import lombok.RequiredArgsConstructor;
@@ -35,11 +36,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -269,23 +268,7 @@ public class GroupbuyProductAdminServiceImpl implements GroupbuyProductAdminServ
      * 根编码不在启用树内时回落单码查询，保持与存量脏数据兼容而不是静默清空。
      */
     public static List<String> expandCategorySubtree(List<GroupbuyCategory> activeCategories, String rootCode) {
-        GroupbuyCategory root = activeCategories.stream()
-                .filter(c -> rootCode.equals(c.getCategoryCode())).findFirst().orElse(null);
-        if (root == null) {
-            return List.of(rootCode);
-        }
-        Map<Long, List<GroupbuyCategory>> byParent = activeCategories.stream()
-                .filter(c -> c.getParentId() != null)
-                .collect(Collectors.groupingBy(GroupbuyCategory::getParentId));
-        List<String> codes = new ArrayList<>();
-        Deque<GroupbuyCategory> queue = new ArrayDeque<>();
-        queue.add(root);
-        while (!queue.isEmpty()) {
-            GroupbuyCategory current = queue.poll();
-            codes.add(current.getCategoryCode());
-            queue.addAll(byParent.getOrDefault(current.getId(), List.of()));
-        }
-        return codes;
+        return GroupbuyCategorySupport.expandSubtree(activeCategories, rootCode);
     }
 
     private GroupbuyProduct requireProduct(Long id) {

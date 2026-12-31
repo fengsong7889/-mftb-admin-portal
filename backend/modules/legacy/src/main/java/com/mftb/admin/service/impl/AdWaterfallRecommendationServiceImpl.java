@@ -23,6 +23,7 @@ import com.mftb.admin.mapper.AdWaterfallRecommendationMapper;
 import com.mftb.admin.mapper.AdWaterfallRecommendationTrafficMapper;
 import com.mftb.admin.service.AdWaterfallRecommendationService;
 import com.mftb.admin.service.support.AdSimilarAlgorithmParams;
+import com.mftb.admin.service.support.AdTrafficAlgorithmParams;
 import com.mftb.admin.util.OperatorResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -52,9 +53,11 @@ public class AdWaterfallRecommendationServiceImpl implements AdWaterfallRecommen
     @Override
     public AdWaterfallRecommendationVO get(Long waterfallId) {
         AdWaterfallRecommendation binding = findBinding(waterfallId);
-        if (binding == null) return AdWaterfallRecommendationVO.empty(waterfallId);
-        AdWaterfallRecommendationVO vo = toVO(binding);
-        vo.setTrafficAlgorithmIds(trafficIds(binding.getId()));
+        AdWaterfallRecommendationVO vo = binding == null
+                ? AdWaterfallRecommendationVO.empty(waterfallId) : toVO(binding);
+        if (binding != null) vo.setTrafficAlgorithmIds(trafficIds(binding.getId()));
+        AdWaterfall waterfall = waterfallMapper.selectById(waterfallId);
+        if (waterfall != null) vo.setContentType(normalizeContentType(waterfall.getContentType()));
         return vo;
     }
 
@@ -100,10 +103,7 @@ public class AdWaterfallRecommendationServiceImpl implements AdWaterfallRecommen
             throw new BusinessException(422, "算法已停用，不能啟用綁定");
         }
         Map<String, Object> params = AdSimilarAlgorithmParams.validate(AdSimilarAlgorithmParams.read(revision.getParamsSnapshot()));
-        Object businesses = params.get("applicableBusinessTypes");
-        if (!(businesses instanceof List<?> list) || !list.contains(request.getBusinessType())) {
-            throw new BusinessException(422, "算法適用範圍不包含該業務類型");
-        }
+        int contentType = validateWaterfallScope(waterfall, request, params);
         List<Long> trafficIds = request.getTrafficAlgorithmIds() == null
                 ? List.of() : request.getTrafficAlgorithmIds().stream().filter(Objects::nonNull).distinct().toList();
         if (Objects.equals(request.getCandidateScope(), 2)) {
@@ -120,6 +120,7 @@ public class AdWaterfallRecommendationServiceImpl implements AdWaterfallRecommen
                         && !traffic.getBrand().equals(waterfall.getBrand())) {
                     throw new BusinessException(422, "允許集合包含其他品牌的投流算法");
                 }
+                validateTrafficScope(traffic, request.getBusinessType(), contentType);
             }
         }
         binding.setWaterfallId(waterfallId);
@@ -143,6 +144,7 @@ public class AdWaterfallRecommendationServiceImpl implements AdWaterfallRecommen
             trafficMapper.insert(child);
         }
         AdWaterfallRecommendationVO vo = toVO(binding);
+        vo.setContentType(contentType);
         vo.setTrafficAlgorithmIds(trafficIds);
         vo.setRevisionNo(revision.getRevision());
         vo.setAlgorithmName(algorithm.getAlgoName());
@@ -164,6 +166,73 @@ public class AdWaterfallRecommendationServiceImpl implements AdWaterfallRecommen
         Long count = recommendationMapper.selectCount(new LambdaQueryWrapper<AdWaterfallRecommendation>()
                 .eq(AdWaterfallRecommendation::getAlgorithmId, algorithmId));
         return count != null && count > 0;
+    }
+
+    private int validateWaterfallScope(AdWaterfall waterfall, AdWaterfallRecommendationRequest request,
+                                       Map<String, Object> params) {
+        int business = normalizeBusinessType(waterfall.getBusinessType());
+        int contentType = normalizeContentType(waterfall.getContentType());
+        if (!Objects.equals(request.getBusinessType(), business)) {
+            throw new BusinessException(422, "綁定業務類型與瀑布流不一致");
+        }
+        if (request.getContentType() != null && !Objects.equals(request.getContentType(), contentType)) {
+            throw new BusinessException(422, "綁定展示維度與瀑布流不一致");
+        }
+        int expectedChannel = business == AdSimilarAlgorithmParams.GROUP_BUY_BUSINESS ? 3
+                : "supermarket".equalsIgnoreCase(waterfall.getBizChannel()) ? 2 : 1;
+        if (!Objects.equals(request.getBizChannel(), expectedChannel)) {
+            throw new BusinessException(422, "綁定業務頻道與瀑布流不一致");
+        }
+        if (!AdSimilarAlgorithmParams.supportsBusinessTarget(params, business, contentType)) {
+            throw new BusinessException(422, "算法適用範圍或推廣對象與瀑布流不一致");
+        }
+        if (business == AdSimilarAlgorithmParams.DELIVERY_BUSINESS
+                && !AdSimilarAlgorithmParams.supportsBusinessChannel(params, business, expectedChannel == 2 ? "supermarket" : "food")) {
+            throw new BusinessException(422, "算法業務頻道與瀑布流不一致");
+        }
+        return contentType;
+    }
+
+    private void validateTrafficScope(AdAlgorithm traffic, int businessType, int contentType) {
+        Map<String, Object> params = AdTrafficAlgorithmParams.read(traffic.getParams());
+        AdTrafficAlgorithmParams.Metadata metadata = AdTrafficAlgorithmParams.metadata(params);
+        if (metadata.versioned()) {
+            Object businesses = params.get("applicableBusinessTypes");
+            if (!(businesses instanceof List<?> list) || !list.contains(businessType)
+                    || metadata.targetType() != contentType) {
+                throw new BusinessException(422, "允許集合包含業務或推廣對象不匹配的投流算法");
+            }
+            return;
+        }
+        if (contentType != AdSimilarAlgorithmParams.STORE_TARGET) {
+            throw new BusinessException(422, "商品維度不能引用未聲明商品目標的旧投流算法");
+        }
+        if (businessType == AdSimilarAlgorithmParams.GROUP_BUY_BUSINESS
+                && traffic.getChannel() != null && traffic.getChannel() != 4) {
+            throw new BusinessException(422, "允許集合包含非團購業務的旧投流算法");
+        }
+        if (businessType == AdSimilarAlgorithmParams.DELIVERY_BUSINESS
+                && Objects.equals(traffic.getChannel(), 4)) {
+            throw new BusinessException(422, "允許集合包含團購業務的旧投流算法");
+        }
+    }
+
+    private static int normalizeBusinessType(Integer value) {
+        int business = value == null ? AdSimilarAlgorithmParams.DELIVERY_BUSINESS : value;
+        if (business != AdSimilarAlgorithmParams.DELIVERY_BUSINESS
+                && business != AdSimilarAlgorithmParams.GROUP_BUY_BUSINESS) {
+            throw new BusinessException(422, "瀑布流業務類型無效");
+        }
+        return business;
+    }
+
+    private static int normalizeContentType(Integer value) {
+        int contentType = value == null ? AdSimilarAlgorithmParams.STORE_TARGET : value;
+        if (contentType != AdSimilarAlgorithmParams.STORE_TARGET
+                && contentType != AdSimilarAlgorithmParams.PRODUCT_TARGET) {
+            throw new BusinessException(422, "瀑布流展示維度無效");
+        }
+        return contentType;
     }
 
     private AdWaterfallRecommendation findBinding(Long waterfallId) {

@@ -16,6 +16,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { I18nextProvider } from 'react-i18next'
 import { MemoryRouter } from 'react-router-dom'
 import { Modal, message } from 'antd'
+import dayjs from 'dayjs'
 import i18n from '@/i18n'
 import zh from '@/i18n/locales/zh-TW.json'
 import { fetchMenuTree } from '@/api/menu'
@@ -235,22 +236,23 @@ describe('系統權限申請：提交校验与载荷', () => {
   })
 
   it('选「至指定日期」并给出日期时，载荷带 ISO 截止日、确认框显示中文口径', async () => {
+    const until = dayjs().add(1, 'month').format('YYYY-MM-DD')
     mount()
     await fillDemand('需要临时核对上季度考勤')
     pickRadio(zh.systemAccessApply.durationUntil)
     const dateInput = screen.getByPlaceholderText(zh.systemAccessApply.durationDatePlaceholder)
-    fireEvent.change(dateInput, { target: { value: '2026-12-31' } })
+    fireEvent.change(dateInput, { target: { value: until } })
     fireEvent.keyDown(dateInput, { key: 'Enter', keyCode: 13 })
 
     fireEvent.click(submitButton())
     const dialog = await screen.findByRole('dialog')
-    expect(dialog).toHaveTextContent(interpolate(zh.systemAccessApply.durationUntilDate, { date: '2026-12-31' }))
+    expect(dialog).toHaveTextContent(interpolate(zh.systemAccessApply.durationUntilDate, { date: until }))
     await confirmSubmit()
 
     await waitFor(() => expect(submitSystemAccessRequest).toHaveBeenCalledTimes(1))
     expect(vi.mocked(submitSystemAccessRequest).mock.calls[0][0]).toMatchObject({
       durationType: 'until',
-      durationUntil: '2026-12-31',
+      durationUntil: until,
     })
   })
 })

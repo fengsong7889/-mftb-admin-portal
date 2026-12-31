@@ -136,6 +136,10 @@ function Dishes({ layout, animate }: { layout: LargeLayout; animate: boolean }) 
   )
 }
 
+function StoreLogo({ image }: { image?: string }) {
+  return image ? <img src={image} alt="" draggable={false} /> : <span aria-hidden="true">🍣</span>
+}
+
 function MerchantInfo({ merchantName = '示例门店名称' }: { merchantName?: string }) {
   return (
     <>
@@ -162,13 +166,15 @@ function MerchantInfo({ merchantName = '示例门店名称' }: { merchantName?: 
   )
 }
 
-export default function SkinTemplatePreview({ skin, autoPlay = false, posterLocale, merchantName, appearance }: {
+export default function SkinTemplatePreview({ skin, autoPlay = false, posterLocale, merchantName, appearance, logoImage }: {
   skin: SkinSaleConfig
   autoPlay?: boolean
   posterLocale?: PosterLocale
   merchantName?: string
   /** 旧版非模板皮肤保留原配色；标准模板仍由共享常量决定。 */
   appearance?: Pick<CSSProperties, 'borderColor' | 'backgroundImage'>
+  /** 交付静态图可注入真实门店图片；实时购买页不传时保持原有展示。 */
+  logoImage?: string
 }) {
   const { i18n } = useTranslation()
   const locale = posterLocale ?? getPosterLocale(i18n.resolvedLanguage ?? i18n.language)
@@ -207,9 +213,7 @@ export default function SkinTemplatePreview({ skin, autoPlay = false, posterLoca
             borderColor: color, backgroundImage, ...appearance }}>
           {small ? (
             <>
-              <div className="skin-stage__logo" aria-hidden="true">
-                🍣
-              </div>
+              <div className="skin-stage__logo"><StoreLogo image={logoImage} /></div>
               <div className="skin-stage__body">
                 <MerchantInfo merchantName={merchantName} />
               </div>
@@ -217,7 +221,7 @@ export default function SkinTemplatePreview({ skin, autoPlay = false, posterLoca
           ) : logoOnly ? (
             <>
               <div className="skin-stage__top">
-                <div className="skin-stage__logo skin-stage__logo-block" aria-hidden="true">🍣</div>
+                <div className="skin-stage__logo skin-stage__logo-block"><StoreLogo image={logoImage} /></div>
                 <div className="skin-stage__body">
                   <MerchantInfo merchantName={merchantName} />
                 </div>
@@ -229,7 +233,7 @@ export default function SkinTemplatePreview({ skin, autoPlay = false, posterLoca
               {/* 海报来源规则不变（兜底/自定义），门店LOGO 为店铺数据叠在海报顶部 */}
               <div className="skin-stage__poster-wrap">
                 <SkinPoster skin={skin} locale={locale} />
-                <div className="skin-stage__logo skin-stage__poster-logo" aria-hidden="true">🍣</div>
+                <div className="skin-stage__logo skin-stage__poster-logo"><StoreLogo image={logoImage} /></div>
               </div>
               <div className="skin-stage__body">
                 <MerchantInfo merchantName={merchantName} />

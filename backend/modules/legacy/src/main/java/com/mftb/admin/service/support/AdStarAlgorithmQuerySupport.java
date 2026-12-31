@@ -38,25 +38,29 @@ public final class AdStarAlgorithmQuerySupport {
         if (target != null && target != AdStarAlgorithmParams.STORE && target != AdStarAlgorithmParams.PRODUCT) throw invalid();
         if (business != null && business != 1 && business != AdStarAlgorithmParams.GROUP_BUY_BUSINESS) throw invalid();
         if (Objects.equals(target, AdStarAlgorithmParams.PRODUCT)) {
-            // 商品维度：仅星星(type1) / 自然流量(type7) / 版本化投流(type15)，且必须显式声明业务线
-            //（团购或外卖到家的超市百货）。不声明业务线就查商品会把两条业务线的商品算法混在一起。
-            // 商品购买不选门店：storeCode 过滤仍拒绝；商品星星已开放「算法×頻道」定價（团购频道=4），
-            // 购买页算法下拉需要 hasPricing+pricingChannel 定位可购配置，与门店侧语义一致（商品定价同样存于 biz_ad_pricing_star）；
-            // 投流商品算法的定价位于 biz_ad_pricing_traffic，下一批次接入 target_type=2 切片后同口径适用。
+            // 商品维度必须显式声明业务线；type17 仅团购商品配置可进入，v1 根级门店协议不参与商品查询。
             if (business == null || StringUtils.hasText(query.getStoreCode())) throw invalid();
-            if (algoType != null && algoType != AdStarAlgorithmParams.ALGORITHM_TYPE
-                    && algoType != AdOrganicAlgorithmParams.ALGORITHM_TYPE
-                    && algoType != AdTrafficAlgorithmParams.ALGORITHM_TYPE) throw invalid();
-            wrapper.apply(TARGET + " = {0}", "2");
+            if (Objects.equals(algoType, AdSimilarAlgorithmParams.ALGORITHM_TYPE)) {
+                if (business != AdSimilarAlgorithmParams.GROUP_BUY_BUSINESS) throw invalid();
+                wrapper.apply("JSON_EXTRACT(" + SAFE_PARAMS + ", '$.schemaVersion') = 2")
+                        .apply("JSON_CONTAINS(JSON_EXTRACT(" + SAFE_PARAMS + ", '$.businessConfigs.*.targetType'), {0}) = 1", "2");
+            } else {
+                if (algoType != null && algoType != AdStarAlgorithmParams.ALGORITHM_TYPE
+                        && algoType != AdOrganicAlgorithmParams.ALGORITHM_TYPE
+                        && algoType != AdTrafficAlgorithmParams.ALGORITHM_TYPE) throw invalid();
+                wrapper.apply(TARGET + " = {0}", "2");
+            }
         } else {
-            // 门店/未声明维度：只排除「星星/自然流量/投流」的版本化商品记录（targetType=2）。
-            // 排除范围必须按类型限定：type17 等协议里根本没有 targetType，用裸 HAS_SCOPE 判定会把它们
-            // 一并当成「非门店对象」滤掉，导致场景引用与旧下拉静默变空列表。
+            // 门店/未声明维度：排除商品目标。type17 v2 按业务配置块判断，不能因根级没有 targetType 而漏过商品-only 算法。
             wrapper.and(w -> w.notIn(AdAlgorithm::getAlgoType,
                                     AdStarAlgorithmParams.ALGORITHM_TYPE, AdOrganicAlgorithmParams.ALGORITHM_TYPE,
                                     AdTrafficAlgorithmParams.ALGORITHM_TYPE)
                             .or().apply(HAS_SCOPE + " = 0")
-                            .or().apply(TARGET + " = {0}", "1"));
+                            .or().apply(TARGET + " = {0}", "1")
+                            .or().and(sim -> sim.eq(AdAlgorithm::getAlgoType, AdSimilarAlgorithmParams.ALGORITHM_TYPE)
+                                    .apply("((JSON_EXTRACT(" + SAFE_PARAMS + ", '$.schemaVersion') = 1 AND " + TARGET + " = '1')"
+                                            + " OR (JSON_EXTRACT(" + SAFE_PARAMS + ", '$.schemaVersion') = 2 AND "
+                                            + "JSON_CONTAINS(JSON_EXTRACT(" + SAFE_PARAMS + ", '$.businessConfigs.*.targetType'), {0}) = 1))", "1")));
         }
         if (business != null) {
             wrapper.and(w -> {
@@ -77,6 +81,16 @@ public final class AdStarAlgorithmQuerySupport {
                     else legacy.and(ch -> ch.ne(AdAlgorithm::getChannel, LEGACY_GROUP_BUY_CHANNEL).or().isNull(AdAlgorithm::getChannel));
                 });
             });
+        }
+        String bizChannel = query.getBizChannel();
+        if (StringUtils.hasText(bizChannel)) {
+            if (!Objects.equals(algoType, AdSimilarAlgorithmParams.ALGORITHM_TYPE)
+                    || !Objects.equals(business, AdSimilarAlgorithmParams.DELIVERY_BUSINESS)
+                    || !("food".equals(bizChannel) || "supermarket".equals(bizChannel))) throw invalid();
+            // 存量 v1 没有子频道字段，按美食外卖兼容；v2 必须精确匹配 businessConfigs.1.bizChannel。
+            String channel = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(" + SAFE_PARAMS
+                    + ", '$.\"businessConfigs\".\"1\".\"bizChannel\"')), 'food')";
+            wrapper.apply(channel + " = {0}", bizChannel);
         }
         Integer scene = query.getScene();
         if (scene != null) {

@@ -118,6 +118,8 @@ export interface AdAlgorithmQuery {
   targetType?: number
   /** 業務適用範圍：1=外賣到家 2=團購到店（與歷史 channel 字段獨立） */
   businessType?: number
+  /** 交互式推薦外賣子頻道；僅 type17 + businessType=1 使用。 */
+  bizChannel?: 'food' | 'supermarket'
   /** 相似推薦場景；僅 type17 使用，過濾在服務端分頁前完成。 */
   scene?: number
   /** 調用用途：library=算法庫 / scenario=場景引用 / slot=基礎坑位 / sales=銷售；舊消費者不傳則不返回 type17 */
@@ -168,7 +170,19 @@ export function updateAdAlgorithm(id: number, data: AdAlgorithmRequest) {
   return request.put<unknown, AdAlgorithm>(`/ad/algorithms/${id}`, data, SILENT)
 }
 
-/** 算法啟用/停用 */
+/** 交互式推荐按业务保存配置 */
+export interface AdAlgorithmBusinessConfigRequest {
+  businessType: 1 | 2
+  expectedUpdatedAt?: string | null
+  config: Record<string, unknown>
+}
+
+/** 按业务保存交互式推荐配置，服务端只更新当前记录的唯一业务块 */
+export function updateAdAlgorithmBusinessConfig(id: number, data: AdAlgorithmBusinessConfigRequest) {
+  return request.put<unknown, AdAlgorithm>(`/ad/algorithms/${id}/business-config`, data, SILENT)
+}
+
+/** 算法启用/停用 */
 export function updateAdAlgorithmStatus(id: number, status: number) {
   return request.put<unknown, void>(`/ad/algorithms/${id}/status`, { status }, SILENT)
 }
@@ -218,6 +232,7 @@ export interface WaterfallRecommendation {
   candidateScope: number
   businessType?: number
   bizChannel?: number
+  contentType?: number
   version: number
   trafficAlgorithmIds: number[]
   updatedBy?: string
@@ -234,6 +249,8 @@ export interface WaterfallRecommendationRequest {
   candidateScope: number
   businessType: number
   bizChannel: number
+  /** 展示维度：1=门店 2=商品；旧客户端可缺省，由服务端从瀑布流推导 */
+  contentType?: number
   trafficAlgorithmIds?: number[]
   expectedVersion?: number | null
 }

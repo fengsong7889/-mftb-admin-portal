@@ -13,7 +13,7 @@ import { useDocTrialLabel } from '../AlgorithmForm/panelSlot'
 import { collaborativeScores, computeSimilarity, matchOf } from '../TrafficAlgorithmConfig/trialCalcMath'
 import { DocFormulaBlock, TrafficMath } from '../TrafficAlgorithmConfig/TrafficMath'
 import type { HelpSection } from '@/components/HelpPopover'
-import { ANCHOR_TAGS, SAMPLE_MERCHANTS, SAMPLE_NEIGHBORS, SAMPLE_PAID_MERCHANTS, USER_TAGS, type PrototypeValues } from './prototype'
+import { ANCHOR_PRODUCT_TAGS, ANCHOR_TAGS, SAMPLE_MERCHANTS, SAMPLE_NEIGHBORS, SAMPLE_PAID_MERCHANTS, SAMPLE_PAID_PRODUCTS, USER_TAGS, type PrototypeValues } from './prototype'
 
 const METRIC_OPTIONS = [{ value: 'cosine', label: '余弦相似度' }, { value: 'weightedJaccard', label: '加權 Jaccard' }]
 
@@ -30,16 +30,19 @@ function similarityFormula(rows: ReturnType<typeof matchOf>['rows'], metric: str
 export function MerchantGateTrial({ values, doc, sections }: { values: PrototypeValues; doc?: ReactNode; sections?: readonly HelpSection[] }) {
   const { t } = useTranslation()
   const label = useDocTrialLabel()
+  const product = values.targetType === 2
+  const samples = product ? SAMPLE_PAID_PRODUCTS : SAMPLE_PAID_MERCHANTS
+  const anchorTags = product ? ANCHOR_PRODUCT_TAGS : ANCHOR_TAGS
   const [open, setOpen] = useState(false)
   const [threshold, setThreshold] = useState(values.threshold)
   const [merchantMinimum, setMerchantMinimum] = useState(values.merchantMinimum)
   const [metric, setMetric] = useState(values.metric)
   const reset = () => { setThreshold(values.threshold); setMerchantMinimum(values.merchantMinimum); setMetric(values.metric) }
   if (!open) {
-    return <TrialTrigger aria={t('recommend.similar.trial.merchantGateAria', { defaultValue: '商家相似度門檻試算' })} label={label}
+    return <TrialTrigger aria={product ? t('recommend.similar.trial.productGateAria', { defaultValue: '商品相似度門檻試算' }) : t('recommend.similar.trial.merchantGateAria', { defaultValue: '商家相似度門檻試算' })} label={label}
       onClick={() => { reset(); setOpen(true) }} />
   }
-  return <TrialModal open={open} onClose={() => setOpen(false)} title="商家相似度門檻試算 · 被點擊商家 × 候補商家" width="min(1160px, calc(100vw - 48px))" doc={doc} sections={sections}>
+  return <TrialModal open={open} onClose={() => setOpen(false)} title={product ? '商品相似度門檻試算 · 被點擊商品 × 候補商品' : '商家相似度門檻試算 · 被點擊商家 × 候補商家'} width="min(1160px, calc(100vw - 48px))" doc={doc} sections={sections}>
     <div className="traffic-trial__grid">
       <div className="traffic-trial__col">
         <div className="traffic-trial__module">
@@ -65,8 +68,8 @@ export function MerchantGateTrial({ values, doc, sections }: { values: Prototype
         <div className="traffic-trial__module">
           <div className="traffic-trial__module-title">參數</div>
           <div className="traffic-trial__fields">
-            <Num label="商家相似度門檻 T" value={threshold} min={1} max={100} unit="%" onChange={setThreshold} />
-            <Num label="商家標籤門檻" value={merchantMinimum} min={1} max={1000} unit="分" onChange={setMerchantMinimum} />
+            <Num label={product ? '商品相似度門檻 T' : '商家相似度門檻 T'} value={threshold} min={1} max={100} unit="%" onChange={setThreshold} />
+            <Num label={product ? '商品標籤門檻' : '商家標籤門檻'} value={merchantMinimum} min={1} max={1000} unit="分" onChange={setMerchantMinimum} />
             <label className="traffic-trial__field"><span>相似度算法</span>
               <Select size="small" aria-label="相似度算法" style={{ width: 150 }} value={metric} onChange={setMetric} options={METRIC_OPTIONS} />
             </label>
@@ -74,14 +77,14 @@ export function MerchantGateTrial({ values, doc, sections }: { values: Prototype
           </div>
           <p className="traffic-trial__note">以上調整僅對本次試算有效，關閉不保存，也不修改算法正式配置。</p>
         </div>
-        {SAMPLE_PAID_MERCHANTS.map(merchant => {
-          const match = matchOf(ANCHOR_TAGS, merchant.tags, merchantMinimum, merchantMinimum)
+        {samples.map(merchant => {
+          const match = matchOf(anchorTags, merchant.tags, merchantMinimum, merchantMinimum)
           const sim = computeSimilarity(match.rows, metric).value
           const admit = sim > 0 && sim * 100 + 1e-10 >= threshold
           return <div className="traffic-trial__merchant" key={merchant.id}>
             <div className="traffic-trial__module-title">{merchant.name}</div>
             <div className="traffic-trial__row">
-              <span>被點擊商家：{ANCHOR_TAGS.map(tag => `${tag.label}(${tag.score})`).join('、')}</span>
+              <span>{product ? '被點擊商品' : '被點擊商家'}：{anchorTags.map(tag => `${tag.label}(${tag.score})`).join('、')}</span>
               <span>候補：{merchant.tags.map(tag => `${tag.label}(${tag.score})`).join('、')}</span>
             </div>
             <div className="traffic-trial__row">

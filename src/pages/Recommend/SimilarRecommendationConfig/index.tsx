@@ -6,7 +6,7 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Alert, Button, Checkbox, Form, Input, InputNumber, Modal, Result, Select, Spin, Switch, Tag, message } from 'antd'
+import { Alert, Button, Checkbox, Form, Input, InputNumber, Modal, Radio, Result, Select, Spin, Switch, Tag, message } from 'antd'
 import { AimOutlined, ApartmentOutlined, AppstoreOutlined, EnvironmentOutlined, FieldTimeOutlined, LockOutlined, PictureOutlined, SaveOutlined, SendOutlined, ShopOutlined, SortDescendingOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -15,7 +15,7 @@ import DetailPageHeader from '@/components/DetailPageHeader'
 import HelpPopover, { type HelpSection } from '@/components/HelpPopover'
 import {
   appTypeToBrand, brandToAppType, createAdAlgorithm, fetchAdAlgorithmDetail, fetchAdAlgorithmRevisions,
-  fetchAlgorithmWaterfallReferences, publishAdAlgorithmRevision, updateAdAlgorithm, type AlgorithmRevision, type WaterfallReference,
+  fetchAlgorithmWaterfallReferences, publishAdAlgorithmRevision, updateAdAlgorithm, updateAdAlgorithmBusinessConfig, type AlgorithmRevision, type WaterfallReference,
 } from '@/api/adPromotion'
 import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
 import MerchantStatusFields from '../AlgorithmForm/MerchantStatusFields'
@@ -33,9 +33,10 @@ import { TagDecayReference } from '../TagDecaySettings'
 import { TAG_DECAY_POLICY, resolveTagDecayValues, useTagDecayPolicy } from '../TagDecaySettings/store'
 import '../TrafficAlgorithmConfig/index.css'
 import {
-  BRAND_OPTIONS, CATEGORY_LEVEL_OPTIONS, INSERT_STYLE_OPTIONS, NUMBER_FIELDS, PROTOTYPE_DEFAULTS, REGION_SCOPE_OPTIONS, SIMILAR_ALGO_NAME, SIMILAR_PREVIEW_TYPE,
-  SOURCE_OPTIONS, numberPrecision, readSimilarParams, serializeSimilarParamsForBusinesses, validatePrototype,
-  type Business, type Factor, type NumericField, type PrototypeIssue, type PrototypeValues, type Source, type TieBreak,
+  BRAND_OPTIONS, CATEGORY_LEVEL_OPTIONS, GROUP_BUY_REGION_OPTIONS, INSERT_STYLE_OPTIONS, NUMBER_FIELDS, REGION_SCOPE_OPTIONS, SIMILAR_ALGO_NAME, SIMILAR_PREVIEW_TYPE,
+  SOURCE_OPTIONS, applyBusinessConfig, businessChannelOf, createPrototypeValues, extractBusinessConfig, numberPrecision, readSimilarParams,
+  serializeBusinessConfigForSave, serializeSimilarParamsForBusinesses, sourceLabelFor, updateBusinessConfig, validatePrototype,
+  type Business, type BusinessChannel, type BusinessConfigValues, type BizChannel, type Factor, type NumericField, type PrototypeIssue, type PrototypeValues, type Source, type TieBreak,
 } from './prototype'
 import { sceneByCode, SCENE_STRATEGY, SCENE_OVERRIDES, type OverrideField } from './scenes'
 
@@ -48,10 +49,11 @@ const sectionOfField = (name: keyof PrototypeValues): SectionKey => {
     case 'name': case 'brand': case 'businessTypes': return 'basic'
     case 'statusOpen': case 'statusRest': case 'statusOverwhelmed': case 'statusClosedReservation':
     case 'soldOutFilterEnabled': return 'availability'
-    case 'regionScope': case 'timeSlotEnabled': case 'timeSlotFill': case 'mealPeriodFallbackLayers': return 'recall'
+    case 'regionScope': case 'timeSlotEnabled': case 'timeSlotFill': case 'mealPeriodFallbackLayers': case 'groupBuyRegionAreas': return 'recall'
     case 'merchantMinimum': case 'userMinimum': return 'labels'
     case 'metric': return 'sources'
-    case 'modes': case 'threshold': case 'userThreshold': case 'categoryLevel':
+    case 'targetType': case 'eligibilityPolicy': case 'bizChannel': return 'basic'
+    case 'modes': case 'threshold': case 'userThreshold': case 'categoryLevel': case 'categoryAnchor':
     case 'count': case 'slot1': case 'slot2': case 'slotFallbackOrder': case 'triggerMode': case 'dwellSeconds': return 'sources'
     case 'rankPreset': case 'factors': case 'tieBreak': return 'ranking'
     case 'dailyMode': case 'dailyLimit': case 'merchantFreqHours': case 'merchantFreqTimes': return 'frequency'
@@ -114,7 +116,10 @@ export default function SimilarRecommendationConfig({ searchParams }: { searchPa
   const tab: Business = searchParams.get('tab') === 'groupBuy' ? 'groupBuy' : 'delivery'
   const capabilityArea = searchParams.get('area') === 'general' || searchParams.get('area') === 'similar'
   const requestedBusiness = searchParams.get('business')
-  const initialBusinessTypes: Business[] = requestedBusiness === 'groupBuy' || requestedBusiness === 'delivery' ? [requestedBusiness] : [tab]
+  const initialBusinessTypes: Business[] = requestedBusiness === 'groupBuy' || requestedBusiness === 'delivery' || requestedBusiness === 'food' || requestedBusiness === 'supermarket'
+    ? [requestedBusiness === 'groupBuy' ? 'groupBuy' : 'delivery']
+    : [tab]
+  const initialBizChannel: BizChannel = requestedBusiness === 'supermarket' ? 'supermarket' : 'food'
   const initialScene = Number(searchParams.get('scene')) || 1
   const listQuery = new URLSearchParams({ type: String(SIMILAR_PREVIEW_TYPE), scene: String(initialScene) })
   if (capabilityArea) {
@@ -122,29 +127,34 @@ export default function SimilarRecommendationConfig({ searchParams }: { searchPa
     listQuery.set('generalTab', searchParams.get('generalTab') === 'global' ? 'global' : 'recommendation')
   }
   else listQuery.set('tab', tab)
-  if (capabilityArea && (requestedBusiness === 'groupBuy' || requestedBusiness === 'delivery')) listQuery.set('business', requestedBusiness)
+  if (capabilityArea && (requestedBusiness === 'groupBuy' || requestedBusiness === 'delivery' || requestedBusiness === 'food' || requestedBusiness === 'supermarket')) listQuery.set('business', requestedBusiness)
   const listPath = `/promotion-algorithm?${listQuery.toString()}`
   const idParam = searchParams.get('id')
   const readOnly = searchParams.get('mode') === 'detail'
   const handleEdit = () => { const next = new URLSearchParams(searchParams); next.delete('mode'); navigate(`/promotion-algorithm-add?${next}`) }
-  return <ConfigForm key={`${capabilityArea ? 'area' : tab}/${idParam ?? 'new'}/${readOnly}/${initialScene}`} business={tab} initialBusinessTypes={initialBusinessTypes} businessScopeEditable={capabilityArea} initialScene={initialScene} algorithmId={idParam ? Number(idParam) : null}
+  return <ConfigForm key={`${capabilityArea ? 'area' : tab}/${idParam ?? 'new'}/${readOnly}/${initialScene}/${initialBizChannel}`} business={tab} initialBusinessTypes={initialBusinessTypes} initialBizChannel={initialBizChannel} initialScene={initialScene} algorithmId={idParam ? Number(idParam) : null}
     readOnly={readOnly} onEdit={handleEdit} onBack={() => navigate(listPath)} />
 }
 
 interface Loaded { values: PrototypeValues; name: string; brand: string; updatedBy?: string; updatedAt?: string }
 
-function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, initialScene, algorithmId, readOnly, onEdit, onBack }: {
-  business: Business; initialBusinessTypes: Business[]; businessScopeEditable: boolean; initialScene: number; algorithmId: number | null; readOnly: boolean; onEdit: () => void; onBack: () => void
+function ConfigForm({ business, initialBusinessTypes, initialBizChannel, initialScene, algorithmId, readOnly, onEdit, onBack }: {
+  business: Business; initialBusinessTypes: Business[]; initialBizChannel: BizChannel; initialScene: number; algorithmId: number | null; readOnly: boolean; onEdit: () => void; onBack: () => void
 }) {
   const { hasPermission } = useAuth()
   const { t } = useTranslation()
   const [form] = Form.useForm<PrototypeValues>()
   const defaultBusinessTypes = initialBusinessTypes.length ? [...initialBusinessTypes] : [business]
-  const initialValues: PrototypeValues = { ...PROTOTYPE_DEFAULTS, business: defaultBusinessTypes[0], businessTypes: defaultBusinessTypes, scene: initialScene }
-  const [loaded, setLoaded] = useState<Loaded | null>(algorithmId ? null : { values: initialValues, name: '', brand: defaultBusinessTypes[0] === 'groupBuy' ? 'mFood' : 'flashBee' })
+  const initialValues = createPrototypeValues(defaultBusinessTypes, initialScene)
+  initialValues.brand = defaultBusinessTypes[0] === 'groupBuy' ? 'mFood' : 'flashBee'
+  initialValues.bizChannel = initialBizChannel
+  initialValues.businessConfigs.delivery.bizChannel = initialBizChannel
+  const [loaded, setLoaded] = useState<Loaded | null>(algorithmId ? null : { values: initialValues, name: '', brand: initialValues.brand })
   const [loadError, setLoadError] = useState('')
   const [revisions, setRevisions] = useState<AlgorithmRevision[]>([])
   const [refs, setRefs] = useState<WaterfallReference[]>([])
+  const [currentId, setCurrentId] = useState<number | null>(algorithmId)
+  const [loadedSchemaVersion, setLoadedSchemaVersion] = useState(2)
   const [values, setValues] = useState<PrototypeValues>(() => initialValues)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -158,7 +168,11 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
   const sceneKey = sceneByCode(values.scene)?.key
   const canCreate = hasPermission('promotion-algorithm:create')
   const canEdit = hasPermission('promotion-algorithm:edit')
-  const disabled = readOnly || !canEdit || !loaded
+  const canModify = currentId ? canEdit : canCreate
+  const disabled = readOnly || !canModify || !loaded
+  const targetLocked = currentId != null && !!loaded?.values.businessTypes.includes('groupBuy')
+  const isGroupBuy = values.business === 'groupBuy'
+  const isProduct = isGroupBuy && values.targetType === 2
   const sourceOptions = SOURCE_OPTIONS.filter(option => values.modes.includes(option.value))
   const { policy } = useTagDecayPolicy()
   // v3 已无全局层：原型试算按业务线取对应频道（团购到店→3，其余按美食外卖→1）。
@@ -189,6 +203,7 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
         if (!active) return
         if (detail.algoType !== SIMILAR_PREVIEW_TYPE) throw new Error(t('recommend.similar.form.notSimilarType', { defaultValue: '當前記錄不是全域相似策略算法' }))
         const parsed = detail.params ? JSON.parse(detail.params) : {}
+        setLoadedSchemaVersion(parsed.schemaVersion === 1 ? 1 : 2)
         const formValues = { ...readSimilarParams(parsed, business), name: detail.algoName, brand: detail.brand ?? '' }
         setLoaded({ values: formValues, name: detail.algoName, brand: detail.brand ?? '', updatedBy: detail.updatedBy, updatedAt: detail.updatedAt })
         setRevisions(revisionList)
@@ -219,9 +234,20 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
     setSceneDraft(init)
   }, [values.scene])
 
+  const collectCurrentValues = (): PrototypeValues => {
+    const formValues = form.getFieldsValue(true)
+    const businessTypes = formValues.businessTypes?.length ? formValues.businessTypes : values.businessTypes
+    const activeBusiness = businessTypes.includes(values.business) ? values.business : businessTypes[0]
+    const merged: PrototypeValues = {
+      ...values, ...formValues, businessConfigs: values.businessConfigs, businessTypes, business: activeBusiness, tagDecayPolicy: TAG_DECAY_POLICY,
+    }
+    return updateBusinessConfig(merged, activeBusiness, extractBusinessConfig(merged, activeBusiness))
+  }
+
   const handleChange = (changed: Partial<PrototypeValues>, next: PrototypeValues) => {
     const businessTypes = next.businessTypes?.length ? next.businessTypes : values.businessTypes
-    const updated = { ...values, ...next, business: businessTypes[0], businessTypes, tagDecayPolicy: TAG_DECAY_POLICY }
+    const activeBusiness = businessTypes.includes(values.business) ? values.business : businessTypes[0]
+    let updated: PrototypeValues = { ...values, ...next, businessConfigs: values.businessConfigs, business: activeBusiness, businessTypes, tagDecayPolicy: TAG_DECAY_POLICY }
     const nextModes = changed.modes
     if (nextModes?.length) {
       if (!nextModes.includes(next.slot1)) updated.slot1 = nextModes[0]
@@ -230,10 +256,44 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
       updated.slotFallbackOrder = (next.slotFallbackOrder ?? []).filter(source => (nextModes as string[]).includes(source))
       form.setFieldsValue({ slot1: updated.slot1, slot2: updated.slot2, slotFallbackOrder: updated.slotFallbackOrder })
     }
+    if (changed.targetType && activeBusiness === 'groupBuy') {
+      updated.categoryAnchor = updated.targetType === 2 ? 'product' : 'merchant'
+      if (updated.targetType === 2) updated.soldOutFilterEnabled = true
+      updated = updateBusinessConfig(updated, 'groupBuy', extractBusinessConfig(updated, 'groupBuy'))
+    }
+    updated = updateBusinessConfig(updated, activeBusiness, extractBusinessConfig(updated, activeBusiness))
+    if (activeBusiness !== values.business) form.setFieldsValue(applyBusinessConfig(updated, activeBusiness, updated.businessConfigs[activeBusiness]))
     setValues(updated)
     setDirty(true)
-    setIssues(prev => prev.filter(issue => !(issue.name in changed)))
+    setIssues(prev => prev.filter(issue => !(issue.name in changed) || (issue.business && issue.business !== activeBusiness)))
     form.setFields((Object.keys(changed) as (keyof PrototypeValues)[]).map(name => ({ name, errors: [] })))
+  }
+
+  const handleTargetTypeChange = (targetType: 1 | 2) => {
+    if (targetLocked) return
+    const config: BusinessConfigValues = {
+      ...values.businessConfigs.groupBuy, targetType,
+      categoryAnchor: targetType === 2 ? 'product' : 'merchant',
+      soldOutFilterEnabled: targetType === 2 ? true : values.businessConfigs.groupBuy.soldOutFilterEnabled,
+    }
+    const updated = updateBusinessConfig(values, 'groupBuy', config)
+    if (values.business === 'groupBuy') form.setFieldsValue(applyBusinessConfig(updated, 'groupBuy', config))
+    setValues(updated)
+    setDirty(true)
+  }
+
+  const handleBusinessChannelChange = (channel: BusinessChannel) => {
+    const current = collectCurrentValues()
+    const nextBusiness: Business = channel === 'groupBuy' ? 'groupBuy' : 'delivery'
+    const config: BusinessConfigValues = channel === 'groupBuy'
+      ? current.businessConfigs.groupBuy
+      : { ...current.businessConfigs.delivery, bizChannel: channel }
+    const updated = updateBusinessConfig(current, nextBusiness, config)
+    const next = applyBusinessConfig(updated, nextBusiness, config)
+    next.businessTypes = [nextBusiness]
+    setValues(next)
+    form.setFieldsValue(next)
+    setDirty(true)
   }
   const handleNavigate = (section: SectionKey) => {
     setExpanded(prev => ({ ...prev, [section]: true }))
@@ -243,12 +303,12 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
       heading?.focus({ preventScroll: true })
     })
   }
-  const handleLocateField = (name: keyof PrototypeValues) => {
-    setExpanded(prev => ({ ...prev, [sectionOfField(name)]: true }))
+  const handleLocateField = (issue: PrototypeIssue) => {
+    setExpanded(prev => ({ ...prev, [sectionOfField(issue.name)]: true }))
     requestAnimationFrame(() => {
       // 业务线/场景/标签策略等由页签或全局策略决定的项无表单控件，定位失败时静默忽略。
-      try { form.scrollToField(name, { behavior: 'smooth', block: 'center' }) } catch { /* 无对应控件 */ }
-      form.getFieldInstance(name)?.focus?.()
+      try { form.scrollToField(issue.name, { behavior: 'smooth', block: 'center' }) } catch { /* 无对应控件 */ }
+      form.getFieldInstance(issue.name)?.focus?.()
     })
   }
   const handleBack = () => {
@@ -259,12 +319,11 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
   }
   const handleSave = async () => {
     if (disabled) return
-    const currentBusinessTypes = form.getFieldValue('businessTypes') ?? values.businessTypes
-    const current: PrototypeValues = { ...values, ...form.getFieldsValue(true), businessTypes: currentBusinessTypes, business: currentBusinessTypes[0], tagDecayPolicy: TAG_DECAY_POLICY }
+    const current = collectCurrentValues()
     const issues = validatePrototype(current)
     setIssues(issues)
-    form.setFields(issues.map(issue => ({ name: issue.name, errors: [issue.message] })))
-    if (issues.length) { message.warning(issues[0].message); handleLocateField(issues[0].name); return }
+    form.setFields(issues.filter(issue => !issue.business || issue.business === current.business).map(issue => ({ name: issue.name, errors: [issue.message] })))
+    if (issues.length) { message.warning(issues[0].message); handleLocateField(issues[0]); return }
     if (current.scene !== 1) { message.warning(t('recommend.similar.form.scenePendingSave', { defaultValue: '該場景算法的保存待後端場景協議（遷移 340／協議 v2）就緒；當前為配置預覽。' })); return }
     setSaving(true)
     try {
@@ -272,12 +331,29 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
         algoName: current.name.trim(), algoType: SIMILAR_PREVIEW_TYPE, brand: appTypeToBrand(brandToAppType(current.brand)),
         params: serializeSimilarParamsForBusinesses(current, current.businessTypes),
       }
-      if (algorithmId) await updateAdAlgorithm(algorithmId, payload)
-      else await createAdAlgorithm(payload)
-      message.success(algorithmId
+      const scopeChanged = currentId != null && JSON.stringify(current.businessTypes) !== JSON.stringify(loaded?.values.businessTypes)
+      const basicChanged = currentId != null && (current.name !== loaded?.values.name || current.brand !== loaded?.values.brand || current.scene !== loaded?.values.scene)
+      const saved = !currentId ? await createAdAlgorithm(payload)
+        : loadedSchemaVersion === 1 || scopeChanged || basicChanged ? await updateAdAlgorithm(currentId, payload)
+          : await updateAdAlgorithmBusinessConfig(currentId, {
+            businessType: current.business === 'groupBuy' ? 2 : 1,
+            expectedUpdatedAt: loaded?.updatedAt ?? null,
+            config: serializeBusinessConfigForSave(current, current.business),
+          })
+      if (!saved.id) throw new Error(t('recommend.similar.form.saveFailed', { defaultValue: '保存失敗，請檢查配置' }))
+      const savedValues = saved.params ? readSimilarParams(JSON.parse(saved.params), current.business) : current
+      savedValues.name = saved.algoName ?? current.name
+      savedValues.brand = saved.brand ?? current.brand
+      setCurrentId(saved.id)
+      setLoadedSchemaVersion(2)
+      setValues(savedValues)
+      form.setFieldsValue(savedValues)
+      setLoaded(prev => prev ? { ...prev, name: savedValues.name, brand: savedValues.brand, values: savedValues, updatedAt: saved.updatedAt } : prev)
+      setDirty(false)
+      setIssues([])
+      message.success(currentId
         ? t('recommend.similar.form.updatedNeedPublish', { defaultValue: '算法已更新；綁定仍引用舊版本，需發布新版本並顯式升級' })
         : t('recommend.similar.form.createdNeedRevision', { defaultValue: '算法已新增；發布版本後才可被瀑布流引用' }))
-      onBack()
     } catch (error) {
       message.error(error instanceof Error ? error.message : t('recommend.similar.form.saveFailed', { defaultValue: '保存失敗，請檢查配置' }))
     } finally {
@@ -285,9 +361,9 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
     }
   }
   const handlePublish = async () => {
-    if (!algorithmId || !canEdit) return
+    if (!currentId || !canEdit) return
     try {
-      const published = await publishAdAlgorithmRevision(algorithmId, { expectedRevision: revisions[0]?.revision ?? 0 })
+      const published = await publishAdAlgorithmRevision(currentId, { expectedRevision: revisions[0]?.revision ?? 0 })
       setRevisions(prev => [published, ...prev])
       message.success(t('recommend.similar.form.publishedRevision', { revision: published.revision, defaultValue: `已發布版本 V${published.revision}；瀑布流綁定需顯式選擇該版本` }))
     } catch (error) {
@@ -296,10 +372,16 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
   }
   const number = (name: NumericField, hidden = false) => {
     const { label, unit, min, max } = NUMBER_FIELDS[name]
+    const product = values.targetType === 2
+    const dynamicLabel = product && name === 'merchantMinimum' ? '商品標籤最低有效分'
+      : product && name === 'threshold' ? '商品相似度門檻'
+      : product && name === 'count' ? '每次推薦商品數'
+      : product && name === 'merchantFreqHours' ? '同商品統計窗口'
+      : product && name === 'merchantFreqTimes' ? '同商品最多展示' : label
     // 单位走 suffix 置于输入框后方：标签不再包含（单），避免被固定列宽裁切。
     // 所有数字参数均不得为空（validatePrototype 同步重验），统一标必填星号。
     // 标签/单位走动态键映射（与投流 field.* 同族口径）：locale 缺译文时回落繁中常量，界面不断档。
-    return <Form.Item key={name} name={name} label={t(`recommend.similar.form.field.${name}`, { defaultValue: label })} hidden={hidden} layout="horizontal" required>
+    return <Form.Item key={name} name={name} label={product ? dynamicLabel : t(`recommend.similar.form.field.${name}`, { defaultValue: label })} hidden={hidden} layout="horizontal" required>
       <InputNumber min={min} max={max} precision={numberPrecision(name)} suffix={unit ? <span className="traffic-config__unit">{t(`recommend.similar.form.unit.${unit}`, { defaultValue: unit })}</span> : undefined} />
     </Form.Item>
   }
@@ -307,7 +389,7 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
   // 场景名与下拉选项一律走 nameOpt/fillOpt/insertStyleOpt 新键：旧键（scene.name.* / form.fill.* / form.insertStyle.*）
   // 在繁中包里缺失但英文包有值，繁中界面会回退成英文（Adjacent time slots / Fade in…）。第二阶段补齐语言包后再回收旧键。
   const sceneName = t(`recommend.similar.scene.nameOpt.${values.scene}`, { defaultValue: sceneByCode(values.scene)?.name ?? SIMILAR_ALGO_NAME })
-  const title = readOnly ? t('recommend.similar.form.titleDetail', { defaultValue: '算法詳情' }) : algorithmId ? t('recommend.similar.form.titleEdit', { defaultValue: '編輯算法' }) : t('recommend.similar.form.titleCreate', { defaultValue: '新增算法' })
+  const title = readOnly ? t('recommend.similar.form.titleDetail', { defaultValue: '算法詳情' }) : currentId ? t('recommend.similar.form.titleEdit', { defaultValue: '編輯算法' }) : t('recommend.similar.form.titleCreate', { defaultValue: '新增算法' })
   const subtitle = <><SimilarEngineIcon /> {sceneName}</>
   // 同分决胜完全复用投流单一真源词表与联动显示：自定义模式仅可选已勾因子映射＋随机＋热度（同投流口径）；
   // 两模式均剔除与主排序同轴的死选项（匹配优先×匹配分高者优先等，同分后比同轴永远打不平）；
@@ -350,12 +432,12 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
   const amount = (value: number | null | undefined) => value == null ? t('recommend.trafficCfg.pending', { defaultValue: '待配置' }) : String(value)
   const businessLabels = values.businessTypes.map(item => item === 'groupBuy' ? t('algorithm.bizGroupBuy', { defaultValue: '團購到店' }) : t('algorithm.bizDelivery', { defaultValue: '外賣到家' })).join('、')
   const metricLabel = values.metric === 'weightedJaccard' ? t('recommend.similar.form.metricJaccard', { defaultValue: '加權 Jaccard' }) : t('recommend.similar.form.metricCosine', { defaultValue: '余弦相似度' })
-  const modeLabels = values.modes.map(mode => t(`recommend.similar.form.source.${mode}`, { defaultValue: SOURCE_OPTIONS.find(o => o.value === mode)?.label ?? mode })).join('、')
-  const errorCountOf = (section: SectionKey) => issues.filter(issue => sectionOfField(issue.name) === section).length
+  const modeLabels = values.modes.map(mode => sourceLabelFor(mode, values.targetType)).join('、')
+  const errorCountOf = (section: SectionKey) => issues.filter(issue => sectionOfField(issue.name) === section && (!issue.business || issue.business === values.business)).length
   // 概覽卡的補齊層摘要：當前時段（固定首位）→ 已勾可配層（按順序）→ 全時段（固定層）。
   const layerLabels = [...values.mealPeriodFallbackLayers, 'any'].map(layer => t(`recommend.trafficCfg.opt.mealPeriodFallback.${layer}`, { defaultValue: layer === 'secondary' ? '輔營時段' : layer === 'adjacent' ? '相鄰時段' : '全時段' })).join(' → ')
   const fallbackLabels = values.slotFallbackOrder.length
-    ? values.slotFallbackOrder.map(source => t(`recommend.similar.form.source.${source}`, { defaultValue: SOURCE_OPTIONS.find(o => o.value === source)?.label ?? source })).join(' → ')
+    ? values.slotFallbackOrder.map(source => sourceLabelFor(source as Source, values.targetType)).join(' → ')
     : t('recommend.similar.form.fallbackNone', { defaultValue: '不回補（缺口保留）' })
   // 時段與候補：復用投流 MealPeriodLayerPicker（只讀 mealPeriodFallbackLayers，寫回同一表單字段）。
   const periodValues = { mealPeriodFallbackLayers: values.mealPeriodFallbackLayers } as Partial<TrafficAlgorithmValues>
@@ -370,7 +452,7 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
       { key: 'frequency' as const, title: t('recommend.similar.form.frequencyTitle', { defaultValue: '頻控' }), icon: <FieldTimeOutlined />, tone: 'strategy' as const },
       { key: 'insertStyle' as const, title: t('recommend.similar.form.insertStyleTitle', { defaultValue: '插入樣式' }), icon: <PictureOutlined />, tone: 'strategy' as const },
     ] : [{ key: 'scene' as const, title: t('recommend.similar.form.sceneStrategyTitle', { defaultValue: '推薦策略與排序（場景專屬）' }), icon: <ApartmentOutlined />, tone: 'strategy' as const }]),
-    ...(readOnly && algorithmId != null ? [{ key: 'refs' as const, title: t('recommend.similar.form.refsTitle', { defaultValue: '場景引用' }), icon: <AppstoreOutlined />, tone: 'info' as const }] : []),
+    ...(readOnly && currentId != null ? [{ key: 'refs' as const, title: t('recommend.similar.form.refsTitle', { defaultValue: '場景引用' }), icon: <AppstoreOutlined />, tone: 'info' as const }] : []),
   ]
   // 模块统一外观：可折叠（不卸载字段）、带图标与锚点；错误计数与投流同款显示在标题行，help 紧随其后。
   const sectionProps = (key: SectionKey, help?: ReactNode) => {
@@ -382,6 +464,9 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
       extra: <>{errorCountOf(key) > 0 && <span className="traffic-config__error-count">{errorCountOf(key)} 項待修正</span>}{help}</>,
     }
   }
+  const businessTitle = (item: Business, config: BusinessConfigValues) => item === 'delivery'
+    ? `${t('algorithm.bizDelivery', { defaultValue: '外賣到家' })} · ${config.bizChannel === 'supermarket' ? t('recommend.similar.form.bizSupermarket', { defaultValue: '超市百貨' }) : t('recommend.similar.form.bizFood', { defaultValue: '美食外賣' })}`
+    : `${t('algorithm.bizGroupBuy', { defaultValue: '團購到店' })} · ${config.targetType === 2 ? t('algorithm.targetProduct', { defaultValue: '商品' }) : t('algorithm.targetStore', { defaultValue: '門店' })}`
 
   return <div className={`content-area similar-prototype algorithm-form-page traffic-config${readOnly ? ' algorithm-form-page--detail' : ''}`}>
     {readOnly ? <DetailPageHeader title={title} meta={loaded.name ? `${sceneName} · ${loaded.name}` : sceneName} onBack={handleBack} onEdit={canEdit ? onEdit : undefined} menuKey="promotion-algorithm" />
@@ -389,7 +474,6 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
     {readOnly && revisions.length > 0 && <Alert className="similar-prototype__notice" type="info" showIcon
       message={t('recommend.similar.form.versionsMessage', { revision: revisions[0].revision, count: revisions.length, createdBy: revisions[0].createdBy ?? '—', defaultValue: `已發布 ${revisions.length} 個不可變版本，最新 V${revisions[0].revision}（${revisions[0].createdBy ?? '—'}）` })}
       description={t('recommend.similar.form.versionsDesc', { defaultValue: '運行側只讀綁定版本；編輯當前參數不會改變已發布版本。' })} />}
-
     <div className="traffic-config__overview" aria-label={t('recommend.similar.form.overviewAria', { defaultValue: '全域相似配置概覽' })}>
       <div className="traffic-config__overview-title">
         <strong>{t('recommend.similar.form.overview', { defaultValue: '全域相似配置概覽' })}</strong>
@@ -399,13 +483,13 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
       </div>
       {values.scene === 1 ? (
         <dl className="traffic-config__summary">
-          <div><dt>{t('recommend.similar.form.recall', { defaultValue: '召回範圍' })}</dt><dd>{t('recommend.similar.form.trafficOnly', { defaultValue: '僅投流商家' })} · {t(`recommend.similar.form.region.${values.regionScope}`, { defaultValue: REGION_SCOPE_OPTIONS.find(o => o.value === values.regionScope)?.label })} · {values.timeSlotEnabled ? `${t('recommend.similar.form.timeSlot', { defaultValue: '當前時段優先' })}（${layerLabels}）` : t('recommend.similar.form.timeSlotOff', { defaultValue: '時段優先關閉' })}</dd></div>
-          <div><dt>{t('recommend.similar.form.tagThreshold', { defaultValue: '標籤門檻' })}</dt><dd>{t('recommend.similar.form.fixedStatsMerchant', { defaultValue: '商家標籤統計範圍' })} {t('recommend.trafficCfg.allHistory', { defaultValue: '全部歷史' })} · 商家 ≥ {amount(values.merchantMinimum)} 分 / 用戶 ≥ {amount(values.userMinimum)} 分</dd></div>
+          <div><dt>{t('recommend.similar.form.recall', { defaultValue: '召回範圍' })}</dt><dd>{isProduct ? t('recommend.similar.form.trafficOnlyProduct', { defaultValue: '僅投流商品' }) : t('recommend.similar.form.trafficOnly', { defaultValue: '僅投流商家' })} · {isGroupBuy ? values.groupBuyRegionAreas.map(area => t(`recommend.trafficCfg.groupBuyRegion.${area}`, { defaultValue: GROUP_BUY_REGION_OPTIONS.find(o => o.value === area)?.label ?? area })).join('、') : `${t(`recommend.similar.form.region.${values.regionScope}`, { defaultValue: REGION_SCOPE_OPTIONS.find(o => o.value === values.regionScope)?.label })} · ${values.timeSlotEnabled ? `${t('recommend.similar.form.timeSlot', { defaultValue: '當前時段優先' })}（${layerLabels}）` : t('recommend.similar.form.timeSlotOff', { defaultValue: '時段優先關閉' })}`}</dd></div>
+          <div><dt>{t('recommend.similar.form.tagThreshold', { defaultValue: '標籤門檻' })}</dt><dd>{isProduct ? t('recommend.similar.form.fixedStatsProduct', { defaultValue: '商品標籤統計範圍' }) : t('recommend.similar.form.fixedStatsMerchant', { defaultValue: '商家標籤統計範圍' })} {t('recommend.trafficCfg.allHistory', { defaultValue: '全部歷史' })} · {isProduct ? '商品' : '商家'} ≥ {amount(values.merchantMinimum)} 分 / 用戶 ≥ {amount(values.userMinimum)} 分</dd></div>
           {/* 概览与面板同步：两路相似来源都未启用时，相似度算法面板已隐藏，摘要行一并隐藏。 */}
-          {(values.modes.includes('merchantSimilar') || values.modes.includes('userSimilar')) && <div><dt>{t('recommend.similar.form.similarityOverviewTitle', { defaultValue: '相似度算法（兩路共用）' })}</dt><dd>{metricLabel}{values.modes.includes('merchantSimilar') && ` · 商家門檻 ${amount(values.threshold)}%`}{values.modes.includes('userSimilar') && ` · 用戶門檻 ${amount(values.userThreshold)}%`}</dd></div>}
-          <div><dt>{t('recommend.similar.form.fieldModes', { defaultValue: '推薦模式' })}</dt><dd>{modeLabels} · 每次 {amount(values.count)} 家 · {values.triggerMode === 'dwell' ? `${t('recommend.similar.form.triggerDwell', { defaultValue: '停留達標後，返回時展示' })}（${amount(values.dwellSeconds)} 秒）` : t('recommend.similar.form.triggerInstant', { defaultValue: '無停留門檻，返回時展示' })}</dd></div>
+          {(values.modes.includes('merchantSimilar') || values.modes.includes('userSimilar')) && <div><dt>{t('recommend.similar.form.similarityOverviewTitle', { defaultValue: '相似度算法（兩路共用）' })}</dt><dd>{metricLabel}{values.modes.includes('merchantSimilar') && ` · ${isProduct ? '商品' : '商家'}門檻 ${amount(values.threshold)}%`}{values.modes.includes('userSimilar') && ` · 用戶門檻 ${amount(values.userThreshold)}%`}</dd></div>}
+          <div><dt>{t('recommend.similar.form.fieldModes', { defaultValue: '推薦模式' })}</dt><dd>{modeLabels} · 每次 {amount(values.count)} {isProduct ? '個' : '家'} · {values.triggerMode === 'dwell' ? `${t('recommend.similar.form.triggerDwell', { defaultValue: '停留達標後，返回時展示' })}（${amount(values.dwellSeconds)} 秒）` : t('recommend.similar.form.triggerInstant', { defaultValue: '無停留門檻，返回時展示' })}</dd></div>
           <div><dt>{t('recommend.similar.form.fallbackTitle', { defaultValue: '候補順序' })}</dt><dd>{fallbackLabels}</dd></div>
-          <div><dt>{t('recommend.similar.form.frequencyTitle', { defaultValue: '頻控' })}</dt><dd>{values.dailyMode === 'limited' ? `單用戶每日 ${amount(values.dailyLimit)} 次` : t('recommend.similar.form.dailyUnlimited', { defaultValue: '不限制業務次數' })} · 同店 {amount(values.merchantFreqHours)} 小時 / {amount(values.merchantFreqTimes)} 次</dd></div>
+          <div><dt>{t('recommend.similar.form.frequencyTitle', { defaultValue: '頻控' })}</dt><dd>{values.dailyMode === 'limited' ? `單用戶每日 ${amount(values.dailyLimit)} 次` : t('recommend.similar.form.dailyUnlimited', { defaultValue: '不限制業務次數' })} · {isProduct ? '同商品' : '同店'} {amount(values.merchantFreqHours)} 小時 / {amount(values.merchantFreqTimes)} 次</dd></div>
           <div><dt>{t('recommend.similar.form.rankAndStyle', { defaultValue: '排序與呈現' })}</dt><dd>{t(`recommend.similar.form.rank${values.rankPreset === 'matchFirst' ? 'MatchFirst' : values.rankPreset === 'consumeFirst' ? 'ConsumeFirst' : 'Custom'}`, { defaultValue: values.rankPreset === 'matchFirst' ? '匹配優先' : values.rankPreset === 'consumeFirst' ? '消耗優先（僅投流模式）' : '自定義因子' })}{values.rankPreset === 'custom' && `（${(values.factors ?? []).length} 因子）`} · {t(`recommend.similar.form.insertStyleOpt.${values.insertStyle}`, { defaultValue: INSERT_STYLE_OPTIONS.find(o => o.value === values.insertStyle)?.label })} {amount(values.insertAnimMs)}ms</dd></div>
         </dl>
       ) : (
@@ -419,38 +503,56 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
     {issues.length > 0 && (
       <Alert type="error" showIcon className="traffic-config__errors"
         message={t('recommend.similar.form.issuesMessage', { count: issues.length, defaultValue: `有 ${issues.length} 項配置需要修正，點擊可定位` })}
-        description={<ul>{issues.map(issue => <li key={issue.name}><Button type="link" danger onClick={() => handleLocateField(issue.name)}>{issue.message}</Button></li>)}</ul>}
+        description={<ul>{issues.map((issue, index) => <li key={`${issue.business ?? 'common'}-${issue.name}-${index}`}><Button type="link" danger onClick={() => handleLocateField(issue)}>{issue.business ? `[${businessTitle(issue.business, values.businessConfigs[issue.business])}] ` : ''}{issue.message}</Button></li>)}</ul>}
       />
     )}
 
     <Form<PrototypeValues> form={form} layout="vertical" disabled={disabled} initialValues={loaded.values} onValuesChange={handleChange}>
       <AlgorithmSection {...sectionProps('basic', <HelpPopover title={t('recommend.similar.form.basicHelpTitle', { defaultValue: '基礎信息口徑' })} ariaLabel={t('recommend.similar.form.basicHelpAria', { defaultValue: '基礎信息說明' })} content={[
-        { label: t('recommend.similar.form.basicItemScope', { defaultValue: '業務與場景' }), body: t('recommend.similar.form.basicBodyScope', { defaultValue: '跨業務能力域內指定適用業務；舊業務入口繼承原 Tab。歸屬場景由能力卡片決定，不在表單內重複展示。' }), tone: 'info' },
+        { label: t('recommend.similar.form.basicItemScope', { defaultValue: '業務與場景' }), body: t('recommend.similar.form.basicBodyScope', { defaultValue: '一條算法記錄僅選擇一個業務頻道：美食外賣、超市百貨或團購到店；團購到店再互斥選擇門店推廣或商品推廣。歸屬場景由能力卡片決定，不在表單內重複展示。' }), tone: 'info' },
         { label: t('recommend.similar.form.basicItemRole', { defaultValue: '算法定位' }), body: t('recommend.similar.form.basicBodyRole', { defaultValue: '本算法不作為可售廣告或基礎坑位算法；各場景的策略／排序／觸發／展示獨立配置，標籤底座共享。' }), tone: 'neutral' },
       ]} />)}>
         <div className="similar-prototype__grid similar-prototype__grid--basic">
           <Form.Item name="name" label={t('recommend.similar.form.name', { defaultValue: '算法名稱' })} rules={[{ required: true, whitespace: true, message: t('recommend.similar.form.nameRequired', { defaultValue: '請填寫算法名稱' }) }, { max: 100, message: t('recommend.similar.form.nameMax', { defaultValue: '名稱最多 100 字' }) }]}><Input maxLength={100} placeholder={t('recommend.similar.form.namePlaceholder', { defaultValue: '例如：漢堡類商家相似推薦' })} /></Form.Item>
-          <Form.Item name="brand" label={t('recommend.similar.form.brand', { defaultValue: '所屬品牌' })} rules={[{ required: true, message: t('recommend.similar.form.brandRequired', { defaultValue: '請選擇品牌' }) }]}><Select options={BRAND_OPTIONS} disabled={disabled || !!algorithmId} /></Form.Item>
-          <Form.Item name="businessTypes" label={t('recommend.similar.form.businessScope', { defaultValue: '適用業務範圍' })} rules={[{ required: true, message: t('recommend.similar.form.businessScopeRequired', { defaultValue: '請至少選擇一個適用業務' }) }]} style={{ gridColumn: '1 / -1' }}>
-            <Select mode="multiple" options={[{ value: 'delivery', label: t('algorithm.bizDelivery', { defaultValue: '外賣到家' }) }, { value: 'groupBuy', label: t('algorithm.bizGroupBuy', { defaultValue: '團購到店' }) }]} disabled={disabled || !businessScopeEditable} />
+          <Form.Item name="brand" label={t('recommend.similar.form.brand', { defaultValue: '所屬品牌' })} rules={[{ required: true, message: t('recommend.similar.form.brandRequired', { defaultValue: '請選擇品牌' }) }]}><Select options={BRAND_OPTIONS} disabled={disabled || currentId != null} /></Form.Item>
+          <Form.Item label={t('recommend.similar.form.businessChannel', { defaultValue: '業務頻道' })} required style={{ gridColumn: '1 / -1' }}>
+            <div className="similar-channel-fields">
+              <Radio.Group value={businessChannelOf(values)} disabled={disabled} onChange={event => handleBusinessChannelChange(event.target.value as BusinessChannel)}>
+                <Radio.Button value="food">{t('recommend.similar.form.bizFood', { defaultValue: '美食外賣' })}</Radio.Button>
+                <Radio.Button value="supermarket">{t('recommend.similar.form.bizSupermarket', { defaultValue: '超市百貨' })}</Radio.Button>
+                <Radio.Button value="groupBuy">{t('algorithm.bizGroupBuy', { defaultValue: '團購到店' })}</Radio.Button>
+              </Radio.Group>
+              {values.business === 'groupBuy' && <Radio.Group value={values.targetType} disabled={disabled || targetLocked} onChange={event => handleTargetTypeChange(event.target.value as 1 | 2)}>
+                <Radio.Button value={1}>{t('recommend.similar.form.targetStorePromotion', { defaultValue: '門店推廣' })}</Radio.Button><Radio.Button value={2}>{t('recommend.similar.form.targetProductPromotion', { defaultValue: '商品推廣' })}</Radio.Button>
+              </Radio.Group>}
+              {values.business === 'groupBuy' && targetLocked && <span className="traffic-config__hint">{t('recommend.similar.form.targetLockedHint', { defaultValue: '推廣對象首次保存後鎖定；如需切換，請新建算法。' })}</span>}
+            </div>
           </Form.Item>
         </div>
       </AlgorithmSection>
+      <>
       {/* 基礎與可用性：商家狀態與資質由本算法自行裁決——候選池不限于投流商家（瀑布流綁定可選自然模式），不能依賴投流算法的資格配置。 */}
       <AlgorithmSection {...sectionProps('availability')}>
-        <p className="traffic-config__hint">{t('recommend.similar.form.availabilityHint', { defaultValue: '配送、接單與商品可購買由推薦執行服務校驗。' })}</p>
+        <p className="traffic-config__hint">{isProduct ? t('recommend.similar.form.productAvailabilityHint', { defaultValue: '僅正常銷售商品可進入候選；至少一家適用門店營業中且位於已選區域。' }) : isGroupBuy ? t('recommend.similar.form.groupBuyAvailabilityHint', { defaultValue: '僅營業中門店可進入候選；休息、爆單與打烊狀態由平台統一排除。' }) : t('recommend.similar.form.availabilityHint', { defaultValue: '配送、接單與商品可購買由推薦執行服務校驗。' })}</p>
         <div className="traffic-config__grid">
-          <ConfigPanel span={8} caption={t('recommend.merchantQualificationTitle', { defaultValue: '商家資格與展示狀態' })}>
-            <MerchantStatusFields readOnly={readOnly} />
+          <ConfigPanel span={8} caption={isProduct ? t('recommend.similar.form.productQualificationTitle', { defaultValue: '商品與適用門店資格' }) : t('recommend.merchantQualificationTitle', { defaultValue: '商家資格與展示狀態' })}>
+            {isGroupBuy ? <div className="merchant-status" data-testid="algorithm-merchant-status">
+              <div className="merchant-status__group"><div className="merchant-status__head"><span className="merchant-status__title">{isProduct ? t('recommend.trafficCfg.productNormalSale', { defaultValue: '正常銷售' }) : t('recommend.statusOpen', { defaultValue: '營業中' })}</span><Tag color="green">{t('recommend.similar.form.platformLocked', { defaultValue: '平台統一裁決 · 固定開啟' })}</Tag></div>
+                <div className="merchant-status__locked-list">
+                  {(isProduct ? [t('recommend.similar.form.productDelisted', { defaultValue: '已下架' }), t('recommend.similar.form.productSoldOut', { defaultValue: '已售罄' }), t('recommend.similar.form.productNotOnSale', { defaultValue: '未在銷售時間窗' })] : [t('recommend.statusPendingSign', { defaultValue: '待簽約' }), t('recommend.statusDelisted', { defaultValue: '已下架' }), t('recommend.statusRest', { defaultValue: '休息中' })]).map(label => <span className="merchant-status__locked-item" key={label}><LockOutlined />{label}</span>)}
+                </div>
+              </div>
+              {isProduct && <p className="traffic-config__hint">{t('recommend.similar.form.productStoreRequirement', { defaultValue: '商品候選必須至少綁定一家營業中且區域合格的適用門店。' })}</p>}
+            </div> : <MerchantStatusFields readOnly={readOnly} />}
           </ConfigPanel>
           <ConfigPanel span={4} caption={t('recommend.similar.form.qualificationCaption', { defaultValue: '投放資格與商品檢查' })}>
             <div className="traffic-fields-inline">
               <Form.Item layout="horizontal" name="soldOutFilterEnabled" label={t('recommend.trafficCfg.field.soldOutFilterEnabled', { defaultValue: '售罄與下架過濾' })} valuePropName="checked">
-                <Switch checkedChildren={t('recommend.trafficCfg.on', { defaultValue: '開啟' })} unCheckedChildren={t('recommend.trafficCfg.off', { defaultValue: '關閉' })} />
+                <Switch checked={isProduct ? true : values.soldOutFilterEnabled} disabled={isProduct} checkedChildren={t('recommend.trafficCfg.on', { defaultValue: '開啟' })} unCheckedChildren={t('recommend.trafficCfg.off', { defaultValue: '關閉' })} />
               </Form.Item>
             </div>
-            <p className="traffic-config__hint">{t('recommend.similar.form.qualificationHint', { defaultValue: '本算法獨立裁決候選商家的資格與狀態；不設檢查週期，由執行側即時校驗。' })}</p>
-            {!values.soldOutFilterEnabled && <p className="traffic-config__warning">{t('recommend.similar.form.soldOutOffWarning', { defaultValue: '售罄與下架過濾已關閉：可能推薦當前買不到的商家。' })}</p>}
+            <p className="traffic-config__hint">{isProduct ? t('recommend.similar.form.productSoldOutLocked', { defaultValue: '商品狀態為硬准入，售罄與下架過濾不允許關閉。' }) : t('recommend.similar.form.qualificationHint', { defaultValue: '本算法獨立裁決候選商家的資格與狀態；不設檢查週期，由執行側即時校驗。' })}</p>
+            {!isProduct && !values.soldOutFilterEnabled && <p className="traffic-config__warning">{t('recommend.similar.form.soldOutOffWarning', { defaultValue: '售罄與下架過濾已關閉：可能推薦當前買不到的商家。' })}</p>}
           </ConfigPanel>
         </div>
       </AlgorithmSection>
@@ -460,10 +562,10 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
         <div className="traffic-config__grid">
           {/* 候選池約束鏈：與投流同一公式與試算（复用 recallPool / RecallPoolTrial），五道過濾先於標籤計算。 */}
           <ConfigPanel span={12} caption={t('recommend.similar.form.recallChainCaption', { defaultValue: '候選池約束鏈' })}>
-            <p className="traffic-config__hint">{t('recommend.similar.form.recallChainHint', { defaultValue: '商家資格 → 區域 → 時段分層；被丟棄的商家其標籤完全不參與相似度計算。僅投流候選時另需已購且有余量（由瀑布流綁定的候選範圍決定）。' })}</p>
-            <RecallPoolTrial values={trialValues} />
+            <p className="traffic-config__hint">{isProduct ? t('recommend.similar.form.productRecallChainHint', { defaultValue: '已購 → 餘量 → 商品可售 → 至少一家適用門店合格 → 澳門／氹仔；被丟棄的商品不進入標籤與相似度計算。' }) : isGroupBuy ? t('recommend.similar.form.groupBuyRecallChainHint', { defaultValue: '已購 → 餘量 → 門店上架／營業 → 商品可售 → 澳門／氹仔；團購不使用外賣餐段。' }) : t('recommend.similar.form.recallChainHint', { defaultValue: '商家資格 → 區域 → 時段分層；被丟棄的商家其標籤完全不參與相似度計算。僅投流候選時另需已購且有余量（由瀑布流綁定的候選範圍決定）。' })}</p>
+            {!isGroupBuy && <RecallPoolTrial values={trialValues} />}
           </ConfigPanel>
-          <ConfigPanel span={4} caption={t('recommend.similar.form.merchantScope', { defaultValue: '商家召回範圍' })} help={<HelpPopover title={t('recommend.similar.form.merchantScopeHelpTitle', { defaultValue: '商家召回範圍口徑' })} ariaLabel={t('recommend.similar.form.merchantScopeHelpAria', { defaultValue: '商家召回範圍說明' })} content={[
+          <ConfigPanel span={4} caption={isProduct ? t('recommend.similar.form.productScope', { defaultValue: '商品召回範圍' }) : t('recommend.similar.form.merchantScope', { defaultValue: '商家召回範圍' })} help={<HelpPopover title={t('recommend.similar.form.merchantScopeHelpTitle', { defaultValue: '商家召回範圍口徑' })} ariaLabel={t('recommend.similar.form.merchantScopeHelpAria', { defaultValue: '商家召回範圍說明' })} content={[
             { label: t('recommend.similar.form.hCurrent', { defaultValue: '當前口徑' }), body: t('recommend.similar.form.merchantScopeBody1', { defaultValue: '本算法只在「已購投流的商家」池內以錨點商家做相似召回；未購投流商家即使相似度再高也不進入本算法候補，不佔用推薦數量額度。' }), tone: 'info' },
             { label: t('recommend.similar.form.hAnchor', { defaultValue: '錨點約束' }), body: t('recommend.similar.form.merchantScopeBody2', { defaultValue: '召回以被點擊商家為錨點做 I2I／用戶協同擴展；錨點商家自身不作為推薦結果回插，跨位按商家 ID 去重。' }), tone: 'neutral' },
             { label: t('recommend.similar.form.hRoadmap', { defaultValue: '開放路線' }), body: t('recommend.similar.form.merchantScopeBody3', { defaultValue: '人氣商家、銷量前 X 商家等其它召回類型將基於實際需求陸續開放選項；每開放一檔都需先定義其計費與坑位契約。' }), tone: 'warn' },
@@ -471,8 +573,17 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
             <div className="traffic-fields-inline">
               <Form.Item layout="horizontal" label={t('recommend.similar.form.merchantScope', { defaultValue: '商家召回範圍' })} required><Select value={t('recommend.similar.form.trafficOnly', { defaultValue: '僅投流商家' })} disabled options={[{ value: '僅投流商家', label: t('recommend.similar.form.trafficOnly', { defaultValue: '僅投流商家' }) }]} /></Form.Item>
             </div>
-            <p className="traffic-config__hint">{t('recommend.similar.form.merchantScopeFixedShort', { defaultValue: '固定口徑：僅召回已購投流的商家。' })}</p>
+            <p className="traffic-config__hint">{isProduct ? t('recommend.similar.form.productScopeFixedShort', { defaultValue: '固定口徑：僅召回已購投流的商品。' }) : t('recommend.similar.form.merchantScopeFixedShort', { defaultValue: '固定口徑：僅召回已購投流的商家。' })}</p>
           </ConfigPanel>
+          {isGroupBuy ? <ConfigPanel span={8} caption={t('recommend.trafficCfg.field.groupBuyRegionAreas', { defaultValue: '召回區域' })} help={<HelpPopover title={t('recommend.similar.form.groupBuyRegionHelpTitle', { defaultValue: '團購召回區域' })} ariaLabel={t('recommend.similar.form.groupBuyRegionHelpAria', { defaultValue: '團購召回區域說明' })} content={[
+            { label: t('recommend.similar.form.groupBuyRegionFixed', { defaultValue: '固定域' }), body: t('recommend.similar.form.groupBuyRegionFixedBody', { defaultValue: '團購召回僅覆蓋澳門與氹仔；可選擇其中一個或兩個，不能留空。' }), tone: 'info' },
+            { label: t('recommend.similar.form.groupBuyNoTimeSlot', { defaultValue: '無時段優先' }), body: t('recommend.similar.form.groupBuyNoTimeSlotBody', { defaultValue: '團購到店不使用外賣餐段與當前時段優先，僅按區域與商品／門店資格召回。' }), tone: 'warn' },
+          ]} />}>
+            <Form.Item name="groupBuyRegionAreas" label={t('recommend.trafficCfg.field.groupBuyRegionAreas', { defaultValue: '召回區域' })} rules={[{ required: true, message: t('recommend.trafficCfg.field.groupBuyRegionRequired', { defaultValue: '至少選擇一個召回區域' }) }]}>
+              <Select mode="multiple" options={GROUP_BUY_REGION_OPTIONS} />
+            </Form.Item>
+            <p className="traffic-config__hint">{t('recommend.similar.form.groupBuyRegionHint', { defaultValue: '僅召回已選區域；距離只參與排序，不作硬邊界。' })}</p>
+          </ConfigPanel> : <>
           <ConfigPanel span={4} caption={t('recommend.similar.form.regionScope', { defaultValue: '區域召回範圍' })} help={<HelpPopover title={t('recommend.similar.form.regionScopeHelpTitle', { defaultValue: '區域召回範圍口徑' })} ariaLabel={t('recommend.similar.form.regionScopeHelpAria', { defaultValue: '區域召回範圍說明' })} content={[
             { label: t('recommend.similar.form.hDelivery', { defaultValue: '配送範圍內' }), body: t('recommend.similar.form.regionScopeBody1', { defaultValue: '以調度系統當前配置的配送範圍為召回邊界，I2I 與用戶協同兩路候補池都受其約束；該範圍由調度側維護，商家縮圈（縮小配送範圍）時可召回商家隨之減少，請留意配送範圍變更對候補池量的影響。' }), tone: 'info' },
             { label: t('recommend.similar.form.hTradeArea', { defaultValue: '用戶所在商圈' }), body: t('recommend.similar.form.regionScopeBody2', { defaultValue: '始終取「用戶所在商圈」與「當前可配送範圍」的交集；縮圈時不以求圈方式繞過配送限制，不足交瀑布流兜底。' }), tone: 'neutral' },
@@ -498,6 +609,7 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
             <MealPeriodLayerPicker values={periodValues} readOnly={readOnly || values.timeSlotEnabled !== true} form={form} />
             {values.timeSlotEnabled !== true && <p className="traffic-config__hint">{t('recommend.trafficCfg.field.period.offHint', { defaultValue: '已關閉：不做時段分層，全部時段商家同層排序；召回範圍不變，不足由瀑布流自然流量兜底算法補位。補齊層設置已保留，重新開啟後恢復。' })}</p>}
           </ConfigPanel>
+          </>}
         </div>
       </AlgorithmSection>
       <AlgorithmSection {...sectionProps('labels', <HelpPopover title={t('recommend.similar.form.labelsBoundaryTitle', { defaultValue: '標籤計分邊界' })} ariaLabel={t('recommend.similar.form.labelsBoundaryAria', { defaultValue: '標籤計分邊界說明' })} content={[
@@ -509,7 +621,7 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
         {/* 统计范围固定为全部历史：与投流同款只读口径卡，避免配置人员误以为可选时间窗。 */}
         <div className="traffic-config__fixed-stats" role="note" aria-label={t('recommend.similar.form.fixedStatsAria', { defaultValue: '標籤統計範圍固定口徑' })}>
           <div className="traffic-config__fixed-stats-items">
-            <div className="traffic-config__fixed-stats-item"><span>{t('recommend.similar.form.fixedStatsMerchant', { defaultValue: '商家標籤統計範圍' })}</span><strong>{t('recommend.similar.form.fixedStatsAllHistory', { defaultValue: '全部歷史' })} <LockOutlined aria-hidden /> {t('recommend.similar.form.fixedStatsLocked', { defaultValue: '固定口徑' })}</strong></div>
+            <div className="traffic-config__fixed-stats-item"><span>{isProduct ? t('recommend.similar.form.fixedStatsProduct', { defaultValue: '商品標籤統計範圍' }) : t('recommend.similar.form.fixedStatsMerchant', { defaultValue: '商家標籤統計範圍' })}</span><strong>{t('recommend.similar.form.fixedStatsAllHistory', { defaultValue: '全部歷史' })} <LockOutlined aria-hidden /> {t('recommend.similar.form.fixedStatsLocked', { defaultValue: '固定口徑' })}</strong></div>
             <div className="traffic-config__fixed-stats-item"><span>{t('recommend.similar.form.fixedStatsUser', { defaultValue: '用戶標籤統計範圍' })}</span><strong>{t('recommend.similar.form.fixedStatsAllHistory', { defaultValue: '全部歷史' })} <LockOutlined aria-hidden /> {t('recommend.similar.form.fixedStatsLocked', { defaultValue: '固定口徑' })}</strong></div>
           </div>
           <p>{t('recommend.similar.form.fixedStatsNoteShort', { defaultValue: '僅累計全部歷史已完成訂單，不提供自定義窗口；時效性由全局衰變規則統一遞減。' })}</p>
@@ -521,7 +633,7 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
             <div className="traffic-fields-inline">
               {number('merchantMinimum')}{number('userMinimum')}
             </div>
-            <p className="traffic-config__hint">{t('recommend.similar.form.preferenceHintShort', { defaultValue: '商家聚合全體買家訂單，用戶僅本人訂單，門檻需分別配置。' })}</p>
+            <p className="traffic-config__hint">{isProduct ? t('recommend.similar.form.productPreferenceHintShort', { defaultValue: '商品按自身完成訂單累計標籤，用戶僅本人訂單，門檻分別配置。' }) : t('recommend.similar.form.preferenceHintShort', { defaultValue: '商家聚合全體買家訂單，用戶僅本人訂單，門檻需分別配置。' })}</p>
             {/* 两路相似来源都未启用时门槛不参与计算：只提示、不隐藏（标签底座仍需维护）。 */}
             {!values.modes.includes('merchantSimilar') && !values.modes.includes('userSimilar') && <p className="traffic-config__warning">{t('recommend.similar.form.preferenceIdleWarn', { defaultValue: '當前未啟用商家相似／用戶協同：本門檻不參與計算（同類目只比類目碼，不看標籤）。' })}</p>}
             {/* 公式与算例、试算均复用投流「偏好门槛」同一真源：门槛只做准入过滤，本引擎不套覆盖率过滤（coverageThreshold 传 0）。 */}
@@ -539,7 +651,7 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
             content={t('recommend.similar.form.modesHelpBodyOpt', { defaultValue: '本場景即投流廣告「相似推薦」模块拆出後的獨立算法，沿用其規則集：來源／門檻／觸發／數量均在此配置；排序規則、頻控與插入樣式見各自模組。其它場景各自獨立策略。' })} />}>
             {/* 推荐模式旁恢复原有可交互试算；来源说明与标准算例保留独立入口。 */}
             <div className="similar-inline-row">
-              <Form.Item layout="horizontal" name="modes" label={t('recommend.similar.form.fieldModes', { defaultValue: '推薦模式' })} rules={[{ required: true, message: t('recommend.similar.form.modesRequired', { defaultValue: '至少選擇一種來源' }) }]}><Checkbox.Group options={SOURCE_OPTIONS.map(option => ({ ...option, label: t(`recommend.similar.form.source.${option.value}`, { defaultValue: option.label }) }))} /></Form.Item>
+              <Form.Item layout="horizontal" name="modes" label={t('recommend.similar.form.fieldModes', { defaultValue: '推薦模式' })} rules={[{ required: true, message: t('recommend.similar.form.modesRequired', { defaultValue: '至少選擇一種來源' }) }]}><Checkbox.Group options={SOURCE_OPTIONS.map(option => ({ ...option, label: sourceLabelFor(option.value, values.targetType) }))} /></Form.Item>
               {/* 公式弹层只讲来源分工与 CF；数量与候补链口径统一在「推薦數量」面板，避免两处公式互相矛盾。 */}
               <DocOnlyTrial title="推薦來源與候補分配" doc={<FormulaTopicContent topic="sourcesOnly" />} />
             </div>
@@ -550,7 +662,7 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
               <div className="traffic-fields-inline">
                 <Form.Item layout="horizontal" name="metric" label={t('recommend.similar.form.fieldMetric', { defaultValue: '相似度算法' })} required><Select options={[{ value: 'cosine', label: t('recommend.similar.form.metricCosine', { defaultValue: '余弦相似度' }) }, { value: 'weightedJaccard', label: t('recommend.similar.form.metricJaccard', { defaultValue: '加權 Jaccard' }) }]} /></Form.Item>
               </div>
-              <p className="traffic-config__hint">{t('recommend.similar.form.similaritySharedHint', { defaultValue: '商家相似度（被點擊商家 × 候補商家）與用戶協同（用戶 × 用戶找鄰居）共用同一算法；同類目不產生相似度，不使用本項。' })}</p>
+              <p className="traffic-config__hint">{isProduct ? t('recommend.similar.form.productSimilaritySharedHint', { defaultValue: '商品相似度（被點擊商品 × 候補商品）與用戶協同共用同一算法；同類目商品不使用本項。' }) : t('recommend.similar.form.similaritySharedHint', { defaultValue: '商家相似度（被點擊商家 × 候補商家）與用戶協同（用戶 × 用戶找鄰居）共用同一算法；同類目不產生相似度，不使用本項。' })}</p>
               <FormulaRow formula={values.metric === 'cosine' ? t('recommend.similar.form.simFormulaCosine', { defaultValue: 'sim(A,B) = Σ(aᵢ·bᵢ) ÷ (√Σaᵢ² × √Σbᵢ²)' }) : t('recommend.similar.form.simFormulaJaccard', { defaultValue: 'sim(A,B) = Σ min(aᵢ,bᵢ) ÷ Σ max(aᵢ,bᵢ)' })}
                 title={t('recommend.similar.form.similarityTitle', { defaultValue: '相似度算法與口徑' })} topic="similarity" metric={values.metric} renderTrial={(doc, sections) => <SimilarityTrial values={trialValues} doc={doc} sections={sections} />} content={[
                   { label: t('recommend.similar.form.simItemScope', { defaultValue: '計算口徑' }), body: t('recommend.similar.form.simBodyScope', { defaultValue: '兩側獨立篩出有效標籤，統一標籤 ID 按並集對齊，缺失一側補 0；分母使用完整向量，不只保留共同標籤。零向量不產生相似候補。' }), tone: 'info' },
@@ -561,9 +673,9 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
           </div>
           {/* 三个门槛面板按已勾来源条件显示：字段保持挂载（hidden 而非卸载），取消勾选不丢历史值。 */}
           <div className="traffic-config__cell traffic-config__cell--6" hidden={!values.modes.includes('merchantSimilar')}>
-            <ConfigPanel span={6} caption={t('recommend.similar.form.merchantGateGroupOpt', { defaultValue: '商家相似度門檻' })}>
+            <ConfigPanel span={6} caption={isProduct ? t('recommend.similar.form.productGateGroupOpt', { defaultValue: '商品相似度門檻' }) : t('recommend.similar.form.merchantGateGroupOpt', { defaultValue: '商家相似度門檻' })}>
               <div className="traffic-fields-inline">{number('threshold')}</div>
-              <p className="traffic-config__hint">{t('recommend.similar.form.merchantGateHintShort', { defaultValue: '比較對象固定為：被點擊商家 × 候補商家；兩側都使用商家標籤門檻。' })}</p>
+              <p className="traffic-config__hint">{isProduct ? t('recommend.similar.form.productGateHintShort', { defaultValue: '比較對象固定為：被點擊商品 × 候補商品；兩側都使用商品標籤門檻。' }) : t('recommend.similar.form.merchantGateHintShort', { defaultValue: '比較對象固定為：被點擊商家 × 候補商家；兩側都使用商家標籤門檻。' })}</p>
               <FormulaRow formula={t('recommend.similar.form.merchantGateFormula', { threshold: values.threshold, defaultValue: `入選 = sim(被點擊商家, 候補商家) × 100 ≥ ${values.threshold}%` })}
                 title={t('recommend.similar.form.merchantGateTitleOpt', { defaultValue: '商家相似度門檻' })} topic="merchantGate" metric={values.metric} renderTrial={(doc, sections) => <MerchantGateTrial values={values} doc={doc} sections={sections} />} content={[
                   { label: t('recommend.similar.form.gateItemOrder', { defaultValue: '判定順序' }), body: t('recommend.similar.form.gateBodyOrder', { defaultValue: '先按商家標籤門檻篩出兩側有效標籤並計算相似度，再與本門檻比對；未達標候補直接退出，不因名額不足而放寬。' }), tone: 'info' },
@@ -586,9 +698,9 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
           </div>
           {/* 類目層級仅在同類目來源勾選時可見可配；字段保持挂载，取消勾选不丢历史值。 */}
           <div className="traffic-config__cell traffic-config__cell--6" hidden={!values.modes.includes('sameCategory')}>
-            <ConfigPanel span={6} caption={t('recommend.similar.form.categoryGroup', { defaultValue: '同類目推薦（同類目商家推薦）' })} help={<HelpPopover title={t('recommend.similar.form.categoryLevelTitle', { defaultValue: '類目匹配層級' })} ariaLabel={t('recommend.similar.form.categoryLevelAria', { defaultValue: '類目匹配層級說明' })} content={[
+            <ConfigPanel span={6} caption={isProduct ? t('recommend.similar.form.productCategoryGroup', { defaultValue: '同類目推薦（同類目商品推薦）' }) : t('recommend.similar.form.categoryGroup', { defaultValue: '同類目推薦（同類目商家推薦）' })} help={<HelpPopover title={t('recommend.similar.form.categoryLevelTitle', { defaultValue: '類目匹配層級' })} ariaLabel={t('recommend.similar.form.categoryLevelAria', { defaultValue: '類目匹配層級說明' })} content={[
             { label: t('recommend.similar.form.categoryItemLevel', { defaultValue: '層級語義' }), body: t('recommend.similar.form.categoryBodyLevel', { defaultValue: '一級＝同大類（覆蓋面最寬、量大但相關性弱）；二級＝同品類（預設，兼顧相關與覆蓋）；三級＝近同細分（最準、候補最少）。' }), tone: 'info' },
-            { label: t('recommend.similar.form.categoryItemMatch', { defaultValue: '匹配方式' }), body: t('recommend.similar.form.categoryBodyMatch', { defaultValue: '按商家主營類目碼在所選層級精確比對，不虛構上級類目、不做模糊歸併；類目缺失的商家不進入該路候補。' }), tone: 'neutral' },
+            { label: t('recommend.similar.form.categoryItemMatch', { defaultValue: '匹配方式' }), body: isProduct ? t('recommend.similar.form.productCategoryBodyMatch', { defaultValue: '按被點擊商品的 categoryCode 在所選層級展開子樹，候選商品必須同類目且至少一家適用門店合格。' }) : t('recommend.similar.form.categoryBodyMatch', { defaultValue: '按商家主營類目碼在所選層級精確比對，不虛構上級類目、不做模糊歸併；類目缺失的商家不進入該路候補。' }), tone: 'neutral' },
             { label: t('recommend.similar.form.categoryItemTag', { defaultValue: '與標籤路區分' }), body: t('recommend.similar.form.categoryBodyTag', { defaultValue: '同類目不產生相似度（匹配分記 0），只作穩定保量補充；某位來源不足時仍按固定順序回補其他已啟用來源。' }), tone: 'warn' },
             { label: t('recommend.similar.form.categoryItemStore', { defaultValue: '持久化邊界' }), body: t('recommend.similar.form.categoryBodyStore', { defaultValue: '類目層級已進入參數協議（categoryMatchLevel），勾選同類目來源時服務端強校；執行服務接入前僅作配置真源。' }), tone: 'neutral' },
           ]} />}>
@@ -697,7 +809,7 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
             </div>
             <p className="traffic-config__hint">{t('recommend.similar.form.dailyHintShort', { defaultValue: '限制「發起推薦」的頻率；與商家曝光次數分開計數。' })}</p>
           </ConfigPanel>
-          <ConfigPanel span={6} caption={t('recommend.similar.form.merchantCapGroupV2', { defaultValue: '② 商家頻控 · 同商家展示頻控' })} help={<HelpPopover
+          <ConfigPanel span={6} caption={isProduct ? t('recommend.similar.form.productCapGroupV2', { defaultValue: '② 商品頻控 · 同商品展示頻控' }) : t('recommend.similar.form.merchantCapGroupV2', { defaultValue: '② 商家頻控 · 同商家展示頻控' })} help={<HelpPopover
             title={t('recommend.similar.form.merchantCapHelpTitle', { defaultValue: '同商家展示頻控口徑' })}
             ariaLabel={t('recommend.similar.form.merchantCapHelpAria', { defaultValue: '同商家展示頻控說明' })}
             width={560}
@@ -756,7 +868,7 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
           </ConfigPanel>
         </div>
       </AlgorithmSection>}
-      {readOnly && algorithmId != null && <AlgorithmSection {...sectionProps('refs')}>
+      {readOnly && currentId != null && <AlgorithmSection {...sectionProps('refs')}>
         <div className="traffic-config__grid">
           <ConfigPanel span={12} caption={t('recommend.similar.form.refsTitle', { defaultValue: '場景引用' })}>
             {refs.length === 0 ? <p className="traffic-config__hint">{t('recommend.similar.form.refsEmpty', { defaultValue: '尚未被任何場景綁定或坑位引用；此時刪除不會被服務端引用保護阻擋。' })}</p>
@@ -765,12 +877,13 @@ function ConfigForm({ business, initialBusinessTypes, businessScopeEditable, ini
           </ConfigPanel>
         </div>
       </AlgorithmSection>}
+      </>
     </Form>
     {readOnly ? <div className="similar-prototype__footer"><span>{t('recommend.similar.form.updatedBy', { defaultValue: '最後更新人：{{name}}', name: loaded.updatedBy || '—' })}</span><span>{t('recommend.similar.form.updatedAt', { defaultValue: '最後更新：{{time}}', time: loaded.updatedAt ?? '—' })}</span></div>
       : <div className="form-footer">
         <Button onClick={handleBack}>{t('common.cancel', { defaultValue: '取消' })}</Button>
-        {algorithmId && canEdit && <Button icon={<SendOutlined />} onClick={handlePublish}>{t('recommend.similar.form.publish', { defaultValue: '發布新版本' })}</Button>}
-        <Button type="primary" icon={<SaveOutlined />} disabled={!canCreate && !canEdit} loading={saving} onClick={handleSave}>{t('common.save', { defaultValue: '保存' })}</Button>
+        {currentId && canEdit && <Button icon={<SendOutlined />} onClick={handlePublish}>{t('recommend.similar.form.publish', { defaultValue: '發布新版本' })}</Button>}
+        <Button type="primary" icon={<SaveOutlined />} disabled={!canModify} loading={saving} onClick={handleSave}>{t('recommend.similar.form.saveCurrentBusiness', { defaultValue: '保存{{business}}', business: businessTitle(values.business, values.businessConfigs[values.business]) })}</Button>
       </div>}
   </div>
 }

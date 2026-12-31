@@ -2,6 +2,7 @@ package com.mftb.admin.controller;
 
 import com.mftb.admin.annotation.RequirePermission;
 import com.mftb.admin.common.Result;
+import com.mftb.admin.dto.AdAlgorithmBusinessConfigRequest;
 import com.mftb.admin.dto.AdAlgorithmRequest;
 import com.mftb.admin.dto.AdAlgorithmQuery;
 import com.mftb.admin.dto.AdAlgorithmVO;
@@ -82,6 +83,14 @@ public class AdAlgorithmController {
     @RequirePermission(menu = "promotion-algorithm", action = "edit")
     public Result<AdAlgorithmVO> update(@PathVariable Long id, @Valid @RequestBody AdAlgorithmRequest request) {
         return Result.success("算法更新成功", algorithmService.update(id, request));
+    }
+
+    /** 按业务保存交互式推荐配置，只更新当前记录的唯一业务块。 */
+    @PutMapping("/{id}/business-config")
+    @RequirePermission(menu = "promotion-algorithm", action = "edit")
+    public Result<AdAlgorithmVO> updateBusinessConfig(@PathVariable Long id,
+                                                      @Valid @RequestBody AdAlgorithmBusinessConfigRequest request) {
+        return Result.success("業務配置保存成功", algorithmService.updateBusinessConfig(id, request));
     }
 
     /** 启用/停用 */

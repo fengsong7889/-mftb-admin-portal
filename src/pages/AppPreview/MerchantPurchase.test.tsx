@@ -94,6 +94,7 @@ void i18n.init({
 
 const TOMORROW = dayjs().add(1, 'day').format('YYYY-MM-DD')
 const DAY2 = dayjs().add(2, 'day').format('YYYY-MM-DD')
+const GROUP_BUY_DATE = dayjs().add(11, 'day').format('YYYY-MM-DD')
 
 const STANDARD_TIERS = JSON.stringify([
   { minSlots: 3, discount: 95 },
@@ -411,7 +412,11 @@ describe('MerchantPurchase 无敌星星购买全流程', () => {
       targetType: StarTarget.PRODUCT,
     }
     api.fetchAdPricingList.mockResolvedValue({ records: [gbProductPricing], total: 1 })
-    api.fetchAdInventory.mockResolvedValue({ ...baseInventory, algoId: 22 })
+    api.fetchAdInventory.mockResolvedValue({
+      ...baseInventory,
+      algoId: 22,
+      cells: [{ bizDate: GROUP_BUY_DATE, region: 1, mealSlot: 'fullDay', cellPrice: 100, remaining: 2, status: 'available' }],
+    })
 
     renderAlgoStep()
     await waitFor(() => expect(api.fetchAdInventory).toHaveBeenCalledWith(22, undefined, 'G100', RecommendChannel.GROUP_BUY, 301))
@@ -419,9 +424,11 @@ describe('MerchantPurchase 无敌星星购买全流程', () => {
 
     // 团购到店无餐段维度：渲染日历（无「早餐」格子），点首个可售日期格即按整天 fullDay 加购
     expect(screen.queryByRole('button', { name: /早餐/ })).not.toBeInTheDocument()
-    const grid = document.querySelector('.ap-cal-grid') as HTMLElement
-    const enabledDay = [...grid.querySelectorAll('button.ap-cal-cell:not([disabled])')][0]
-    expect(enabledDay).toBeTruthy()
+    const monthOffset = dayjs(GROUP_BUY_DATE).startOf('month').diff(dayjs().startOf('month'), 'month')
+    const monthButton = document.querySelectorAll<HTMLButtonElement>('.ap-cal-month')[monthOffset]
+    if (monthButton) fireEvent.click(monthButton)
+    await waitFor(() => expect([...document.querySelectorAll('.ap-cal-grid button.ap-cal-cell:not([disabled]):not(.is-presale)')][0]).toBeTruthy())
+    const enabledDay = [...document.querySelectorAll<HTMLButtonElement>('.ap-cal-grid button.ap-cal-cell:not([disabled]):not(.is-presale)')][0]
     fireEvent.click(enabledDay)
 
     fireEvent.click(screen.getByRole('button', { name: '確認訂單' }))

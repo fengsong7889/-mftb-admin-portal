@@ -4,6 +4,7 @@ import cn.hutool.extra.pinyin.PinyinUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mftb.admin.common.BusinessException;
+import com.mftb.admin.dto.AdAlgorithmBusinessConfigRequest;
 import com.mftb.admin.dto.AdAlgorithmRequest;
 import com.mftb.admin.dto.AdAlgorithmQuery;
 import com.mftb.admin.dto.AdAlgorithmVO;
@@ -46,8 +47,10 @@ import org.springframework.util.StringUtils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 
 /**
@@ -288,7 +291,12 @@ public class AdAlgorithmServiceImpl implements AdAlgorithmService {
             if (current != null && !AdSimilarAlgorithmParams.isSimilarType(current.getAlgoType())) {
                 throw new BusinessException(422, "算法類型不可跨類變更");
             }
-            return AdSimilarAlgorithmParams.validate(request.getParams());
+            Map<String, Object> validated = AdSimilarAlgorithmParams.validate(request.getParams());
+            if (current != null) {
+                AdSimilarAlgorithmParams.requireTargetUnchanged(
+                        AdSimilarAlgorithmParams.read(current.getParams()), validated);
+            }
+            return validated;
         }
         if (current != null && AdSimilarAlgorithmParams.isSimilarType(current.getAlgoType())) {
             throw new BusinessException(422, "算法類型不可跨類變更");
@@ -344,6 +352,43 @@ public class AdAlgorithmServiceImpl implements AdAlgorithmService {
         entity.setUpdatedBy(operatorResolver.currentOperatorName());
         algorithmMapper.updateById(entity);
         return AdAlgorithmVO.from(entity);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AdAlgorithmVO updateBusinessConfig(Long id, AdAlgorithmBusinessConfigRequest request) {
+        AdAlgorithm entity = requireLocked(id);
+        if (!AdSimilarAlgorithmParams.isSimilarType(entity.getAlgoType())) {
+            throw new BusinessException(422, "僅交互式相似推薦算法支持按業務保存");
+        }
+        if (request.getExpectedUpdatedAt() != null
+                && !Objects.equals(entity.getUpdatedAt(), request.getExpectedUpdatedAt())) {
+            throw new BusinessException(409, "算法已被其他頁面修改，請重新載入後再保存");
+        }
+        Map<String, Object> current = AdSimilarAlgorithmParams.read(entity.getParams());
+        if (AdSimilarAlgorithmParams.schemaVersion(current) != AdSimilarAlgorithmParams.SCHEMA_VERSION) {
+            throw new BusinessException(422, "舊版參數請先通過完整編輯升級後再按業務保存");
+        }
+        Object businesses = current.get("applicableBusinessTypes");
+        if (!(businesses instanceof List<?> list) || !list.contains(request.getBusinessType())) {
+            throw new BusinessException(422, "算法適用範圍不包含該業務類型");
+        }
+        Map<String, Object> configs = new LinkedHashMap<>(castMap(current.get("businessConfigs")));
+        configs.put(String.valueOf(request.getBusinessType()), new LinkedHashMap<>(request.getConfig()));
+        Map<String, Object> next = new LinkedHashMap<>(current);
+        next.put("businessConfigs", configs);
+        Map<String, Object> validated = AdSimilarAlgorithmParams.validate(next);
+        AdSimilarAlgorithmParams.requireTargetUnchanged(current, validated);
+        entity.setParams(AdSimilarAlgorithmParams.encode(validated));
+        entity.setUpdatedBy(operatorResolver.currentOperatorName());
+        algorithmMapper.updateById(entity);
+        return AdAlgorithmVO.from(entity);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> castMap(Object value) {
+        if (!(value instanceof Map<?, ?>)) throw new BusinessException(422, "算法業務配置格式無效");
+        return (Map<String, Object>) value;
     }
 
     @Override

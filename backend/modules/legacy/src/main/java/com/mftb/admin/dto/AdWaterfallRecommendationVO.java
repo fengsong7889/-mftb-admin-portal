@@ -27,6 +27,7 @@ public class AdWaterfallRecommendationVO {
     private Integer candidateScope;
     private Integer businessType;
     private Integer bizChannel;
+    private Integer contentType;
     private Long version;
     private List<Long> trafficAlgorithmIds;
     private String updatedBy;

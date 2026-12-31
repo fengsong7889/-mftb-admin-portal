@@ -48,6 +48,13 @@
 
 /* ---- 小图：商品图（与右侧等高） ---- */
 
+.skin-stage__logo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .skin-stage__logo {
   width: 100px;
   border-radius: 10px;
