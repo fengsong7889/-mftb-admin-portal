@@ -287,7 +287,7 @@ describe('门户常用入口带（收藏与最近使用）', () => {
   })
 })
 
-describe('门户左侧业务板块导航', () => {
+describe('门户左侧业务板块导航与统一应用墙', () => {
   const sideItem = (container: HTMLElement, label: string) =>
     Array.from(container.querySelectorAll('.portal-side-item'))
       .find(item => (item.textContent ?? '').includes(label))!
@@ -307,6 +307,95 @@ describe('门户左侧业务板块导航', () => {
     expect(screen.getByRole('button', { name: `${zh.portal.systems.ads.name} · ${zh.portal.enter}` })).toBeInTheDocument()
     fireEvent.click(sideItem(container, zh.portal.allApps))
     expect(screen.getByRole('button', { name: '財務結算系統 · 進入系統' })).toBeInTheDocument()
+  })
+
+  /**
+   * 应用墙取消业务板块分区（2026-12-31 布局优化）。
+   * 分区结构一旦回归，单板块只剩 1~2 个应用时右侧又会留出大片空白（本次改造的起因），
+   * 所以这里直接钉死「整墙只有一个网格容器」，而不是只断言视觉上好看。
+   * 卡片顺序按板块权重而非接口返回顺序：同板块卡片相邻，色相与命名成组出现。
+   */
+  it('应用区不再按板块切区块，整墙单一网格且同板块卡片相邻', async () => {
+    vi.mocked(fetchPortalContext).mockResolvedValue({
+      // 故意按「其他 → 经营 → 营销 → 营销」返回，验证跳板块靠权重、同板块内保持接口顺序（稳定排序）
+      systems: [
+        { code: 'future', name: '新系統' },
+        finance,
+        { code: 'search', name: '搜索運營系統' },
+        { code: 'ads', name: 'Ads' },
+      ],
+      superAdmin: false,
+    })
+    const { container } = mount()
+    await screen.findByRole('button', { name: '財務結算系統 · 進入系統' })
+    expect(container.querySelector('.portal-groups')).toBeNull()
+    expect(container.querySelectorAll('.portal-grid')).toHaveLength(1)
+    const wall = container.querySelector('.portal-grid')!
+    expect(Array.from(wall.querySelectorAll('.portal-card'), card => card.getAttribute('data-system')))
+      .toEqual(['search', 'ads', 'finance', 'future'])
+  })
+
+  /**
+   * 应用少时靠 `data-sparse` + `--wall-count` 让 CSS 折叠空轨道并按张数撑宽整组，
+   * 3 张及以上保持原来的等宽铺满（放大卡片会把首屏密度拉下来）。
+   * 分区信息同时上移到面板头，保证「在看哪个板块」仍有明确回显。
+   */
+  it('板块只剩 1~2 张卡时切到稀疏档并把张数交给样式层，面板头回显板块名', async () => {
+    vi.mocked(fetchPortalContext).mockResolvedValue({
+      systems: [finance, { code: 'eam', name: '物資管理系統' }, { code: 'ads', name: 'Ads' }],
+      superAdmin: false,
+    })
+    const { container } = mount()
+    await screen.findByRole('button', { name: '財務結算系統 · 進入系統' })
+    const wall = () => container.querySelector<HTMLElement>('.portal-grid')!
+    const wallCount = () => wall().style.getPropertyValue('--wall-count')
+    expect(wall()).not.toHaveAttribute('data-sparse')
+    expect(wallCount()).toBe('3')
+
+    fireEvent.click(sideItem(container, zh.portal.domain.growth))
+    expect(wall()).toHaveAttribute('data-sparse', '1')
+    expect(wallCount()).toBe('1')
+    expect(container.querySelector('.portal-panel-title')).toHaveTextContent(zh.portal.domain.growth)
+    expect(container.querySelector('.portal-panel-sub')).toHaveTextContent(zh.portal.domain.growthDesc)
+
+    fireEvent.click(sideItem(container, zh.portal.domain.biz))
+    expect(wall()).toHaveAttribute('data-sparse', '1')
+    expect(wallCount()).toBe('2')
+
+    fireEvent.click(sideItem(container, zh.portal.allApps))
+    expect(wall()).not.toHaveAttribute('data-sparse')
+    expect(container.querySelector('.portal-panel-title')).toHaveTextContent(zh.portal.allApps)
+    expect(container.querySelector('.portal-panel-sub')).toHaveTextContent(zh.portal.panelDesc)
+  })
+
+  /** 移动 APP 页签原先自带一个「移動應用」区块头，取消分区后该说明落到面板头。 */
+  it('移动 APP 页签复用统一应用墙容器，说明文案落到面板头', async () => {
+    const { container } = mount()
+    await screen.findByRole('button', { name: '財務結算系統 · 進入系統' })
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(zh.portal.appTab) }))
+    const pane = screen.getByRole('tabpanel')
+    expect(pane.querySelector('.portal-groups')).toBeNull()
+    expect(pane.querySelectorAll('.portal-grid')).toHaveLength(1)
+    // 两张 APP 卡同属「应用少」场景，同样走稀疏档撑宽居中
+    expect(pane.querySelector('.portal-grid')).toHaveAttribute('data-sparse', '1')
+    expect(container.querySelector('.portal-panel-title')).toHaveTextContent(zh.portal.appGroup)
+    expect(container.querySelector('.portal-panel-sub')).toHaveTextContent(zh.portal.appGroupDesc)
+  })
+
+  /**
+   * 样式契约：jsdom 不做布局计算，`data-sparse` 的实际效果全在 CSS 里，
+   * 因此这里按本文件既有的色调门禁做法直接解析样式表，防止稀疏档被改成无效声明。
+   */
+  it('样式契约：分区样式已移除，稀疏档用 auto-fit 折叠空轨道并按张数撑宽', () => {
+    const css = readFileSync('src/pages/Portal/index.css', 'utf8')
+    expect(css).not.toMatch(/\.portal-groups\b/)
+    expect(css).not.toMatch(/\.portal-group-(head|icon|title|count|line|desc)\b/)
+    const base = css.match(/\.portal-grid\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(base).toMatch(/repeat\(auto-fill,/) // 张数多时保持等宽铺满
+    const sparse = css.match(/\.portal-grid\[data-sparse='1'\]\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(sparse).toMatch(/repeat\(auto-fit,/) // 张数少时折叠空轨道
+    expect(sparse).toMatch(/var\(--wall-count/)
+    expect(sparse).toMatch(/margin-inline:\s*auto/) // 整组居中，而不是贴左留白
   })
 
   it('导航底部提醒的「未獲得權限」链接直达未授权页签', async () => {
@@ -526,7 +615,7 @@ describe('场景区分与低干扰动效', () => {
     expect(query.removeEventListener).toHaveBeenCalledWith('change', expect.any(Function))
   })
 
-  it('默认静态且无播放按钮，仅悬停当前卡片播放，移出和切换分组恢复静态', async () => {
+  it('默认静态且无播放按钮，仅悬停当前卡片播放，移出和切换页签恢复静态', async () => {
     localStorage.setItem('portal_artwork_motion', 'on')
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
     vi.mocked(fetchPortalContext).mockResolvedValue({ systems: [finance, { code: 'search', name: '搜索運營系統' }], superAdmin: false })

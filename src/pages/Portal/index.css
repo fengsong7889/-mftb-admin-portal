@@ -879,75 +879,24 @@ html[data-theme='dark'] .portal-quick-item:not(.portal-quick-item--recent) {
   text-align: center;
 }
 
-/* 300 → 280：1600px 下由 4 列变 5 列，首屏可见卡从 4 张提到 10 张（评审 L1） */
+/* 统一应用卡片墙：整面应用区只有一层网格，不再按业务板块切区块（2026-12-31 布局优化）。
+   300 → 280：1600px 下由 4 列变 5 列，首屏可见卡从 4 张提到 10 张（评审 L1） */
 .portal-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 16px;
 }
 
-/* 分组应用墙：每个业务板块一个区块，组头提供图标、数量与职责说明 */
-.portal-groups {
-  display: flex;
-  flex-direction: column;
-  /* 28 → 20：五组组间距纯属结构性开销（评审 L1 首屏目标的一部分） */
-  gap: 20px;
-}
-
 /*
- * 分组标题行：图标+标题+计数是一个视觉单元，说明文字下沉到第二行。
- * 原写法把 28px 图标 / 15px 标题 / 计数胶囊 / 全宽分隔线 / 右对齐说明挤在一行，
- * 四种字号三种对齐，视线要折返两次才读完（评审 L3）。
+ * 应用数量少（如单个业务板块只有 1~2 个系统）时，auto-fill 会把剩余宽度留在右侧形成空轨道。
+ * 这里改成跟着张数自适应：auto-fit 折叠掉没有内容的轨道，整组宽度 = 张数 × 单卡上限 + 间距，
+ * 再靠 margin-inline 居中，既把可用空间填满，也不至于让一张卡拉成通栏。
+ * 单卡上限 480px 是刻意保留的：再宽封面（320/140 比例）会长到 210px 以上，反而把邻居挤下首屏。
  */
-.portal-group-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  /* 14 → 10：组头与卡片间距收紧，把高度让给卡片本身 */
-  margin-bottom: 10px;
-}
-
-.portal-group-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  font-size: 14px;
-}
-
-.portal-group-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-1);
-  white-space: nowrap;
-}
-
-.portal-group-count {
-  min-width: 22px;
-  padding: 0 7px;
-  border-radius: 11px;
-  font-size: 11px;
-  line-height: 20px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.portal-group-line {
-  flex: 0 0 24px;
-  max-width: 24px;
-  height: 1px;
-  background: #f0f0f0;
-}
-
-.portal-group-desc {
-  flex-basis: 100%;
-  padding-left: 38px;
-  font-size: 12px;
-  color: var(--text-3);
+.portal-grid[data-sparse='1'] {
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  width: min(100%, calc(var(--wall-count, 1) * 480px + (var(--wall-count, 1) - 1) * 16px));
+  margin-inline: auto;
 }
 
 .portal-card-shell {

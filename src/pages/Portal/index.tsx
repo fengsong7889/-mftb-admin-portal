@@ -6,8 +6,8 @@
  * 卡片下方展示「我要申请」，点击弹出确认框，确认后进入系統權限申請页发起 XTSQ 审批流程。
  * 权限请求失败时展示重试，不将接口异常误判为全部未授权。
  *
- * 整体版式参考企业门户通行做法（顶部横幅 + 概览指标 + 业务域分组应用墙 + 指引带），
- * 分组与筛选只做视觉归类，授权判定仍以门户接口返回为唯一依据。
+ * 整体版式参考企业门户通行做法（顶部横幅 + 概览指标 + 左侧板块导航 + 统一应用卡片墙），
+ * 应用区不再按业务域切分区块：导航与分组只做视觉归类与筛选，授权判定仍以门户接口返回为唯一依据。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, Empty, Input, Modal, Spin, Tabs, message } from 'antd'
@@ -260,6 +260,19 @@ function greetingOf(hour: number): { key: string; fallback: string } {
 
 /** 视图模型：artworkName 固定为接口返回的原始名称，保证插画场景不随界面语言漂移。 */
 type ViewSystem = PortalSystem & { artworkName: string }
+
+/**
+ * 板块排序权重：应用墙不再切区块，但仍按业务板块顺序排布，让同板块的卡片相邻
+ * （色相与命名成组出现，扫视成本低于接口返回的原始顺序），未归类系统落底。
+ */
+const DOMAIN_RANK = new Map([...PORTAL_DOMAINS, PORTAL_DOMAIN_OTHER].map((item, index) => [item.key, index]))
+
+function domainRankOf(system: ViewSystem): number {
+  return DOMAIN_RANK.get(resolveDomain(system.code, system.artworkName).key) ?? DOMAIN_RANK.size
+}
+
+/** 卡片数不超过该值时统一网格会在右侧留下整段空轨道，改走撑满居中的自适应栅格。 */
+const SPARSE_CARD_MAX = 2
 
 /** 插画构图候选：目前產研交付与广告推荐各自提供两套，进门户时逐档轮换，不给员工做选择。 */
 const ARTWORK_STYLES: readonly PortalArtworkStyle[] = ['primary', 'alternate']
@@ -514,6 +527,20 @@ export default function Portal() {
     })
     return counts
   }, [activeList])
+
+  /**
+   * 分区信息收敛到面板头：应用墙本身不再切区块，板块名与职责说明只在这里出现一次，
+   * 移动 APP 页签没有板块，由页签自身决定文案。
+   */
+  const activeDomain = activeTab === 'app'
+    ? null
+    : [...PORTAL_DOMAINS, PORTAL_DOMAIN_OTHER].find((item) => item.key === domain) ?? null
+  const panelTitle = activeTab === 'app'
+    ? t('portal.appGroup', '移動應用')
+    : activeDomain ? t(activeDomain.nameKey, activeDomain.nameFallback) : t('portal.allApps')
+  const panelSub = activeTab === 'app'
+    ? t('portal.appGroupDesc', '原型預覽 · 數據取自真實後端')
+    : activeDomain ? t(activeDomain.descKey, activeDomain.descFallback) : t('portal.panelDesc')
 
   /**
    * 收藏切换：只维护本地展示顺序，不写任何准入标记。
@@ -838,35 +865,25 @@ export default function Portal() {
       )
     }
 
-    // 按业务域分桶，顺序固定跟随 PORTAL_DOMAINS，未归类系统落底
-    const buckets = new Map<string, ViewSystem[]>()
-    filtered.forEach((system) => {
-      const { key } = resolveDomain(system.code, system.artworkName)
-      const list = buckets.get(key)
-      if (list) list.push(system)
-      else buckets.set(key, [system])
-    })
-
-    return (
-      <div className="portal-groups">
-        {[...PORTAL_DOMAINS, PORTAL_DOMAIN_OTHER].filter((item) => buckets.has(item.key)).map((item) => {
-          const list = buckets.get(item.key)!
-          return (
-            <section key={item.key} className="portal-group">
-              <header className="portal-group-head">
-                <span className="portal-group-icon" style={{ background: item.toneBg, color: item.tone }}>{item.icon}</span>
-                <h2 className="portal-group-title">{t(item.nameKey, item.nameFallback)}</h2>
-                <span className="portal-group-count" style={{ color: item.tone, background: item.toneBg }}>{list.length}</span>
-                <span className="portal-group-line" aria-hidden="true" />
-                <span className="portal-group-desc">{t(item.descKey, item.descFallback)}</span>
-              </header>
-              <div className="portal-grid">{list.map((system) => renderCard(system, hasAccess))}</div>
-            </section>
-          )
-        })}
-      </div>
-    )
+    // 统一卡片墙：只按板块权重排序，不再拆成多个业务板块区块
+    const ordered = [...filtered].sort((a, b) => domainRankOf(a) - domainRankOf(b))
+    return renderWall(ordered, (system) => renderCard(system, hasAccess))
   }
+
+  /**
+   * 应用墙唯一容器。`data-sparse` 由张数决定：应用少时用 auto-fit 折叠空轨道并按上限撑开
+   * 整组宽度（CSS 侧读 `--wall-count`），避免单个板块只有 1~2 张卡时右侧留出大片空白；
+   * 张数多时回到原来的等宽铺满，保证首屏密度不被大卡拉低。
+   */
+  const renderWall = <T,>(list: readonly T[], render: (item: T) => ReactNode) => (
+    <div
+      className="portal-grid"
+      data-sparse={list.length <= SPARSE_CARD_MAX ? '1' : undefined}
+      style={{ '--wall-count': list.length } as React.CSSProperties}
+    >
+      {list.map((item) => render(item))}
+    </div>
+  )
 
   /** APP 面板：两张与系统卡同样式的入口卡（商家端 / 用户端），点击进入对应 APP 原型。 */
   const renderAppPanel = () => {
@@ -874,39 +891,24 @@ export default function Portal() {
       { key: 'merchant', name: t('portal.appMerchant', '商家端'), desc: t('portal.appMerchantDesc', '選購廣告、真實下單，訂單同步後台可查'), img: appMerchantPromo, status: t('portal.appMerchantStatus', '真實下單'), statusBg: '#52C41A', statusFg: '#fff' },
       { key: 'consumer', name: t('portal.appConsumer', '用戶端'), desc: t('portal.appConsumerDesc', '瀏覽正在推廣的商家與黃金時段'), img: appConsumerPromo, status: t('portal.appConsumerStatus', '數據待接入'), statusBg: '#FAAD14', statusFg: '#262626' },
     ]
-    return (
-      <div className="portal-groups">
-        <section className="portal-group">
-          <header className="portal-group-head">
-            <span className="portal-group-icon" style={{ background: 'var(--warning-soft)', color: 'var(--brand)' }}><MobileOutlined /></span>
-            <h2 className="portal-group-title">{t('portal.appGroup', '移動應用')}</h2>
-            <span className="portal-group-count" style={{ color: 'var(--brand)', background: 'var(--warning-soft)' }}>2</span>
-            <span className="portal-group-line" aria-hidden="true" />
-            <span className="portal-group-desc">{t('portal.appGroupDesc', '原型預覽 · 數據取自真實後端')}</span>
-          </header>
-          <div className="portal-grid">
-            {apps.map((a) => (
-              <button
-                key={a.key}
-                type="button"
-                className="portal-card"
-                onClick={() => navigate(a.key === 'consumer' ? `/app-preview?from=app` : `/app-preview?app=${a.key}&from=app`)}
-                aria-label={a.name}
-              >
-                <span className="portal-card-cover">
-                  <img className="portal-card-cover-img" src={a.img} alt={a.name} />
-                  <span className="portal-card-status" style={{ background: a.statusBg, color: a.statusFg }}>{a.status}</span>
-                </span>
-                <span className="portal-card-body">
-                  <span className="portal-card-title">{a.name}</span>
-                  <span className="portal-card-desc">{a.desc}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-      </div>
-    )
+    return renderWall(apps, (a) => (
+      <button
+        key={a.key}
+        type="button"
+        className="portal-card"
+        onClick={() => navigate(a.key === 'consumer' ? `/app-preview?from=app` : `/app-preview?app=${a.key}&from=app`)}
+        aria-label={a.name}
+      >
+        <span className="portal-card-cover">
+          <img className="portal-card-cover-img" src={a.img} alt={a.name} />
+          <span className="portal-card-status" style={{ background: a.statusBg, color: a.statusFg }}>{a.status}</span>
+        </span>
+        <span className="portal-card-body">
+          <span className="portal-card-title">{a.name}</span>
+          <span className="portal-card-desc">{a.desc}</span>
+        </span>
+      </button>
+    ))
   }
 
   /**
@@ -979,7 +981,8 @@ export default function Portal() {
         但「没有收藏也没有最近使用」时要照常渲染空态——
         这是新用户唯一知道「常用」存在的时机（评审 F1③）。
       */}
-      {/* 2026-11-29 版式：左侧业务板块分类导航 + 右侧内容列（我的常用 + 全部应用）。
+      {/* 2026-11-29 版式：左侧业务板块分类导航 + 右侧内容列（我的常用 + 应用墙）。
+          2026-12-31 调整：应用墙取消业务板块分区，改为统一卡片网格，导航只决定展示范围；
           导航只做视觉归类筛选，授权判定仍以门户接口返回为唯一依据。 */}
       <div className="portal-body">
         {activeTab !== 'app' && (
@@ -1094,8 +1097,8 @@ export default function Portal() {
           <div className="portal-panel">
             <div className="portal-panel-head">
               <div className="portal-panel-heading">
-                <h2 className="portal-panel-title">{t('portal.allApps')}</h2>
-                <p className="portal-panel-sub">{t('portal.panelDesc')}</p>
+                <h2 className="portal-panel-title">{panelTitle}</h2>
+                <p className="portal-panel-sub">{panelSub}</p>
               </div>
               {/* 搜索从顶部横幅移至全部应用标题右侧（2026-11-29 版式） */}
               <div className="portal-search-wrap">
