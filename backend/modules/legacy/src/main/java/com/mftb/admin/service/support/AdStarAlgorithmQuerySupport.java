@@ -38,12 +38,14 @@ public final class AdStarAlgorithmQuerySupport {
         if (target != null && target != AdStarAlgorithmParams.STORE && target != AdStarAlgorithmParams.PRODUCT) throw invalid();
         if (business != null && business != 1 && business != AdStarAlgorithmParams.GROUP_BUY_BUSINESS) throw invalid();
         if (Objects.equals(target, AdStarAlgorithmParams.PRODUCT)) {
-            // 商品维度必须显式声明业务线；type17 仅团购商品配置可进入，v1 根级门店协议不参与商品查询。
+            // 商品维度必须显式声明业务线；type17 团购商品与超市百货商品（团购式）可进入，美食外卖仅门店不参与商品查询。
             if (business == null || StringUtils.hasText(query.getStoreCode())) throw invalid();
             if (Objects.equals(algoType, AdSimilarAlgorithmParams.ALGORITHM_TYPE)) {
-                if (business != AdSimilarAlgorithmParams.GROUP_BUY_BUSINESS) throw invalid();
-                wrapper.apply("JSON_EXTRACT(" + SAFE_PARAMS + ", '$.schemaVersion') = 2")
-                        .apply("JSON_CONTAINS(JSON_EXTRACT(" + SAFE_PARAMS + ", '$.businessConfigs.*.targetType'), {0}) = 1", "2");
+                boolean supermarketProduct = business == AdSimilarAlgorithmParams.DELIVERY_BUSINESS
+                        && "supermarket".equals(query.getBizChannel());
+                if (business != AdSimilarAlgorithmParams.GROUP_BUY_BUSINESS && !supermarketProduct) throw invalid();
+                wrapper.apply("JSON_EXTRACT(" + SAFE_PARAMS +", '$.schemaVersion') = 2")
+                        .apply("JSON_CONTAINS(JSON_EXTRACT(" + SAFE_PARAMS +", '$.businessConfigs.*.targetType'), {0}) = 1", "2");
             } else {
                 if (algoType != null && algoType != AdStarAlgorithmParams.ALGORITHM_TYPE
                         && algoType != AdOrganicAlgorithmParams.ALGORITHM_TYPE

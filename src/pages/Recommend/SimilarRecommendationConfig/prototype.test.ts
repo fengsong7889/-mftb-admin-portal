@@ -6,7 +6,7 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 import { describe, expect, it, vi } from 'vitest'
-import { PROTOTYPE_DEFAULTS, applyBusinessConfig, readSimilarParams, serializeSimilarParams, serializeSimilarParamsForBusinesses, simulatePreview, validatePrototype, type PreviewBinding, type PrototypeValues } from './prototype'
+import { PROTOTYPE_DEFAULTS, applyBusinessConfig, channelDefaultConfig, groupBuyStyleOf, readSimilarParams, serializeSimilarParams, serializeSimilarParamsForBusinesses, simulatePreview, validatePrototype, type PreviewBinding, type PrototypeValues } from './prototype'
 import { TAG_DECAY_POLICY, getTagDecayPolicy, loadTagDecayPolicy, saveTagDecayScope } from '../TagDecaySettings/store'
 import { fetchTagPolicyV3, updateTagPolicyV3 } from '@/api/tagDecay'
 import { policyFixture } from '../TagDecaySettings/testFixtures'
@@ -251,5 +251,46 @@ describe('業務計分單源', () => {
     expect(values.tagDecayPolicy).toBe(TAG_DECAY_POLICY)
     await expect(saveTagDecayScope(account, 1, nextValues, policy.revision, policy.channelScoring[1])).rejects.toThrow('規則已更新')
     await expect(saveTagDecayScope(account, 1, { ...nextValues, userDecayDays: 0 }, policy.revision + 1, policy.channelScoring[1])).rejects.toThrow()
+  })
+})
+
+describe('超市百货套用团购式模型', () => {
+  const supermarket = applyBusinessConfig({ ...values, businessTypes: ['delivery'] }, 'delivery', channelDefaultConfig('supermarket'))
+  it('超市门店／商品双对象合法，严格资格＋澳门氹仔区域＋无时段；food 仍外卖式', () => {
+    expect(groupBuyStyleOf('delivery', 'supermarket')).toBe(true)
+    expect(groupBuyStyleOf('delivery', 'food')).toBe(false)
+    expect(groupBuyStyleOf('groupBuy', 'food')).toBe(true)
+    expect(validatePrototype(supermarket)).toEqual([])
+    const product = { ...supermarket, targetType: 2 as const, categoryAnchor: 'product' as const, soldOutFilterEnabled: true }
+    expect(validatePrototype(product)).toEqual([])
+    // 超市误用外卖资格／缺区域 → 报错。
+    expect(validatePrototype({ ...supermarket, eligibilityPolicy: 'deliveryStatusV1' }).map(i => i.name)).toContain('eligibilityPolicy')
+    expect(validatePrototype({ ...supermarket, groupBuyRegionAreas: [] }).map(i => i.name)).toContain('groupBuyRegionAreas')
+  })
+  it('超市序列化走团购式：targetType2＋groupBuyStrictV1＋groupBuyRegionAreas，不含 regionScope／时段键', () => {
+    const config = (serializeSimilarParams({ ...supermarket, targetType: 2, categoryAnchor: 'product' }, 'delivery').businessConfigs as Record<string, { targetType: number; eligibilityPolicy: string; similarRules: Record<string, unknown> }>)['1']
+    expect(config.targetType).toBe(2)
+    expect(config.eligibilityPolicy).toBe('groupBuyStrictV1')
+    expect(config.similarRules).toMatchObject({ groupBuyRegionAreas: ['macau', 'taipa'] })
+    expect(config.similarRules).not.toHaveProperty('regionScope')
+    expect(config.similarRules).not.toHaveProperty('timeSlotPriority')
+    expect(config.similarRules).not.toHaveProperty('mealPeriodFallbackLayers')
+  })
+  it('超市商品读取回环保留 targetType2；存量超市旧记录读取归一化为团购式', () => {
+    const product = { ...supermarket, targetType: 2 as const, categoryAnchor: 'product' as const, soldOutFilterEnabled: true }
+    const back = readSimilarParams(serializeSimilarParams(product, 'delivery'), 'delivery')
+    expect(back).toMatchObject({ bizChannel: 'supermarket', targetType: 2, eligibilityPolicy: 'groupBuyStrictV1' })
+    // 存量旧超市记录（target1＋regionScope＋时段、无 groupBuyRegionAreas）读取即归一化：区域回默认、去时段、严格资格。
+    const legacyParams = { schemaVersion: 2, applicableBusinessTypes: [1], supportedScenes: [1],
+      businessConfigs: { '1': { targetType: 1, bizChannel: 'supermarket', eligibilityPolicy: 'deliveryStatusV1',
+        tagPolicy: { merchantMinimum: 50, userMinimum: 10 },
+        similarRules: { metric: 'cosine', modes: ['merchantSimilar'], resultCount: 1, slot1Source: 'merchantSimilar', slot2Source: 'merchantSimilar', regionScope: 'delivery', timeSlotPriority: true, mealPeriodFallbackLayers: ['adjacent'] } } } }
+    const legacyBack = readSimilarParams(legacyParams, 'delivery')
+    expect(legacyBack.bizChannel).toBe('supermarket')
+    expect(legacyBack.targetType).toBe(1)
+    expect(legacyBack.eligibilityPolicy).toBe('groupBuyStrictV1')
+    expect(legacyBack.groupBuyRegionAreas).toEqual(['macau', 'taipa'])
+    expect(legacyBack.timeSlotEnabled).toBe(false)
+    expect(legacyBack.mealPeriodFallbackLayers).toEqual([])
   })
 })

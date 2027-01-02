@@ -1,0 +1,42 @@
+# Copyright (c) 2027 fengsong7889. All Rights Reserved.
+# 本文件属专有软件组成部分，未经著作权人书面许可不得使用、复制或再分发。
+# 完整许可条款见仓库根目录 LICENSE 文件。
+
+-- 430: 交互式推荐（type17）超市百货套用团购到店配置模型（契约扩展，无 DDL、无数据迁移）
+-- ---------------------------------------------------------------------------
+-- 业务口径：超市百货的配置界面与团购到店一致——门店推广／商品推广双对象（targetType 1/2）、
+--   澳门／氹仔固定域召回区域（groupBuyRegionAreas，前端改复选框）、groupBuyStrictV1 严格资格
+--   （门店仅营业中硬准入、休息／爆单／打烊排除，商品售罄与下架过滤强制开启）、无外卖餐段／时段优先。
+--   美食外卖 food 保持原样：仅门店（targetType=1）＋配送范围 regionScope＋时段 timeSlotPriority＋deliveryStatusV1。
+-- 核心抽象 groupBuyStyle = (businessType=2 团购) OR (businessType=1 外卖 AND bizChannel=supermarket)。
+--   超市仍属外卖 businessType=1＋bizChannel=supermarket（频道过滤／列表查询口径不变），仅配置规则套用团购式。
+-- 契约要点（前后端同口径，新路径只加不改）：
+--   1) biz_ad_algorithm.params（algo_type=17）businessConfigs."1"（外卖）内：
+--      bizChannel=supermarket 时 targetType 可 1/2、eligibilityPolicy=groupBuyStrictV1、
+--      similarRules.groupBuyRegionAreas 必填（macau/taipa 至少一）、禁 regionScope/timeSlotPriority/timeSlotFill/mealPeriodFallbackLayers；
+--      bizChannel=food 时 targetType 恒 1、eligibilityPolicy=deliveryStatusV1、区域／时段键照旧。
+--   2) businessConfigs."2"（团购）口径不变。
+--   3) 读取 tolerant：存量超市旧记录（target1＋regionScope＋时段、无 groupBuyRegionAreas）前端读取即归一化为团购式
+--      （target1、区域回默认 macau/taipa、去时段），再保存落新形状；后端旧存储仍可校验（向后兼容）。
+--   4) 商品查询放开：AdStarAlgorithmQuerySupport 商品目标 type17 过滤允许 businessType=1+bizChannel=supermarket，
+--      美食外卖 food 商品查询仍被拒（参数校验＋查询双路一致）。
+--   5) 不 bump schemaVersion（v2 内按 bizChannel 分支），无启动期自动迁移任务，故不在 catalog.json 登记自动执行条目。
+-- 本文件仅作参考文档：无 DDL、无启动期迁移；幂等与就绪由既有 AdSimilarAlgorithmParams 校验保证。
+-- 回滚：前后端 revert；存量超市记录读取归一化前的旧形状仍可由旧版代码读取。
+-- ---------------------------------------------------------------------------
+-- 只读核验示例（人工执行，非迁移脚本；JSON 路径数字键必须双引号包裹）：
+--   超市商品算法（应 targetType=2、eligibilityPolicy=groupBuyStrictV1、有 groupBuyRegionAreas、无时段键）：
+--     SELECT id, algo_name,
+--       JSON_UNQUOTE(JSON_EXTRACT(params, '$."businessConfigs"."1"."bizChannel"'))        AS biz_channel,
+--       JSON_EXTRACT(params, '$."businessConfigs"."1"."targetType"')                      AS target_type,
+--       JSON_UNQUOTE(JSON_EXTRACT(params, '$."businessConfigs"."1"."eligibilityPolicy"')) AS eligibility,
+--       JSON_EXTRACT(params, '$."businessConfigs"."1"."similarRules"."groupBuyRegionAreas"') AS regions
+--     FROM biz_ad_algorithm
+--     WHERE algo_type = 17 AND deleted = 0
+--       AND JSON_UNQUOTE(JSON_EXTRACT(params, '$."businessConfigs"."1"."bizChannel"')) = 'supermarket';
+--   美食外卖算法（应 targetType=1、eligibilityPolicy=deliveryStatusV1、无 groupBuyRegionAreas）：
+--     SELECT id, JSON_EXTRACT(params, '$."businessConfigs"."1"."targetType"') AS target_type
+--     FROM biz_ad_algorithm
+--     WHERE algo_type = 17 AND deleted = 0
+--       AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(params, '$."businessConfigs"."1"."bizChannel"')), 'food') = 'food';
+-- ---------------------------------------------------------------------------

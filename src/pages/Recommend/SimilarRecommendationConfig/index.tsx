@@ -34,7 +34,7 @@ import { TAG_DECAY_POLICY, resolveTagDecayValues, useTagDecayPolicy } from '../T
 import '../TrafficAlgorithmConfig/index.css'
 import {
   BRAND_OPTIONS, CATEGORY_LEVEL_OPTIONS, GROUP_BUY_REGION_OPTIONS, INSERT_STYLE_OPTIONS, NUMBER_FIELDS, REGION_SCOPE_OPTIONS, SIMILAR_ALGO_NAME, SIMILAR_PREVIEW_TYPE,
-  SOURCE_OPTIONS, SCENE1_SOURCE_OPTIONS, applyBusinessConfig, businessChannelOf, createPrototypeValues, extractBusinessConfig, numberPrecision, readSimilarParams,
+  SOURCE_OPTIONS, SCENE1_SOURCE_OPTIONS, applyBusinessConfig, businessChannelOf, channelDefaultConfig, createPrototypeValues, extractBusinessConfig, isGroupBuyStyle, numberPrecision, readSimilarParams,
   serializeBusinessConfigForSave, serializeSimilarParamsForBusinesses, sourceLabelFor, updateBusinessConfig, validatePrototype,
   type Business, type BusinessChannel, type BusinessConfigValues, type BizChannel, type Factor, type NumericField, type PrototypeIssue, type PrototypeValues, type Source, type TieBreak,
 } from './prototype'
@@ -170,13 +170,13 @@ function ConfigForm({ business, initialBusinessTypes, initialBizChannel, initial
   const canEdit = hasPermission('promotion-algorithm:edit')
   const canModify = currentId ? canEdit : canCreate
   const disabled = readOnly || !canModify || !loaded
-  const targetLocked = currentId != null && !!loaded?.values.businessTypes.includes('groupBuy')
-  const isGroupBuy = values.business === 'groupBuy'
-  const isProduct = isGroupBuy && values.targetType === 2
+  const targetLocked = currentId != null && !!loaded && isGroupBuyStyle(loaded.values)
+  const isGroupBuyModel = isGroupBuyStyle(values)
+  const isProduct = isGroupBuyModel && values.targetType === 2
   const sourceOptions = SOURCE_OPTIONS.filter(option => values.modes.includes(option.value))
   const { policy } = useTagDecayPolicy()
-  // v3 已无全局层：原型试算按业务线取对应频道（团购到店→3，其余按美食外卖→1）。
-  const decay = resolveTagDecayValues(policy, values.business === 'groupBuy' ? 3 : 1)
+  // v3 三频道独立：原型试算按业务频道取对应衰变频道（美食外卖→1、超市百货→2、团购到店→3）。
+  const decay = resolveTagDecayValues(policy, values.business === 'groupBuy' ? 3 : values.bizChannel === 'supermarket' ? 2 : 1)
   // 恢复原有试算字段映射；只传入配置，不把弹层内调整回写正式表单。
   const trialValues = useMemo<Partial<TrafficAlgorithmValues>>(() => ({
     similarityMetric: values.metric,
@@ -256,10 +256,10 @@ function ConfigForm({ business, initialBusinessTypes, initialBizChannel, initial
       updated.slotFallbackOrder = (next.slotFallbackOrder ?? []).filter(source => (nextModes as string[]).includes(source))
       form.setFieldsValue({ slot1: updated.slot1, slot2: updated.slot2, slotFallbackOrder: updated.slotFallbackOrder })
     }
-    if (changed.targetType && activeBusiness === 'groupBuy') {
+    if (changed.targetType && isGroupBuyStyle(updated)) {
       updated.categoryAnchor = updated.targetType === 2 ? 'product' : 'merchant'
       if (updated.targetType === 2) updated.soldOutFilterEnabled = true
-      updated = updateBusinessConfig(updated, 'groupBuy', extractBusinessConfig(updated, 'groupBuy'))
+      updated = updateBusinessConfig(updated, activeBusiness, extractBusinessConfig(updated, activeBusiness))
     }
     updated = updateBusinessConfig(updated, activeBusiness, extractBusinessConfig(updated, activeBusiness))
     if (activeBusiness !== values.business) form.setFieldsValue(applyBusinessConfig(updated, activeBusiness, updated.businessConfigs[activeBusiness]))
@@ -271,13 +271,16 @@ function ConfigForm({ business, initialBusinessTypes, initialBizChannel, initial
 
   const handleTargetTypeChange = (targetType: 1 | 2) => {
     if (targetLocked) return
+    // 团购式（团购／超市）门店／商品切换：更新当前活动业务配置块（团购＝groupBuy，超市＝delivery+supermarket）。
+    const activeBusiness = values.business
+    const base = values.businessConfigs[activeBusiness]
     const config: BusinessConfigValues = {
-      ...values.businessConfigs.groupBuy, targetType,
+      ...base, targetType,
       categoryAnchor: targetType === 2 ? 'product' : 'merchant',
-      soldOutFilterEnabled: targetType === 2 ? true : values.businessConfigs.groupBuy.soldOutFilterEnabled,
+      soldOutFilterEnabled: targetType === 2 ? true : base.soldOutFilterEnabled,
     }
-    const updated = updateBusinessConfig(values, 'groupBuy', config)
-    if (values.business === 'groupBuy') form.setFieldsValue(applyBusinessConfig(updated, 'groupBuy', config))
+    const updated = updateBusinessConfig(values, activeBusiness, config)
+    form.setFieldsValue(applyBusinessConfig(updated, activeBusiness, config))
     setValues(updated)
     setDirty(true)
   }
@@ -285,9 +288,12 @@ function ConfigForm({ business, initialBusinessTypes, initialBizChannel, initial
   const handleBusinessChannelChange = (channel: BusinessChannel) => {
     const current = collectCurrentValues()
     const nextBusiness: Business = channel === 'groupBuy' ? 'groupBuy' : 'delivery'
+    // 团购保留团购配置；外卖下 food／supermarket 模型不同，同频道保留编辑、跨模型取对应默认（超市＝团购式）。
     const config: BusinessConfigValues = channel === 'groupBuy'
       ? current.businessConfigs.groupBuy
-      : { ...current.businessConfigs.delivery, bizChannel: channel }
+      : current.businessConfigs.delivery.bizChannel === channel
+        ? current.businessConfigs.delivery
+        : channelDefaultConfig(channel)
     const updated = updateBusinessConfig(current, nextBusiness, config)
     const next = applyBusinessConfig(updated, nextBusiness, config)
     next.businessTypes = [nextBusiness]
@@ -483,7 +489,7 @@ function ConfigForm({ business, initialBusinessTypes, initialBizChannel, initial
       </div>
       {values.scene === 1 ? (
         <dl className="traffic-config__summary">
-          <div><dt>{t('recommend.similar.form.recall', { defaultValue: '召回範圍' })}</dt><dd>{isProduct ? t('recommend.similar.form.trafficOnlyProduct', { defaultValue: '僅投流商品' }) : t('recommend.similar.form.trafficOnly', { defaultValue: '僅投流商家' })} · {isGroupBuy ? values.groupBuyRegionAreas.map(area => t(`recommend.trafficCfg.groupBuyRegion.${area}`, { defaultValue: GROUP_BUY_REGION_OPTIONS.find(o => o.value === area)?.label ?? area })).join('、') : `${t(`recommend.similar.form.region.${values.regionScope}`, { defaultValue: REGION_SCOPE_OPTIONS.find(o => o.value === values.regionScope)?.label })} · ${values.timeSlotEnabled ? `${t('recommend.similar.form.timeSlot', { defaultValue: '當前時段優先' })}（${layerLabels}）` : t('recommend.similar.form.timeSlotOff', { defaultValue: '時段優先關閉' })}`}</dd></div>
+          <div><dt>{t('recommend.similar.form.recall', { defaultValue: '召回範圍' })}</dt><dd>{isProduct ? t('recommend.similar.form.trafficOnlyProduct', { defaultValue: '僅投流商品' }) : t('recommend.similar.form.trafficOnly', { defaultValue: '僅投流商家' })} · {isGroupBuyModel ? values.groupBuyRegionAreas.map(area => t(`recommend.trafficCfg.groupBuyRegion.${area}`, { defaultValue: GROUP_BUY_REGION_OPTIONS.find(o => o.value === area)?.label ?? area })).join('、') : `${t(`recommend.similar.form.region.${values.regionScope}`, { defaultValue: REGION_SCOPE_OPTIONS.find(o => o.value === values.regionScope)?.label })} · ${values.timeSlotEnabled ? `${t('recommend.similar.form.timeSlot', { defaultValue: '當前時段優先' })}（${layerLabels}）` : t('recommend.similar.form.timeSlotOff', { defaultValue: '時段優先關閉' })}`}</dd></div>
           <div><dt>{t('recommend.similar.form.tagThreshold', { defaultValue: '標籤門檻' })}</dt><dd>{isProduct ? t('recommend.similar.form.fixedStatsProduct', { defaultValue: '商品標籤統計範圍' }) : t('recommend.similar.form.fixedStatsMerchant', { defaultValue: '商家標籤統計範圍' })} {t('recommend.trafficCfg.allHistory', { defaultValue: '全部歷史' })} · {isProduct ? '商品' : '商家'} ≥ {amount(values.merchantMinimum)} 分 / 用戶 ≥ {amount(values.userMinimum)} 分</dd></div>
           {/* 概览与面板同步：商家相似来源未启用时，相似度算法面板已隐藏，摘要行一并隐藏。 */}
           {values.modes.includes('merchantSimilar') && <div><dt>{t('recommend.similar.form.similarityOverviewTitle', { defaultValue: '相似度算法' })}</dt><dd>{metricLabel} · {isProduct ? '商品' : '商家'}門檻 {amount(values.threshold)}%</dd></div>}
@@ -509,7 +515,7 @@ function ConfigForm({ business, initialBusinessTypes, initialBizChannel, initial
 
     <Form<PrototypeValues> form={form} layout="vertical" disabled={disabled} initialValues={loaded.values} onValuesChange={handleChange}>
       <AlgorithmSection {...sectionProps('basic', <HelpPopover title={t('recommend.similar.form.basicHelpTitle', { defaultValue: '基礎信息口徑' })} ariaLabel={t('recommend.similar.form.basicHelpAria', { defaultValue: '基礎信息說明' })} content={[
-        { label: t('recommend.similar.form.basicItemScope', { defaultValue: '業務與場景' }), body: t('recommend.similar.form.basicBodyScope', { defaultValue: '一條算法記錄僅選擇一個業務頻道：美食外賣、超市百貨或團購到店；團購到店再互斥選擇門店推廣或商品推廣。歸屬場景由能力卡片決定，不在表單內重複展示。' }), tone: 'info' },
+        { label: t('recommend.similar.form.basicItemScope', { defaultValue: '業務與場景' }), body: t('recommend.similar.form.basicBodyScope', { defaultValue: '一條算法記錄僅選擇一個業務頻道：美食外賣、超市百貨或團購到店；超市百貨與團購到店再互斥選擇門店推廣或商品推廣（同模型：澳門／氹仔區域、嚴格資格、無時段）。歸屬場景由能力卡片決定，不在表單內重複展示。' }), tone: 'info' },
         { label: t('recommend.similar.form.basicItemRole', { defaultValue: '算法定位' }), body: t('recommend.similar.form.basicBodyRole', { defaultValue: '本算法不作為可售廣告或基礎坑位算法；各場景的策略／排序／觸發／展示獨立配置，標籤底座共享。' }), tone: 'neutral' },
       ]} />)}>
         <div className="similar-prototype__grid similar-prototype__grid--basic">
@@ -522,10 +528,10 @@ function ConfigForm({ business, initialBusinessTypes, initialBizChannel, initial
                 <Radio.Button value="supermarket">{t('recommend.similar.form.bizSupermarket', { defaultValue: '超市百貨' })}</Radio.Button>
                 <Radio.Button value="groupBuy">{t('algorithm.bizGroupBuy', { defaultValue: '團購到店' })}</Radio.Button>
               </Radio.Group>
-              {values.business === 'groupBuy' && <Radio.Group value={values.targetType} disabled={disabled || targetLocked} onChange={event => handleTargetTypeChange(event.target.value as 1 | 2)}>
+              {isGroupBuyModel && <Radio.Group value={values.targetType} disabled={disabled || targetLocked} onChange={event => handleTargetTypeChange(event.target.value as 1 | 2)}>
                 <Radio.Button value={1}>{t('recommend.similar.form.targetStorePromotion', { defaultValue: '門店推廣' })}</Radio.Button><Radio.Button value={2}>{t('recommend.similar.form.targetProductPromotion', { defaultValue: '商品推廣' })}</Radio.Button>
               </Radio.Group>}
-              {values.business === 'groupBuy' && targetLocked && <span className="traffic-config__hint">{t('recommend.similar.form.targetLockedHint', { defaultValue: '推廣對象首次保存後鎖定；如需切換，請新建算法。' })}</span>}
+              {isGroupBuyModel && targetLocked && <span className="traffic-config__hint">{t('recommend.similar.form.targetLockedHint', { defaultValue: '推廣對象首次保存後鎖定；如需切換，請新建算法。' })}</span>}
             </div>
           </Form.Item>
         </div>
@@ -533,10 +539,10 @@ function ConfigForm({ business, initialBusinessTypes, initialBizChannel, initial
       <>
       {/* 基礎與可用性：商家狀態與資質由本算法自行裁決——候選池不限于投流商家（瀑布流綁定可選自然模式），不能依賴投流算法的資格配置。 */}
       <AlgorithmSection {...sectionProps('availability')}>
-        <p className="traffic-config__hint">{isProduct ? t('recommend.similar.form.productAvailabilityHint', { defaultValue: '僅正常銷售商品可進入候選；至少一家適用門店營業中且位於已選區域。' }) : isGroupBuy ? t('recommend.similar.form.groupBuyAvailabilityHint', { defaultValue: '僅營業中門店可進入候選；休息、爆單與打烊狀態由平台統一排除。' }) : t('recommend.similar.form.availabilityHint', { defaultValue: '配送、接單與商品可購買由推薦執行服務校驗。' })}</p>
+        <p className="traffic-config__hint">{isProduct ? t('recommend.similar.form.productAvailabilityHint', { defaultValue: '僅正常銷售商品可進入候選；至少一家適用門店營業中且位於已選區域。' }) : isGroupBuyModel ? t('recommend.similar.form.groupBuyAvailabilityHint', { defaultValue: '僅營業中門店可進入候選；休息、爆單與打烊狀態由平台統一排除。' }) : t('recommend.similar.form.availabilityHint', { defaultValue: '配送、接單與商品可購買由推薦執行服務校驗。' })}</p>
         <div className="traffic-config__grid">
           <ConfigPanel span={8} caption={isProduct ? t('recommend.similar.form.productQualificationTitle', { defaultValue: '商品與適用門店資格' }) : t('recommend.merchantQualificationTitle', { defaultValue: '商家資格與展示狀態' })}>
-            {isGroupBuy ? <div className="merchant-status" data-testid="algorithm-merchant-status">
+            {isGroupBuyModel ? <div className="merchant-status" data-testid="algorithm-merchant-status">
               <div className="merchant-status__group"><div className="merchant-status__head"><span className="merchant-status__title">{isProduct ? t('recommend.trafficCfg.productNormalSale', { defaultValue: '正常銷售' }) : t('recommend.statusOpen', { defaultValue: '營業中' })}</span><Tag color="green">{t('recommend.similar.form.platformLocked', { defaultValue: '平台統一裁決 · 固定開啟' })}</Tag></div>
                 <div className="merchant-status__locked-list">
                   {(isProduct ? [t('recommend.similar.form.productDelisted', { defaultValue: '已下架' }), t('recommend.similar.form.productSoldOut', { defaultValue: '已售罄' }), t('recommend.similar.form.productNotOnSale', { defaultValue: '未在銷售時間窗' })] : [t('recommend.statusPendingSign', { defaultValue: '待簽約' }), t('recommend.statusDelisted', { defaultValue: '已下架' }), t('recommend.statusRest', { defaultValue: '休息中' })]).map(label => <span className="merchant-status__locked-item" key={label}><LockOutlined />{label}</span>)}
@@ -562,8 +568,8 @@ function ConfigForm({ business, initialBusinessTypes, initialBizChannel, initial
         <div className="traffic-config__grid">
           {/* 候選池約束鏈：與投流同一公式與試算（复用 recallPool / RecallPoolTrial），五道過濾先於標籤計算。 */}
           <ConfigPanel span={12} caption={t('recommend.similar.form.recallChainCaption', { defaultValue: '候選池約束鏈' })}>
-            <p className="traffic-config__hint">{isProduct ? t('recommend.similar.form.productRecallChainHint', { defaultValue: '已購 → 餘量 → 商品可售 → 至少一家適用門店合格 → 澳門／氹仔；被丟棄的商品不進入標籤與相似度計算。' }) : isGroupBuy ? t('recommend.similar.form.groupBuyRecallChainHint', { defaultValue: '已購 → 餘量 → 門店上架／營業 → 商品可售 → 澳門／氹仔；團購不使用外賣餐段。' }) : t('recommend.similar.form.recallChainHint', { defaultValue: '商家資格 → 區域 → 時段分層；被丟棄的商家其標籤完全不參與相似度計算。僅投流候選時另需已購且有余量（由瀑布流綁定的候選範圍決定）。' })}</p>
-            {!isGroupBuy && <RecallPoolTrial values={trialValues} />}
+            <p className="traffic-config__hint">{isProduct ? t('recommend.similar.form.productRecallChainHint', { defaultValue: '已購 → 餘量 → 商品可售 → 至少一家適用門店合格 → 澳門／氹仔；被丟棄的商品不進入標籤與相似度計算。' }) : isGroupBuyModel ? t('recommend.similar.form.groupBuyRecallChainHint', { defaultValue: '已購 → 餘量 → 門店上架／營業 → 商品可售 → 澳門／氹仔；團購不使用外賣餐段。' }) : t('recommend.similar.form.recallChainHint', { defaultValue: '商家資格 → 區域 → 時段分層；被丟棄的商家其標籤完全不參與相似度計算。僅投流候選時另需已購且有余量（由瀑布流綁定的候選範圍決定）。' })}</p>
+            {!isGroupBuyModel && <RecallPoolTrial values={trialValues} />}
           </ConfigPanel>
           <ConfigPanel span={4} caption={isProduct ? t('recommend.similar.form.productScope', { defaultValue: '商品召回範圍' }) : t('recommend.similar.form.merchantScope', { defaultValue: '商家召回範圍' })} help={<HelpPopover title={t('recommend.similar.form.merchantScopeHelpTitle', { defaultValue: '商家召回範圍口徑' })} ariaLabel={t('recommend.similar.form.merchantScopeHelpAria', { defaultValue: '商家召回範圍說明' })} content={[
             { label: t('recommend.similar.form.hCurrent', { defaultValue: '當前口徑' }), body: t('recommend.similar.form.merchantScopeBody1', { defaultValue: '本算法只在「已購投流的商家」池內以錨點商家做相似召回；未購投流商家即使相似度再高也不進入本算法候補，不佔用推薦數量額度。' }), tone: 'info' },
@@ -575,12 +581,12 @@ function ConfigForm({ business, initialBusinessTypes, initialBizChannel, initial
             </div>
             <p className="traffic-config__hint">{isProduct ? t('recommend.similar.form.productScopeFixedShort', { defaultValue: '固定口徑：僅召回已購投流的商品。' }) : t('recommend.similar.form.merchantScopeFixedShort', { defaultValue: '固定口徑：僅召回已購投流的商家。' })}</p>
           </ConfigPanel>
-          {isGroupBuy ? <ConfigPanel span={8} caption={t('recommend.trafficCfg.field.groupBuyRegionAreas', { defaultValue: '召回區域' })} help={<HelpPopover title={t('recommend.similar.form.groupBuyRegionHelpTitle', { defaultValue: '團購召回區域' })} ariaLabel={t('recommend.similar.form.groupBuyRegionHelpAria', { defaultValue: '團購召回區域說明' })} content={[
-            { label: t('recommend.similar.form.groupBuyRegionFixed', { defaultValue: '固定域' }), body: t('recommend.similar.form.groupBuyRegionFixedBody', { defaultValue: '團購召回僅覆蓋澳門與氹仔；可選擇其中一個或兩個，不能留空。' }), tone: 'info' },
-            { label: t('recommend.similar.form.groupBuyNoTimeSlot', { defaultValue: '無時段優先' }), body: t('recommend.similar.form.groupBuyNoTimeSlotBody', { defaultValue: '團購到店不使用外賣餐段與當前時段優先，僅按區域與商品／門店資格召回。' }), tone: 'warn' },
+          {isGroupBuyModel ? <ConfigPanel span={8} caption={t('recommend.trafficCfg.field.groupBuyRegionAreas', { defaultValue: '召回區域' })} help={<HelpPopover title={t('recommend.similar.form.groupBuyRegionHelpTitle', { defaultValue: '團購召回區域' })} ariaLabel={t('recommend.similar.form.groupBuyRegionHelpAria', { defaultValue: '團購召回區域說明' })} content={[
+            { label: t('recommend.similar.form.groupBuyRegionFixed', { defaultValue: '固定域' }), body: t('recommend.similar.form.groupBuyRegionFixedBody', { defaultValue: '團購式（團購到店／超市百貨）召回僅覆蓋澳門與氹仔；可勾選其中一個或兩個，不能留空。' }), tone: 'info' },
+            { label: t('recommend.similar.form.groupBuyNoTimeSlot', { defaultValue: '無時段優先' }), body: t('recommend.similar.form.groupBuyNoTimeSlotBody', { defaultValue: '團購到店與超市百貨不使用外賣餐段與當前時段優先，僅按區域與商品／門店資格召回。' }), tone: 'warn' },
           ]} />}>
             <Form.Item name="groupBuyRegionAreas" label={t('recommend.trafficCfg.field.groupBuyRegionAreas', { defaultValue: '召回區域' })} rules={[{ required: true, message: t('recommend.trafficCfg.field.groupBuyRegionRequired', { defaultValue: '至少選擇一個召回區域' }) }]}>
-              <Select mode="multiple" options={GROUP_BUY_REGION_OPTIONS} />
+              <Checkbox.Group options={GROUP_BUY_REGION_OPTIONS.map(o => ({ value: o.value, label: t(`recommend.trafficCfg.groupBuyRegion.${o.value}`, { defaultValue: o.label }) }))} />
             </Form.Item>
             <p className="traffic-config__hint">{t('recommend.similar.form.groupBuyRegionHint', { defaultValue: '僅召回已選區域；距離只參與排序，不作硬邊界。' })}</p>
           </ConfigPanel> : <>

@@ -111,7 +111,7 @@ public final class AdSimilarAlgorithmParams {
         validateBusinesses(node.get("applicableBusinessTypes"));
         validateScenes(node.get("supportedScenes"));
         validateTagPolicy(node.get("tagPolicy"));
-        validateRules(node.get("similarRules"), null, STORE_TARGET, false);
+        validateRules(node.get("similarRules"), null, STORE_TARGET, false, false);
     }
 
     private static void validateV2(JsonNode node) {
@@ -134,17 +134,22 @@ public final class AdSimilarAlgorithmParams {
                 if (!BUSINESS_CONFIG_KEYS.contains(key)) throw invalid();
             });
             int target = integer(config.get("targetType"), STORE_TARGET, PRODUCT_TARGET);
+            String bizChannel = null;
             if (business == DELIVERY_BUSINESS) {
-                if (target != STORE_TARGET) throw invalid();
-                text(config.get("bizChannel"), Set.of("food", "supermarket"));
+                bizChannel = text(config.get("bizChannel"), Set.of("food", "supermarket"));
             } else if (config.has("bizChannel")) {
                 throw invalid();
             }
+            // 团购式配置模型：团购到店，或外卖到家下的超市百货（门店／商品双对象＋严格资格＋澳门／氹仔区域＋无时段）；
+            // 美食外卖 food 仍仅门店＋配送范围＋时段＋deliveryStatusV1。
+            boolean groupBuyStyle = business == GROUP_BUY_BUSINESS
+                    || (business == DELIVERY_BUSINESS && "supermarket".equals(bizChannel));
+            if (!groupBuyStyle && target != STORE_TARGET) throw invalid();
             String policy = text(config.get("eligibilityPolicy"),
-                    business == DELIVERY_BUSINESS ? Set.of(POLICY_DELIVERY_STATUS_V1) : Set.of(POLICY_GROUP_BUY_STRICT_V1));
+                    groupBuyStyle ? Set.of(POLICY_GROUP_BUY_STRICT_V1) : Set.of(POLICY_DELIVERY_STATUS_V1));
             if (policy == null) throw invalid();
             validateTagPolicy(config.get("tagPolicy"));
-            validateRules(config.get("similarRules"), business, target, true);
+            validateRules(config.get("similarRules"), business, target, true, groupBuyStyle);
         }
     }
 
@@ -172,7 +177,7 @@ public final class AdSimilarAlgorithmParams {
         integer(tagPolicy.get("userMinimum"), 1, 100);
     }
 
-    private static void validateRules(JsonNode rules, Integer business, int target, boolean strictBusiness) {
+    private static void validateRules(JsonNode rules, Integer business, int target, boolean strictBusiness, boolean groupBuyStyle) {
         if (rules == null || !rules.isObject()) throw invalid();
         rules.fieldNames().forEachRemaining(key -> {
             if (!RULE_KEYS.contains(key)) throw invalid();
@@ -254,7 +259,7 @@ public final class AdSimilarAlgorithmParams {
                 if (value == null || !MEAL_PERIOD_LAYERS.contains(value) || !seen.add(value)) throw invalid();
             });
         }
-        if (business != null && business == GROUP_BUY_BUSINESS) {
+        if (groupBuyStyle) {
             if (rules.has("regionScope") || rules.has("timeSlotPriority")
                     || rules.has("timeSlotFill") || rules.has("mealPeriodFallbackLayers")) throw invalid();
             JsonNode areas = rules.get("groupBuyRegionAreas");
@@ -269,7 +274,7 @@ public final class AdSimilarAlgorithmParams {
         }
         if (strictBusiness) {
             if (!rules.has("statusOpen") || !rules.get("statusOpen").isBoolean() || !rules.get("statusOpen").booleanValue()) throw invalid();
-            if (business == GROUP_BUY_BUSINESS) {
+            if (groupBuyStyle) {
                 requireFalse(rules, "statusRest");
                 requireFalse(rules, "statusOverwhelmed");
                 requireFalse(rules, "statusClosedReservation");

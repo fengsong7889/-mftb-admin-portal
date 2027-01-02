@@ -17,6 +17,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** type17 参数协议校验矩阵：非法结构/取值一律拒绝，不做默认值静默覆盖。 */
 class AdSimilarAlgorithmParamsTest {
@@ -76,6 +77,25 @@ class AdSimilarAlgorithmParamsTest {
         params.put("supportedScenes", List.of(1));
         params.put("businessConfigs", Map.of("2", Map.of("targetType", 2, "eligibilityPolicy", "groupBuyStrictV1",
                 "tagPolicy", Map.of("merchantMinimum", 60, "userMinimum", 12), "similarRules", groupBuyRules)));
+        return params;
+    }
+
+    /** 超市百货（外卖 businessType=1＋bizChannel=supermarket）套用团购式模型。 */
+    static Map<String, Object> v2Supermarket(int target) {
+        Map<String, Object> smRules = rules();
+        smRules.put("groupBuyRegionAreas", List.of("macau", "taipa"));
+        smRules.put("statusOpen", true);
+        smRules.put("statusRest", false);
+        smRules.put("statusOverwhelmed", false);
+        smRules.put("statusClosedReservation", false);
+        smRules.put("soldOutFilterEnabled", true);
+        Map<String, Object> params = new java.util.LinkedHashMap<>();
+        params.put("schemaVersion", 2);
+        params.put("applicableBusinessTypes", List.of(1));
+        params.put("supportedScenes", List.of(1));
+        params.put("businessConfigs", Map.of("1", Map.of("targetType", target, "bizChannel", "supermarket",
+                "eligibilityPolicy", "groupBuyStrictV1", "tagPolicy", Map.of("merchantMinimum", 50, "userMinimum", 10),
+                "similarRules", smRules)));
         return params;
     }
 
@@ -412,5 +432,63 @@ class AdSimilarAlgorithmParamsTest {
         Map<String, Object> b = new java.util.TreeMap<>(a);
         assertEquals(AdSimilarAlgorithmParams.contentHash(a), AdSimilarAlgorithmParams.contentHash(b));
         assertEquals(64, AdSimilarAlgorithmParams.contentHash(a).length());
+    }
+
+    @Test
+    void supermarketUsesGroupBuyStyleModel() {
+        // 超市门店与商品均合法（团购式：严格资格＋澳门／氹仔区域＋无时段），仍属外卖 businessType=1。
+        assertDoesNotThrow(() -> AdSimilarAlgorithmParams.validate(v2Supermarket(1)));
+        assertDoesNotThrow(() -> AdSimilarAlgorithmParams.validate(v2Supermarket(2)));
+        assertTrue(AdSimilarAlgorithmParams.supportsBusinessTarget(v2Supermarket(2), 1, 2));
+        assertTrue(AdSimilarAlgorithmParams.supportsBusinessChannel(v2Supermarket(2), 1, "supermarket"));
+    }
+
+    @Test
+    void supermarketRejectsDeliveryRegionAndTimeSlot() {
+        Map<String, Object> params = v2Supermarket(1);
+        Map<String, Object> configs = new java.util.HashMap<>(castMap(params.get("businessConfigs")));
+        Map<String, Object> sm = new java.util.HashMap<>(castMap(configs.get("1")));
+        Map<String, Object> rules = new java.util.HashMap<>(castMap(sm.get("similarRules")));
+        rules.put("regionScope", "delivery");
+        rules.put("timeSlotPriority", true);
+        sm.put("similarRules", rules);
+        configs.put("1", sm);
+        params.put("businessConfigs", configs);
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(params));
+    }
+
+    @Test
+    void supermarketRequiresStrictEligibilityAndRegion() {
+        // 超市误用外卖资格 → 拒。
+        Map<String, Object> params = v2Supermarket(1);
+        Map<String, Object> configs = new java.util.HashMap<>(castMap(params.get("businessConfigs")));
+        Map<String, Object> sm = new java.util.HashMap<>(castMap(configs.get("1")));
+        sm.put("eligibilityPolicy", "deliveryStatusV1");
+        configs.put("1", sm);
+        params.put("businessConfigs", configs);
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(params));
+        // 超市缺召回区域 → 拒。
+        Map<String, Object> noRegion = v2Supermarket(1);
+        Map<String, Object> cfg2 = new java.util.HashMap<>(castMap(noRegion.get("businessConfigs")));
+        Map<String, Object> sm2 = new java.util.HashMap<>(castMap(cfg2.get("1")));
+        Map<String, Object> rules2 = new java.util.HashMap<>(castMap(sm2.get("similarRules")));
+        rules2.remove("groupBuyRegionAreas");
+        sm2.put("similarRules", rules2);
+        cfg2.put("1", sm2);
+        noRegion.put("businessConfigs", cfg2);
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(noRegion));
+    }
+
+    @Test
+    void foodStillStoreOnlyWithDeliveryEligibility() {
+        // 美食外卖商品 → 拒；food 门店＋外卖资格仍合法。
+        Map<String, Object> product = v2();
+        Map<String, Object> configs = new java.util.HashMap<>(castMap(product.get("businessConfigs")));
+        Map<String, Object> food = new java.util.HashMap<>(castMap(configs.get("1")));
+        food.put("targetType", 2);
+        configs.put("1", food);
+        product.put("businessConfigs", configs);
+        assertThrows(BusinessException.class, () -> AdSimilarAlgorithmParams.validate(product));
+        assertDoesNotThrow(() -> AdSimilarAlgorithmParams.validate(v2()));
     }
 }

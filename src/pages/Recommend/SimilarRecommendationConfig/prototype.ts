@@ -124,6 +124,13 @@ export interface PrototypeValues extends BusinessConfigValues {
 export const businessChannelOf = (values: Pick<PrototypeValues, 'business' | 'bizChannel'>): BusinessChannel =>
   values.business === 'groupBuy' ? 'groupBuy' : values.bizChannel
 
+/** 团购式配置模型判定（前后端单一口径）：团购到店，或外卖到家下的超市百货。
+ *  两者均门店／商品双对象＋澳门／氹仔区域＋groupBuyStrictV1 严格资格＋无时段；美食外卖 food 仍仅门店＋配送范围＋时段。 */
+export const groupBuyStyleOf = (business: Business, bizChannel: BizChannel): boolean =>
+  business === 'groupBuy' || (business === 'delivery' && bizChannel === 'supermarket')
+export const isGroupBuyStyle = (values: Pick<PrototypeValues, 'business' | 'bizChannel'>): boolean =>
+  groupBuyStyleOf(values.business, values.bizChannel)
+
 type FlatPrototypeValues = Omit<PrototypeValues, 'businessConfigs'>
 
 const BASE_DEFAULTS: FlatPrototypeValues = {
@@ -171,6 +178,17 @@ const GROUP_BUY_DEFAULTS: BusinessConfigValues = {
   groupBuyRegionAreas: ['macau', 'taipa'],
   statusOpen: true, statusRest: false, statusOverwhelmed: false, statusClosedReservation: false,
 }
+
+/** 超市百货默认＝团购式模型＋bizChannel supermarket（仍属外卖 businessType=1）。 */
+const SUPERMARKET_DEFAULTS: BusinessConfigValues = {
+  ...cloneConfig(GROUP_BUY_DEFAULTS), bizChannel: 'supermarket', targetType: 1, categoryAnchor: 'merchant',
+}
+
+/** 按业务频道取默认配置：团购／超市走团购式，美食外卖走外卖式。 */
+export const channelDefaultConfig = (channel: BusinessChannel): BusinessConfigValues =>
+  channel === 'groupBuy' ? cloneConfig(GROUP_BUY_DEFAULTS)
+    : channel === 'supermarket' ? cloneConfig(SUPERMARKET_DEFAULTS)
+      : cloneConfig(PROTOTYPE_DEFAULTS.businessConfigs.delivery)
 
 export const PROTOTYPE_DEFAULTS: PrototypeValues = {
   ...BASE_DEFAULTS,
@@ -231,23 +249,26 @@ const validateBusinessConfig = (values: PrototypeValues, business: Business): Pr
   const issues: PrototypeIssue[] = []
   const add = (name: keyof PrototypeValues, message: string) => issues.push({ name, business, message })
   if (!['delivery', 'groupBuy'].includes(values.business)) add('business', msg(3, '業務範圍必須來自有效的算法庫 Tab'))
-  if (business === 'delivery') {
-    if (values.targetType !== 1) add('targetType', msg(130, '外賣到家僅支援門店維度'))
-    if (!['food', 'supermarket'].includes(values.bizChannel)) add('bizChannel', msg(145, '請選擇有效的外賣業務頻道'))
+  if (business === 'delivery' && !['food', 'supermarket'].includes(values.bizChannel)) add('bizChannel', msg(145, '請選擇有效的外賣業務頻道'))
+  const gbStyle = groupBuyStyleOf(business, values.bizChannel)
+  if (gbStyle) {
+    // 团购到店与超市百货同模型：门店／商品双对象＋澳门／氹仔区域＋严格资格＋无时段。
+    if (values.targetType !== 1 && values.targetType !== 2) add('targetType', msg(135, '僅支援門店或商品維度'))
+    if (values.eligibilityPolicy !== 'groupBuyStrictV1') add('eligibilityPolicy', msg(136, '團購式可用性策略無效'))
+    if (!values.groupBuyRegionAreas.length || values.groupBuyRegionAreas.some(area => !['macau', 'taipa'].includes(area))) {
+      add('groupBuyRegionAreas', msg(137, '召回區域至少選擇澳門或氹仔'))
+    }
+    if (values.statusOpen !== true || values.statusRest !== false || values.statusOverwhelmed !== false || values.statusClosedReservation !== false) {
+      add('statusOpen', msg(138, '僅允許營業中，其他狀態必須關閉'))
+    }
+    if (values.targetType === 2 && values.soldOutFilterEnabled !== true) add('soldOutFilterEnabled', msg(139, '商品必須開啟售罄與下架過濾'))
+  } else {
+    // 美食外卖：仅门店＋配送范围＋时段＋deliveryStatusV1。
+    if (values.targetType !== 1) add('targetType', msg(130, '美食外賣僅支援門店維度'))
     if (values.eligibilityPolicy !== 'deliveryStatusV1') add('eligibilityPolicy', msg(131, '外賣可用性策略無效'))
     if (!REGION_SCOPE_OPTIONS.some(option => option.value === values.regionScope)) add('regionScope', msg(132, '請選擇有效的外賣召回範圍'))
     if (typeof values.timeSlotEnabled !== 'boolean') add('timeSlotEnabled', msg(133, '當前時段優先必須為布林值'))
     if (values.mealPeriodFallbackLayers.some(layer => !['secondary', 'adjacent'].includes(layer))) add('mealPeriodFallbackLayers', msg(134, '補齊層包含無效值'))
-  } else {
-    if (values.targetType !== 1 && values.targetType !== 2) add('targetType', msg(135, '團購到店僅支援門店或商品維度'))
-    if (values.eligibilityPolicy !== 'groupBuyStrictV1') add('eligibilityPolicy', msg(136, '團購可用性策略無效'))
-    if (!values.groupBuyRegionAreas.length || values.groupBuyRegionAreas.some(area => !['macau', 'taipa'].includes(area))) {
-      add('groupBuyRegionAreas', msg(137, '團購召回區域至少選擇澳門或氹仔'))
-    }
-    if (values.statusOpen !== true || values.statusRest !== false || values.statusOverwhelmed !== false || values.statusClosedReservation !== false) {
-      add('statusOpen', msg(138, '團購商家僅允許營業中，其他狀態必須關閉'))
-    }
-    if (values.targetType === 2 && values.soldOutFilterEnabled !== true) add('soldOutFilterEnabled', msg(139, '團購商品必須開啟售罄與下架過濾'))
   }
   if (!values.modes?.length || values.modes.some(m => !SOURCE_OPTIONS.some(s => s.value === m))) add('modes', msg(6, '至少選擇一種推薦來源'))
   if (!values.modes.includes(values.slot1)) add('slot1', msg(7, '請選擇已啟用的來源'))
@@ -322,7 +343,7 @@ const serializeRules = (values: PrototypeValues, business: Business): Record<str
     rules.categoryMatchLevel = values.categoryLevel
     rules.categoryAnchor = values.targetType === 2 ? 'product' : 'merchant'
   }
-  if (business === 'groupBuy') {
+  if (groupBuyStyleOf(business, values.bizChannel)) {
     rules.groupBuyRegionAreas = [...new Set(values.groupBuyRegionAreas)]
   } else {
     rules.regionScope = values.regionScope
@@ -333,13 +354,16 @@ const serializeRules = (values: PrototypeValues, business: Business): Record<str
   return rules
 }
 
-const serializeBusinessConfig = (values: PrototypeValues, business: Business): Record<string, unknown> => ({
-  targetType: business === 'delivery' ? 1 : values.targetType,
-  ...(business === 'delivery' ? { bizChannel: values.bizChannel } : {}),
-  eligibilityPolicy: business === 'delivery' ? 'deliveryStatusV1' : 'groupBuyStrictV1',
-  tagPolicy: { merchantMinimum: values.merchantMinimum, userMinimum: values.userMinimum },
-  similarRules: serializeRules(values, business),
-})
+const serializeBusinessConfig = (values: PrototypeValues, business: Business): Record<string, unknown> => {
+  const gbStyle = groupBuyStyleOf(business, values.bizChannel)
+  return {
+    targetType: gbStyle ? values.targetType : 1,
+    ...(business === 'delivery' ? { bizChannel: values.bizChannel } : {}),
+    eligibilityPolicy: gbStyle ? 'groupBuyStrictV1' : 'deliveryStatusV1',
+    tagPolicy: { merchantMinimum: values.merchantMinimum, userMinimum: values.userMinimum },
+    similarRules: serializeRules(values, business),
+  }
+}
 
 export const serializeBusinessConfigForSave = (values: PrototypeValues, business: Business): Record<string, unknown> =>
   serializeBusinessConfig(applyBusinessConfig(values, business, values.businessConfigs[business]), business)
@@ -374,16 +398,19 @@ const asRecord = (value: unknown): Record<string, unknown> => typeof value === '
 const num = (value: unknown, fallback: number) => typeof value === 'number' && Number.isFinite(value) ? value : fallback
 
 const readBusinessConfig = (node: Record<string, unknown>, business: Business): BusinessConfigValues => {
-  const fallback = PROTOTYPE_DEFAULTS.businessConfigs[business]
   const tag = asRecord(node.tagPolicy)
   const rules = asRecord(node.similarRules)
-  const targetType: TargetType = business === 'delivery' ? 1 : node.targetType === 2 ? 2 : 1
+  const bizChannel: BizChannel = business === 'delivery' ? (node.bizChannel === 'supermarket' ? 'supermarket' : 'food') : 'food'
+  const gbStyle = groupBuyStyleOf(business, bizChannel)
+  // 团购式（团购／超市）取团购默认底座，美食外卖取外卖默认底座；存量超市旧记录（target1＋regionScope＋时段）读取即归一化为团购式。
+  const fallback = gbStyle ? PROTOTYPE_DEFAULTS.businessConfigs.groupBuy : PROTOTYPE_DEFAULTS.businessConfigs.delivery
+  const targetType: TargetType = gbStyle ? (node.targetType === 2 ? 2 : 1) : 1
   const modes = Array.isArray(rules.modes) ? (rules.modes.filter(m => typeof m === 'string') as Source[]) : []
   const modeList = modes.length ? modes : [...fallback.modes]
   const config: BusinessConfigValues = {
     ...cloneConfig(fallback), targetType,
-    bizChannel: business === 'delivery' ? (node.bizChannel === 'supermarket' ? 'supermarket' : 'food') : fallback.bizChannel,
-    eligibilityPolicy: business === 'delivery' ? 'deliveryStatusV1' : 'groupBuyStrictV1',
+    bizChannel: business === 'delivery' ? bizChannel : fallback.bizChannel,
+    eligibilityPolicy: gbStyle ? 'groupBuyStrictV1' : 'deliveryStatusV1',
     categoryAnchor: targetType === 2 ? 'product' : 'merchant',
     merchantMinimum: num(tag.merchantMinimum, fallback.merchantMinimum),
     userMinimum: num(tag.userMinimum, fallback.userMinimum),
@@ -396,21 +423,21 @@ const readBusinessConfig = (node: Record<string, unknown>, business: Business): 
       : deriveSlotFallbackOrder(modeList),
     categoryLevel: CATEGORY_LEVEL_OPTIONS.some(o => o.value === rules.categoryMatchLevel)
       ? rules.categoryMatchLevel as PrototypeValues['categoryLevel'] : fallback.categoryLevel,
-    regionScope: business === 'delivery' ? (rules.regionScope === 'tradeArea' ? 'tradeArea' : 'delivery') : 'tradeArea',
-    timeSlotEnabled: business === 'delivery' ? (typeof rules.timeSlotPriority === 'boolean' ? rules.timeSlotPriority : fallback.timeSlotEnabled) : false,
-    timeSlotFill: business === 'delivery' ? (rules.timeSlotFill === 'any' ? 'any' : 'adjacent') : 'any',
+    regionScope: !gbStyle ? (rules.regionScope === 'tradeArea' ? 'tradeArea' : 'delivery') : 'tradeArea',
+    timeSlotEnabled: !gbStyle ? (typeof rules.timeSlotPriority === 'boolean' ? rules.timeSlotPriority : fallback.timeSlotEnabled) : false,
+    timeSlotFill: !gbStyle ? (rules.timeSlotFill === 'any' ? 'any' : 'adjacent') : 'any',
     insertStyle: rules.insertStyle === 'slide' || rules.insertStyle === 'none' ? rules.insertStyle as PrototypeValues['insertStyle'] : 'fade',
     insertAnimMs: num(rules.insertAnimMs, fallback.insertAnimMs),
-    soldOutFilterEnabled: business === 'groupBuy' && targetType === 2 ? true
+    soldOutFilterEnabled: gbStyle && targetType === 2 ? true
       : typeof rules.soldOutFilterEnabled === 'boolean' ? rules.soldOutFilterEnabled : fallback.soldOutFilterEnabled,
-    statusOpen: business === 'groupBuy' ? true : typeof rules.statusOpen === 'boolean' ? rules.statusOpen : fallback.statusOpen,
-    statusRest: business === 'groupBuy' ? false : typeof rules.statusRest === 'boolean' ? rules.statusRest : fallback.statusRest,
-    statusOverwhelmed: business === 'groupBuy' ? false : typeof rules.statusOverwhelmed === 'boolean' ? rules.statusOverwhelmed : fallback.statusOverwhelmed,
-    statusClosedReservation: business === 'groupBuy' ? false : typeof rules.statusClosedReservation === 'boolean' ? rules.statusClosedReservation : fallback.statusClosedReservation,
-    mealPeriodFallbackLayers: business === 'delivery' ? (Array.isArray(rules.mealPeriodFallbackLayers)
+    statusOpen: gbStyle ? true : typeof rules.statusOpen === 'boolean' ? rules.statusOpen : fallback.statusOpen,
+    statusRest: gbStyle ? false : typeof rules.statusRest === 'boolean' ? rules.statusRest : fallback.statusRest,
+    statusOverwhelmed: gbStyle ? false : typeof rules.statusOverwhelmed === 'boolean' ? rules.statusOverwhelmed : fallback.statusOverwhelmed,
+    statusClosedReservation: gbStyle ? false : typeof rules.statusClosedReservation === 'boolean' ? rules.statusClosedReservation : fallback.statusClosedReservation,
+    mealPeriodFallbackLayers: !gbStyle ? (Array.isArray(rules.mealPeriodFallbackLayers)
       ? normalizeMealPeriodLayers(rules.mealPeriodFallbackLayers as string[])
       : mealPeriodLayersFromLegacy(typeof rules.timeSlotFill === 'string' ? rules.timeSlotFill : 'adjacent')) : [],
-    groupBuyRegionAreas: business === 'groupBuy' ? (Array.isArray(rules.groupBuyRegionAreas)
+    groupBuyRegionAreas: gbStyle ? (Array.isArray(rules.groupBuyRegionAreas)
       ? [...new Set(rules.groupBuyRegionAreas.filter((area): area is string => typeof area === 'string'))]
       : [...fallback.groupBuyRegionAreas]) : [],
     count: num(rules.resultCount, 1) === 2 ? 2 : 1,

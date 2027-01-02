@@ -179,6 +179,27 @@ describe('算法库列表与真实读写', () => {
     expect(Object.keys(params.businessConfigs)).toEqual(['1'])
     expect(params.businessConfigs['1'].bizChannel).toBe('supermarket')
   })
+  it('超市百货套用团购式：门店／商品双对象＋区域复选框＋严格资格，无时段', async () => {
+    api.create.mockResolvedValue({ id: 44 })
+    mount('/promotion-algorithm-add?type=17&area=general&scene=1')
+    fireEvent.change(screen.getByRole('textbox', { name: '算法名稱' }), { target: { value: '超市商品相似算法' } })
+    fireEvent.click(screen.getByText('超市百貨'))
+    // 超市出现门店／商品双对象选择器（团购式），选商品推广。
+    fireEvent.click(screen.getByText('商品推廣'))
+    // 区域为澳门／氹仔复选框（非下拉），且不渲染外卖时段面板。
+    expect(screen.getByRole('checkbox', { name: '澳門區域' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: '氹仔區域' })).toBeInTheDocument()
+    expect(screen.queryByText('當前時段優先')).not.toBeInTheDocument()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^save.*保存/ })) })
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1))
+    const params = api.create.mock.calls[0][0].params
+    expect(params.applicableBusinessTypes).toEqual([1])
+    expect(params.businessConfigs['1'].bizChannel).toBe('supermarket')
+    expect(params.businessConfigs['1'].targetType).toBe(2)
+    expect(params.businessConfigs['1'].eligibilityPolicy).toBe('groupBuyStrictV1')
+    expect(params.businessConfigs['1'].similarRules.groupBuyRegionAreas).toEqual(['macau', 'taipa'])
+    expect(params.businessConfigs['1'].similarRules).not.toHaveProperty('timeSlotPriority')
+  })
   it('编辑回填服务端参数，保存走更新，发布版本携带期望版本', async () => {
     const params = serializeSimilarParams({ ...values, name: '漢堡相似算法' }, 'delivery')
     api.detail.mockResolvedValue({ id: 31, algoCode: 'SFJH0001', algoName: '漢堡相似算法', algoType: 17, brand: 'flashBee', status: 1, params: JSON.stringify(params), updatedBy: '運營', updatedAt: '2026-11-20 10:00:00' })

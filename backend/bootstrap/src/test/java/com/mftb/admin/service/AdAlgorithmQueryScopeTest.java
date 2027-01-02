@@ -212,6 +212,28 @@ class AdAlgorithmQueryScopeTest {
     }
 
     @Test
+    void supermarketProductQueryAllowedButFoodProductRejected() {
+        // 超市百货商品（businessType=1＋bizChannel=supermarket＋targetType=2）可查询（团购式）。
+        AdAlgorithmQuery supermarket = new AdAlgorithmQuery();
+        supermarket.setUsage("scenario");
+        supermarket.setAlgoType(AdSimilarAlgorithmParams.ALGORITHM_TYPE);
+        supermarket.setBusinessType(1);
+        supermarket.setBizChannel("supermarket");
+        supermarket.setTargetType(2);
+        String sql = segmentOf(supermarket);
+        assertTrue(sql.contains("businessConfigs.*.targetType"));
+        assertTrue(sql.contains("bizChannel"));
+        // 美食外卖商品（bizChannel=food）仍被拒（仅门店）。
+        AdAlgorithmQuery food = new AdAlgorithmQuery();
+        food.setUsage("scenario");
+        food.setAlgoType(AdSimilarAlgorithmParams.ALGORITHM_TYPE);
+        food.setBusinessType(1);
+        food.setBizChannel("food");
+        food.setTargetType(2);
+        assertEquals(422, assertThrows(BusinessException.class, () -> service.query(food)).getCode());
+    }
+
+    @Test
     void businessFilterReadsType17ScopeFromParamsNotLegacyChannel() {
         AdAlgorithmQuery query = new AdAlgorithmQuery();
         query.setUsage("library");
