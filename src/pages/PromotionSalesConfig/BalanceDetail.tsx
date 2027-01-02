@@ -302,22 +302,30 @@ export default function BalanceDetail({ embedded = false }: { embedded?: boolean
     return mode === 'in' ? splitActualGift(row?.virtualIn ?? 0, row?.actualIn ?? 0)
       : splitActualGift(row?.virtualOut ?? 0, row?.actualOut ?? 0)
   }
-  /** 入账/支出两张卡共用的拆分行：纯文字品牌名 + 「实收 / 赠送」两个数字（不挂标签也不加合计行，卡片保持紧凑） */
+  /**
+   * 入账/支出两张卡共用的拆分行：列头只写一次「实收/赠送」标签，品牌行只放两个数字。
+   * 标签不在每行重复，数据行才能从 ~253px 收到 ~176px，14 寸笔记本上四张卡排得下一排。
+   */
   const renderBrandSplit = (mode: 'in' | 'out', actualLabel: string, giftLabel: string) => (
-    <span className="merchant-ledger-stat__brands">
-      {splitBrands.map(value => {
-        const split = brandSplit(value, mode)
-        return (
-          <span className="merchant-ledger-stat__brand-line" key={value || 'brand-unknown'}>
-            <span className="merchant-ledger-stat__brand-name">{getBrandLabel(value) || '--'}</span>
-            <span className="merchant-ledger-stat__pair">
-              <i>{actualLabel}</i><b>{split == null ? '--' : amount(split.actual)}</b>
-              <i>{giftLabel}</i><b>{split == null ? '--' : amount(split.gift)}</b>
+    <>
+      <span className="merchant-ledger-stat__legend">
+        <i>{actualLabel}</i><i>{giftLabel}</i>
+      </span>
+      <span className="merchant-ledger-stat__brands">
+        {splitBrands.map(value => {
+          const split = brandSplit(value, mode)
+          return (
+            <span className="merchant-ledger-stat__brand-line" key={value || 'brand-unknown'}>
+              <span className="merchant-ledger-stat__brand-name">{getBrandLabel(value) || '--'}</span>
+              <span className="merchant-ledger-stat__pair">
+                <b>{split == null ? '--' : amount(split.actual)}</b>
+                <b>{split == null ? '--' : amount(split.gift)}</b>
+              </span>
             </span>
-          </span>
-        )
-      })}
-    </span>
+          )
+        })}
+      </span>
+    </>
   )
 
   return (

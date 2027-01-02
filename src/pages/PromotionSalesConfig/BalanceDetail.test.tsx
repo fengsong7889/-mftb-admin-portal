@@ -189,10 +189,22 @@ describe('推广金明细（列表页规范 + 品牌全部/频道筛选 + 商家
     expect(ledgerCss).toMatch(/__hint \{ display: inline; font-size: clamp\(9\.5px, 0\.8vw, 11px\); \}/)
     // 全局 span 规则是 display:block，不显式写 inline 会把「(含贈送)」顶到第二行（用户实测反馈）
     expect(ledgerCss).toMatch(/\.merchant-ledger-stat span \{ display: block/)
-    // 只有推廣金明細页的栅格抬到 320px，不影响赠送明细/权重分明细页共用的 240px
+    // 只有推廣金明細页改用 flex 权重分配（支出卡 grow 最大），保障 14 寸笔记本四张一排；
+    // 赠送明细/权重分明细页共用的 .merchant-ledger-stats 仍是原来的等分栅格
     expect(container.querySelector('.merchant-ledger-stats')?.className).toContain('merchant-ledger-stats--wallet')
-    expect(ledgerCss).toMatch(/\.merchant-ledger-stats--wallet \{ grid-template-columns: repeat\(auto-fit, minmax\(320px, 1fr\)\); \}/)
+    const walletRow = ledgerCss.match(/\.merchant-ledger-stats--wallet \{([^}]*)\}/)?.[1] ?? ''
+    expect(walletRow).toMatch('display: flex')
+    expect(walletRow).toMatch('flex-wrap: wrap')
+    expect(ledgerCss).toMatch(/\.merchant-ledger-stats--wallet \.merchant-ledger-stat \{ flex: 1 1 220px; min-width: 0; padding: 12px 14px; \}/)
+    expect(ledgerCss).toMatch(/\.merchant-ledger-stats--wallet \.merchant-ledger-stat--danger \{ flex-grow: 1\.8; \}/)
+    expect(ledgerCss).not.toMatch(/--wallet \{ grid-template-columns/)
     expect(ledgerCss).toMatch(/\.merchant-ledger-stats \{[\s\S]*?minmax\(240px, 1fr\)/)
+    // 列头只写一次标签，行内不再重复；列宽用定宽保证两行右缘齐平
+    expect(ledgerCss).toMatch(/__legend \{ display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; \}/)
+    expect(ledgerCss).toMatch(/__legend i \{[^}]*width: 62px;[^}]*text-align: right;/)
+    expect(ledgerCss).toMatch(/__brand-name \{[^}]*width: 40px;[^}]*text-align: right;/)
+    expect(ledgerCss).toMatch(/__pair b \{[^}]*width: 62px;[^}]*text-align: right;/)
+    expect(ledgerCss).not.toMatch(/__pair i \{/)
     // 括号必须包含在强调段内（而不是留在 12px 标题层），否则括号会比内部文字大一号
     expect(inflowTitle.querySelector('.merchant-ledger-stat__gift-flag')?.textContent).toBe('(giftIncluded)')
     // 强调声明：品牌橙加粗 + 透底描边（不填底色，否则在橙/绿卡底上糊成一块），且必须显式 inline
@@ -206,10 +218,7 @@ describe('推广金明细（列表页规范 + 品牌全部/频道筛选 + 商家
     // 选器必须走独立修饰类：不能命中同 CSS 下赠送/权重分页面的卡片，也不能连品牌拆分行一起居中
     expect(ledgerCss).not.toMatch(/\.merchant-ledger-stat > span/)
     expect(ledgerCss).not.toMatch(/\.merchant-ledger-stat--danger > span/)
-    // 列对齐声明：品牌名与标签、数字固定列宽并整列右对齐（「閃蜂」两字与 mFood 右缘齐平，行首不左错位）
-    expect(ledgerCss).toMatch(/__brand-name \{[^}]*min-width: 44px;[^}]*text-align: right;/)
-    expect(ledgerCss).toMatch(/__pair i \{ font-style: normal; min-width: 40px; \}/)
-    expect(ledgerCss).toMatch(/__pair b \{[^}]*min-width: 64px; text-align: right;/)
+    // 列对齐声明：品牌名与数字定宽右对齐（「閃蜂」两字与 mFood 右缘齐平，行首不左错位）
     expect(orderHint.querySelector('.merchant-ledger-stat__order-keyword')?.textContent).toBe('優先')
     expect(orderHint.querySelector('.merchant-ledger-stat__order-keyword--then')?.textContent).toBe('再')
     expect(orderHint.querySelector('.merchant-ledger-stat__emphasis')?.textContent).toBe('實收充值')
@@ -350,19 +359,23 @@ describe('推广金明细（列表页规范 + 品牌全部/频道筛选 + 商家
 
   /**
    * 筛选区间入账卡按品牌各拆一行实收／赠送（与品牌总额卡同一 splitActualGift 口径）：
-   * 每品牌「实收 + 赠送」回到该品牌入賬；不另加合计行（卡片大数字已是合计）。
+   * 列头只写一次标签，品牌行只放数字（行宽收到 ~176px 才能四张一排）；
+   * 每品牌「实收 + 赠送」回到该品牌入賬，不另加合计行（卡片大数字已是合计）。
    */
   it('筛选区间入账卡按品牌拆实收到账与赠送到账，不单加合计行', async () => {
     const { container } = renderDetail()
     await waitFor(() => expect(api.fetchMerchantFinDetails).toHaveBeenCalled())
     const card = container.querySelector('.merchant-ledger-stat--success') as HTMLElement
     expect(card.querySelector('b')?.textContent).toBe('1,000.00')
+    expect(Array.from(card.querySelectorAll('.merchant-ledger-stat__legend i')).map(node => node.textContent))
+      .toEqual(['actualInflow', 'giftInflow'])
     expect(readSplitLines(card)).toEqual([
       'mFood:600.00/400.00',
       '閃蜂:0.00/0.00',
     ])
-    // 两行品牌名用纯文字，不再挂 BrandTag 胶囊
+    // 两行品牌名用纯文字，不再挂 BrandTag 胶囊；也不另加合计行
     expect(card.querySelectorAll('[data-testid="brand-tag"]')).toHaveLength(0)
+    expect(card.querySelectorAll('.merchant-ledger-stat__brands')).toHaveLength(1)
   })
 
   /** 支出卡同样拆品牌：实收扣减 + 赠送扣减 = 该品牌支出，回到卡片总额 */
@@ -371,6 +384,8 @@ describe('推广金明细（列表页规范 + 品牌全部/频道筛选 + 商家
     await waitFor(() => expect(api.fetchMerchantFinDetails).toHaveBeenCalled())
     const card = container.querySelector('.merchant-ledger-stat--danger') as HTMLElement
     expect(card.querySelector('b')?.textContent).toBe('200.00')
+    expect(Array.from(card.querySelectorAll('.merchant-ledger-stat__legend i')).map(node => node.textContent))
+      .toEqual(['actualDeduct', 'giftDeduct'])
     expect(readSplitLines(card)).toEqual([
       'mFood:120.00/80.00',
       '閃蜂:0.00/0.00',
