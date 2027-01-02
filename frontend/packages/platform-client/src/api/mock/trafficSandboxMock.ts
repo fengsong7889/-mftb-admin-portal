@@ -659,7 +659,8 @@ export const SCORE_RULE_CONFIG: Array<{
   { dimension: ScoreDimension.COMMERCIAL, ruleCode: 'COM_06', nameKey: 'scoreInsight.rulePurchaseAd', mode: ScoreMode.AMOUNT_RATIO, statDays: 30, baseScore: 25 },
   // 店鋪維度
   { dimension: ScoreDimension.STORE, ruleCode: 'STB_01', nameKey: 'scoreInsight.ruleMainTimeSlot', mode: ScoreMode.CONDITION, statDays: 7, baseScore: 15 },
-  { dimension: ScoreDimension.STORE, ruleCode: 'STB_02', nameKey: 'scoreInsight.ruleStoreTag', mode: ScoreMode.RULE_ADD, statDays: 30, baseScore: 10 },
+  // STB_02「營業狀態」2026-01 与商家侧同步下架（organic:retire-stb02-v1）：沙盘 mock 同步删该编码，
+  // 避免 trafficSandboxMockRules.test.ts「每条编码都在现行目录内」守卫红（界面看不到、沙盘还在算的旧风险）。
   { dimension: ScoreDimension.STORE, ruleCode: 'STB_03', nameKey: 'scoreInsight.ruleBusinessStatus', mode: ScoreMode.RULE_ADD, statDays: 7, baseScore: 12 },
   { dimension: ScoreDimension.STORE, ruleCode: 'STB_04', nameKey: 'scoreInsight.ruleRatingScore', mode: ScoreMode.TIER, statDays: 30, baseScore: 25 },
   { dimension: ScoreDimension.STORE, ruleCode: 'STB_05', nameKey: 'scoreInsight.ruleServingSpeed', mode: ScoreMode.TIER, statDays: 14, baseScore: 18 },
