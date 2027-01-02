@@ -17,7 +17,7 @@ import {
   type PrototypeValues, type Source,
 } from './prototype'
 
-type LocalOverrides = Partial<Pick<PrototypeValues, 'count' | 'slot1' | 'slot2' | 'slotFallbackOrder' | 'threshold' | 'userThreshold'>>
+type LocalOverrides = Partial<Pick<PrototypeValues, 'count' | 'slot1' | 'slot2' | 'slotFallbackOrder' | 'threshold'>>
 
 /** 取数方式文案：说明这一位是命中优先来源，还是经候补链取得。 */
 const REASON_TEXT: Record<string, string> = {
@@ -73,7 +73,7 @@ export default function SlotAllocationTrial({ values, doc, sections }: { values:
         <div className="traffic-trial__module">
           <div className="traffic-trial__module-title">② 取數順序</div>
           <p className="traffic-trial__note">① 第 1 位取第 1 位優先來源；② 第 2 位取第 2 位優先來源，取不到按候補鏈回補（跳過已試過的來源）；③ 仍有空位按候補鏈順序補位；④ 跨位按商家 ID 去重，被點擊商家自身不重複推薦。</p>
-          <p className="traffic-trial__note">各來源在來源內排序，來源間不把 CF 與商家相似度混成同一個排行榜。</p>
+          <p className="traffic-trial__note">各來源在來源內排序，來源間不把同類目與商家相似度混成同一個排行榜。</p>
         </div>
         <div className="traffic-trial__module">
           <div className="traffic-trial__module-title">③ 缺口與兜底</div>
@@ -100,7 +100,6 @@ export default function SlotAllocationTrial({ values, doc, sections }: { values:
               <Select size="small" aria-label="第 2 位優先來源" style={{ width: 150 }} value={merged.slot2} disabled={merged.count !== 2} options={sourceOptions.map(o => ({ value: o.value, label: labelOf(o.value) }))} onChange={value => patch({ slot2: value })} />
             </label>
             {merged.modes.includes('merchantSimilar') && <Num label={product ? '商品相似度門檻' : '商家相似度門檻'} value={merged.threshold} min={1} max={100} unit="%" onChange={value => patch({ threshold: value })} />}
-            {merged.modes.includes('userSimilar') && <Num label="相似用戶門檻" value={merged.userThreshold} min={1} max={100} unit="%" onChange={value => patch({ userThreshold: value })} />}
             {/* 候选范围固定为仅投流商家：召回锁定口径，不提供自然推荐选项。 */}
             <Button size="small" onClick={() => setLocal({})}>還原配置參數</Button>
           </div>
@@ -130,7 +129,7 @@ export default function SlotAllocationTrial({ values, doc, sections }: { values:
               <div className="traffic-trial__row"><strong>{labelOf(source)}</strong><span>共 {items.length} {product ? '個' : '家'}</span></div>
               {items.map(item => <div className="traffic-trial__row" key={item.id}>
                 <span>{item.name}</span>
-                <span>{item.similarity === null ? '同類目補充，無相似度（匹配分記 0）' : `${source === 'userSimilar' ? 'CF' : product ? '商品相似度' : '商家相似度'} ${(item.similarity * 100).toFixed(2)}%`}</span>
+                <span>{item.similarity === null ? '同類目補充，無相似度（匹配分記 0）' : `${product ? '商品相似度' : '商家相似度'} ${(item.similarity * 100).toFixed(2)}%`}</span>
                 <span>排序值 {item.score.toFixed(4)}</span>
               </div>)}
               {items.length === 0 && <p className="traffic-trial__note">本來源無合格候選。</p>}

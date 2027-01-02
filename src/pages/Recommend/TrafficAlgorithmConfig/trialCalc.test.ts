@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { FORMULA_SPECS } from './trafficFormulaSpec'
-import { computeCoverage, computeDecay, computeSimilarity, matchOf, buildAllPositiveRows, normalizeRank, randomTieScore, rankScore, tieBreakOrder, tagSetJaccard, computeExplorationQuotas, decayState, windowScore, contentTagProfile, evaluateInterestTrial, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, MAX_NEIGHBORS, type TrialMerchant, type ClickTrialSettings, type TrialSettings } from './trialCalcMath'
+import { computeCoverage, computeDecay, computeSimilarity, matchOf, buildAllPositiveRows, normalizeRank, randomTieScore, rankScore, tieBreakOrder, tagSetJaccard, computeExplorationQuotas, allocateSlots, decayState, windowScore, contentTagProfile, evaluateInterestTrial, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, MAX_NEIGHBORS, type TrialMerchant, type ClickTrialSettings, type TrialSettings, type TrialSource } from './trialCalcMath'
 
 describe('投流公式试算纯函数', () => {
   it('匹配标签热度公式与算例说明 100 → 50 → 15 的来源流程', () => {
@@ -565,5 +565,34 @@ describe('投流公式试算纯函数', () => {
     expect(cf.scores[0]).toMatchObject({ store: 'A', support: MAX_NEIGHBORS, cf: 1 })
     expect(collaborativeScores([], ns, opts)).toMatchObject({ neighbors: [], denom: 0, scores: [] })
     expect(collaborativeScores(user, ns, { ...opts, threshold: Number.NaN }).scores).toEqual([])
+  })
+})
+
+describe('allocateSlots 懒求值供池器（向后兼容）', () => {
+  const item = (id: string) => ({ id })
+  it('poolProvider 按需算来源、填满 limit 即停，不 eager 全算', () => {
+    const calls: string[] = []
+    const provider = (source: TrialSource) => {
+      calls.push(source)
+      return source === 'merchantSimilar' ? [item('A'), item('B')] : source === 'sameCategory' ? [item('C')] : []
+    }
+    const result = allocateSlots({ poolProvider: provider, limit: 2, modes: ['merchantSimilar', 'sameCategory'], slot1Source: 'merchantSimilar', slot2Source: 'sameCategory', fallbackOrder: ['merchantSimilar', 'sameCategory'], idOf: x => x.id })
+    expect(result.picks.map(p => p.item.id)).toEqual(['A', 'C'])
+    // slot1 取 merchantSimilar(A)、slot2 取 sameCategory(C)；填满 2 即停，fill 不再触发额外来源。
+    expect(calls).toEqual(['merchantSimilar', 'sameCategory'])
+    expect(result.shortfall).toBe(0)
+  })
+  it('pools 优先于 poolProvider（投流 eager 路径不受影响）', () => {
+    const calls: string[] = []
+    const provider = (source: TrialSource) => { calls.push(source); return [item('X')] }
+    const result = allocateSlots({ pools: [{ source: 'merchantSimilar', items: [item('A')] }], poolProvider: provider, limit: 1, modes: ['merchantSimilar'], slot1Source: 'merchantSimilar', slot2Source: 'merchantSimilar', idOf: x => x.id })
+    expect(result.picks[0].item.id).toBe('A')
+    expect(calls).toEqual([])
+  })
+  it('懒求值某来源空池时按候补链回补，缺口保留不凑数', () => {
+    const provider = (source: TrialSource) => source === 'sameCategory' ? [item('C')] : []
+    const result = allocateSlots({ poolProvider: provider, limit: 2, modes: ['merchantSimilar', 'sameCategory'], slot1Source: 'merchantSimilar', slot2Source: 'sameCategory', fallbackOrder: ['merchantSimilar', 'sameCategory'], idOf: x => x.id })
+    expect(result.picks.map(p => p.item.id)).toEqual(['C'])
+    expect(result.shortfall).toBe(1)
   })
 })

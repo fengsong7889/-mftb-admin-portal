@@ -113,15 +113,21 @@ export function FormulaTopicContent({ topic, metric = 'cosine', rankPreset = 'ma
       <p>等於門檻亦通過；商家仍須符合候選資格。未達標不因坑位不足而放寬。</p>
     </section>
   </>
-  if (topic === 'sources' || topic === 'sourcesOnly') return <>
+  if (topic === 'sourcesOnly') return <>
+    <section className="algorithm-formula-examples__section">
+      <h3>來源分工</h3>
+      <p>商家相似比較錨點商家與候選商家（I2I）；同類目精確比對類目碼，不虛構相似度。各來源獨立排序，跨坑位按商家 ID 去重。用戶協同（U2I）已移至推薦能力獨立場景，不在本場景。</p>
+    </section>
+    {/* sourcesOnly：交互式推荐为硬插入（不受瀑布流坑位约束），数量口径在「推薦數量」面板单列；用户协同已移出，不展示 CF 公式。 */}
+  </>
+  if (topic === 'sources') return <>
     <section className="algorithm-formula-examples__section">
       <h3>來源分工</h3>
       <p>商家相似比較錨點商家與候選商家；用戶協同由鄰居有效成交投票；同類目精確比對類目碼，不虛構相似度。各來源獨立排序，跨坑位按商家 ID 去重。</p>
     </section>
     <DocFormulaBlock specId="cf" />
-    {/* sourcesOnly：全域相似策略为硬插入（不受瀑布流坑位约束），数量口径改在「推薦數量」面板单列，
-        不复用投流的 N_slot 公式，避免同一页面出现两套互相矛盾的数量口径。 */}
-    {topic === 'sources' && <DocFormulaBlock specId="clickLimit" showPending={false} />}
+    {/* sources：投流点击后推荐仍含协同，保留 CF 与点击后数量公式。 */}
+    <DocFormulaBlock specId="clickLimit" showPending={false} />
   </>
   return <>
     <DocFormulaBlock specId="rankMatch" />

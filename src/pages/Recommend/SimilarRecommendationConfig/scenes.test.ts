@@ -28,3 +28,29 @@ describe('探索填充独立场景（从投流广告移出）', () => {
     expect(fields.find(f => f.key === 'collaborativeEnabled')).toMatchObject({ kind: 'switch', defaultValue: false })
   })
 })
+
+describe('用户协同推荐独立场景（从交互式推荐移出）', () => {
+  it('协同场景已注册为可建立场景，门槛/邻居数/排序 schema 齐备', () => {
+    const scene = sceneByCode(8)
+    expect(scene?.key).toBe('user_collaborative')
+    expect(scene?.status).toBe('enabled')
+    expect(scene?.paidEligible).toBe(true)
+    expect(scene?.seedSource).toBe('user_history')
+    expect(CREATABLE_SCENES.some(s => s.code === 8)).toBe(true)
+    expect(sceneFromParams({ supportedScenes: [8] })).toBe(8)
+    const overrides = SCENE_OVERRIDES.user_collaborative
+    expect(overrides?.fields.map(f => f.key)).toEqual(expect.arrayContaining([
+      'userSimilarityThreshold', 'neighborCount', 'metric', 'resultCount', 'dailyLimit',
+    ]))
+    expect(SCENE_STRATEGY.user_collaborative?.map(f => f.key)).toEqual(expect.arrayContaining(['rankPreset', 'rankFactors', 'rankTieBreak']))
+  })
+
+  it('协同与探索填充目标不同但共用 CF：邻居数默认 20 对齐 MAX_NEIGHBORS，门槛默认 60', () => {
+    const fields = SCENE_OVERRIDES.user_collaborative?.fields ?? []
+    expect(fields.find(f => f.key === 'neighborCount')).toMatchObject({ kind: 'number', min: 1, max: 50, defaultValue: 20 })
+    expect(fields.find(f => f.key === 'userSimilarityThreshold')).toMatchObject({ kind: 'number', min: 1, max: 100, defaultValue: 60 })
+    // code7 探索与 code8 个性化是两个独立场景，不重复注册。
+    expect(sceneByCode(7)?.key).toBe('exploration_fill')
+    expect(sceneByCode(8)?.key).toBe('user_collaborative')
+  })
+})

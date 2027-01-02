@@ -12,7 +12,7 @@
  * 第二阶段后端表就绪后以后端为准，本文件退化为展示兜底，键与取值不得漂移。
  * 界面文案统一繁中（与 locales 真源口径一致），简体混入会造成硬编码扫描与后续抽取噪音。
  */
-export type SceneKey = 'detail_return' | 'store_detail_bottom' | 'order_detail_related' | 'find_similar' | 'favorites_reco' | 'search_guide' | 'exploration_fill'
+export type SceneKey = 'detail_return' | 'store_detail_bottom' | 'order_detail_related' | 'find_similar' | 'favorites_reco' | 'search_guide' | 'exploration_fill' | 'user_collaborative'
 export type SeedSource = 'merchant_anchor' | 'user_favorites' | 'user_history' | 'search_context'
 export type DisplayContract = 'insert_1_2' | 'full_feed' | 'page_module'
 
@@ -64,6 +64,10 @@ export const SIMILAR_SCENES: SceneMeta[] = [
     triggerLabel: '瀑布流探索坑位', seedSource: 'user_history', seedLabel: '用戶協同 ∪ 內容化冷啟動商家 ∪ 準空弱相關',
     displayContract: 'full_feed', displayLabel: '瀑布流探索／兜底坑位', paidEligible: true, status: 'enabled',
     summary: '探索獨立能力（從投流廣告移出）：用戶協同／準空弱相關／內容化冷啟動商家填充探索坑位，由瀑布流引用；投流只做純付費廣告算法，不再配置探索。' },
+  { code: 8, key: 'user_collaborative', name: '用戶協同推薦', icon: '👥',
+    triggerLabel: '個性化召回坑位', seedSource: 'user_history', seedLabel: '相似用戶有效成交 CF（U2I）',
+    displayContract: 'full_feed', displayLabel: '個性化推薦流', paidEligible: true, status: 'enabled',
+    summary: '用戶協同獨立能力（從交互式推薦移出）：以相似用戶有效成交做 U2I 個性化召回。與探索填充（code7）目標不同——本場景做個性化、code7 做探索多樣性，共用底層 CF 算法；交互式推薦回歸純 I2I＋同類目輕量來源。綁定持久化待後端場景協議（遷移 340）。' },
 ]
 
 export const sceneByCode = (code: number): SceneMeta | undefined => SIMILAR_SCENES.find(scene => scene.code === code)
@@ -136,6 +140,17 @@ export const SCENE_OVERRIDES: Partial<Record<SceneKey, SceneOverrideSchema>> = {
       { key: 'dailyLimit', label: '單用戶每日探索上限', kind: 'number', min: 1, max: 20, defaultValue: 5, unit: '次' },
     ],
   },
+  user_collaborative: {
+    note: '用戶協同已從交互式推薦移出為獨立能力；綁定持久化與真實召回待後端場景協議（遷移 340）就緒，當前為配置預覽。在線找鄰居成本高，建議離線預計算鄰居＋懶求值（按需算來源、填滿即停）。',
+    fields: [
+      { key: 'userSimilarityThreshold', label: '相似用戶門檻', kind: 'number', min: 1, max: 100, defaultValue: 60, unit: '%' },
+      { key: 'neighborCount', label: '相似鄰居數', kind: 'number', min: 1, max: 50, defaultValue: 20, unit: '位' },
+      { key: 'metric', label: '相似度算法', kind: 'select', defaultValue: 'cosine',
+        options: [{ value: 'cosine', label: '余弦相似度' }, { value: 'weightedJaccard', label: '加權 Jaccard' }] },
+      { key: 'resultCount', label: '推薦商家數', kind: 'number', min: 1, max: 10, defaultValue: 6, unit: '家' },
+      { key: 'dailyLimit', label: '單用戶每日上限', kind: 'number', min: 1, max: 20, defaultValue: 5, unit: '次' },
+    ],
+  },
 }
 
 /**
@@ -180,5 +195,13 @@ export const SCENE_STRATEGY: Partial<Record<SceneKey, OverrideField[]>> = {
       options: [{ value: 'match', label: '匹配分' }, { value: 'tagHeat', label: '匹配標籤熱度' }, { value: 'quality', label: '質量分' }, { value: 'distance', label: '距離' }] },
     { key: 'rankTieBreak', label: '同分決勝', kind: 'select', defaultValue: 'tagHeat',
       options: [{ value: 'tagHeat', label: '匹配標籤熱度高者優先' }, { value: 'quality', label: '質量分高者優先' }, { value: 'distance', label: '距離近者優先' }, { value: 'random', label: '隨機探索' }] },
+  ],
+  user_collaborative: [
+    { key: 'rankPreset', label: '排序策略', kind: 'select', defaultValue: 'matchFirst',
+      options: [{ value: 'matchFirst', label: '匹配優先（CF 得分）' }, { value: 'custom', label: '自定義因子' }] },
+    { key: 'rankFactors', label: '排序因子', kind: 'multi', defaultValue: ['match', 'quality'], dependsOn: { key: 'rankPreset', equals: 'custom' },
+      options: [{ value: 'match', label: '協同匹配分' }, { value: 'tagHeat', label: '匹配標籤熱度' }, { value: 'quality', label: '質量分' }, { value: 'distance', label: '距離' }] },
+    { key: 'rankTieBreak', label: '同分決勝', kind: 'select', defaultValue: 'quality',
+      options: [{ value: 'quality', label: '質量分高者優先' }, { value: 'distance', label: '距離近者優先' }, { value: 'tagHeat', label: '匹配標籤熱度高者優先' }, { value: 'random', label: '隨機探索' }] },
   ],
 }

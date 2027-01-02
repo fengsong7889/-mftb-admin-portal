@@ -6,7 +6,7 @@
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
 import i18n from '@/i18n'
-import { SLOT_FALLBACK_ORDER, allocateSlots, collaborativeScores, computeSimilarity, matchOf, type SlotPick } from '../TrafficAlgorithmConfig/trialCalcMath'
+import { SLOT_FALLBACK_ORDER, allocateSlots, computeSimilarity, matchOf, type SlotPick } from '../TrafficAlgorithmConfig/trialCalcMath'
 import { mealPeriodLayersFromLegacy, normalizeMealPeriodLayers } from '../TrafficAlgorithmConfig/config'
 import { TAG_DECAY_POLICY } from '../TagDecaySettings/store'
 import { CREATABLE_SCENES, sceneFromParams } from './scenes'
@@ -50,6 +50,8 @@ export const SOURCE_OPTIONS: { value: Source; label: string }[] = [
   { value: 'userSimilar', label: '用戶協同推薦' },
   { value: 'sameCategory', label: '同類目商家推薦' },
 ]
+/** 交互式推荐（场景1）可选来源：userSimilar 已移出为推荐能力独立场景 code8，本场景只留商家相似＋同类目（轻量、可离线预计算）。 */
+export const SCENE1_SOURCE_OPTIONS: { value: Source; label: string }[] = SOURCE_OPTIONS.filter(option => option.value !== 'userSimilar')
 export const CATEGORY_LEVEL_OPTIONS: { value: CategoryLevel; label: string }[] = [
   { value: 'primary', label: '一級類目' }, { value: 'secondary', label: '二級類目' }, { value: 'tertiary', label: '三級類目' },
 ]
@@ -429,6 +431,24 @@ const readBusinessConfig = (node: Record<string, unknown>, business: Business): 
   return config
 }
 
+/** 场景1存量归一化：剔除已移出的 userSimilar，并把指向它的 slot1/slot2/候补重映射到商家相似（去重保序）；
+ *  modes 剔除后为空则兑底商家相似，保证至少一路可用、slot 恒合法。不含 userSimilar 的配置原样返回。 */
+const normalizeScene1Sources = (config: BusinessConfigValues): BusinessConfigValues => {
+  if (!config.modes.includes('userSimilar')) return config
+  const filtered = config.modes.filter(mode => mode !== 'userSimilar')
+  const modes: Source[] = filtered.length ? filtered : ['merchantSimilar']
+  const remap = (source: Source): Source => source === 'userSimilar' ? 'merchantSimilar' : source
+  const slot1 = remap(config.slot1)
+  const slot2 = remap(config.slot2)
+  const slotFallbackOrder = [...new Set(config.slotFallbackOrder.map(s => s === 'userSimilar' ? 'merchantSimilar' : s))].filter(s => modes.includes(s as Source))
+  return {
+    ...config, modes,
+    slot1: modes.includes(slot1) ? slot1 : modes[0],
+    slot2: modes.includes(slot2) ? slot2 : modes[0],
+    slotFallbackOrder,
+  }
+}
+
 export function readSimilarParams(raw: unknown, business: Business): PrototypeValues {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('相似推薦參數格式無效')
   const source = raw as Record<string, unknown>
@@ -452,8 +472,13 @@ export function readSimilarParams(raw: unknown, business: Business): PrototypeVa
     const legacyNode = { targetType: source.targetType ?? 1, tagPolicy: source.tagPolicy, similarRules: source.similarRules }
     for (const item of businessTypes) businessConfigs[item] = readBusinessConfig(legacyNode, item)
   }
+  const scene = sceneFromParams(source)
+  // 场景1存量归一化：userSimilar 已移出，读取时剔除该来源并重映射 slot/候补，再保存即落归一化后形状（后端仍容忍旧存储）。
+  if (scene === 1) {
+    for (const item of businessTypes) businessConfigs[item] = normalizeScene1Sources(businessConfigs[item])
+  }
   const values: PrototypeValues = {
-    ...PROTOTYPE_DEFAULTS, business: activeBusiness, businessTypes, scene: sceneFromParams(source), businessConfigs,
+    ...PROTOTYPE_DEFAULTS, business: activeBusiness, businessTypes, scene, businessConfigs,
   }
   return applyBusinessConfig(values, activeBusiness, businessConfigs[activeBusiness])
 }
@@ -522,7 +547,7 @@ const categoryMatches = (anchor: SampleProduct, candidate: SampleProduct, level:
   return anchor.categoryPath.slice(0, depth).every((code, index) => candidate.categoryPath[index] === code)
 }
 
-const buildMerchantPools = (values: PrototypeValues, binding: PreviewBinding) => {
+const merchantEligible = (values: PrototypeValues, binding: PreviewBinding) => {
   const reasons: string[] = []
   const eligible = SAMPLE_MERCHANTS.filter(m => {
     if (binding.trafficOnly && (!m.traffic || !binding.trafficSources.includes(m.traffic) || m.remaining <= 0)) {
@@ -531,30 +556,36 @@ const buildMerchantPools = (values: PrototypeValues, binding: PreviewBinding) =>
     }
     return true
   })
-  const cf = collaborativeScores(USER_TAGS, SAMPLE_NEIGHBORS, { currentUserId: 'sample-self', userMinimum: values.userMinimum, metric: values.metric, threshold: values.userThreshold })
-  const pools = new Map<Source, PreviewCandidate[]>()
-  for (const source of values.modes) {
-    const entries: Array<{ m: typeof eligible[number]; match: number | null; rawHeat: number }> = []
-    for (const m of eligible) {
-      let match: number | null = null
-      let rawHeat = 0
-      if (source === 'merchantSimilar') {
-        const rows = matchOf(ANCHOR_TAGS, m.tags, values.merchantMinimum, values.merchantMinimum).rows
-        match = computeSimilarity(rows, values.metric).value
-        if (match <= 0 || match * 100 + 1e-10 < values.threshold) { reasons.push(previewMsg(126, '{{name}}：商家標籤相似度未達門檻', { name: m.name })); continue }
-        rawHeat = rows.reduce((s, r) => s + (r.a > 0 && r.b > 0 ? r.a : 0), 0)
-      } else if (source === 'userSimilar') {
-        match = cf.scores.find(s => s.store === m.id)?.cf ?? 0
-        if (match <= 0) continue
-      } else if (m.category !== 'snack') continue
-      entries.push({ m, match, rawHeat })
-    }
-    pools.set(source, rankCandidates(entries.map(({ m, match, rawHeat }) => ({ item: { id: m.id, name: m.name, kind: 'merchant' as const, source, similarity: match, score: 0, heat: 0, billing: binding.trafficOnly ? 'paid' as const : 'natural' as const }, m, match, rawHeat })), values))
+  return { eligible, reasons }
+}
+
+/** 单来源候选池（懒求值单元）：userSimilar 已移出交互式推荐，本预览只演商家相似与同类目。 */
+const merchantSourcePool = (source: Source, eligible: Array<typeof SAMPLE_MERCHANTS[number]>, values: PrototypeValues, binding: PreviewBinding, reasons: string[]): PreviewCandidate[] => {
+  const entries: Array<{ m: typeof SAMPLE_MERCHANTS[number]; match: number | null; rawHeat: number }> = []
+  for (const m of eligible) {
+    let match: number | null = null
+    let rawHeat = 0
+    if (source === 'merchantSimilar') {
+      const rows = matchOf(ANCHOR_TAGS, m.tags, values.merchantMinimum, values.merchantMinimum).rows
+      match = computeSimilarity(rows, values.metric).value
+      if (match <= 0 || match * 100 + 1e-10 < values.threshold) { reasons.push(previewMsg(126, '{{name}}：商家標籤相似度未達門檻', { name: m.name })); continue }
+      rawHeat = rows.reduce((s, r) => s + (r.a > 0 && r.b > 0 ? r.a : 0), 0)
+    } else if (source === 'sameCategory') {
+      if (m.category !== 'snack') continue
+    } else continue
+    entries.push({ m, match, rawHeat })
   }
+  return rankCandidates(entries.map(({ m, match, rawHeat }) => ({ item: { id: m.id, name: m.name, kind: 'merchant' as const, source, similarity: match, score: 0, heat: 0, billing: binding.trafficOnly ? 'paid' as const : 'natural' as const }, m, match, rawHeat })), values)
+}
+
+const buildMerchantPools = (values: PrototypeValues, binding: PreviewBinding) => {
+  const { eligible, reasons } = merchantEligible(values, binding)
+  const pools = new Map<Source, PreviewCandidate[]>()
+  for (const source of values.modes) pools.set(source, merchantSourcePool(source, eligible, values, binding, reasons))
   return { pools, reasons }
 }
 
-const buildProductPools = (values: PrototypeValues, binding: PreviewBinding) => {
+const productEligible = (values: PrototypeValues, binding: PreviewBinding) => {
   const reasons: string[] = []
   const eligible = SAMPLE_PRODUCTS.filter(p => {
     if (p.id === SAMPLE_ANCHOR_PRODUCT.id) return false
@@ -572,26 +603,32 @@ const buildProductPools = (values: PrototypeValues, binding: PreviewBinding) => 
     }
     return true
   })
-  const cf = collaborativeScores(USER_TAGS, SAMPLE_PRODUCT_NEIGHBORS, { currentUserId: 'sample-self', userMinimum: values.userMinimum, metric: values.metric, threshold: values.userThreshold })
-  const pools = new Map<Source, PreviewCandidate[]>()
-  for (const source of values.modes) {
-    const entries: Array<{ m: SampleProduct; match: number | null; rawHeat: number }> = []
-    for (const p of eligible) {
-      let match: number | null = null
-      let rawHeat = 0
-      if (source === 'merchantSimilar') {
-        const rows = matchOf(ANCHOR_PRODUCT_TAGS, p.tags, values.merchantMinimum, values.merchantMinimum).rows
-        match = computeSimilarity(rows, values.metric).value
-        if (match <= 0 || match * 100 + 1e-10 < values.threshold) { reasons.push(previewMsg(144, '{{name}}：商品標籤相似度未達門檻', { name: p.name })); continue }
-        rawHeat = rows.reduce((s, r) => s + (r.a > 0 && r.b > 0 ? r.a : 0), 0)
-      } else if (source === 'userSimilar') {
-        match = cf.scores.find(s => s.store === p.id)?.cf ?? 0
-        if (match <= 0) continue
-      } else if (!categoryMatches(SAMPLE_ANCHOR_PRODUCT, p, values.categoryLevel)) continue
-      entries.push({ m: p, match, rawHeat })
-    }
-    pools.set(source, rankCandidates(entries.map(({ m, match, rawHeat }) => ({ item: { id: m.id, name: m.name, kind: 'product' as const, source, similarity: match, score: 0, heat: 0, billing: binding.trafficOnly ? 'paid' as const : 'natural' as const }, m, match, rawHeat })), values))
+  return { eligible, reasons }
+}
+
+/** 单来源商品候选池（懒求值单元）：userSimilar 已移出，只演商品相似与同类目。 */
+const productSourcePool = (source: Source, eligible: SampleProduct[], values: PrototypeValues, binding: PreviewBinding, reasons: string[]): PreviewCandidate[] => {
+  const entries: Array<{ m: SampleProduct; match: number | null; rawHeat: number }> = []
+  for (const p of eligible) {
+    let match: number | null = null
+    let rawHeat = 0
+    if (source === 'merchantSimilar') {
+      const rows = matchOf(ANCHOR_PRODUCT_TAGS, p.tags, values.merchantMinimum, values.merchantMinimum).rows
+      match = computeSimilarity(rows, values.metric).value
+      if (match <= 0 || match * 100 + 1e-10 < values.threshold) { reasons.push(previewMsg(144, '{{name}}：商品標籤相似度未達門檻', { name: p.name })); continue }
+      rawHeat = rows.reduce((s, r) => s + (r.a > 0 && r.b > 0 ? r.a : 0), 0)
+    } else if (source === 'sameCategory') {
+      if (!categoryMatches(SAMPLE_ANCHOR_PRODUCT, p, values.categoryLevel)) continue
+    } else continue
+    entries.push({ m: p, match, rawHeat })
   }
+  return rankCandidates(entries.map(({ m, match, rawHeat }) => ({ item: { id: m.id, name: m.name, kind: 'product' as const, source, similarity: match, score: 0, heat: 0, billing: binding.trafficOnly ? 'paid' as const : 'natural' as const }, m, match, rawHeat })), values)
+}
+
+const buildProductPools = (values: PrototypeValues, binding: PreviewBinding) => {
+  const { eligible, reasons } = productEligible(values, binding)
+  const pools = new Map<Source, PreviewCandidate[]>()
+  for (const source of values.modes) pools.set(source, productSourcePool(source, eligible, values, binding, reasons))
   return { pools, reasons }
 }
 
@@ -629,9 +666,28 @@ export function simulatePreview(values: PrototypeValues, binding: PreviewBinding
   if (binding.trafficOnly && !binding.trafficSources.length) return empty([previewMsg(22, '請選擇至少一個允許的投流來源')])
   if (scenario === 'frequency') return empty([previewMsg(23, '示例：同商家曝光已達窗口上限，不放寬頻控')])
   if (scenario === 'empty') return empty([previewMsg(24, '示例：沒有業務合格候選，保留原列表')])
-  const { pools, reasons } = buildSourcePools(values, binding)
+  // 懒求值：按坑位优先级按需算来源池（首次访问才算并缓存），填满 count 即停，不再 eager 全算；
+  // userSimilar 已移出交互式推荐，预览只演商家相似与同类目两路轻量来源。
+  const reasons: string[] = []
+  const cache = new Map<string, PreviewCandidate[]>()
+  let poolProvider: (source: string) => PreviewCandidate[]
+  if (values.targetType === 2) {
+    const { eligible, reasons: baseReasons } = productEligible(values, binding)
+    reasons.push(...baseReasons)
+    poolProvider = source => {
+      if (!cache.has(source)) cache.set(source, productSourcePool(source as Source, eligible, values, binding, reasons))
+      return cache.get(source)!
+    }
+  } else {
+    const { eligible, reasons: baseReasons } = merchantEligible(values, binding)
+    reasons.push(...baseReasons)
+    poolProvider = source => {
+      if (!cache.has(source)) cache.set(source, merchantSourcePool(source as Source, eligible, values, binding, reasons))
+      return cache.get(source)!
+    }
+  }
   const { picks, shortfall } = allocateSlots<PreviewCandidate>({
-    pools: [...pools.entries()].map(([source, items]) => ({ source, items })),
+    poolProvider,
     limit: scenario === 'one' ? 1 : values.count,
     modes: values.modes, slot1Source: values.slot1, slot2Source: values.slot2,
     fallbackOrder: values.slotFallbackOrder ?? [], idOf: item => item.id,

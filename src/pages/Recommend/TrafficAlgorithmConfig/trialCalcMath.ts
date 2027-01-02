@@ -485,8 +485,11 @@ export const SLOT_FALLBACK_ORDER: readonly TrialSource[] = ['merchantSimilar', '
 export type SlotPickReason = 'slot1' | 'slot2' | 'slot2Fallback' | 'fill'
 export interface SlotPick<T> { position: number; item: T; source: TrialSource; preferred: string | null; reason: SlotPickReason }
 export interface SlotAllocationInput<T> {
-  /** 各来源已排序候选池（来源内排序由调用方完成；本函数不跨来源混排） */
-  pools: ReadonlyArray<{ source: TrialSource; items: readonly T[] }>
+  /** 各来源已排序候选池（来源内排序由调用方完成；本函数不跨来源混排）；
+   *  可与 poolProvider 二选一：传 pools 为 eager，传 poolProvider 为懒求值（按需算某来源池）。 */
+  pools?: ReadonlyArray<{ source: TrialSource; items: readonly T[] }>
+  /** 懒求值供池器：仅当某来源未在 pools 中给出时按需调用（首次访问才算该池），填满 limit 即停，避免 eager 全算。 */
+  poolProvider?: (source: TrialSource) => readonly T[]
   /** 本轮可插入数量上限（硬插入场景＝配置数量，不再受瀑布流坑位约束） */
   limit: number
   modes: readonly string[]
@@ -512,7 +515,8 @@ export function allocateSlots<T>(input: SlotAllocationInput<T>): SlotAllocationR
   const used = new Set<string>()
   const picks: SlotPick<T>[] = []
   const takeFrom = (source: string, preferred: string | null, reason: SlotPickReason): boolean => {
-    for (const item of input.pools.find(pool => pool.source === source)?.items ?? []) {
+    const items = input.pools?.find(pool => pool.source === source)?.items ?? input.poolProvider?.(source as TrialSource) ?? []
+    for (const item of items) {
       if (picks.length >= limit) return false
       const id = input.idOf(item)
       if (used.has(id)) continue

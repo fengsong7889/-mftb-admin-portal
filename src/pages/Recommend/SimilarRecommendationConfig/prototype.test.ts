@@ -53,14 +53,13 @@ describe('通用相似推荐 P1 匿名试算', () => {
     expect(result.items.find(item => item.id === 'sample-store-b')?.similarity).toBeCloseTo(0.74535599)
     expect(simulatePreview({ ...values, metric: 'weightedJaccard' }, paid).items.find(item => item.id === 'sample-store-b')?.similarity).toBeCloseTo(0.6)
   })
-  it('协同保留邻居有效成交语义，未成交候选不获得协同分', () => {
+  it('用户协同已移出交互式推荐：预览不再产出协同候选（协同迁 code8）', () => {
     const result = simulatePreview({ ...values, modes: ['userSimilar'], slot1: 'userSimilar', slot2: 'userSimilar', slotFallbackOrder: ['userSimilar'] }, natural)
-    expect(result.items.map(item => item.id).sort()).toEqual(['sample-store-b', 'sample-store-c'])
-    expect(result.items.every(item => item.source === 'userSimilar')).toBe(true)
+    expect(result.items).toEqual([])
   })
   it('来源优先分配，跨位去重，不直接混合不同来源分数', () => {
-    const result = simulatePreview({ ...values, modes: ['merchantSimilar', 'userSimilar'], slot2: 'userSimilar' }, natural)
-    expect(result.items.map(item => item.source)).toEqual(['merchantSimilar', 'userSimilar'])
+    const result = simulatePreview({ ...values, modes: ['merchantSimilar', 'sameCategory'], slot1: 'merchantSimilar', slot2: 'sameCategory' }, natural)
+    expect(result.items.map(item => item.source)).toEqual(['merchantSimilar', 'sameCategory'])
     expect(new Set(result.items.map(item => item.id)).size).toBe(2)
   })
   it('自然模式拒绝流量因子，投流模式仍可使用', () => {
@@ -139,13 +138,21 @@ describe('服务端参数契约', () => {
     expect(taipa.items.map(item => item.id)).toEqual(['sample-product-b'])
   })
   it('读取回环保留取值，缺字段回默认且不静默吞掉非法结构', () => {
-    const params = serializeSimilarParams({ ...values, modes: ['merchantSimilar', 'userSimilar'], slot2: 'userSimilar' }, 'delivery')
+    const params = serializeSimilarParams({ ...values, modes: ['merchantSimilar', 'sameCategory'], slot2: 'sameCategory' }, 'delivery')
     const back = readSimilarParams(params, 'delivery')
     // 名称不属于参数协议：回环后保留默认名，其余取值不变。
     const { businessConfigs: _businessConfigs, ...flatValues } = values
-    expect(back).toMatchObject({ ...flatValues, name: PROTOTYPE_DEFAULTS.name, modes: ['merchantSimilar', 'userSimilar'], slot2: 'userSimilar' })
+    expect(back).toMatchObject({ ...flatValues, name: PROTOTYPE_DEFAULTS.name, modes: ['merchantSimilar', 'sameCategory'], slot2: 'sameCategory' })
     expect(readSimilarParams({}, 'delivery').merchantMinimum).toBe(PROTOTYPE_DEFAULTS.merchantMinimum)
     expect(() => readSimilarParams('broken', 'delivery')).toThrow()
+  })
+  it('场景1存量含 userSimilar 读取时归一化剔除并重映射 slot／候补', () => {
+    const legacy = serializeSimilarParams({ ...values, modes: ['merchantSimilar', 'userSimilar'], slot1: 'userSimilar', slot2: 'userSimilar', slotFallbackOrder: ['userSimilar', 'merchantSimilar'] }, 'delivery')
+    const back = readSimilarParams(legacy, 'delivery')
+    expect(back.modes).toEqual(['merchantSimilar'])
+    expect(back.slot1).toBe('merchantSimilar')
+    expect(back.slot2).toBe('merchantSimilar')
+    expect(back.slotFallbackOrder).toEqual(['merchantSimilar'])
   })
   it('召回/插入扩展键随参数下发并可回填；补齐层为真源、存量单值派生，v1 无键时回默认', () => {
     const next: PrototypeValues = { ...values, modes: ['merchantSimilar', 'sameCategory'], slot2: 'sameCategory',
@@ -178,20 +185,21 @@ describe('服务端参数契约', () => {
 
 describe('候补链与位次口径', () => {
   // 付费候选（召回锁定仅投流商家）：商家相似池按 sim 降序为 C(0.908) > B(0.745)；同类目池匹配分记 0，按质量决胜 C > B。
-  const threeModes: PrototypeValues = { ...values, count: 2, modes: ['merchantSimilar', 'userSimilar', 'sameCategory'],
-    slot1: 'merchantSimilar', slot2: 'sameCategory', threshold: 100, slotFallbackOrder: ['merchantSimilar', 'userSimilar', 'sameCategory'] }
+  // userSimilar 已移出交互式推荐，本组只演商家相似＋同类目两路。
+  const twoModes: PrototypeValues = { ...values, count: 2, modes: ['merchantSimilar', 'sameCategory'],
+    slot1: 'merchantSimilar', slot2: 'sameCategory', threshold: 100, slotFallbackOrder: ['merchantSimilar', 'sameCategory'] }
 
   it('位次语义与投流 allocateSlots 同源：第 1 位优先来源取不到时不立即回补', () => {
-    // 商家相似池被门槛清空；第 2 位优先＝同类目先取到 C，剩余空位再按候补链补协同的 B。
-    const result = simulatePreview(threeModes, paid)
-    expect(result.picks.map(pick => pick.source)).toEqual(['sameCategory', 'userSimilar'])
+    // 商家相似池被门槛(100)清空；第 2 位优先＝同类目先取到 C，剩余空位再按候补链补同类目次优 B。
+    const result = simulatePreview(twoModes, paid)
+    expect(result.picks.map(pick => pick.source)).toEqual(['sameCategory', 'sameCategory'])
     expect(result.picks[0].reason).toBe('slot2')
     expect(result.picks[1].reason).toBe('fill')
     expect(result.shortfall).toBe(0)
   })
 
   it('候补链留空＝不回补，缺口保留不凑数', () => {
-    const result = simulatePreview({ ...threeModes, slotFallbackOrder: [] }, paid)
+    const result = simulatePreview({ ...twoModes, slotFallbackOrder: [] }, paid)
     expect(result.picks).toHaveLength(1)
     expect(result.picks[0].source).toBe('sameCategory')
     expect(result.shortfall).toBe(1)
@@ -199,14 +207,14 @@ describe('候补链与位次口径', () => {
 
   it('候补链顺序决定补哪一路，跨位按商家 ID 去重', () => {
     // 第 1 位取商家相似 C；第 2 位优先同类目，同类目池里 C 已被占用 → 取 B。
-    const result = simulatePreview({ ...threeModes, threshold: 60, slot1: 'merchantSimilar', slot2: 'sameCategory' }, paid)
+    const result = simulatePreview({ ...twoModes, threshold: 60, slot1: 'merchantSimilar', slot2: 'sameCategory' }, paid)
     expect(result.picks.map(pick => pick.item.id)).toEqual(['sample-store-c', 'sample-store-b'])
     expect(new Set(result.picks.map(pick => pick.item.id)).size).toBe(2)
   })
 
   it('存量无键按固定顺序∩已启用来源派生；空数组是合法值不回退默认', () => {
-    const derived = readSimilarParams({ similarRules: { modes: ['userSimilar', 'sameCategory'] } }, 'delivery')
-    expect(derived.slotFallbackOrder).toEqual(['userSimilar', 'sameCategory'])
+    const derived = readSimilarParams({ similarRules: { modes: ['merchantSimilar', 'sameCategory'] } }, 'delivery')
+    expect(derived.slotFallbackOrder).toEqual(['merchantSimilar', 'sameCategory'])
     const explicitEmpty = readSimilarParams({ similarRules: { modes: ['merchantSimilar'], slotFallbackOrder: [] } }, 'delivery')
     expect(explicitEmpty.slotFallbackOrder).toEqual([])
   })
