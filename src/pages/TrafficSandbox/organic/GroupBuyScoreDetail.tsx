@@ -86,8 +86,8 @@ export default function GroupBuyScoreDetail({ target, row, algorithm, bindingTex
         expandable={{ expandedRowRender: rule => <div className="organic__rule-evidence">
           <p>{rule.description || '團購自然流量計分項。'}</p>
           <Descriptions column={2} size="small">
-            <Descriptions.Item label="原始業務指標">{row && rule.id === 'GB_STB_04' && row.stores[0]?.businessStatus != null
-              ? labelBusinessStatus(row.stores[0].businessStatus) : '未提供'}</Descriptions.Item>
+            {/* 原 per-rule「原始業務指標」专供 GB_STB_04 營業狀態；该计分项 2026-01 已下架（与商家侧 STB_02 同步），
+                目录内无规则再映射 businessStatus，门店营业状态改由上方主数据区展示，故移除这条恒为“未提供”的死分支 */}
             <Descriptions.Item label="計分依據">虛擬展示，未執行真實指標匹配或計分</Descriptions.Item>
           </Descriptions>
         </div> }} /></div>
