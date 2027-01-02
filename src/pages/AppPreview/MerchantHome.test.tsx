@@ -232,6 +232,67 @@ describe('MerchantHome 广告卡片与购买入口', () => {
     expect(state.push).toHaveBeenCalledWith({ key: 'weightScore' })
   })
 
+  /**
+   * 脱敏眼睛的作用域是整屏经营数字（2026-12-31 用户定版）：只盖推广金不够，
+   * 权重分 / 排名 / 推广中 / 可用赠送同属经营数据；排名趋势与「筆」单位也必须一起隐藏，
+   * 否则能从「上升 N」反推真实名次。用预览注入跑：两个商户通频道都覆盖且离线确定性。
+   */
+  it.each([1, 2] as const)('频道 %s 点眼睛后五项经营数字全部 ******，趋势与单位一并隐藏，再点恢复', async channel => {
+    const { container } = render(<MerchantHome nav={nav as never} preview={{ channel, state: 'normal' }} />)
+    const account = container.querySelector<HTMLElement>('.ap-promo-account')!
+    const weight = within(account).getByRole('button', { name: /權重分/ })
+    const rank = within(account).getByRole('button', { name: /區域排名/ })
+    const orders = within(account).getByRole('button', { name: /推廣中/ })
+    const gift = within(account).getByRole('button', { name: /可用贈送/ })
+    const amount = container.querySelector('.ap-promo-account-amount')!
+    const realAmount = amount.textContent!
+    const realScore = weight.querySelector('.ap-promo-metric-num')!.textContent!
+    expect(realScore).toBe('86.50')
+    expect(rank).toHaveTextContent('12')
+    expect(orders).toHaveTextContent('3')
+    expect(gift).toHaveTextContent('30')
+    // 先确认趋势 / 单位 / 双值本来就在，下面的「隐藏」断言才有意义
+    expect(account.querySelector('.ap-promo-metric-trend')).not.toBeNull()
+    expect(account.querySelector('.ap-promo-metric-unit')).not.toBeNull()
+    expect(account.querySelector('.ap-promo-metric-value--dual')).not.toBeNull()
+
+    fireEvent.click(within(account).getByRole('button', { name: '隱藏數據' }))
+    expect(amount.textContent).toBe('******')
+    for (const metric of [weight, rank, orders, gift]) {
+      expect(metric.querySelector('.ap-promo-metric-num')?.textContent).toBe('******')
+    }
+    expect(account.querySelector('.ap-promo-metric-trend')).toBeNull()
+    expect(account.querySelector('.ap-promo-metric-unit')).toBeNull()
+    expect(account.querySelector('.ap-promo-metric-value--dual')).toBeNull()
+    // 真实数值一个都不得残留（含赠送曝光与趋势文案）
+    expect(account.textContent).not.toContain(realAmount)
+    expect(account.textContent).not.toContain('86.50')
+    expect(account.textContent).not.toContain('5000')
+    expect(account.textContent).not.toContain('上升')
+    expect(within(account).getByRole('button', { name: '顯示數據' })).toBeInTheDocument()
+
+    fireEvent.click(within(account).getByRole('button', { name: '顯示數據' }))
+    expect(amount.textContent).toBe(realAmount)
+    expect(weight.querySelector('.ap-promo-metric-num')?.textContent).toBe(realScore)
+    expect(rank).toHaveTextContent('12')
+    expect(orders).toHaveTextContent('筆')
+    expect(gift).toHaveTextContent('天')
+    expect(account.querySelector('.ap-promo-metric-trend')).not.toBeNull()
+  })
+
+  /** 交付画廊的 hiddenBalance 冻结瓦片必须挂载即全脱敏，不能只盖推广金、靠交互才看得出效果。 */
+  it('交付画廊 hiddenBalance 瓦片：挂载即五项全 ******，趋势与单位不渲染', () => {
+    const { container } = render(<MerchantHome nav={nav as never} preview={{ channel: 2, state: 'hiddenBalance' }} />)
+    const account = container.querySelector<HTMLElement>('.ap-promo-account')!
+    expect(container.querySelector('.ap-promo-account-amount')?.textContent).toBe('******')
+    const nums = Array.from(account.querySelectorAll('.ap-promo-metric-num'))
+    expect(nums).toHaveLength(4)
+    nums.forEach(node => expect(node.textContent).toBe('******'))
+    expect(account.querySelector('.ap-promo-metric-trend')).toBeNull()
+    expect(account.querySelector('.ap-promo-metric-unit')).toBeNull()
+    expect(within(account).getByRole('button', { name: '顯示數據' })).toBeInTheDocument()
+  })
+
   it('无活动介绍图时直接进入购买广告页', async () => {
     render(<MerchantHome nav={nav as never} />)
     fireEvent.click(await screen.findByRole('button', { name: '購買廣告' }))

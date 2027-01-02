@@ -23,7 +23,7 @@ import type { MerchantPreviewSpec, MerchantPreviewState } from './merchantPrevie
 /** 状态中文徽标（画廊 caption 与说明面板共用；放纯模块避免 gallery↔panel 互引） */
 export const STATE_LABEL: Record<MerchantPreviewState, string> = {
   normal: '正常', loading: '載入中', empty: '缺省 / 空', error: '加載失敗',
-  noBrand: '未配置品牌', noActivation: '未開通品牌', hiddenBalance: '餘額隱藏', filterSheet: '篩選彈出',
+  noBrand: '未配置品牌', noActivation: '未開通品牌', hiddenBalance: '數據脫敏', filterSheet: '篩選彈出',
   metricsEmpty: '指標 --', soldOut: '售罄 / 停售', noStore: '無門店', paused: '暫停售賣', noPlans: '無可購方案',
   noSlots: '暫無可購時段', chooseSheet: '選擇彈出', confirmSheet: '二次確認',
   deliveryOnly: '僅外賣', noGroup: '未識別集團', giftZero: '無可用贈送',
@@ -171,13 +171,13 @@ const HOME_BASE_DOCS: MerchantScreenDoc[] = [
   },
   {
     key: 'home.hiddenBalance', group: '首页', renderer: 'home',
-    name: '商户通首页 · 餘額隱藏態',
+    name: '商户通首页 · 數據脫敏態',
     path: '同「到家 / 到店商戶通」首頁',
     trigger: '用戶點擊推廣金 Hero 右側眼睛圖標',
-    normal: '餘額由具體金額切為 ******，眼睛圖標翻為「閉眼」態；再點恢復。',
+    normal: '推廣金、權重分、區域排名、推廣中、可用贈送全部切為 ******，眼睛圖標翻為「閉眼」態；再點恢復。',
     empty: '—',
     dialog: '—',
-    designNotes: '隱藏只影響展示，不影響取數；Hero 明亮暖橙金漸變是品牌固定色板，不隨深淺主題翻面。',
+    designNotes: '脫敏只影響展示，不影響取數；排名趨勢（上升/下降 N）與「筆」單位一併隱藏，避免從差值反推真實名次；載入中仍給載入指示、未知仍給 --。Hero 明亮暖橙金漸變是品牌固定色板，不隨深淺主題翻面。',
     preview: { channel: 1, state: 'hiddenBalance' },
   },
   {
@@ -247,7 +247,7 @@ const HOME_STATE_DOCS: MerchantScreenDoc[] = ([1, 2] as const).flatMap(channel =
     { state: 'noBrand', label: '门店未配置品牌', empty: '顶部品牌缺失警告 + 空广告列表。', store: 'noBrand', notes: '所有品牌不可用，与单品牌未开通不同。' },
     { state: 'noActivation', label: '品牌未开通提示', normal: '未开通品牌 Tab 禁用。', dialog: '—', store: 'mfoodOnly', notes: '冻结禁用品牌 Tab；点击后的 toast 见下一张。' },
     { state: 'brandToast', label: '点击未开通品牌 Toast', normal: '保留当前品牌与广告列表。', dialog: '屏内品牌未开通 toast。', store: 'mfoodOnly', notes: '提示不切品牌、不刷新列表。' },
-    { state: 'hiddenBalance', label: '推广金余额隐藏', normal: '余额显示 ******，眼睛图标为隐藏态。', notes: '只改展示，不影响指标与广告。' },
+    { state: 'hiddenBalance', label: '经营数据脱敏', normal: '推广金、权重分、排名、推广中、赠送全部显示 ******，眼睛图标为闭眼态。', notes: '只改展示不拦取数；排名趋势与「筆」单位一并隐藏，加载中 / 未知仍按原口径。' },
     { state: 'metricsEmpty', label: '指标未知', empty: '余额、权重分、排名、推广中、赠送显示 --。', notes: '未知不等于 0。' },
     { state: 'metricsLoading', label: '指标加载中', normal: '余额与赠送显示加载指示，分数 / 排名保持 --。', notes: '指标独立加载，不阻塞广告列表。' },
     { state: 'giftZero', label: '可用赠送为零', normal: '赠送指标显示 0，其他指标与广告保持正常。', notes: '真零与未知 -- 是两种状态。' },

@@ -235,4 +235,56 @@ describe('门店推广顶部推广资产模块（集团/门店选择 + 查询提
     expect(screen.getByText('scoreStoreHint')).toBeInTheDocument()
     expect(score.hook).not.toHaveBeenCalled()
   })
+
+  /**
+   * 脱敏开关：推广资产是演示 / 截图高频模块，必须能一键盖住全部经营数字。
+   * 只断言「推广金被盖住」不够：赠送、权重分、排名同属经营数据，漏一个就等于没脱敏。
+   */
+  it('脱敏开关一次盖住两品牌推广金 / 可用赠送 / 权重分 / 排名，再点恢复真实数值', async () => {
+    const { container } = renderMetrics()
+    await screen.findByText('1,000.00')
+    // 默认不脱敏：四类数字都在
+    expect(screen.getAllByText('88.50').length).toBe(2)
+    expect(container.textContent).toContain('5dayUnit·100exposureUnit')
+
+    fireEvent.click(screen.getByRole('button', { name: /maskAmounts/ }))
+    // 两品牌 ×（推广金 + 到家赠送 + 到店赠送）= 6 处，两品牌 ×（权重分 + 排名）= 4 处
+    const cardValues = Array.from(container.querySelectorAll('.merchant-brand-card__value'))
+    expect(cardValues).toHaveLength(6)
+    cardValues.forEach(node => expect(node.textContent).toBe('******'))
+    const scoreValues = Array.from(container.querySelectorAll('.merchant-score-strip__metric b'))
+    expect(scoreValues).toHaveLength(4)
+    scoreValues.forEach(node => expect(node.textContent).toBe('******'))
+    // 真实数值一个都不得残留（含赠送的天数 / 曝光与名次）
+    for (const leaked of ['1,000.00', '2,000.00', '88.50', '5dayUnit', '100exposureUnit']) {
+      expect(container.textContent).not.toContain(leaked)
+    }
+    expect(screen.getByRole('button', { name: /showAmounts/ })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: /showAmounts/ }))
+    expect(await screen.findByText('1,000.00')).toBeInTheDocument()
+    expect(screen.getByText('2,000.00')).toBeInTheDocument()
+    expect(screen.getAllByText('88.50').length).toBe(2)
+    expect(container.textContent).toContain('5dayUnit·100exposureUnit')
+    expect(screen.getByRole('button', { name: /maskAmounts/ })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  /** 脱敏只改展示：加载中仍给加载指示、无数据仍给 --，不把「没有数据」伪装成「已隐藏」。 */
+  it('脱敏不改写加载中与无数据口径，也不拦取数', async () => {
+    api.fetchFinAccountBalance.mockImplementation(() => new Promise(() => { /* 永不 resolve：保持加载态 */ }))
+    api.fetchGiftBrandSummary.mockResolvedValue(null)
+    const { container } = renderMetrics()
+    fireEvent.click(await screen.findByRole('button', { name: /maskAmounts/ }))
+    await waitFor(() => expect(api.fetchGiftBrandSummary).toHaveBeenCalled())
+    // 推广金仍在加载 → 加载指示而不是 ******
+    expect(container.querySelectorAll('.merchant-brand-card__value .ant-spin').length).toBe(2)
+    // 赠送无数据 → 四行都是 --
+    const giftRows = Array.from(container.querySelectorAll('.merchant-brand-card__row'))
+      .filter(row => (row.textContent ?? '').includes('availableGift'))
+    expect(giftRows).toHaveLength(4)
+    giftRows.forEach(row => expect(row.querySelector('.merchant-brand-card__value')?.textContent).toBe('--'))
+    // 取数照旧发（脱敏不是权限边界，也不得因为隐藏而少拉数据）
+    expect(api.fetchFinAccountBalance).toHaveBeenCalledWith('G1', 'mFood')
+    expect(api.fetchGiftBrandSummary).toHaveBeenCalledWith('G1', 'mFood', 1, 1)
+  })
 })

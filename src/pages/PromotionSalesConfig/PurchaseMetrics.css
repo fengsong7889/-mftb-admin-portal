@@ -10,6 +10,8 @@
 .merchant-purchase-metrics__head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .merchant-purchase-metrics__head h3 { margin: 0; color: var(--text-1); font-size: 16px; font-weight: 600; }
 .merchant-purchase-metrics__desc { color: var(--text-3); font-size: 12px; }
+/* 脱敏开关：靠右落在标题行末端（与口径说明问号同排），窄屏折行后仍靠右不挤标题 */
+.merchant-purchase-metrics__mask { margin-left: auto; align-self: center; }
 /* 集團＋門店選擇行：商家帳號集團禁用，平台會話可選授權集團；門店跟隨集團過濾 */
 .merchant-purchase-metrics__scope { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 

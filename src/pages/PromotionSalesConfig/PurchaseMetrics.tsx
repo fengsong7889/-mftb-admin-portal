@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, Select, Spin, Tag } from 'antd'
-import { GiftOutlined, LineChartOutlined, SearchOutlined, TrophyOutlined } from '@ant-design/icons'
+import { EyeInvisibleOutlined, EyeOutlined, GiftOutlined, LineChartOutlined, SearchOutlined, TrophyOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import AnimatedNumber from '@/components/AnimatedNumber'
@@ -46,8 +46,9 @@ const emptyMetrics = (loading: boolean): BrandMetrics => ({
  * 單品牌權重分塊：門店提交查詢後按品牌各掛一個評分 hook（hook 不能條件調用，故拆子組件按品牌掛載）。
  * 品牌順序與推廣金卡一致（BRAND_OPTIONS：mFood 在前）；業務頻道跟隨頁內購買 Tab；
  * 區域排名只展示名次不展示總數；失敗「--」＋重試，業務未開通如實提示，不偽造 0 分。
+ * masked 由推广资产模块的脱敏开关下传：分数与名次同属经营数字，必须一起盖住。
  */
-function StoreBrandScore({ storeCode, brand, businessType }: { storeCode: string; brand: string; businessType: MerchantBusinessType }) {
+function StoreBrandScore({ storeCode, brand, businessType, masked }: { storeCode: string; brand: string; businessType: MerchantBusinessType; masked: boolean }) {
   const { t } = useTranslation('merchantPromotion')
   const navigate = useNavigate()
   const score = useMerchantPromotionScore({ brand, businessType, storeCode, enabled: true })
@@ -63,14 +64,14 @@ function StoreBrandScore({ storeCode, brand, businessType }: { storeCode: string
         <span><LineChartOutlined /> {t('weightScore')}</span>
         <b aria-busy={score.loading}>
           {score.loading ? <Spin size="small" /> : scoreReady && current
-            ? <AnimatedNumber value={current.totalScore ?? 0} decimals={2} /> : '--'}
+            ? (masked ? '******' : <AnimatedNumber value={current.totalScore ?? 0} decimals={2} />) : '--'}
         </b>
       </div>
       <div className="merchant-score-strip__metric">
         <span><TrophyOutlined /> {t('regionRank')}</span>
         <b aria-busy={score.loading}>
           {score.loading ? <Spin size="small" /> : scoreReady && current?.regionRank != null
-            ? <AnimatedNumber value={current.regionRank} /> : '--'}
+            ? (masked ? '******' : <AnimatedNumber value={current.regionRank} />) : '--'}
         </b>
       </div>
       {!score.loading && !score.failed && !score.businessEnabled && (
@@ -105,6 +106,12 @@ export default function PurchaseMetrics({ businessType }: { businessType: Mercha
   const navigate = useNavigate()
   const { stores, storeCode: sessionStoreCode, groupCode: sessionGroupCode } = useMerchantSession()
   const merchantAccount = isMerchantAccount()
+  /**
+   * 脱敏开关：开启后本模块全部数字（两品牌虚拟推广金、可用赠送两频道、权重分与区域排名）显示 ******。
+   * 只改展示不拦取数、不影响明细深链与购买动线；加载中仍给加载指示、无数据仍给 --，
+   * 不把「没有数据」伪装成「已隐藏」。默认不脱敏、不持久化，避免上次的隐藏状态被带到下次演示。
+   */
+  const [masked, setMasked] = useState(false)
 
   // ── 集團＋門店選擇（本地快照，不寫會話 URL，避免干擾購買動線的門店資格判定） ──
   const groupOptions = useMemo(() => ledgerGroupOptions(stores), [stores])
@@ -205,6 +212,8 @@ export default function PurchaseMetrics({ businessType }: { businessType: Mercha
   const giftValue = (summary: GiftAvailableSummary | null, data: BrandMetrics) => {
     if (data.giftLoading) return <Spin size="small" />
     if (summary == null) return '--'
+    // 0 也是数字，脱敏时同样盖住，否则从「0 天」仍能读出额度状况
+    if (masked) return '******'
     if (summary.totalDays <= 0 && summary.totalExposures <= 0) return <AnimatedNumber value={0} />
     return (
       <span className="merchant-brand-card__dual">
@@ -224,6 +233,16 @@ export default function PurchaseMetrics({ businessType }: { businessType: Mercha
         <h3>{t('purchaseMetricsTitle')}</h3>
         <span className="merchant-purchase-metrics__desc">{t('purchaseMetricsDesc')}</span>
         <HelpPopover title={t('brandMetricsHelpTitle')} content={t('brandMetricsHelp')} ariaLabel={t('brandMetricsHelpTitle')} />
+        {/* 脱敏开关：只改展示不拦取数，开启后本模块全部经营数字显示 ****** */}
+        <Button
+          size="small"
+          className="merchant-purchase-metrics__mask"
+          icon={masked ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+          aria-pressed={masked}
+          onClick={() => setMasked(prev => !prev)}
+        >
+          {masked ? t('showAmounts') : t('maskAmounts')}
+        </Button>
       </div>
       {/* 集團＋門店選擇：商家帳號集團禁用（單集團），平台會話可選授權集團；切店只改草稿，點查詢才更新贈送與權重分 */}
       <div className="merchant-purchase-metrics__scope">
@@ -265,6 +284,7 @@ export default function PurchaseMetrics({ businessType }: { businessType: Mercha
                 {/* 商家端不展示幣種單位，只留千分位+兩位小數 */}
                 <span className="merchant-brand-card__value merchant-brand-card__value--brand" aria-busy={data.balanceLoading}>
                   {data.balanceLoading ? <Spin size="small" /> : data.balance == null ? '--'
+                    : masked ? '******'
                     : <AnimatedNumber value={Number(data.balance.virtualBalance ?? 0)} decimals={2} />}
                 </span>
               </div>
@@ -304,7 +324,7 @@ export default function PurchaseMetrics({ businessType }: { businessType: Mercha
             <span className="merchant-score-strip__hint">{t('scoreStoreHint')}</span>
           ) : (
             scoreBrands.map(brand => (
-              <StoreBrandScore key={`${effectiveStoreCode}:${brand}:${businessType}`} storeCode={effectiveStoreCode} brand={brand} businessType={businessType} />
+              <StoreBrandScore key={`${effectiveStoreCode}:${brand}:${businessType}`} storeCode={effectiveStoreCode} brand={brand} businessType={businessType} masked={masked} />
             ))
           )}
         </div>

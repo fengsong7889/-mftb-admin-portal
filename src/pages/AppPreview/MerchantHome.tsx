@@ -166,7 +166,12 @@ export default function MerchantHome({ nav, preview }: { nav: MobileNavApi<Merch
   const [groupCode, setGroupCode] = useState<string | null>(currentStore?.groupCode ?? null)
   const [balance, setBalance] = useState<number | null>(() => (pv ? (pvState === 'metricsEmpty' ? null : PREVIEW_BALANCE) : null))
   const [balanceLoading, setBalanceLoading] = useState(pvState === 'metricsLoading')
-  const [hideBalance, setHideBalance] = useState(pvState === 'hiddenBalance')
+  /**
+   * 脱敏开关：一次盖住本屏全部经营数字（虚拟推广金 / 权重分 / 区域排名 / 推广中 / 可用赠送）。
+   * 只改展示不拦取数；加载中仍显示加载指示、未知仍显示 --，不把「没有数据」伪装成「已隐藏」。
+   * 预览态仍沿用 hiddenBalance 这个 state 键（画廊清单与用例依赖它），语义已扩到全部指标。
+   */
+  const [hideAmounts, setHideAmounts] = useState(pvState === 'hiddenBalance')
   const [activeOrderCount, setActiveOrderCount] = useState<number | null>(() => (pv ? (pvState === 'metricsEmpty' || pvState === 'metricsLoading' ? null : PREVIEW_ACTIVE_ORDER_COUNT) : null))
   const [giftSummary, setGiftSummary] = useState<GiftAvailableSummary | null>(() => (pv ? (pvState === 'metricsEmpty' ? null : pvState === 'giftZero' ? { totalDays: 0, totalExposures: 0, items: [] } : PREVIEW_GIFT_SUMMARY) : null))
   const [giftSummaryLoading, setGiftSummaryLoading] = useState(pvState === 'metricsLoading')
@@ -466,10 +471,10 @@ export default function MerchantHome({ nav, preview }: { nav: MobileNavApi<Merch
               <button
                 type="button"
                 className="ap-promo-hero-eye"
-                aria-label={hideBalance ? '顯示餘額' : '隱藏餘額'}
-                onClick={() => setHideBalance((prev) => !prev)}
+                aria-label={hideAmounts ? t('merchantApp.showAmounts') : t('merchantApp.hideAmounts')}
+                onClick={() => setHideAmounts((prev) => !prev)}
               >
-                {hideBalance ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                {hideAmounts ? <EyeInvisibleOutlined /> : <EyeOutlined />}
               </button>
             </div>
             <div className="ap-promo-account-amount">
@@ -477,7 +482,7 @@ export default function MerchantHome({ nav, preview }: { nav: MobileNavApi<Merch
                 <Spin size="small" />
               ) : balance === null ? (
                 <span className="ap-promo-account-empty">--</span>
-              ) : hideBalance ? (
+              ) : hideAmounts ? (
                 '******'
               ) : (
                 formatMop(balance)
@@ -507,7 +512,7 @@ export default function MerchantHome({ nav, preview }: { nav: MobileNavApi<Merch
             </span>
             <span className="ap-promo-metric-value">
               <span className={`ap-promo-metric-num${scoreReady ? '' : ' is-empty'}`}>
-                {scoreReady ? (currentScore?.totalScore ?? 0).toFixed(2) : '--'}
+                {scoreReady ? (hideAmounts ? '******' : (currentScore?.totalScore ?? 0).toFixed(2)) : '--'}
               </span>
             </span>
           </button>
@@ -522,9 +527,10 @@ export default function MerchantHome({ nav, preview }: { nav: MobileNavApi<Merch
             </span>
             <span className="ap-promo-metric-value">
               <span className={`ap-promo-metric-num${scoreReady ? '' : ' is-empty'}`}>
-                {scoreReady ? (currentScore?.regionRank ?? 0) : '--'}
+                {scoreReady ? (hideAmounts ? '******' : (currentScore?.regionRank ?? 0)) : '--'}
               </span>
-              {rankTrend != null && (
+              {/* 趋势文本本身带名次差值，脱敏时一并隐藏，否则从「上升 3」反推出真实排名 */}
+              {!hideAmounts && rankTrend != null && (
                 <span className={`ap-promo-metric-trend${rankTrend < 0 ? ' is-down' : ''}`}>
                   {rankTrend > 0 ? <ArrowUpOutlined /> : rankTrend < 0 ? <ArrowDownOutlined /> : null}
                   {merchantRankTrendText(rankTrend)}
@@ -543,9 +549,9 @@ export default function MerchantHome({ nav, preview }: { nav: MobileNavApi<Merch
             </span>
             <span className="ap-promo-metric-value">
               <span className={`ap-promo-metric-num${activeOrderCount === null ? ' is-empty' : ''}`}>
-                {activeOrderCount === null ? '--' : activeOrderCount}
+                {activeOrderCount === null ? '--' : hideAmounts ? '******' : activeOrderCount}
               </span>
-              {activeOrderCount !== null && <span className="ap-promo-metric-unit">筆</span>}
+              {!hideAmounts && activeOrderCount !== null && <span className="ap-promo-metric-unit">筆</span>}
             </span>
           </button>
 
@@ -563,11 +569,13 @@ export default function MerchantHome({ nav, preview }: { nav: MobileNavApi<Merch
             <span className="ap-promo-metric-label">
               {t('merchantApp.metricGiftDays')} <RightOutlined className="ap-promo-metric-caret" />
             </span>
-            <span className={`ap-promo-metric-value${giftSummary != null && giftSummary.totalDays > 0 && giftSummary.totalExposures > 0 ? ' ap-promo-metric-value--dual' : ''}`}>
+            <span className={`ap-promo-metric-value${!hideAmounts && giftSummary != null && giftSummary.totalDays > 0 && giftSummary.totalExposures > 0 ? ' ap-promo-metric-value--dual' : ''}`}>
               {giftSummaryLoading ? (
                 <span className="ap-promo-metric-num is-empty"><Spin size="small" /></span>
               ) : giftSummary == null ? (
                 <span className="ap-promo-metric-num is-empty">--</span>
+              ) : hideAmounts ? (
+                <span className="ap-promo-metric-num">******</span>
               ) : giftSummary.totalDays <= 0 && giftSummary.totalExposures <= 0 ? (
                 <span className="ap-promo-metric-num">0</span>
               ) : (
