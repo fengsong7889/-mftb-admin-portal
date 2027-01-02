@@ -134,6 +134,14 @@ public class OrganicScoreRule {
      */
     private String popularSkinConfig;
 
+    /**
+     * 出餐時長「快速出餐固定加分」第二檔 JSON（{maxMinutes, score}，僅 STB_07 使用）。
+     * 出餐時間 ≤ maxMinutes 分鐘時，在主檔「開啟自動校正 + 固定加分」之上再疊加一次固定加分；
+     * null 或 maxMinutes/score 任一非正时本檔未启用，不參與計分。Phase 2 新列，
+     * 舊行遷移 organic:stb07-meal-time-quick-band-v1 先注入預設 {15, 20}，运营可在界面修改或清空。
+     */
+    private String mealTimeQuickBand;
+
     /** 服务状态: 1=启用 2=停用 */
     private Integer status;
 

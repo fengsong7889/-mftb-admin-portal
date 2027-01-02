@@ -60,11 +60,11 @@ export const RULE_CATALOG: { code: string; name: string; dimension: Dimension; s
   { code: 'COM_SLOT', name: '時段推薦', dimension: 'commercial', source: '時段推薦購買記錄（待接）', metric: '購買狀態與投放有效期', window: '投放有效期' },
   { code: 'STB_01', name: '主營時段加分', dimension: 'store', source: '算法庫分時段配置與業務系統當前時段', metric: '當前時段與該時段配置分值', window: '2026-10-30 午餐' },
   { code: 'STB_04', name: '門店標籤', dimension: 'store', source: '門店標籤購買訂單（待接）', metric: '門店當前標籤與命中檔位', window: '評估時刻' },
-  { code: 'STB_02', name: '營業狀態', dimension: 'store', source: '門店營業狀態', metric: '營業中', window: '評估時刻' },
+  // STB_02「營業狀態」2026-01 与商家侧同步下架（organic:retire-stb02-v1），沙盒演示不再现该行为保持与算法库/商家权重分/商家APP 口径一致。
   { code: 'STB_03', name: '店鋪綜合分', dimension: 'store', source: '門店綜合評分', metric: '業務綜合分與命中檔位', window: '最新傳入值' },
   { code: 'STB_05', name: '出餐準時率', dimension: 'store', source: '準時率統計任務', metric: '準時率與有效樣本數', window: '2026-10-23 ～ 2026-10-30' },
   { code: 'STB_06', name: '自動接單', dimension: 'store', source: '店端接單設定', metric: '門店自動接單已開啟', window: '評估時刻' },
-  { code: 'STB_07', name: '出餐時長', dimension: 'store', source: '店端自動校正狀態', metric: '門店自動校正已開啟', window: '評估時刻' },
+  { code: 'STB_07', name: '出餐時長', dimension: 'store', source: '店端自動校正狀態 + 快速出餐档（meal_time_quick_band）', metric: '主檔已開啟 + 出餐時間命中已配分鐘上界即叠加一次固定加分', window: '評估時刻' },
   { code: 'STB_08', name: '訂單取消率', dimension: 'store', source: '外賣訂單統計', metric: '取消率1%；120筆外賣樣本（不含自取）', window: '2026-09-30 ～ 2026-10-30' },
   { code: 'STB_09', name: '活動加分', dimension: 'store', source: '真實活動/報名（待接）', metric: '進行中活動；按活動獨立累加', window: '活動有效期' },
   { code: 'PLT_01', name: '距離衰減', dimension: 'platform', source: '用戶點與門店點', metric: 'WGS84示例球面距離（公里）', window: '評估時刻' },
@@ -321,7 +321,8 @@ function baseStore(index: number, brand: AppType): StoreResult {
   const reason = eligibility === 'bottom' ? '休息一會／爆單暫停，置後展示，不參與正常得分排名'
     : eligibility === 'filtered' ? '休息打烊，已被候選過濾' : eligibility === 'pending' ? '缺少可信門店座標，完整計分尚未就緒' : '正常營業，參與本次樣例排名'
   if (eligibility === 'pending') Object.assign(distance, { rawScore: null, matchStatus: 'missing', reasonCode: 'COORDINATE_MISSING', reason, metric: '門店座標缺失', expression: '不可計算' })
-  if (eligibility === 'bottom' || eligibility === 'filtered') Object.assign(rules.find(r => r.ruleCode === 'STB_02')!, { rawScore: null, matchStatus: 'inapplicable', reasonCode: 'STORE_INELIGIBLE', reason, metric: reason })
+  // STB_02「營業狀態」已下架：休息/打烊不再靠本项低分体现，eligibility='bottom'/'filtered' 仅影响行序与展示，不将分挂到已删除的 STB_02 上。
+  // 保留旧行为可追溯：如果历史上商家确靠 STB_02 垫底，沙盒侧改为直接不注入本项而非回退到 STB_02 find 失败。
   return summarize({ storeId, storeCode: storeId, storeName: index === 90 ? '黑沙環茶記 · 示範店' : `${NAMES[index % NAMES.length]} · 示範${String(index).padStart(3, '0')}店`,
     merchantId: `GROUP-${Math.ceil(index / 3)}`, merchantName: `演示商家 ${String(Math.ceil(index / 3)).padStart(2, '0')}`,
     regionId, category: ['茶餐廳', '餐飲小館', '咖啡烘焙'][index % 3], coordinate: eligibility === 'pending' ? null : coordinate,

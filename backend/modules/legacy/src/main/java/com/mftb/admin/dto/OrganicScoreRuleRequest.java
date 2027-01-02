@@ -109,6 +109,9 @@ public class OrganicScoreRuleRequest {
     /** 人氣商家皮膚計分配置 JSON 字符串（仅 COM_POPULAR 使用：[{displayMode, tier, score}]） */
     private String popularSkinConfig;
 
+    /** 出餐時長「快速出餐固定加分」第二档 JSON（仅 STB_07 使用：{maxMinutes, score}） */
+    private String mealTimeQuickBand;
+
     /** 服务状态: 1=启用 2=停用 */
     @NotNull(message = "狀態不能為空")
     private Integer status;

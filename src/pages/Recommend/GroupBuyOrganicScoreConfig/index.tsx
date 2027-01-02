@@ -77,13 +77,14 @@ const DIMENSION_ORDER: ScoreDimension[] = [
   ScoreDimension.PLATFORM,
 ]
 
-/** 展示编号补齐已下线项留下的空号；内部标识保持不变，避免丢失或错配已保存配置。 */
+/** 展示编号补齐已下线项留下的空号；内部标识保持不变，避免丢失或错配已保存配置。
+ * 2026-01 GB_STB_04 營業狀態同步外卖 STB_02 从目录退役后，GB_STB_05 活动加分展示编号从 03 顶位到 02，
+ * 保证界面门店维度行号 01–02 连续无空栏（同 OrganicTrafficScoreConfig 外卖侧顶位口径）。 */
 const RULE_DISPLAY_CODES: Partial<Record<string, string>> = {
   GB_COM_03: 'GB_COM_02',
   GB_COM_04: 'GB_COM_03',
   GB_STB_03: 'GB_STB_01',
-  GB_STB_04: 'GB_STB_02',
-  GB_STB_05: 'GB_STB_03',
+  GB_STB_05: 'GB_STB_02',
 }
 
 /** 商品计分展示前缀收紧为 GBP，内部标识不变；列表和编号搜索复用同一口径。 */

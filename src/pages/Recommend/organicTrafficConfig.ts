@@ -481,8 +481,10 @@ export const isCouponScoreRule = (id?: string): boolean =>
 
 /** 已下架的計分項編碼：不再展示、不再作為新增模板（後端殘留數據由遷移清理）。PLT_04 已合并進流量均衡（PLT_03）。
  * STB_04 / STB_09 已從本清單移出：兩個下架項讓出號位後，該兩個編碼現由內置項「門店標籤 / 活動加分」收编使用
- * （後端遷移 organic:rename-stb-code-numeric-v1）。 */
-export const RETIRED_ORGANIC_RULE_IDS: string[] = ['COM_09', 'PLT_04', 'PLT_02A']
+ * （後端遷移 organic:rename-stb-code-numeric-v1）。
+ * STB_02 營業狀態 2026-01 從界面退役：後端計分仍讀歷史行，前端僅按 RETIRED 過濾目錄，展示編號由 RULE_DISPLAY_CODES 順勢頂位
+ * （避免重新編號讓存量草稿因編碼對不上整條丟棄，同 GB 目錄註釋的「已下線項讓出的號位不重排」原則）。 */
+export const RETIRED_ORGANIC_RULE_IDS: string[] = ['COM_09', 'PLT_04', 'PLT_02A', 'STB_02']
 
 /**
  * 舊語義編碼 → 現行數字編碼的讀取別名。
@@ -1677,6 +1679,12 @@ export interface OrganicScoreRule {
   popularSkinConfig?: PopularSkinScoreConfig
   /** 流量均衡合併配置（僅 PLT_03 使用：統一商家扶持與訂單過熱調控，統計口徑 + 區域梯度） */
   trafficBalanceConfig?: TrafficBalanceConfig
+  /**
+   * 出餐時長「快速出餐固定加分」第二檔（僅 STB_07 使用）：出餐時間 ≤ maxMinutes 分鐘再加 score 分；
+   * Phase 1 先只寫前端草稿（内聯編輯保存到 rules JSON），Phase 2 隨 meal_time_quick_band 列落庫。
+   * 未配置（null）代表本檔未啟用，不參與計分。
+   */
+  mealTimeQuickBand?: MealTimeQuickBand | null
   status: ServiceStatus
   /** 系統內置項不可刪除，僅可啟用/停用與調整分值 */
   builtin: boolean
@@ -1707,6 +1715,24 @@ export const AUTO_ACCEPT_DEFAULT_SCORE = 50
  * 只作未播種環境的兌底，真實分值以規則行 score 為準並可在面板編輯。
  */
 export const MEAL_TIME_DEFAULT_SCORE = 50
+
+/**
+ * 出餐时长（STB_07）「快速出餐固定加分」默认档位：出餐時間 ≤ maxMinutes 分鐘再加 score 分。
+ * Phase 1 只走前端草稿（内联编辑保存进 rules 数组），Phase 2 随 meal_time_quick_band JSON 列落库；
+ * 未配置或停用自动校正时不参与计分。用户可清空 maxMinutes/score 表示不启用本档。
+ */
+export interface MealTimeQuickBand {
+  /** 出餐时间上界（分钟），0 ~ 180 之间的整数；0 或 null 表示该档未启用 */
+  maxMinutes: number | null
+  /** 命中该档时的固定加分，1 ~ 500；未启用时可留 0 */
+  score: number
+}
+export const MEAL_TIME_QUICK_MAX_MINUTES_LIMIT = 180
+export const MEAL_TIME_QUICK_SCORE_LIMIT = 500
+export const DEFAULT_MEAL_TIME_QUICK_BAND: MealTimeQuickBand = { maxMinutes: 15, score: 20 }
+/** 判断 STB_07 是否配置了「快速出餐」这一档：maxMinutes 与 score 都必须为正整数才算启用。 */
+export const isMealTimeQuickBandEnabled = (band?: MealTimeQuickBand | null): boolean =>
+  !!band && typeof band.maxMinutes === 'number' && band.maxMinutes > 0 && typeof band.score === 'number' && band.score > 0
 
 /**
  * 出餐时长（STB_07）「開啟自動校正」的开/关存储值：沿用既有 prerequisites 字段（与 COM_02 减免运费同先例）。
@@ -1756,20 +1782,17 @@ export const DEFAULT_ORGANIC_SCORE_RULES: OrganicScoreRule[] = [
   // 門店標籤（STB_04）：原 STB_04「店鋪標籤-金牌」只支持金牌单一身份已下架，本項改為獨家/品牌/連鎖/金牌四選一的標籤分值表；
   // 建項時曾用語義編碼 STB_LABEL，現由後端遷移 organic:rename-stb-code-numeric-v1 收编回讓出的 STB_04 號位
   { id: 'STB_04', dimension: ScoreDimension.STORE, name: '門店標籤', description: '門店標籤由門店資料手動指定，獨家／品牌／連鎖／金牌四選一；按當前標籤命中對應分值，命中一檔即停、不累加，未配置該標籤不加分', mode: ScoreMode.RULE_BONUS, score: 0, status: ENABLED, builtin: true },
-  { id: 'STB_02', dimension: ScoreDimension.STORE, name: '營業狀態', description: '營業中滿分；休息一會（2小時自動恢復）、爆單暫停（2小時自動恢復）降權；休息打烊由系統直接過濾，不加載到瀑布流也不計分', mode: ScoreMode.CONDITIONAL, score: 0, status: ENABLED, builtin: true, conditionItems: [
-      { condition: 'bonus', score: 100 },
-      { condition: 'deduction', score: 20 },
-      { condition: 'deduction', score: 50 },
-      // 休息打烊为系统过滤档：condition 固定 filtered、分值 0，与后端迁移写回的口径一致
-      { condition: 'filtered', score: 0 },
-    ] },
+  // STB_02 營業狀態 2026-01 從界面退役：目錄中移除本項並登記進 RETIRED_ORGANIC_RULE_IDS，庫內殘留行由後續遷移 organic:retire-stb02-v1 邏輯刪除；
+  // 前端展示編碼由 OrganicTrafficScoreConfig 的 RULE_DISPLAY_CODES 順勢頂位（STB_03→02、STB_04→03…），保持界面計分項序號連續無空檔。
   { id: 'STB_03', dimension: ScoreDimension.STORE, name: '店鋪綜合分', description: '店鋪綜合分由業務系統實時傳遞，以最新傳入值比對梯度檔位固定加分：分數越高加分越多，命中一檔即停、分數不累加，低於最低檔不加分', mode: ScoreMode.CONDITIONAL, score: 0, status: ENABLED, builtin: true, conditionItems: toStarTierConditionItems(DEFAULT_STAR_TIER_BANDS) },
   { id: 'PLT_03', dimension: ScoreDimension.PLATFORM, name: '流量均衡', description: '統一商家扶持與訂單過熱調控：按滾動過去 N 天的外賣/自取訂單量梯度非負加分，訂單量越高加分越少；已取消訂單與退款訂單均不納入。本頁僅配檔位，算分由業務系統消費 traffic_balance_config', mode: ScoreMode.TIERED, score: 0, statDays: 7, calcCycle: CalcCycle.SCHEDULED, calcIntervalHours: 1, status: ENABLED, builtin: true, trafficBalanceConfig: structuredClone(DEFAULT_TRAFFIC_BALANCE_CONFIG) },
   { id: 'STB_05', dimension: ScoreDimension.STORE, name: '出餐準時率', description: '出餐準時率由業務系統定時任務計算後傳遞（非實時傳數），本項只配置檔位與分值：按準時率從高到低匹配，命中一檔即停、分數不累加，低於最低檔不得分', mode: ScoreMode.CONDITIONAL, score: 0, conditionItems: toOntimeRateConditionItems(DEFAULT_ONTIME_RATE_BANDS), status: ENABLED, builtin: true },
   { id: 'STB_06', dimension: ScoreDimension.STORE, name: '自動接單', description: '商家在店端開啟自動接單即得固定加分，未開啟不加分；不再按拒絕單量計罰', mode: ScoreMode.RULE_BONUS, score: AUTO_ACCEPT_DEFAULT_SCORE, status: ENABLED, builtin: true },
   // 口径改造：原「出餐超時・按次计罚扣分」更名为「出餐時長・固定加分」（配置项为开启自动校正 + 固定加分），
   // 旧 stat_days / deduction_per_order 不再使用，由后端迁移 organic:stb07-meal-time-v1 覆写库内旧行
-  { id: 'STB_07', dimension: ScoreDimension.STORE, name: '出餐時長', description: '開啟自動校正後按出餐時長計分，命中即得固定加分，不累加', mode: ScoreMode.RULE_BONUS, score: MEAL_TIME_DEFAULT_SCORE, status: ENABLED, builtin: true, prerequisites: MEAL_TIME_AUTO_CORRECT_ON },
+  // 2026-01 追加「快速出餐固定加分」第二檔：出餐時間 ≤ mealTimeQuickBand.maxMinutes 分鐘時再加 mealTimeQuickBand.score 分；
+  // 未配置該檔（null）不加分。第一階段僅前端草稿，Phase 2 隨 meal_time_quick_band JSON 列一併落庫。
+  { id: 'STB_07', dimension: ScoreDimension.STORE, name: '出餐時長', description: '開啟自動校正後按出餐時長計分，命中即得固定加分，不累加；出餐時間小於等於已配置分鐘數再加一趟固定加分，未配置不加分', mode: ScoreMode.RULE_BONUS, score: MEAL_TIME_DEFAULT_SCORE, status: ENABLED, builtin: true, prerequisites: MEAL_TIME_AUTO_CORRECT_ON, mealTimeQuickBand: DEFAULT_MEAL_TIME_QUICK_BAND },
   { id: 'STB_08', dimension: ScoreDimension.STORE, name: '訂單取消率', description: '統計期內外賣單的取消率（自取單不納入，用戶取消與商家取消均計入），單量達門檻才納入，按取消率梯度加分：取消率越低加分越多，命中一檔即停、不累加，高於最高檔不加分', mode: ScoreMode.CONDITIONAL, score: 0, statDays: 30, status: ENABLED, builtin: true, conditionItems: toCancelRateConditionItems(DEFAULT_CANCEL_RATE_BANDS, DEFAULT_CANCEL_MIN_ORDERS) },
   // 活動加分（STB_09）：原 STB_09「超時接單」已下架讓位（從默認計分項移除、後端殘留行逻辑删除），
   // 本項建項時曾用語義編碼 STB_ACT，現由 organic:rename-stb-code-numeric-v1 收编到該號位

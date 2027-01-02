@@ -569,6 +569,7 @@ public class LegacyCoreContracts implements SchemaContractProvider {
                         + "decay_period_config TEXT DEFAULT NULL COMMENT '距離衰減分時段滿分配置 JSON（僅 PLT_01）', "
                         + "price_level_config TEXT DEFAULT NULL COMMENT '全澳格價分價格檔位計分配置 JSON（僅 PLT_PRICE）', "
                         + "popular_skin_config TEXT DEFAULT NULL COMMENT '人氣商家皮膚計分配置 JSON（僅 COM_POPULAR）', "
+                        + "meal_time_quick_band TEXT DEFAULT NULL COMMENT '出餐時長快速出餐固定加分第二檔 JSON（僅 STB_07）', "
                         + "status INT NOT NULL DEFAULT 1 COMMENT '服務狀態: 1=啟用 2=停用', "
                         + "builtin TINYINT(1) NOT NULL DEFAULT 1 COMMENT '是否系統內置', "
                         + "sort_order INT NOT NULL DEFAULT 0 COMMENT '排序號', "
@@ -613,7 +614,11 @@ public class LegacyCoreContracts implements SchemaContractProvider {
                         // 人氣商家（COM_POPULAR）的「展示模式 × 皮膚等級 → 分值」格子清單沿用 price_level_config 先例單獨建列：
                         // 不复用 condition_items，避免消費方把「命中取最高一檔、不累加」誤讀成條件計分
                         new ContractSpec.ColumnSpec("popular_skin_config",
-                                "ALTER TABLE biz_organic_score_rule ADD COLUMN popular_skin_config TEXT DEFAULT NULL COMMENT '人氣商家皮膚計分配置 JSON（[{displayMode,tier,score}]，僅 COM_POPULAR）'")
+                                "ALTER TABLE biz_organic_score_rule ADD COLUMN popular_skin_config TEXT DEFAULT NULL COMMENT '人氣商家皮膚計分配置 JSON（[{displayMode,tier,score}]，僅 COM_POPULAR）'"),
+                        // 出餐時長（STB_07）的「快速出餐固定加分」第二檔沿用 price_level_config / popular_skin_config 先例单独建列：
+                        // 不复用 condition_items / prerequisites，避免消费方把「主檔 + 快速档」两轨叠加误读成同一套条件阶梯。
+                        new ContractSpec.ColumnSpec("meal_time_quick_band",
+                                "ALTER TABLE biz_organic_score_rule ADD COLUMN meal_time_quick_band TEXT DEFAULT NULL COMMENT '出餐時長快速出餐固定加分第二檔 JSON（{maxMinutes,score}，僅 STB_07）'")
                 ));
     }
 

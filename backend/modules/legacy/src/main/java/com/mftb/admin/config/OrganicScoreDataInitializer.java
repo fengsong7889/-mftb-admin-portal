@@ -208,6 +208,20 @@ public class OrganicScoreDataInitializer implements CommandLineRunner {
      */
     static final String STB07_AUTO_CORRECT_PREREQUISITE = "開啟自動校正";
 
+    /**
+     * STB_07「快速出餐固定加分」默认第二档 JSON（已在 LegacyCoreContracts 登记 meal_time_quick_band 新列）：
+     * {maxMinutes=15, score=20} 与前端 DEFAULT_MEAL_TIME_QUICK_BAND 逐字一致；旧行迁移时仅当列 IS NULL
+     * 才预填，避免顶掉运营已保存的值。参考 SQL: sql/427_organic_stb07_meal_time_quick_band.sql
+     */
+    static final String STB07_MEAL_TIME_QUICK_BAND_DEFAULT = "{\"maxMinutes\":15,\"score\":20}";
+
+    /**
+     * STB_02「營業狀態」下架编码：前端 2026-01 已从默认计分项移除并登记进 RETIRED_ORGANIC_RULE_IDS（读取侧过滤），
+     * 但 23 種子仍会写入该行；同样用独立新键逐一下架（不能复用旧键），保留历史可回滚。号位不回收，
+     * 历史快照与商家权重分旧行仍按该编码对账；参考 SQL: sql/426_organic_retire_stb02.sql
+     */
+    static final String RETIRED_STB02_RULE_CODE = "STB_02";
+
     /** STB_09「超時接單」下架編碼：現有 organic:retire-rules-v1 只覆蓋 COM_09/STB_04 且生產已記成功，故用獨立新鍵收斂。
      * 该编码后来被「活動加分」收编使用（organic:rename-stb-code-numeric-v1 先把本残留行改挂 STB_09_RETIRED 让位），
      * 因此本步必须继续跑在新库的收编步骤之前，不能删。*/
@@ -622,6 +636,28 @@ public class OrganicScoreDataInitializer implements CommandLineRunner {
                     this::excludeRefundedFromTrafficBalance, this::verifyRefundedExcluded);
         } catch (Exception e) {
             log.error("PLT_03 退款訂單固定不計入收斂失敗：{}", e.getMessage(), e);
+        }
+
+        // Step 31: 店鋪維度 STB_02「營業狀態」下架 (一次性, 版本化, 帶後置校驗)
+        // 前端 2026-01 已從默認計分項目錄移除並登記進 RETIRED_ORGANIC_RULE_IDS（读取侧过滤以覆盖历史库）；
+        // 本步把口徑收斂到數據側：邏輯刪除而非物理刪除，舆应用 deleteRule 的 @TableLogic 语义一致，
+        // 保留历史便於對賬與回滾；號位不回收，历史行仍舆 RETIRED_PLT02A_RULE_CODE 同推。
+        // 参考 SQL: sql/426_organic_retire_stb02.sql
+        try {
+            versionTracker.applyOnce("organic:retire-stb02-v1", this::retireStb02Rule, this::verifyStb02Retired);
+        } catch (Exception e) {
+            log.error("STB_02 營業狀態下架收斂失敗：{}", e.getMessage(), e);
+        }
+
+        // Step 32: STB_07「快速出餐固定加分」第二檔播种 (一次性, 版本化, 帶後置校驗)
+        // 新增专用列 meal_time_quick_band（沿用 time_period_config / popular_skin_config 先例，已在
+        // LegacyCoreContracts 登记可自愈补列）；本 Runner 跑在 SchemaContractValidator 之前，先 ensure 列再播种。
+        // 仅列 IS NULL 的行预填默认 {15, 20}，运营已改过的值不顶。参考 SQL: sql/427_organic_stb07_meal_time_quick_band.sql
+        try {
+            versionTracker.applyOnce("organic:stb07-meal-time-quick-band-v1",
+                    this::seedStb07MealTimeQuickBand, this::verifyStb07MealTimeQuickBand);
+        } catch (Exception e) {
+            log.error("STB_07 快速出餐固定加分默认档播种失败：{}", e.getMessage(), e);
         }
     }
 
@@ -1203,6 +1239,82 @@ public class OrganicScoreDataInitializer implements CommandLineRunner {
                         + "WHERE deleted = 0 AND rule_code = ?",
                 RETIRED_PLT02A_RULE_CODE);
         log.info("已逻辑删除下架計分項 {}：{} 行", RETIRED_PLT02A_RULE_CODE, changed);
+    }
+
+    /**
+     * 逻辑删除已下架的 STB_02「營業狀態」（同 PLT_02A/STB_09 先例，保留历史可回滚，与应用 deleteRule
+     * 的 @TableLogic 语义一致）：与前端 RETIRED_ORGANIC_RULE_IDS 同步下架，不取销历史行、不改写
+     * condition_items 或商家权重分旧行，回滚只需将 deleted 改回 0 并从前端 RETIRED 列表同步移除。
+     */
+    private void retireStb02Rule() {
+        int changed = jdbcTemplate.update(
+                "UPDATE biz_organic_score_rule SET deleted = 1, updated_by = 'system' "
+                        + "WHERE deleted = 0 AND rule_code = ?",
+                RETIRED_STB02_RULE_CODE);
+        log.info("已逻辑删除下架計分項 {}：{} 行", RETIRED_STB02_RULE_CODE, changed);
+    }
+
+    /** 后置校验：与 retireStb02Rule 同口径——只断言 deleted=0 的残留行为 0，未播种（查无该行）不算失败。 */
+    private void verifyStb02Retired() {
+        Integer remains = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_organic_score_rule WHERE deleted = 0 AND rule_code = ?",
+                Integer.class, RETIRED_STB02_RULE_CODE);
+        if (remains != null && remains > 0) {
+            throw new IllegalStateException("下架計分項 " + RETIRED_STB02_RULE_CODE + " 仍有 " + remains + " 行未收斂");
+        }
+    }
+
+    /**
+     * STB_07「快速出餐固定加分」默认档播种：
+     * 1. 先 ensure 列存在（本 Runner 跑在 SchemaContractValidator 之前，新库首启契约还未自愈补列）；
+     * 2. 仅对 meal_time_quick_band IS NULL 且 deleted = 0 的行预填 {15, 20}，
+     *    运营已修改过的值不顶（同 time_period_config / popular_skin_config 先例）。
+     * 3. 未播种环境（无 STB_07 行）命中 0 行属正常，不报错。
+     */
+    private void seedStb07MealTimeQuickBand() {
+        ensureMealTimeQuickBandColumn();
+        int changed = jdbcTemplate.update(
+                "UPDATE biz_organic_score_rule SET meal_time_quick_band = ?, updated_by = 'system' "
+                        + "WHERE rule_code = 'STB_07' AND deleted = 0 AND meal_time_quick_band IS NULL",
+                STB07_MEAL_TIME_QUICK_BAND_DEFAULT);
+        log.info("已为 STB_07 播种快速出餐默认档 {maxMinutes:15, score:20}：{} 行", changed);
+    }
+
+    /**
+     * 后置校验：存在且已删除=0 的 STB_07 行必须已拿到非 NULL 的 meal_time_quick_band；
+     * 未播种（无行）不算失败，新行将由界面写入。
+     */
+    private void verifyStb07MealTimeQuickBand() {
+        Integer remains = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM biz_organic_score_rule WHERE rule_code = 'STB_07' AND deleted = 0 "
+                        + "AND meal_time_quick_band IS NULL",
+                Integer.class);
+        if (remains != null && remains > 0) {
+            throw new IllegalStateException("STB_07 meal_time_quick_band 默认档未写入，残留 " + remains + " 行 NULL");
+        }
+    }
+
+    /** 与 ensureTimePeriodConfigColumn 同口径：新列在本 Runner 跑时契约还未建，先自行补列；列就绪探测走「查该列空结果集」，H2 与 MySQL 都成立。 */
+    private void ensureMealTimeQuickBandColumn() {
+        if (mealTimeQuickBandColumnReady()) return;
+        jdbcTemplate.execute("ALTER TABLE `biz_organic_score_rule` ADD COLUMN `meal_time_quick_band` TEXT DEFAULT NULL "
+                + "COMMENT '出餐時長快速出餐固定加分第二檔 JSON（{maxMinutes,score}，僅 STB_07）'");
+        log.info("已为 biz_organic_score_rule 补上 meal_time_quick_band 列（旧库自愈）");
+    }
+
+    /**
+     * 列就绪探测：直接查该列的空结果集，MySQL 与测试用 H2 都成立。
+     * 不用 INFORMATION_SCHEMA + DATABASE()（H2 下 TABLE_SCHEMA 与 DATABASE() 永不相等，会把已有列误判为缺失、
+     * 造成每次启动重复 ALTER 报「列已存在」），也不用 queryForObject（零行抛 EmptyResultDataAccessException
+     * 会把「列存在」错报成「列缺失」）；只看语法是否成立。
+     */
+    private boolean mealTimeQuickBandColumnReady() {
+        try {
+            jdbcTemplate.query("SELECT meal_time_quick_band FROM biz_organic_score_rule WHERE 1 = 0", rs -> { });
+            return true;
+        } catch (DataAccessException e) {
+            return false;
+        }
     }
 
     /**

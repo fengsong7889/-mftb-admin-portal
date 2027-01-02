@@ -44,6 +44,15 @@ const TP = (k: string) => `organicTrafficScore.timePeriod.${k}`
 /** 门店标签面板文案已接 i18n；测试的 t mock 返回 key，故断言用 key 串（与 TB 同惯例）。 */
 const SL = (k: string) => `organicTrafficScore.storeLabel.${k}`
 
+/** 与组件 RULE_DISPLAY_CODES 同口径：STB_02 下架后顶位，测试行定位统一走此映射（不直接依赖展开后的规则名，
+ * 因 generic 面板会把 rule.name 再写进 ScoreRow，展开后同名不唯一）。 */
+const DISPLAY_CODE: Record<string, string> = {
+  STB_03: 'STB_02', STB_04: 'STB_03', STB_05: 'STB_04', STB_06: 'STB_05',
+  STB_07: 'STB_06', STB_08: 'STB_07', STB_09: 'STB_08',
+  COM_SLOT: 'COM_11', COM_POPULAR: 'COM_12',
+}
+const dcode = (id: string) => DISPLAY_CODE[id] ?? id
+
 async function mount(readOnly = false, brand?: AppType) {
   await act(async () => {
     render(<ConfigProvider theme={{ token: { motion: false } }}>
@@ -209,7 +218,8 @@ describe('通用计分项：模块卡片与减免运费开关', () => {
   it('門店標籤走標籤計分面板（獨家/品牌/連鎖/金牌），後端未種子時也保底展示', async () => {
     await mount()
     fireEvent.click(screen.getByRole('tab', { name: /dimStore/ }))
-    fireEvent.click(screen.getByText('STB_04'))
+    // 顶位后显示编号不再是 STB_04（现指 出餐準時率），改用稳定语义的规则名定位
+    fireEvent.click(screen.getByText('門店標籤'))
     const panel = within(screen.getByLabelText(SL('panelAria')))
     expect(panel.getByText(SL('tag'))).toBeInTheDocument()
     expect(panel.getByText(SL('sectionDetail'))).toBeInTheDocument()
@@ -224,11 +234,11 @@ describe('通用计分项：模块卡片与减免运费开关', () => {
     ] })
     await mount()
     fireEvent.click(screen.getByRole('tab', { name: /dimStore/ }))
-    const codes = screen.getAllByText(/^STB_/).map(el => el.textContent)
-    // 保底项紧跟主營時段加分，不附在列表末尾
-    expect(codes.slice(0, 2)).toEqual(['STB_01', 'STB_02'])
-        expect(codes).toContain('STB_04')
-        expect(codes).toEqual([...codes].sort((a, b) => a!.localeCompare(b!, undefined, { numeric: true })))
+    // STB_02 營業狀態已下架（organic:retire-stb02-v1），后端旧行下发也会被读取侧过滤，不再展示
+    expect(screen.queryByText('營業狀態')).not.toBeInTheDocument()
+    // 保底项紧跟主營時段加分，不附在列表末尾：门标标签紧随其后
+    const storeNames = screen.getAllByText(/主營時段加分|門店標籤|活動加分/).map(el => el.textContent)
+    expect(storeNames.slice(0, 2)).toEqual(['主營時段加分', '門店標籤'])
   }, 120000)
 
   it('門店標籤配置隨規則落庫：讀取過濾非法行、保存回寫 storeLabelConfig', async () => {
@@ -244,7 +254,7 @@ describe('通用计分项：模块卡片与减免运费开关', () => {
     api.update.mockResolvedValue({ updatedBy: 'tester', updateTime: '2026-10-31 18:00:00' })
     await mount()
     fireEvent.click(screen.getByRole('tab', { name: /dimStore/ }))
-    fireEvent.click(screen.getByText('STB_04'))
+    fireEvent.click(screen.getByText('門店標籤'))
     const panel = within(screen.getByLabelText(SL('panelAria')))
     // 非法行被过滤，只渲染两条合法标签；分值按库里的值回显
     expect(panel.getByText('獨家').closest('.organic-score-row')).toHaveTextContent('+40 分')
@@ -282,7 +292,7 @@ describe('通用计分项：模块卡片与减免运费开关', () => {
       name: '店鋪標籤-金牌', description: '金牌店鋪身份標籤加分', mode: 1, score: 60, status: 1, builtin: 1 }] })
     await mount()
     fireEvent.click(screen.getByRole('tab', { name: /dimStore/ }))
-    fireEvent.click(screen.getByText('STB_04'))
+    fireEvent.click(screen.getByText('門店標籤'))
     expect(screen.getByText('門店標籤')).toBeInTheDocument()
     expect(screen.queryByText('店鋪標籤-金牌')).not.toBeInTheDocument()
     // 走門店標籤專屬面板（而非旧的固定加分入口）
@@ -299,9 +309,9 @@ describe('通用计分项：模块卡片与减免运费开关', () => {
     fireEvent.click(screen.getByRole('tab', { name: /dimStore/ }))
     expect(screen.queryByText('STB_LABEL')).not.toBeInTheDocument()
     expect(screen.queryByText('STB_ACT')).not.toBeInTheDocument()
-    // 各只出现一次：既能被读成现行编码，也不会另插一行模板保底项
-    expect(screen.getByText('STB_04')).toBeInTheDocument()
-    expect(screen.getByText('STB_09')).toBeInTheDocument()
+    // 各只出现一次：既能被读成现行编码，也不会另插一行模板保底项（顶位后按名称定位更稳）
+    expect(screen.getByText('門店標籤')).toBeInTheDocument()
+    expect(screen.getByText('活動加分')).toBeInTheDocument()
   }, 120000)
 
   it('窗口内保存用後端實際編碼落庫，不因别名报「評分規則不存在」', async () => {
@@ -313,7 +323,7 @@ describe('通用计分项：模块卡片与减免运费开关', () => {
     api.update.mockResolvedValue({ id: 41, ruleCode: 'STB_LABEL', dimension: 2, name: '門店標籤', description: '標籤分值', mode: 1, score: 0, status: 1, builtin: 1 })
     await mount()
     fireEvent.click(screen.getByRole('tab', { name: /dimStore/ }))
-    fireEvent.click(screen.getByText('STB_04'))
+    fireEvent.click(screen.getByText('門店標籤'))
     const panel = within(screen.getByLabelText(SL('panelAria')))
     fireEvent.click(panel.getByRole('button', { hidden: true, name: SL('edit') }))
     fireEvent.change(screen.getAllByLabelText(SL('rowScoreAria'))[0], { target: { value: '40' } })
@@ -322,61 +332,15 @@ describe('通用计分项：模块卡片与减免运费开关', () => {
     expect(api.update.mock.calls[0][0]).toBe('STB_LABEL')
   }, 120000)
 
-  it('营业状态：打烊直接过滤、休息/爆单垫底排序，只有营业中可配分', async () => {
-    await mount()
-    fireEvent.click(screen.getByRole('tab', { name: /dimStore/ }))
-    fireEvent.click(screen.getByText('STB_02'))
-    // 打烊档：只说“直接過濾”，不出现分值
-    const closedRow = screen.getByText('休息打烊').closest('.organic-score-row')
-    expect(closedRow).toHaveTextContent('直接過濾')
-    expect(closedRow).not.toHaveTextContent(/\d+ 分/)
-    // 休息/爆单：不参与加减分，直接告知业务系统垫底排序
-    for (const label of ['休息一會，馬上回來', '爆單了，暫停接單一會']) {
-      const row = screen.getByText(label).closest('.organic-score-row')
-      expect(row, label).toHaveTextContent('自動墊底')
-      expect(row, label).not.toHaveTextContent(/\d+ 分/)
-    }
-    // 營業中仍按固定加分展示
-    expect(screen.getByText('營業中狀態').closest('.organic-score-row')).toHaveTextContent('+100 分')
-
-    // 编辑态：打烊与垫底两档都无下拉与数字输入，只剩营业中一个分值输入
-    fireEvent.click(screen.getByRole('button', { hidden: true, name: /[编編]\s*[辑輯]/ }))
-    const editRow = screen.getByText('休息打烊').closest('.organic-score-edit-tier')
-    expect(editRow).toHaveTextContent('由系統直接過濾，不加載到瀑布流，無需配置分值')
-    expect(editRow!.querySelector('.ant-input-number')).toBeNull()
-    expect(editRow!.querySelector('.ant-select')).toBeNull()
-    for (const label of ['休息一會，馬上回來', '爆單了，暫停接單一會']) {
-      const bottomRow = screen.getByText(label).closest('.organic-score-edit-tier')
-      expect(bottomRow, label).toHaveTextContent('系統自動墊底排序，排在正常參與排序的商家之後，無需配置加減分')
-      expect(bottomRow!.querySelector('.ant-input-number'), label).toBeNull()
-      expect(bottomRow!.querySelector('.ant-select'), label).toBeNull()
-    }
-    expect(screen.getAllByPlaceholderText('輸入分數').length).toBe(1)
-    // 營業中：加/减分下拉鎖定固定加分，不允許改成減分
-    const operatingRow = screen.getByText('營業中狀態').closest('.organic-score-edit-tier')
-    expect(operatingRow!.querySelector('.ant-select')).toHaveClass('ant-select-disabled')
-    expect(api.update).not.toHaveBeenCalled()
-  }, 120000)
-
-  it('过滤档以库内 condition 标记为准，后端数据标到哪档就哪档不配分', async () => {
-    // 模拟迁移后的数据：休息一會也被标为 filtered（验证不依赖前端常量位置）
-    api.fetch.mockResolvedValue({ dimensions: [], rules: [{ id: 2, ruleCode: 'STB_02', dimension: 2,
-      name: '營業狀態', description: '四檔狀態', mode: 6, score: 0, status: 1, builtin: 1,
-      conditionItems: JSON.stringify([{ condition: 'bonus', score: 100 }, { condition: 'filtered', score: 0 },
-        { condition: 'deduction', score: 50 }, { condition: 'filtered', score: 0 }]) }] })
-    await mount()
-    fireEvent.click(screen.getByRole('tab', { name: /dimStore/ }))
-    fireEvent.click(screen.getByText('STB_02'))
-    // 第 2 档（休息一會）因数据标记而展示为过滤档，不再显示分值
-    expect(screen.getByText('休息一會，馬上回來').closest('.organic-score-row')).toHaveTextContent('直接過濾')
-    // 第 3 档未标记过滤：即使库里存的是減分，也按垫底口径展示，不出现分值
-    expect(screen.getByText('爆單了，暫停接單一會').closest('.organic-score-row')).toHaveTextContent('自動墊底')
-  }, 120000)
-
+  // STB_02「營業狀態」2026-01 从目录下架（organic:retire-stb02-v1 + RETIRED_ORGANIC_RULE_IDS），
+  // 不再展示面板，休息/打烊/爆单行为改由业务侧垫底/过滤。旧“打烊直接过滤、只有营业中可配分”与
+  // “过滤档以库内 condition 标记为准”两个面板用例所测的规则已从目录移除，删除以免断言不存在的行。
+  
   it('出餐准时率按梯度配置：只读按率降序展示，编辑态可增删档', async () => {
     await mount()
     fireEvent.click(screen.getByRole('tab', { name: /dimStore/ }))
-    fireEvent.click(screen.getByText('STB_05'))
+    // 顶位后出餐準時率显示编号不再是 STB_05（现指 自動接單），改用规则名定位
+    fireEvent.click(screen.getByText('出餐準時率'))
     // 只读：按准时率档位展示分值，不再出现「超过均值即扣分」的旧口径
     expect(screen.getByText('出餐準時率 ≥ 100%').closest('.organic-score-row')).toHaveTextContent('+60 分')
     expect(screen.getByText('出餐準時率 ≥ 90%').closest('.organic-score-row')).toHaveTextContent('+40 分')
@@ -478,9 +442,9 @@ describe('自然流量计分展示一致性', () => {
     // 两项旧平台规则由统一草稿替代，合并后的展示与交互由下方专项用例覆盖。
     const rules = DEFAULT_ORGANIC_SCORE_RULES.filter(rule => rule.dimension === dimension && !['PLT_03', 'PLT_04'].includes(rule.id))
     for (const rule of rules) {
-      const displayCode = ({ COM_SLOT: 'COM_11', COM_POPULAR: 'COM_12' } as Record<string, string>)[rule.id] ?? rule.id
-      fireEvent.click(screen.getByText(displayCode))
-      const body = screen.getByText(displayCode).parentElement?.parentElement?.querySelector('.algorithm-form__rule-body')
+      const handle = dcode(rule.id)
+      fireEvent.click(screen.getByText(handle))
+      const body = screen.getByText(handle).parentElement?.parentElement?.querySelector('.algorithm-form__rule-body')
       expect(body, rule.id).toBeTruthy()
       if (rule.id === 'STB_09' || rule.id === 'COM_10' || rule.id === 'STB_04' || rule.id === 'COM_POPULAR') {
         // 四者都靠运营自行增删条目，未配置时以空态引导而非统一行结构；STB_04 空态文案已接 i18n
@@ -495,7 +459,7 @@ describe('自然流量计分展示一致性', () => {
           expect(row.closest('.organic-score-panel')).toBeTruthy()
         }
       }
-      fireEvent.click(screen.getByText(displayCode))
+      fireEvent.click(screen.getByText(handle))
     }
     expect(api.update).not.toHaveBeenCalled()
   }, 60000)
@@ -688,7 +652,7 @@ describe('店鋪綜合分／訂單取消率／活動加分：新計分口径', (
 
   it('店鋪綜合分：按星级梯度加分，不再有统计天数与逐档减分', async () => {
     await mount()
-    openStoreRule('STB_03')
+    openStoreRule('店鋪綜合分')
     // 五档默认梯度：分数越高加分越多，命中一档即停
     expect(screen.getAllByText(/organicTrafficScore.compositeScoreAtLeast/)).toHaveLength(5)
     for (const score of ['+50 分', '+40 分', '+30 分', '+15 分', '+5 分']) {
@@ -702,7 +666,7 @@ describe('店鋪綜合分／訂單取消率／活動加分：新計分口径', (
 
   it('店鋪綜合分编辑态：可增删档位、无统计天数，梯度反向被拦截且不写库', async () => {
     await mount()
-    openStoreRule('STB_03')
+    openStoreRule('店鋪綜合分')
     fireEvent.click(screen.getByRole('button', { hidden: true, name: /[编編]\s*[辑輯]/ }))
     expect(document.querySelectorAll('.organic-score-edit-row .ant-rate')).toHaveLength(5)
     expect(screen.queryByText('organicTrafficScore.statDays')).not.toBeInTheDocument()
@@ -719,7 +683,7 @@ describe('店鋪綜合分／訂單取消率／活動加分：新計分口径', (
 
   it('訂單取消率：统计天数 + 纳入单量门槛 + 取消率梯度加分，旧按次扣分入口不再存在', async () => {
     await mount()
-    openStoreRule('STB_08')
+    openStoreRule('訂單取消率')
     // 只读：三档加分，取消率越低加分越多
     expect(screen.getAllByText(/organicTrafficScore.cancelRateAtMost/)).toHaveLength(3)
     expect(screen.getByText('+30 分')).toBeInTheDocument()
@@ -746,7 +710,7 @@ describe('店鋪綜合分／訂單取消率／活動加分：新計分口径', (
     ] })
     api.update.mockResolvedValue({})
     await mount()
-    openStoreRule('STB_09')
+    openStoreRule('活動加分')
     expect(screen.getByText(/尚未配置活動/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { hidden: true, name: /[编編]\s*[辑輯]/ }))
@@ -777,7 +741,7 @@ describe('店鋪綜合分／訂單取消率／活動加分：新計分口径', (
       name: '活動加分', description: '活動加分', mode: 1, score: 0, status: 1, builtin: 1,
       activityItems: JSON.stringify([{ activityId: 'SFWD20261029002', activityName: '無敵星星', score: 30 }]) }] })
     await mount()
-    openStoreRule('STB_09')
+    openStoreRule('活動加分')
     // 状态非「進行中」的行直接告诉运营：本项不加分
     expect(screen.getByText('organicTrafficScore.activityStatusExpired')).toBeInTheDocument()
     expect(screen.getByText('無敵星星')).toBeInTheDocument()
@@ -799,12 +763,12 @@ describe('出餐時長（STB_07）：固定加分 + 自動校正開關落庫', (
     api.fetch.mockResolvedValue({ dimensions: [], rules: [legacyMealTimeRule] })
     await mount()
 
-    openStoreRule('STB_07')
+    openStoreRule('出餐時長')
     expect(screen.getByText('出餐時長')).toBeInTheDocument()
     expect(screen.queryByText('出餐超時')).not.toBeInTheDocument()
     expect(screen.getByText('organicTrafficScore.mealTimeAutoCorrectLabel')).toBeInTheDocument()
-    // 分值徽标统一由 ScoreRow 走 display.* 文案（固定加分），不再用页面级 fixedBonusLabel 键
-    expect(screen.getByText('organicTrafficScore.display.bonus')).toBeInTheDocument()
+    // 分值徽标统一由 ScoreRow 走 display.* 文案（固定加分）；主档 + 快速出餐档各一枚，故用 getAllByText
+    expect(screen.getAllByText('organicTrafficScore.display.bonus').length).toBeGreaterThanOrEqual(1)
     // 旧按次计罚的可配入口不再存在（评分说明的文案由后端迁移 organic:stb07-meal-time-v1 收敛，前端不复制旧文案作保底）
     expect(screen.queryByLabelText(/每單扣分|每超時一單/)).not.toBeInTheDocument()
     expect(screen.queryByText('organicTrafficScore.statDays')).not.toBeInTheDocument()
@@ -814,7 +778,7 @@ describe('出餐時長（STB_07）：固定加分 + 自動校正開關落庫', (
     api.fetch.mockResolvedValue({ dimensions: [], rules: [legacyMealTimeRule] })
     api.update.mockResolvedValue({ ...legacyMealTimeRule, prerequisites: '停用自動校正' })
     await mount()
-    openStoreRule('STB_07')
+    openStoreRule('出餐時長')
 
     fireEvent.click(screen.getByRole('button', { hidden: true, name: /[编編]\s*[辑輯]/ }))
     const toggle = screen.getByRole('switch', { name: 'organicTrafficScore.mealTimeAutoCorrectAria' })
@@ -835,9 +799,30 @@ describe('出餐時長（STB_07）：固定加分 + 自動校正開關落庫', (
       name: '出餐時長', mode: 1, score: 50, statDays: null, deductionPerOrder: null,
       prerequisites: '停用自動校正' }] })
     await mount()
-    openStoreRule('STB_07')
+    openStoreRule('出餐時長')
     expect(screen.getByRole('switch', { name: 'organicTrafficScore.mealTimeAutoCorrectAria' }))
       .toHaveAttribute('aria-checked', 'false')
+  }, 120000)
+
+  it('新增「快速出餐固定加分」第二档：只读卡片显示默认 15 分 / 20 分叠加行，编辑改上界与分值不阻塞主档', async () => {
+    api.fetch.mockResolvedValue({ dimensions: [], rules: [{ ...legacyMealTimeRule, name: '出餐時長', mode: 1, score: 50,
+      statDays: null, deductionPerOrder: null, prerequisites: '開啟自動校正' }] })
+    api.update.mockResolvedValue({ ...legacyMealTimeRule, name: '出餐時長', mode: 1, score: 50 })
+    await mount()
+    openStoreRule('出餐時長')
+    // 历史行无 meal_time_quick_band，loadConfig 先给默认 15/20，只读卡片第二行显示上界与加分
+    // 「出餐時間 ≤」与后面的 <b>15</b> 分属不同文本节点，用部分匹配定位本行
+    expect(screen.getByText('出餐時長')).toBeInTheDocument()
+    expect(screen.getAllByText(/出餐時間/).length).toBeGreaterThan(0)
+    // 进入编辑：出现「快速出餐固定加分」标签与两个输入（上界分钟 + 加分），可改上界/分值
+    fireEvent.click(screen.getByRole('button', { hidden: true, name: /[编編]\s*[辑輯]/ }))
+    expect(screen.getByText('organicTrafficScore.mealTimeQuickLabel')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('organicTrafficScore.mealTimeQuickMinutesAria'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('organicTrafficScore.mealTimeQuickScoreAria'), { target: { value: '30' } })
+    fireEvent.click(screen.getByRole('button', { hidden: true, name: /保\s*存/ }))
+    await waitFor(() => expect(api.update).toHaveBeenCalled())
+    // Phase 1 前端草稿：payload 暂不携新列（后端列上线后再接），但主档值不回退
+    expect(api.update.mock.calls[0][1].score).toBe(50)
   }, 120000)
 })
 

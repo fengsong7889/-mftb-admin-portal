@@ -6260,6 +6260,40 @@
       "intent": "財務明細業務頻道字典化：粗標籤外賣/團購按 flow_no→訂單 RecommendChannel 回填為美食外賣/超市百貨/團購到店，無頻道歸屬行記 '--'",
       "author": "fengsong7889",
       "comment": "商家端推廣金明細業務頻道篩選固定三值字典（biz_channel 域），存量粗標籤無法區分美食外賣與超市百貨，直接篩選會串頻道；訂單關聯行按訂單頻道回填，其餘粗標籤行（集團級充值/扣款）無頻道歸屬诚实記 '--'。寫入鏈同步改寫字典標籤（AdOrderSupport.financeChannelLabel）。只改 channel 列，不碰金額/餘額/權限。參考 SQL: sql/419_fin_detail_channel_dictionary.sql"
+    },
+    {
+      "versionKey": "organic:retire-stb02-v1",
+      "module": "organic",
+      "phase": "DATA_MIGRATION",
+      "executionType": "JAVA",
+      "executor": "organicScoreDataInitializer",
+      "dependencies": [
+        "organic:rename-stb-code-numeric-v1"
+      ],
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "426_organic_retire_stb02.sql"
+      ],
+      "intent": "店鋪維度計分項 STB_02「營業狀態」下架，库内残留行逻辑删除（与前端 RETIRED_ORGANIC_RULE_IDS 同步）",
+      "author": "fengsong7889",
+      "comment": "同 PLT_02A 先例：前端已从 DEFAULT_ORGANIC_SCORE_RULES 移除并登记进 RETIRED_ORGANIC_RULE_IDS，读取侧过滤已够隐藏界面与商家权重分展示，但库里仍留 23 种子写入的行；本步把口径收敛到数据侧——逻辑删除而非物理删除，保留历史可回滚。号位不回收，历史快照与商家权重分旧行仍按该编码对账；回滚 = deleted 改回 0 并从前端 RETIRED 列表同步移除，否则库内行虽未删仍会被读取侧过滤掉。新键不沿用 organic:retire-rules-v1 / organic:retire-stb09-v1：那些已记成功，applyOnce 门控下追加条目不会重跑。參考 SQL: sql/426_organic_retire_stb02.sql"
+    },
+    {
+      "versionKey": "organic:stb07-meal-time-quick-band-v1",
+      "module": "organic",
+      "phase": "MODULE_STRUCTURE",
+      "executionType": "JAVA",
+      "executor": "organicScoreDataInitializer",
+      "dependencies": [
+        "organic:stb07-meal-time-v1"
+      ],
+      "status": "ACTIVE",
+      "scriptFiles": [
+        "427_organic_stb07_meal_time_quick_band.sql"
+      ],
+      "intent": "STB_07「出餐時長」新增「快速出餐固定加分」第二档：新列 meal_time_quick_band + 默认 {15, 20} 播种",
+      "author": "fengsong7889",
+      "comment": "商家在店端开启自动校正后，主档既有固定加分不变；新档允许再配一个「出餐時間 ≤ maxMinutes 分鐘 → +score 分」的叠加档，未配置则不加分、不累加。新增专用列 meal_time_quick_band（沿用 time_period_config / popular_skin_config 先例，已在 LegacyCoreContracts 登记可自愈补列）；本 Runner 跑在 SchemaContractValidator 之前，先 ensure 列再播种。仅 IS NULL 行预填 {15,20}，运营已改过的值不顶。旧列 prerequisites 仍存「開啟自動校正」主档开关、score 仍是主档固定加分，与新列解耦。回滚 = 代码回退 + 新列 NULL 不影响现有行。參考 SQL: sql/427_organic_stb07_meal_time_quick_band.sql"
     }
   ]
 }

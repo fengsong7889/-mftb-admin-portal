@@ -89,8 +89,11 @@ const SEEDS: Seed[] = [
 
   // ===== 店鋪維度 =====
   // 店鋪月銷／年銷已取消：改為平台維度的流量均衡（GB_PLT_03），本維度不再保留該兩項
+  // GB_STB_04 營業狀態 2026-01 從界面退役（与外卖 STB_02 同步下线）：
+  // - 本目录不再预置该项，新算法不展示；存量草稿内旧 GB_STB_04 行由 merge 阶段的名称不匹配自动丢弃（参考 mergeGroupBuyOrganicRules 名称兼容分支）。
+  // - 展示编号由 index.tsx 的 RULE_DISPLAY_CODES 顺势顶位：GB_STB_03→ 01、GB_STB_05→ 02，保证界面上门店维度行号 01–02 连续。
+  // - 内部编码不重排（同开头注释“已下線項讓出的號位不重排”），避免存量草稿因編碼對不上整條丟棄。
   { id: 'GB_STB_03', sourceRuleId: 'STB_03', dimension: ScoreDimension.STORE, name: '店鋪綜合分', description: '', panel: 'starTier' },
-  { id: 'GB_STB_04', sourceRuleId: 'STB_02', dimension: ScoreDimension.STORE, name: '營業狀態', description: '', panel: 'businessState' },
   { id: 'GB_STB_05', sourceRuleId: 'STB_09', dimension: ScoreDimension.STORE, name: '活動加分', description: '', panel: 'activity' },
 
   // ===== 平台維度 =====

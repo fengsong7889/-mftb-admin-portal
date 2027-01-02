@@ -1852,6 +1852,8 @@
     "viewAccountDetail": "View Details",
     "metricWeightScore": "Score",
     "metricRegionRank": "Region Rank",
+    "hideAmounts": "Hide figures",
+    "showAmounts": "Show figures",
     "metricPromoting": "Promoting",
     "weightAndRank": "Score and Ranking",
     "weightDetails": "Score Details",
@@ -2041,7 +2043,7 @@
       },
       "STB_07": {
         "name": "Preparation Time",
-        "description": "With preparation-time auto-correction enabled, qualifying stores earn the corresponding score."
+        "description": "With preparation-time auto-correction enabled, qualifying stores earn the corresponding score. If a fast-serve tier is configured, finishing within the configured minutes adds one more fixed bonus on top; unset tiers score nothing."
       },
       "STB_08": {
         "name": "Order Cancellation Rate",
@@ -7944,6 +7946,14 @@
     "mealTimeAutoCorrectHint": "Fixed bonus: score once the meal-time condition is met, not cumulative",
     "mealTimeAutoCorrectNote": "Note: with auto-correction on, the system scores by meal time; use the Status switch at the bottom of the card to turn this item on or off",
     "mealTimeAutoCorrectEditNote": "Note: with auto-correction on, the system scores by meal time; use the Status switch below to turn this item on or off",
+    "minutesUnit": "min",
+    "mealTimeQuickLabel": "Fast-serve fixed bonus",
+    "mealTimeQuickPrefix": "Preparation time ≤",
+    "mealTimeQuickMinutesAria": "Fast-serve minute cap",
+    "mealTimeQuickMinutesPlaceholder": "Minute cap",
+    "mealTimeQuickScoreAria": "Fast-serve bonus score",
+    "mealTimeQuickClear": "Disable this tier",
+    "mealTimeQuickHint": "When hit, adds one more fixed bonus on top of the base bonus; unset tiers score 0 and never accumulate",
     "storeLabel": {
       "panelAria": "{{name}} score configuration",
       "tag": "Label scoring · the store's current label scores once",
@@ -23271,6 +23281,8 @@
     "purchaseTitle": "Store Promotion · Ad Purchase",
     "purchaseSubtitle": "Choose an available ad card to start purchasing directly",
     "purchaseMetricsTitle": "Promotion Assets",
+    "maskAmounts": "Mask figures",
+    "showAmounts": "Show figures",
     "purchaseMetricsDesc": "Credits follow the group brand wallet; gifts follow the selected store. Click Search after switching stores to refresh gifts and scores",
     "giftScopeHintGift": "Available gifts = total of all ad gifts granted to the selected store.",
     "giftScopeHintCredits": "Credits are accounted in the group brand wallet and do not change with the store.",

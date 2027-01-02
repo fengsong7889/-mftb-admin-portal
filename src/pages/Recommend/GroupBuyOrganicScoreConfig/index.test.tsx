@@ -63,23 +63,25 @@ const expandRule = (name: string) => fireEvent.click(screen.getByText(name))
 beforeEach(() => { vi.clearAllMocks() })
 
 describe('團購到店 · 門店計分目錄', () => {
-  it('三個維度各 3 項；已下線項讓出的號位不重排（避免存量草稿丟配置）', () => {
+  it('商業/平台各 3 項；店鋪維度 2 項（GB_STB_04 營業狀態 2026-01 下架，展示编号由 RULE_DISPLAY_CODES 顶位），已下線項讓出的内部號位不重排', () => {
     expect(GROUP_BUY_ORGANIC_RULES.map(rule => rule.id)).toEqual([
       'GB_COM_01', 'GB_COM_03', 'GB_COM_04',
-      'GB_STB_03', 'GB_STB_04', 'GB_STB_05',
+      'GB_STB_03', 'GB_STB_05',
       'GB_PLT_01', 'GB_PLT_02', 'GB_PLT_03',
     ])
     expect(GROUP_BUY_ORGANIC_RULES.filter(rule => rule.dimension === ScoreDimension.COMMERCIAL)).toHaveLength(3)
-    expect(GROUP_BUY_ORGANIC_RULES.filter(rule => rule.dimension === ScoreDimension.STORE)).toHaveLength(3)
+    expect(GROUP_BUY_ORGANIC_RULES.filter(rule => rule.dimension === ScoreDimension.STORE)).toHaveLength(2)
     expect(GROUP_BUY_ORGANIC_RULES.filter(rule => rule.dimension === ScoreDimension.PLATFORM)).toHaveLength(3)
   })
 
-  it('已下線項（連鎖商家／神券補貼／店鋪月銷／店鋪年銷）不再出現，月銷年銷改為平台維度流量均衡', () => {
+  it('已下線項（連鎖商家／神券補貼／店鋪月銷／店鋪年銷／營業狀態）不再出現，月銷年銷改為平台維度流量均衡', () => {
     const names = GROUP_BUY_ORGANIC_RULES.map(rule => rule.name)
     expect(names).not.toContain('連鎖商家')
     expect(names).not.toContain('神券補貼')
     expect(names).not.toContain('店鋪月銷')
     expect(names).not.toContain('店鋪年銷')
+    // GB_STB_04「營業狀態」2026-01 同步下架，与商家侧 STB_02 同步下线
+    expect(names).not.toContain('營業狀態')
     const balance = GROUP_BUY_ORGANIC_RULES.find(rule => rule.id === 'GB_PLT_03')!
     expect(balance.name).toBe('流量均衡')
     expect(balance.dimension).toBe(ScoreDimension.PLATFORM)
@@ -91,7 +93,6 @@ describe('團購到店 · 門店計分目錄', () => {
       ['GB_COM_01', 'COM_POPULAR'],
       ['GB_COM_04', 'COM_07'],
       ['GB_STB_03', 'STB_03'],
-      ['GB_STB_04', 'STB_02'],
       ['GB_STB_05', 'STB_09'],
       ['GB_PLT_01', 'PLT_01'],
       ['GB_PLT_02', 'PLT_02'],
@@ -127,8 +128,8 @@ describe('團購到店 · 門店計分目錄', () => {
   })
 
   it('舊目錄版本的草稿（編碼對得上但名稱對不上）整條丟棄，不會套到別的計分項上', () => {
-    // 神券補貼從 GB_STB_04 移到 GB_COM_05、營業狀態從 GB_STB_05 移到 GB_STB_04：
-    // 舊草稿裡的 GB_STB_05 是營業狀態，新目錄的 GB_STB_05 是活動加分，必須丟棄而不是張冠李戴
+    // GB_STB_04 已下架：舊草稿裡的 GB_STB_04 (神券補貼) 在新目录无对应项，直接丢弃。
+    // GB_STB_05 新目录为「活動加分」，旧草稿若仍写「營業狀態」会因名称不匹配丢弃。
     const merged = mergeGroupBuyOrganicRules({
       rules: [
         { id: 'GB_STB_05', name: '營業狀態', status: ServiceStatus.DISABLED, description: '舊草稿' },
@@ -139,17 +140,16 @@ describe('團購到店 · 門店計分目錄', () => {
     expect(activity.name).toBe('活動加分')
     expect(activity.status).toBe(ServiceStatus.ENABLED)
     expect(activity.description).not.toBe('舊草稿')
-    const businessState = merged.find(rule => rule.id === 'GB_STB_04')!
-    expect(businessState.name).toBe('營業狀態')
-    expect(businessState.status).toBe(ServiceStatus.ENABLED)
+    // GB_STB_04 已从目录移除，旧草稿行自然不会存在 merged 里
+    expect(merged.find(rule => rule.id === 'GB_STB_04')).toBeUndefined()
   })
 })
 
 describe('團購到店 · 門店計分編輯器', () => {
-  it('三個維度分頁計數與目錄一致', () => {
+  it('三個維度分頁計數與目錄一致（店鋪维 2026-01 下架營業狀態后为 2 项）', () => {
     mount()
     expect(screen.getByRole('tab', { name: /商業維度/ })).toHaveTextContent('(3)')
-    expect(screen.getByRole('tab', { name: /店鋪維度/ })).toHaveTextContent('(3)')
+    expect(screen.getByRole('tab', { name: /店鋪維度/ })).toHaveTextContent('(2)')
     expect(screen.getByRole('tab', { name: /平台維度/ })).toHaveTextContent('(3)')
   })
 
@@ -166,15 +166,8 @@ describe('團購到店 · 門店計分編輯器', () => {
     expect(draft.rules.find(rule => rule.id === 'GB_COM_03')!.score).toBe(25)
   })
 
-  it('營業狀態只展示營業中加分，其它狀態不出現', () => {
-    mount()
-    openTab(/店鋪維度/)
-    expandRule('營業狀態')
-    expect(screen.getByText('營業中狀態')).toBeInTheDocument()
-    expect(screen.queryByText('休息一會，馬上回來')).toBeNull()
-    expect(screen.queryByText('爆單了，暫停接單一會')).toBeNull()
-    expect(screen.queryByText('休息打烊')).toBeNull()
-  })
+  // GB_STB_04「營業狀態」2026-01 与商家侧 STB_02 同步下架（organic:retire-stb02-v1），面板不再存在；
+  // 目录断言已由上方“已下線項…不再出現”用例中的 not.toContain('營業狀態') 覆盖。
 
   it('流量均衡改核銷梯度：核銷面板含區域切換、無退款開關、默認 30 天窗口', () => {
     mount()

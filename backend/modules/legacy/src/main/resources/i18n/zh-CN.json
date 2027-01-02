@@ -1852,6 +1852,8 @@
     "viewAccountDetail": "查看帐户明细",
     "metricWeightScore": "权重分",
     "metricRegionRank": "区域排名",
+    "hideAmounts": "隐藏数据",
+    "showAmounts": "显示数据",
     "metricPromoting": "推广中",
     "weightAndRank": "权重分及排名",
     "weightDetails": "权重分详情",
@@ -2041,7 +2043,7 @@
       },
       "STB_07": {
         "name": "出餐时长",
-        "description": "开启出餐时长自动校正后，符合规则即可获得对应得分。"
+        "description": "开启出餐时长自动校正后，符合规则即可获得对应得分；若商家配置了快速出餐档，出餐时间小于等于已配置分钟数时再叠加一次固定加分，未配置则不加分。"
       },
       "STB_08": {
         "name": "订单取消率",
@@ -7824,6 +7826,13 @@
     "mealTimeAutoCorrectHint": "固定加分：命中出餐时长计分条件即得分，不累加",
     "mealTimeAutoCorrectNote": "备注：开启自动校正后由系统按出餐时长自动计分；本计分项的启停使用卡片底部「状态」开关",
     "mealTimeAutoCorrectEditNote": "备注：开启自动校正后由系统按出餐时长自动计分；本计分项的启停使用下方「状态」开关",
+    "mealTimeQuickLabel": "快速出餐固定加分",
+    "mealTimeQuickPrefix": "出餐时间 ≤",
+    "mealTimeQuickMinutesAria": "快速出餐分钟上界",
+    "mealTimeQuickMinutesPlaceholder": "上界分钟",
+    "mealTimeQuickScoreAria": "快速出餐加分",
+    "mealTimeQuickClear": "停用本档",
+    "mealTimeQuickHint": "命中本档时在主档固定加分之上再叠加一次固定加分，未配置不加分、不累加",
     "storeLabel": {
       "panelAria": "{{name}}计分配置",
       "tag": "标签计分 · 按门店当前标签命中一档即停",
@@ -23245,6 +23254,8 @@
     "purchaseTitle": "门店推广 · 广告购买",
     "purchaseSubtitle": "选择可售广告卡片，直接进入购买流程",
     "purchaseMetricsTitle": "推广资产",
+    "maskAmounts": "脱敏显示",
+    "showAmounts": "显示数据",
     "purchaseMetricsDesc": "推广金随集团品牌钱包、赠送随所选门店；切店后点「查询」更新赠送与权重分",
     "giftScopeHintGift": "可用赠送＝所选门店下所有广告赠送合计。",
     "giftScopeHintCredits": "推广金按集团品牌钱包记账，不随门店变化。",

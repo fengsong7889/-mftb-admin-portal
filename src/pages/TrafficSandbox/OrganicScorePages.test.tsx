@@ -475,10 +475,11 @@ describe('商家權重分', () => {
 
 describe('真实门店与虚拟分数隔离', () => {
   it('分数按门店、品牌与频道稳定生成，不随数组顺序或刷新变化', () => {
-    const value = virtualRuleScore('S1', 'flashBee', 1, 'STB_02')
-    expect(virtualRuleScore('S1', 'flashBee', 1, 'STB_02')).toBe(value)
-    expect(virtualRuleScore('S1', 'mFood', 1, 'STB_02')).not.toBe(value)
-    expect(virtualRuleScore('S1', 'flashBee', 2, 'STB_02')).not.toBe(value)
+    // STB_02「營業狀態」2026-01 与商家侧同步下架（organic:retire-stb02-v1），沙盒虚拟分改用店鋪綜合分 STB_03 验证同一门店+品牌+频道下的可重现性
+    const value = virtualRuleScore('S1', 'flashBee', 1, 'STB_03')
+    expect(virtualRuleScore('S1', 'flashBee', 1, 'STB_03')).toBe(value)
+    expect(virtualRuleScore('S1', 'mFood', 1, 'STB_03')).not.toBe(value)
+    expect(virtualRuleScore('S1', 'flashBee', 2, 'STB_03')).not.toBe(value)
     const stores = sourceStores().slice(0, 3)
     const first = createMerchantScoreSnapshot(stores, DEFAULT_ORGANIC_SCORE_RULES, 'flashBee', 1)
     const reversed = createMerchantScoreSnapshot([...stores].reverse(), DEFAULT_ORGANIC_SCORE_RULES, 'flashBee', 1)
@@ -491,7 +492,10 @@ describe('真实门店与虚拟分数隔离', () => {
     const snapshot = createMerchantScoreSnapshot([source], DEFAULT_ORGANIC_SCORE_RULES, 'flashBee', 1)
     expect(snapshot.stores[0]).toMatchObject({ storeName: source.storeName, merchantId: source.groupCode,
       merchantName: source.groupName, regionId: null, regionRank: null, realStore: source })
-    expect(snapshot.stores[0].rules.find(rule => rule.ruleCode === 'STB_02')?.inputs[0].value).toBe('休息中')
+    // STB_02 已从 DEFAULT_ORGANIC_SCORE_RULES 下架，快照 catalog 不应再包含该项；
+    // 门店 businessStatus 仍从接口真实传递，仅不再映射为单独的权重分行。
+    expect(snapshot.stores[0].rules.find(rule => rule.ruleCode === 'STB_02')).toBeUndefined()
+    expect(snapshot.stores[0].realStore?.businessStatus).toBe(2)
     for (const rule of snapshot.stores[0].rules) {
       expect(rule.activity).toBeUndefined()
       expect(rule.parts).toBeUndefined()

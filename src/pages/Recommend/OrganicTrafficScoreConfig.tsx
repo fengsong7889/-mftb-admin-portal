@@ -44,6 +44,7 @@ import {
   CANCEL_RATE_CONDITION, CANCEL_SAMPLE_CONDITION, DEFAULT_CANCEL_MIN_ORDERS, DEFAULT_CANCEL_RATE_BANDS, readCancelRateBands, readCancelMinOrders, toCancelRateConditionItems,
   AUTO_ACCEPT_DEFAULT_SCORE, MEAL_TIME_DEFAULT_SCORE, TIME_SLOT_AD_DEFAULT_SCORE, TIME_SLOT_AD_PREREQUISITE,
   normalizeTrafficBalanceConfig, type TrafficBalanceConfig, MEAL_TIME_AUTO_CORRECT_ON, MEAL_TIME_AUTO_CORRECT_OFF, isMealTimeAutoCorrectEnabled,
+  DEFAULT_MEAL_TIME_QUICK_BAND, MEAL_TIME_QUICK_MAX_MINUTES_LIMIT, MEAL_TIME_QUICK_SCORE_LIMIT, isMealTimeQuickBandEnabled, type MealTimeQuickBand,
   type CouponScoreConfig, type SignboardScoreConfig, type FreeShippingScoreConfig, type MemberBonusScoreConfig, type OntimeRateBand, type StarTierBand, type CancelRateBand,
   type StoreLabelScoreConfig,
   type TimePeriodScoreConfig,
@@ -66,10 +67,19 @@ const DIMENSION_ORDER: ScoreDimension[] = [
   ScoreDimension.PLATFORM,
 ]
 
-/** 商业维度编号仅作界面展示；保留原业务编码，避免影响规则匹配和保存。 */
+/** 商业维度编号仅作界面展示；保留原业务编码，避免影响规则匹配和保存。
+ * STB 展示编号：STB_02 營業狀態 2026-01 从目录退役后，后续内部编码保持不动（存量草稿/历史行仍按原 id 定位），
+ * 只把展示编号往前顶一格，保证界面看到「店铺维度」行号从 01 连续到 08，无空栏；同 GroupBuyOrganicScoreConfig 的 GB_STB 顶位同口径。 */
 const RULE_DISPLAY_CODES: Partial<Record<string, string>> = {
   COM_SLOT: 'COM_11',
   COM_POPULAR: 'COM_12',
+  STB_03: 'STB_02',
+  STB_04: 'STB_03',
+  STB_05: 'STB_04',
+  STB_06: 'STB_05',
+  STB_07: 'STB_06',
+  STB_08: 'STB_07',
+  STB_09: 'STB_08',
 }
 
 
@@ -369,6 +379,9 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
             // 自动校正开关住在 prerequisites（与后端迁移播种值对齐）：旧行可能还写着按次计罚口径的前提文案，
             // 只在空值时补默认开启；停用存显式停用值，保证运营关掉的开关不会被保底重新打开
             if (!r.prerequisites) r.prerequisites = MEAL_TIME_AUTO_CORRECT_ON
+            // 2026-01 新增「快速出餐固定加分」第二档：Phase 1 先只写前端草稿、Phase 2 随列落库；
+            // 历史行无该字段时先给默认值 15 分 / 20 分，运营在面板里自行修改或清空
+            if (r.mealTimeQuickBand === undefined) r.mealTimeQuickBand = structuredClone(DEFAULT_MEAL_TIME_QUICK_BAND)
           }
           if (r.id === 'STB_08') {
             // 口徑改造：原「取消訂單・按次計罰扣分」更名為「訂單取消率・梯度加分」，
@@ -882,10 +895,28 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
         return
       }
     }
-    // STB_07 出餐時長固定加分校驗：分值必填且為正
-    if (ruleId === 'STB_07' && (!(values as any).score || (values as any).score <= 0)) {
-      message.warning('請配置固定加分分值')
-      return
+    // STB_07 出餐時長固定加分校驗：主檔分值必填且為正；「快速出餐固定加分」第二档可选，
+    // 启用时 maxMinutes ≥ 1 且 score ≥ 1，两个都为空/0 视为不启用。
+    if (ruleId === 'STB_07') {
+      if (!(values as any).score || (values as any).score <= 0) {
+        message.warning('請配置固定加分分值')
+        return
+      }
+      const quick = (values as any).mealTimeQuickBand as MealTimeQuickBand | null | undefined
+      const hasMinutes = quick && typeof quick.maxMinutes === 'number' && quick.maxMinutes > 0
+      const hasScore = quick && typeof quick.score === 'number' && quick.score > 0
+      if (hasMinutes !== hasScore) {
+        message.warning('快速出餐固定加分需同时配置上界分钟与加分分值，或两列均留空以不启用本档')
+        return
+      }
+      if (hasMinutes && ((quick!.maxMinutes as number) > MEAL_TIME_QUICK_MAX_MINUTES_LIMIT)) {
+        message.warning(`出餐上界分钟需≤ ${MEAL_TIME_QUICK_MAX_MINUTES_LIMIT} 分鐘`)
+        return
+      }
+      if (hasScore && ((quick!.score as number) > MEAL_TIME_QUICK_SCORE_LIMIT)) {
+        message.warning(`快速出餐加分需≤ ${MEAL_TIME_QUICK_SCORE_LIMIT} 分`)
+        return
+      }
     }
     // PLT_01 已改走 DistanceDecayScorePanel（分時段滿分 + 單一衰減係數），內聯編輯不再承接該項
     // STB_09 活動加分校驗：每行需選到活動且加分分值 > 0，同一活動不得重複配置
@@ -939,6 +970,10 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
       // 保留前端編輯過的區域扶持配置（API 可能未返回該字段）
       if ((values as any).regionConfigs !== undefined) {
         savedRule.regionConfigs = (values as any).regionConfigs
+      }
+      // 保留 STB_07「快速出餐固定加分」第二档（Phase 1 前端草稿，后端列未接入前不会回传；Phase 2 随列上线后可删除本段保留）
+      if ((values as any).mealTimeQuickBand !== undefined) {
+        savedRule.mealTimeQuickBand = (values as any).mealTimeQuickBand
       }
       setRules(prev => prev.map(r => r.id === ruleId ? savedRule : r))
       message.success(t('organicTrafficScore.updateSuccess', { name: values.name }))
@@ -2123,26 +2158,40 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
                             </div>
                           </div>
                         )}
-                        {/* STB_07 出餐時長只讀顯示：配置項為「開啟自動校正 + 固定加分」（開關狀態讀自 prerequisites，不再用本地状態） */}
-                        {rule.id === 'STB_07' && (
-                          <div className="organic-score-panel">
-                            <div className="organic-score-list">
-                              <ScoreRow
-                                label={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
-                                  {t('organicTrafficScore.mealTimeAutoCorrectLabel')}
-                                  <Switch checked={isMealTimeAutoCorrectEnabled(rule.prerequisites)}
-                                    disabled
-                                    checkedChildren="啟用" unCheckedChildren="停用"
-                                    aria-label={t('organicTrafficScore.mealTimeAutoCorrectAria')} />
-                                </span>}
-                                score={rule.score || MEAL_TIME_DEFAULT_SCORE} kind="bonus"
-                                hint={t('organicTrafficScore.mealTimeAutoCorrectHint')} />
+                        {/* STB_07 出餐時長只讀顯示：主檔「開啟自動校正 + 固定加分」 + 2026-01 新增「快速出餐固定加分」第二檔（出餐時間 ≤ maxMinutes 分鐘再加 score 分） */}
+                        {rule.id === 'STB_07' && (() => {
+                          const quick = rule.mealTimeQuickBand ?? null
+                          const quickOn = isMealTimeQuickBandEnabled(quick)
+                          return (
+                            <div className="organic-score-panel">
+                              <div className="organic-score-list">
+                                <ScoreRow
+                                  label={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
+                                    {t('organicTrafficScore.mealTimeAutoCorrectLabel')}
+                                    {/* 開關常開且禁用：只表達計分前提條件成立，本計分項的啟停由卡片頭部「狀態」開關負責 */}
+                                    <Switch checked={isMealTimeAutoCorrectEnabled(rule.prerequisites)}
+                                      disabled
+                                      checkedChildren="啟用" unCheckedChildren="停用"
+                                      aria-label={t('organicTrafficScore.mealTimeAutoCorrectAria')} />
+                                  </span>}
+                                  score={rule.score || MEAL_TIME_DEFAULT_SCORE} kind="bonus"
+                                  hint={t('organicTrafficScore.mealTimeAutoCorrectHint')} />
+                                <ScoreRow
+                                  index={1}
+                                  label={quickOn
+                                    ? <>出餐時間 ≤ <b>{quick!.maxMinutes}</b> {t('organicTrafficScore.minutesUnit', { defaultValue: '分鐘' })}</>
+                                    : <>出餐時間 ≤ <span style={{ color: 'var(--text-3)' }}>未配置</span></>}
+                                  score={quickOn ? quick!.score : 0}
+                                  kind="bonus"
+                                  enabled={quickOn}
+                                  hint={t('organicTrafficScore.mealTimeQuickHint', { defaultValue: '命中本檔時在主檔固定加分之上再疊加一次固定加分，未配置不加分、不累加' })} />
+                              </div>
+                              <div className="organic-score-note">
+                                {t('organicTrafficScore.mealTimeAutoCorrectNote')}
+                              </div>
                             </div>
-                            <div className="organic-score-note">
-                              {t('organicTrafficScore.mealTimeAutoCorrectNote')}
-                            </div>
-                          </div>
-                        )}
+                          )
+                        })()}
                         {/* 時段推薦（COM_SLOT）只讀顯示：一個模組一個配置，「購買時段推薦」是固定前提，唯一可配項是加分分值 */}
                         {rule.id === 'COM_SLOT' && (
                           <div className="organic-score-panel">
@@ -2697,28 +2746,55 @@ export default function OrganicTrafficScoreConfig({ readOnly = false, brand }: P
                             </div>
                           </div>
                         )}
-                        {/* STB_07 出餐時長編輯面板：開啟自動校正（寫 prerequisites 落庫）+ 固定加分（寫 score） */}
-                        {rule.id === 'STB_07' && (
-                          <div className="organic-score-panel">
-                            <div className="organic-score-edit-tier">
-                              <span className="organic-score-edit-tier__label">{t('organicTrafficScore.mealTimeAutoCorrectLabel')}</span>
-                              <Switch checked={isMealTimeAutoCorrectEnabled(form.prerequisites)}
-                                checkedChildren="啟用" unCheckedChildren="停用"
-                                aria-label={t('organicTrafficScore.mealTimeAutoCorrectAria')}
-                                onChange={checked => setInlineForm(prev => ({
-                                  ...prev,
-                                  [rule.id]: { ...prev[rule.id], prerequisites: checked ? MEAL_TIME_AUTO_CORRECT_ON : MEAL_TIME_AUTO_CORRECT_OFF },
-                                }) as any)} />
-                              <span style={{ fontSize: 12, color: 'var(--success)', fontWeight: 500 }}>{t('organicTrafficScore.fixedBonusLabel')}</span>
-                              <InputNumber aria-label={t('organicTrafficScore.mealTimeScoreAria')} value={form.score ?? MEAL_TIME_DEFAULT_SCORE} min={1} max={500} style={{ width: 130 }}
-                                addonAfter={t('organicTrafficScore.scoreUnit')} placeholder={t('organicTrafficScore.scorePlaceholder')}
-                                onChange={val => setInlineForm(prev => ({ ...prev, [rule.id]: { ...prev[rule.id], score: val ?? 0 } }) as any)} />
+                        {/* STB_07 出餐時長編輯面板：主檔「開啟自動校正 + 固定加分」（寫 prerequisites/score） + 2026-01 新增「快速出餐固定加分」第二檔（寫 mealTimeQuickBand） */}
+                        {rule.id === 'STB_07' && (() => {
+                          const quick: MealTimeQuickBand = (form as any).mealTimeQuickBand ?? structuredClone(DEFAULT_MEAL_TIME_QUICK_BAND)
+                          const patchQuick = (next: Partial<MealTimeQuickBand>) => setInlineForm(prev => ({
+                            ...prev,
+                            [rule.id]: { ...prev[rule.id], mealTimeQuickBand: { ...quick, ...next } },
+                          }) as any)
+                          return (
+                            <div className="organic-score-panel">
+                              <div className="organic-score-edit-tier">
+                                <span className="organic-score-edit-tier__label">{t('organicTrafficScore.mealTimeAutoCorrectLabel')}</span>
+                                <Switch checked={isMealTimeAutoCorrectEnabled(form.prerequisites)}
+                                  checkedChildren="啟用" unCheckedChildren="停用"
+                                  aria-label={t('organicTrafficScore.mealTimeAutoCorrectAria')}
+                                  onChange={checked => setInlineForm(prev => ({
+                                    ...prev,
+                                    [rule.id]: { ...prev[rule.id], prerequisites: checked ? MEAL_TIME_AUTO_CORRECT_ON : MEAL_TIME_AUTO_CORRECT_OFF },
+                                  }) as any)} />
+                                <span style={{ fontSize: 12, color: 'var(--success)', fontWeight: 500 }}>{t('organicTrafficScore.fixedBonusLabel')}</span>
+                                <InputNumber aria-label={t('organicTrafficScore.mealTimeScoreAria')} value={form.score ?? MEAL_TIME_DEFAULT_SCORE} min={1} max={500} style={{ width: 130 }}
+                                  addonAfter={t('organicTrafficScore.scoreUnit')} placeholder={t('organicTrafficScore.scorePlaceholder')}
+                                  onChange={val => setInlineForm(prev => ({ ...prev, [rule.id]: { ...prev[rule.id], score: val ?? 0 } }) as any)} />
+                              </div>
+                              {/* 2026-01 新增：出餐時間 ≤ xx 分鐘 → 加 xx 分；留空即不啟用本檔 */}
+                              <div className="organic-score-edit-tier">
+                                <span className="organic-score-edit-tier__label">{t('organicTrafficScore.mealTimeQuickLabel', { defaultValue: '快速出餐固定加分' })}</span>
+                                <span style={{ fontSize: 12, color: 'var(--text-2)', whiteSpace: 'nowrap' }}>{t('organicTrafficScore.mealTimeQuickPrefix', { defaultValue: '出餐時間 ≤' })}</span>
+                                <InputNumber aria-label={t('organicTrafficScore.mealTimeQuickMinutesAria', { defaultValue: '快速出餐分鐘上界' })}
+                                  value={quick.maxMinutes} min={0} max={MEAL_TIME_QUICK_MAX_MINUTES_LIMIT} precision={0} style={{ width: 120 }}
+                                  addonAfter={t('organicTrafficScore.minutesUnit', { defaultValue: '分鐘' })}
+                                  placeholder={t('organicTrafficScore.mealTimeQuickMinutesPlaceholder', { defaultValue: '上界分鐘' })}
+                                  onChange={val => patchQuick({ maxMinutes: val ?? null })} />
+                                <span style={{ fontSize: 12, color: 'var(--success)', fontWeight: 500 }}>{t('organicTrafficScore.fixedBonusLabel')}</span>
+                                <InputNumber aria-label={t('organicTrafficScore.mealTimeQuickScoreAria', { defaultValue: '快速出餐加分' })}
+                                  value={quick.score} min={0} max={MEAL_TIME_QUICK_SCORE_LIMIT} precision={0} style={{ width: 130 }}
+                                  addonAfter={t('organicTrafficScore.scoreUnit')}
+                                  placeholder={t('organicTrafficScore.scorePlaceholder')}
+                                  onChange={val => patchQuick({ score: val ?? 0 })} />
+                                <Button size="small" type="link" style={{ color: 'var(--text-3)' }}
+                                  onClick={() => patchQuick({ maxMinutes: null, score: 0 })}>
+                                  {t('organicTrafficScore.mealTimeQuickClear', { defaultValue: '停用本檔' })}
+                                </Button>
+                              </div>
+                              <div className="organic-score-note">
+                                {t('organicTrafficScore.mealTimeAutoCorrectEditNote')}
+                              </div>
                             </div>
-                            <div className="organic-score-note">
-                              {t('organicTrafficScore.mealTimeAutoCorrectEditNote')}
-                            </div>
-                          </div>
-                        )}
+                          )
+                        })()}
                         {/* 時段推薦（COM_SLOT）編輯面板：只有一個配置項，改固定加分分值 */}
                         {rule.id === 'COM_SLOT' && (
                           <div className="organic-score-panel">
