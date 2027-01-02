@@ -18,7 +18,7 @@ import HelpPopover from '@/components/HelpPopover'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
 import { getBrandLabel } from '@/constants/brand'
 import { BIZ_CHANNEL_LABEL_MAP, BIZ_CHANNEL_OPTIONS } from '@/constants/bizChannel'
-import { fetchFinAccountBalance, fetchMerchantFinDetails, splitWalletBalance, type FinAccountBalance, type FinDetail, type FinMerchantDetailSummary } from '@/api/finance'
+import { fetchFinAccountBalance, fetchMerchantFinDetails, splitActualGift, splitWalletBalance, type FinAccountBalance, type FinDetail, type FinMerchantDetailSummary } from '@/api/finance'
 import { useMerchantSession } from '@/pages/MerchantSession/MerchantSessionContext'
 import { getFinTradeTone } from '../AppPreview/finDetailDisplay'
 import { isMerchantAccount, ledgerBrandOptions, ledgerGroupOptions, resolveLedgerGroup } from './ledgerScope'
@@ -289,6 +289,36 @@ export default function BalanceDetail({ embedded = false }: { embedded?: boolean
     },
     { key: 'remark', dataIndex: 'remark', title: t('colRemark'), width: 220, ellipsis: true },
   ]
+  /**
+   * 分品牌拆分行（閃蜂 / mFood 各一行）：服务端一条 GROUP BY brand 聚合出四个金额，
+   * 赠送 = 总额 − 实收。旧后端未回 byBrand 时整行按 -- 呈现（不把「取不到」当成 0）；
+   * 流水里出现但不在已选品牌清单内的历史值补一行，避免分品牌相加对不上总额。
+   */
+  const brandRows = summary?.byBrand
+  const splitBrands = [...cardBrands, ...(brandRows ?? []).map(row => row.brand).filter(value => value && !cardBrands.includes(value))]
+  const brandSplit = (value: string, mode: 'in' | 'out') => {
+    if (brandRows == null) return null
+    const row = brandRows.find(item => item.brand === value)
+    return mode === 'in' ? splitActualGift(row?.virtualIn ?? 0, row?.actualIn ?? 0)
+      : splitActualGift(row?.virtualOut ?? 0, row?.actualOut ?? 0)
+  }
+  /** 入账/支出两张卡共用的拆分行：纯文字品牌名 + 「实收 / 赠送」两个数字（不挂标签也不加合计行，卡片保持紧凑） */
+  const renderBrandSplit = (mode: 'in' | 'out', actualLabel: string, giftLabel: string) => (
+    <span className="merchant-ledger-stat__brands">
+      {splitBrands.map(value => {
+        const split = brandSplit(value, mode)
+        return (
+          <span className="merchant-ledger-stat__brand-line" key={value || 'brand-unknown'}>
+            <span className="merchant-ledger-stat__brand-name">{getBrandLabel(value) || '--'}</span>
+            <span className="merchant-ledger-stat__pair">
+              <i>{actualLabel}</i><b>{split == null ? '--' : amount(split.actual)}</b>
+              <i>{giftLabel}</i><b>{split == null ? '--' : amount(split.gift)}</b>
+            </span>
+          </span>
+        )
+      })}
+    </span>
+  )
 
   return (
     <div>
@@ -335,13 +365,16 @@ export default function BalanceDetail({ embedded = false }: { embedded?: boolean
       </div>
       {/* 統計卡片在查詢區之後、操作區之前：品牌總額按集團+品牌錢包口径（mFood 在前），
           入賬/支出由服務端按同一組篩選條件聚合；口徑快照 key 變化重新觸發計數動畫 */}
-      <div className="merchant-ledger-stats" key={`stats:${groupCode}:${cardBrandsKey}:${applied.storeId}:${applied.channel}:${applied.from}:${applied.to}:${applied.tradeType}:${applied.deductMethod}:${revision}`}>
+      <div className="merchant-ledger-stats merchant-ledger-stats--wallet" key={`stats:${groupCode}:${cardBrandsKey}:${applied.storeId}:${applied.channel}:${applied.from}:${applied.to}:${applied.tradeType}:${applied.deductMethod}:${revision}`}>
         {cardBrands.map(b => {
           const state = brandBalances[b] ?? { balance: null, loading: true, failed: false }
           const split = splitWalletBalance(state.balance)
           return (
             <div className="merchant-ledger-stat merchant-ledger-stat--brand" key={b}>
-              <span className="merchant-ledger-stat__head"><BrandTag value={b} />{t('virtualPromo')}（{t('giftIncluded')}）</span>
+              <span className="merchant-ledger-stat__head merchant-ledger-stat__title">
+                <BrandTag value={b} />
+                <span>{t('virtualPromo')}<span className="merchant-ledger-stat__gift-flag">({t('giftIncluded')})</span></span>
+              </span>
               <b aria-busy={state.loading}>
                 {state.loading ? <Spin size="small" /> : state.failed || state.balance == null ? '--' : amount(state.balance.virtualBalance)}
               </b>
@@ -367,14 +400,19 @@ export default function BalanceDetail({ embedded = false }: { embedded?: boolean
           )
         })}
         <div className="merchant-ledger-stat merchant-ledger-stat--success">
-          <span>{t('statVirtualIn')}（{t('giftIncluded')}）</span>
+          <span className="merchant-ledger-stat__title">{t('statVirtualIn')}<span className="merchant-ledger-stat__gift-flag">({t('giftIncluded')})</span></span>
           <b>{failed ? '--' : amount(summary?.virtualIn)}</b>
+          {/* 入账按品牌各拆一行实收／赠送（转入与纯赠送充值无实收，自然落赠送侧）；
+              旧后端未回 byBrand 时每行如实显示 --，不影响入账总额 */}
+          {!failed && summary != null && renderBrandSplit('in', ta('actualInflow'), ta('giftInflow'))}
         </div>
         <div className="merchant-ledger-stat merchant-ledger-stat--danger">
-          <span>{t('statVirtualOut')}</span>
+          {/* 消耗顺序口径收进标题括号内（用户定版）：括号连同内部文字一起走 __hint 小字，
+              与入賬/品牌卡的「(含贈送)」同一层次；目标是单行放下，实在挤不下才回退换行 */}
+          <span className="merchant-ledger-stat__title is-hinted">{t('statVirtualOut')}<span className="merchant-ledger-stat__hint">({renderEmphasis(t('statOutOrderHint'))})</span></span>
           <b>{failed ? '--' : amount(summary?.virtualOut)}</b>
-          {/* 消耗順序口徑寫在數字下方（括号拼標題太長會撑到换行），實收/贈送兩段加強 */}
-          <em>{renderEmphasis(t('statOutOrderHint'))}</em>
+          {/* 支出同样按品牌拆实收／赠送扣减：与入账一行一套口径，两数相加回到支出总额 */}
+          {!failed && summary != null && renderBrandSplit('out', ta('actualDeduct'), ta('giftDeduct'))}
         </div>
       </div>
       <div className="action-section">

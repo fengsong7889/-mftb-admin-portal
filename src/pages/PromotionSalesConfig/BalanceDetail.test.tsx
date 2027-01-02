@@ -5,6 +5,7 @@
  * 未经著作权人书面许可，不得使用、复制、修改、再分发或用于任何商业目的。
  * 完整许可条款见仓库根目录 LICENSE 文件。
  */
+import { readFileSync } from 'node:fs'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
@@ -54,9 +55,42 @@ const row = (id: number, tradeType: string, virtualChange: number) => ({
   virtualChange, actualChange: null, batchNo: 'B1', flowNo: `F${id}`, remark: '',
 })
 
-const page = (records: ReturnType<typeof row>[], total: number, virtualIn: number, virtualOut: number) => ({
-  records, total, summary: { count: total, virtualIn, virtualOut },
+/** 分品牌汇总行（服务端 GROUP BY brand 的结果形状） */
+interface BrandRowFixture {
+  brand: string
+  virtualIn: number
+  actualIn?: number
+  virtualOut: number
+  actualOut?: number
+}
+
+/**
+ * 汇总 fixture：给了 brandRows 就同时回 actualIn/actualOut/byBrand（总额由各行累加，
+ * 与后端同一条聚合 SQL 一致）；不给则模拟旧后端只回总额——拆分行必须显示 --。
+ */
+const page = (records: ReturnType<typeof row>[], total: number, virtualIn: number, virtualOut: number, brandRows?: BrandRowFixture[]) => ({
+  records,
+  total,
+  summary: brandRows
+    ? {
+      count: total, virtualIn, virtualOut, byBrand: brandRows,
+      actualIn: brandRows.reduce((sum, item) => sum + (item.actualIn ?? 0), 0),
+      actualOut: brandRows.reduce((sum, item) => sum + (item.actualOut ?? 0), 0),
+    }
+    : { count: total, virtualIn, virtualOut },
 })
+
+/** 默认分品牌流水：mFood 入賬 1,000（實收 600）/ 支出 200（實收 120）；flashBee 本区间无流水 */
+const BRAND_ROWS: BrandRowFixture[] = [
+  { brand: 'mFood', virtualIn: 1000, actualIn: 600, virtualOut: 200, actualOut: 120 },
+  { brand: 'flashBee', virtualIn: 0, actualIn: 0, virtualOut: 0, actualOut: 0 },
+]
+
+/** 拆分行读数：「纯文字品牌名 : 实收/赠送」，与组件里的 __brand-line 结构对应 */
+const readSplitLines = (card: Element) => Array.from(card.querySelectorAll('.merchant-ledger-stat__brand-line')).map(line => (
+  `${line.querySelector('.merchant-ledger-stat__brand-name')?.textContent ?? ''}:`
+  + Array.from(line.querySelectorAll('.merchant-ledger-stat__pair b')).map(node => node.textContent).join('/')
+))
 
 /** URL 探針：品牌切換寫回 URL 的行為用它斷言 */
 function Probe() {
@@ -87,7 +121,7 @@ beforeEach(() => {
     // mFood：600 实收 + 400 赠送；flashBee：30,000 实收 + 19,041.93 赠送（两数相加即总额）
     actualBalance: brand === 'mFood' ? 600 : 30000, status: 'normal',
   }))
-  api.fetchMerchantFinDetails.mockResolvedValue(page([row(1, '充值', 1000), row(2, '消費', -200)], 2, 1000, 200))
+  api.fetchMerchantFinDetails.mockResolvedValue(page([row(1, '充值', 1000), row(2, '消費', -200)], 2, 1000, 200, BRAND_ROWS))
 })
 
 describe('推广金明细（列表页规范 + 品牌全部/频道筛选 + 商家口径列）', () => {
@@ -112,7 +146,8 @@ describe('推广金明细（列表页规范 + 品牌全部/频道筛选 + 商家
     }))
     expect(api.fetchFinAccountBalance).toHaveBeenCalledWith('G1', 'mFood')
     expect(api.fetchFinAccountBalance).toHaveBeenCalledWith('G1', 'flashBee')
-    const tags = container.querySelectorAll('.merchant-ledger-stat [data-testid="brand-tag"]')
+    // 品牌标签只数总额卡（入账/支出卡的分品牌行是流水口径，不计入本断言）
+    const tags = container.querySelectorAll('.merchant-ledger-stat--brand [data-testid="brand-tag"]')
     expect(Array.from(tags).map(node => node.textContent)).toEqual(['mFood', 'flashBee'])
     const stats = within(container.querySelector('.merchant-ledger-stats') as HTMLElement)
     // mFood 总额卡与入账卡同值：用 getAllByText 避免多匹配歧义
@@ -125,9 +160,56 @@ describe('推广金明细（列表页规范 + 品牌全部/频道筛选 + 商家
     // 底部描述去除（仅支出卡保留消耗顺序口径，写在数字下方）；入賬標題帶（含贈送）
     expect(screen.queryByText('sharedWalletHint')).not.toBeInTheDocument()
     expect(screen.queryByText('statFilterHint')).not.toBeInTheDocument()
-    expect(stats.getByText('statVirtualIn（giftIncluded）')).toBeInTheDocument()
-    const orderHint = container.querySelector('.merchant-ledger-stat--danger em') as HTMLElement
-    expect(orderHint.textContent).toBe('優先消耗實收充值，再消耗贈送額度')
+    // 四张卡的括号统一半角、括号内容统一走 __hint 小字（用户定版：含赠送也要跟着缩）
+    const inflowTitle = container.querySelector('.merchant-ledger-stat--success .merchant-ledger-stat__title') as HTMLElement
+    expect(inflowTitle.textContent).toBe('statVirtualIn(giftIncluded)')
+    expect(container.querySelectorAll('.merchant-ledger-stat__title')).toHaveLength(4)
+    // 「(含贈送)」走独立强调标签（三张卡），长口径说明仍走 __hint（仅支出卡）
+    expect(container.querySelectorAll('.merchant-ledger-stat__gift-flag')).toHaveLength(3)
+    expect(container.querySelectorAll('.merchant-ledger-stat__title .merchant-ledger-stat__hint')).toHaveLength(1)
+    container.querySelectorAll('.merchant-ledger-stat__title').forEach(title => {
+      expect(title.textContent).not.toContain('（')
+    })
+    expect(container.querySelector('.merchant-ledger-stat--brand .merchant-ledger-stat__head')?.textContent)
+      .toBe('mFoodvirtualPromo(giftIncluded)')
+    // 消耗顺序口径已收进标题括号（用户定版），不再占数字下方一行
+    const orderHint = container.querySelector('.merchant-ledger-stat__title.is-hinted') as HTMLElement
+    expect(orderHint.textContent).toBe('statVirtualOut(優先消耗實收充值，再消耗贈送額度)')
+    expect(container.querySelectorAll('.merchant-ledger-stat--danger em')).toHaveLength(0)
+    // 标题一律单行：nowrap + 括号内小字随视口缩放 + 栅格最小列宽 320px（挤不下先减列而不是折行）
+    // jsdom 不算布局，所以 DOM 结构与样式表声明要两侧同时钉住
+    expect(orderHint.querySelector('.merchant-ledger-stat__hint')).not.toBeNull()
+    const ledgerCss = readFileSync('src/pages/PromotionSalesConfig/LedgerStats.css', 'utf8')
+    const titleRule = ledgerCss.match(/\.merchant-ledger-stat \.merchant-ledger-stat__title \{([^}]*)\}/)?.[1] ?? ''
+    expect(titleRule).toMatch('font-size: 12px')
+    expect(titleRule).toMatch('white-space: nowrap')
+    const dangerTitle = ledgerCss.match(/\.merchant-ledger-stat \.merchant-ledger-stat__title\.is-hinted \{([^}]*)\}/)?.[1] ?? ''
+    // 标题已 nowrap，再留 flex-wrap 等于两个机制互斥（实际靠不上），必须不再开启
+    expect(dangerTitle).not.toMatch('flex-wrap')
+    expect(ledgerCss).toMatch(/__hint \{ display: inline; font-size: clamp\(9\.5px, 0\.8vw, 11px\); \}/)
+    // 全局 span 规则是 display:block，不显式写 inline 会把「(含贈送)」顶到第二行（用户实测反馈）
+    expect(ledgerCss).toMatch(/\.merchant-ledger-stat span \{ display: block/)
+    // 只有推廣金明細页的栅格抬到 320px，不影响赠送明细/权重分明细页共用的 240px
+    expect(container.querySelector('.merchant-ledger-stats')?.className).toContain('merchant-ledger-stats--wallet')
+    expect(ledgerCss).toMatch(/\.merchant-ledger-stats--wallet \{ grid-template-columns: repeat\(auto-fit, minmax\(320px, 1fr\)\); \}/)
+    expect(ledgerCss).toMatch(/\.merchant-ledger-stats \{[\s\S]*?minmax\(240px, 1fr\)/)
+    // 括号必须包含在强调段内（而不是留在 12px 标题层），否则括号会比内部文字大一号
+    expect(inflowTitle.querySelector('.merchant-ledger-stat__gift-flag')?.textContent).toBe('(giftIncluded)')
+    // 强调声明：品牌橙加粗 + 透底描边（不填底色，否则在橙/绿卡底上糊成一块），且必须显式 inline
+    const giftFlag = ledgerCss.match(/__gift-flag \{([^}]*)\}/)?.[1] ?? ''
+    expect(giftFlag).toMatch('display: inline')
+    expect(giftFlag).toMatch('color: var(--brand-deep)')
+    expect(giftFlag).toMatch('border: 1px solid var(--brand-border)')
+    expect(giftFlag).toMatch('font-weight: 600')
+    expect(giftFlag).not.toMatch('background:')
+    expect(giftFlag).not.toMatch(/#[0-9a-fA-F]{3,6}|rgba?\(/)
+    // 选器必须走独立修饰类：不能命中同 CSS 下赠送/权重分页面的卡片，也不能连品牌拆分行一起居中
+    expect(ledgerCss).not.toMatch(/\.merchant-ledger-stat > span/)
+    expect(ledgerCss).not.toMatch(/\.merchant-ledger-stat--danger > span/)
+    // 列对齐声明：品牌名与标签、数字固定列宽并整列右对齐（「閃蜂」两字与 mFood 右缘齐平，行首不左错位）
+    expect(ledgerCss).toMatch(/__brand-name \{[^}]*min-width: 44px;[^}]*text-align: right;/)
+    expect(ledgerCss).toMatch(/__pair i \{ font-style: normal; min-width: 40px; \}/)
+    expect(ledgerCss).toMatch(/__pair b \{[^}]*min-width: 64px; text-align: right;/)
     expect(orderHint.querySelector('.merchant-ledger-stat__order-keyword')?.textContent).toBe('優先')
     expect(orderHint.querySelector('.merchant-ledger-stat__order-keyword--then')?.textContent).toBe('再')
     expect(orderHint.querySelector('.merchant-ledger-stat__emphasis')?.textContent).toBe('實收充值')
@@ -141,7 +223,7 @@ describe('推广金明细（列表页规范 + 品牌全部/频道筛选 + 商家
     await waitFor(() => expect(api.fetchMerchantFinDetails).toHaveBeenCalledTimes(2))
     expect(api.fetchMerchantFinDetails).toHaveBeenLastCalledWith(expect.objectContaining({ brand: 'mFood', page: 1 }))
     expect(screen.getByTestId('probe').textContent).toBe('/promotion-sales-config/credits?walletBrand=mFood')
-    expect(container.querySelectorAll('.merchant-ledger-stat [data-testid="brand-tag"]').length).toBe(1)
+    expect(container.querySelectorAll('.merchant-ledger-stat--brand [data-testid="brand-tag"]').length).toBe(1)
     openSelect(container, 1)
     fireEvent.click(await screen.findByText('all', { selector: '.ant-select-item-option-content' }))
     await waitFor(() => expect(api.fetchMerchantFinDetails).toHaveBeenCalledTimes(3))
@@ -222,7 +304,10 @@ describe('推广金明细（列表页规范 + 品牌全部/频道筛选 + 商家
     const stats = within(container.querySelector('.merchant-ledger-stats') as HTMLElement)
     expect(stats.getAllByText('--').length).toBeGreaterThanOrEqual(2)
     expect(stats.getAllByText('retry').length).toBe(2)
-    expect(screen.queryByText('0.00')).not.toBeInTheDocument()
+    // 钱包取不到时品牌卡不得出现 0.00（入賬/支出卡的 flashBee 零流水行属真实 0，不在此列）
+    container.querySelectorAll('.merchant-ledger-stat--brand').forEach(card => {
+      expect(card.textContent).not.toContain('0.00')
+    })
   })
 
   it('流水接口失败时统计卡片显示「--」并给重试入口，不伪造零', async () => {
@@ -261,6 +346,54 @@ describe('推广金明细（列表页规范 + 品牌全部/频道筛选 + 商家
     })
     // 口径必须可对商户解释：每张品牌卡各挂一个说明入口（长文本走 HelpPopover，不用 Tooltip）
     expect(container.querySelectorAll('.merchant-ledger-stat--brand [aria-label="remainingSplitHelpTitle"]')).toHaveLength(2)
+  })
+
+  /**
+   * 筛选区间入账卡按品牌各拆一行实收／赠送（与品牌总额卡同一 splitActualGift 口径）：
+   * 每品牌「实收 + 赠送」回到该品牌入賬；不另加合计行（卡片大数字已是合计）。
+   */
+  it('筛选区间入账卡按品牌拆实收到账与赠送到账，不单加合计行', async () => {
+    const { container } = renderDetail()
+    await waitFor(() => expect(api.fetchMerchantFinDetails).toHaveBeenCalled())
+    const card = container.querySelector('.merchant-ledger-stat--success') as HTMLElement
+    expect(card.querySelector('b')?.textContent).toBe('1,000.00')
+    expect(readSplitLines(card)).toEqual([
+      'mFood:600.00/400.00',
+      '閃蜂:0.00/0.00',
+    ])
+    // 两行品牌名用纯文字，不再挂 BrandTag 胶囊
+    expect(card.querySelectorAll('[data-testid="brand-tag"]')).toHaveLength(0)
+  })
+
+  /** 支出卡同样拆品牌：实收扣减 + 赠送扣减 = 该品牌支出，回到卡片总额 */
+  it('筛选区间支出卡按品牌拆实收扣减与赠送扣减', async () => {
+    const { container } = renderDetail()
+    await waitFor(() => expect(api.fetchMerchantFinDetails).toHaveBeenCalled())
+    const card = container.querySelector('.merchant-ledger-stat--danger') as HTMLElement
+    expect(card.querySelector('b')?.textContent).toBe('200.00')
+    expect(readSplitLines(card)).toEqual([
+      'mFood:120.00/80.00',
+      '閃蜂:0.00/0.00',
+    ])
+  })
+
+  /** 单品牌口径下服务端只回该品牌行，拆分行也只剩一行 */
+  it('选定单品牌时只留该品牌拆分行', async () => {
+    api.fetchMerchantFinDetails.mockResolvedValue(page([row(1, '充值', 1000), row(2, '消費', -200)], 2, 1000, 200, [BRAND_ROWS[0]]))
+    renderDetail('/promotion-sales-config/credits?walletBrand=mFood')
+    await waitFor(() => expect(api.fetchMerchantFinDetails).toHaveBeenCalled())
+    const card = document.querySelector('.merchant-ledger-stat--success') as HTMLElement
+    expect(readSplitLines(card)).toEqual(['mFood:600.00/400.00'])
+  })
+
+  /** 旧后端未回 byBrand 与 actualIn：每行如实显示 --，不影响入账/支出总额 */
+  it('入账缺分品牌实收字段时拆分为 --，不影响总额', async () => {
+    api.fetchMerchantFinDetails.mockResolvedValue(page([row(1, '充值', 1000)], 1, 1000, 200))
+    const { container } = renderDetail()
+    await waitFor(() => expect(api.fetchMerchantFinDetails).toHaveBeenCalled())
+    const inflow = container.querySelector('.merchant-ledger-stat--success') as HTMLElement
+    expect(inflow.querySelector('b')?.textContent).toBe('1,000.00')
+    expect(readSplitLines(inflow)).toEqual(['mFood:--/--', '閃蜂:--/--'])
   })
 
   /** 旧后端未下发实收字段：如实显示 --，不得把「取不到」当成 0 实收／全额赠送 */

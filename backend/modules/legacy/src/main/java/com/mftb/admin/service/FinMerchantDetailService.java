@@ -26,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -86,7 +87,9 @@ public class FinMerchantDetailService {
         FinMerchantDetailSummary summary = new FinMerchantDetailSummary();
         summary.setCount(0L);
         summary.setVirtualIn(BigDecimal.ZERO);
+        summary.setActualIn(BigDecimal.ZERO);
         summary.setVirtualOut(BigDecimal.ZERO);
+        summary.setActualOut(BigDecimal.ZERO);
         out.setSummary(summary);
         return out;
     }
@@ -132,23 +135,73 @@ public class FinMerchantDetailService {
         return wrapper;
     }
 
-    /** 当前筛选口径的笔数与入賬／支出合计：一条聚合 SQL 出全部数字，不逐行拉全量。 */
+    /**
+     * 当前筛选口径的笔数、入賬／支出合计与分品牌明细：一条 GROUP BY brand 聚合 SQL 出全部数字。
+     * <p>总额由分组行累加而非另发一次查询：卡片上「总额 = 各品牌相加」因此在服务端就成立。
+     * <p>实收与虚拟取同一个正/负向窗口（virtual_change 的符号），保证「实收 + 赠送 = 总额」严格成立；
+     * 无实收的流水（纯赠送充值／转入）actual_change 为 NULL，按 0 计入赠送侧。
+     */
     private FinMerchantDetailSummary summary(FinDetailQuery query, String groupCode, String brand,
                                              List<String> brandScope, String currencyCode) {
         QueryWrapper<FinDetail> wrapper = filters(query, groupCode, brand, brandScope, currencyCode);
-        wrapper.select("COUNT(*) AS cnt",
+        wrapper.select("brand AS brandKey",
+                "COUNT(*) AS cnt",
                 "COALESCE(SUM(CASE WHEN virtual_change > 0 THEN virtual_change ELSE 0 END), 0) AS amountIn",
-                "COALESCE(SUM(CASE WHEN virtual_change < 0 THEN -virtual_change ELSE 0 END), 0) AS amountOut");
+                "COALESCE(SUM(CASE WHEN virtual_change > 0 THEN COALESCE(actual_change, 0) ELSE 0 END), 0) AS actualIn",
+                "COALESCE(SUM(CASE WHEN virtual_change < 0 THEN -virtual_change ELSE 0 END), 0) AS amountOut",
+                "COALESCE(SUM(CASE WHEN virtual_change < 0 THEN -COALESCE(actual_change, 0) ELSE 0 END), 0) AS actualOut");
+        wrapper.groupBy("brand").orderByAsc("brand");
         FinMerchantDetailSummary summary = new FinMerchantDetailSummary();
+        long count = 0L;
+        BigDecimal virtualIn = BigDecimal.ZERO;
+        BigDecimal actualIn = BigDecimal.ZERO;
+        BigDecimal virtualOut = BigDecimal.ZERO;
+        BigDecimal actualOut = BigDecimal.ZERO;
+        List<FinMerchantDetailSummary.BrandAmount> rows = new ArrayList<>();
         for (Map<String, Object> row : detailMapper.selectMaps(wrapper)) {
             // H2 回列名大写、MySQL 回小写，别名一律忽略大小写匹配，不读列名 Map 的顺序
-            row.forEach((column, value) -> {
-                if (!(value instanceof Number number)) return;
-                if ("cnt".equalsIgnoreCase(column)) summary.setCount(number.longValue());
-                else if ("amountIn".equalsIgnoreCase(column)) summary.setVirtualIn(new BigDecimal(number.toString()));
-                else if ("amountOut".equalsIgnoreCase(column)) summary.setVirtualOut(new BigDecimal(number.toString()));
-            });
+            FinMerchantDetailSummary.BrandAmount item = new FinMerchantDetailSummary.BrandAmount();
+            item.setBrand(text(row, "brandKey"));
+            item.setVirtualIn(decimal(row, "amountIn"));
+            item.setActualIn(decimal(row, "actualIn"));
+            item.setVirtualOut(decimal(row, "amountOut"));
+            item.setActualOut(decimal(row, "actualOut"));
+            rows.add(item);
+            count += number(row, "cnt");
+            virtualIn = virtualIn.add(item.getVirtualIn());
+            actualIn = actualIn.add(item.getActualIn());
+            virtualOut = virtualOut.add(item.getVirtualOut());
+            actualOut = actualOut.add(item.getActualOut());
         }
+        summary.setByBrand(rows);
+        summary.setCount(count);
+        summary.setVirtualIn(virtualIn);
+        summary.setActualIn(actualIn);
+        summary.setVirtualOut(virtualOut);
+        summary.setActualOut(actualOut);
         return summary;
+    }
+
+    /** 聚合行取别名的数值；列缺失（旧驱动/旧 SQL）时归 0，不抛错也不让界面崩 */
+    private static BigDecimal decimal(Map<String, Object> row, String alias) {
+        Object value = column(row, alias);
+        return value instanceof Number number ? new BigDecimal(number.toString()) : BigDecimal.ZERO;
+    }
+
+    private static long number(Map<String, Object> row, String alias) {
+        Object value = column(row, alias);
+        return value instanceof Number number ? number.longValue() : 0L;
+    }
+
+    private static String text(Map<String, Object> row, String alias) {
+        Object value = column(row, alias);
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private static Object column(Map<String, Object> row, String alias) {
+        for (Map.Entry<String, Object> entry : row.entrySet()) {
+            if (alias.equalsIgnoreCase(entry.getKey())) return entry.getValue();
+        }
+        return null;
     }
 }

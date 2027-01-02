@@ -84,23 +84,32 @@ export interface FinAccountBalance {
 }
 
 /**
- * 钱包「实收／赠送」拆分口径（对应财务结算系统 > 账户余额的两列）。
+ * 通用的「实收／赠送」拆分（口径单一真源，钱包与区间流水共用）。
  *
  * 规则来自充值链路本身：虚拟账户充值记满额、实收账户充值只记实付部分，
  * 两者之差（充值页的「赠送金额」）就是赠送额度；消耗按充值批次的实收比例同步扣两侧，
- * 所以剩余侧同样满足「虚拟 − 实收 = 赠送」。三处商家界面（推广金明细统计卡、
- * 商户通首页 Hero、APP 账户明细屏）共用本函数，避免各自写减数后口径漂移。
+ * 所以剩余侧同样满足「虚拟 − 实收 = 赠送」，区间入账侧也一样。
  *
- * @returns 缺字段或金额不可解析时返回 null，调用方显示 `--`（不把「取不到」画成 0）
+ * @returns 任一金额不可解析时返回 null，调用方显示 `--`（不把「取不到」画成 0 实收／全额赠送）
  */
-export function splitWalletBalance(balance: FinAccountBalance | null | undefined): { actual: number; gift: number } | null {
-  if (!balance) return null
-  const virtual = Number(balance.virtualBalance)
-  const actual = Number(balance.actualBalance)
-  if (balance.actualBalance == null || !Number.isFinite(virtual) || !Number.isFinite(actual)) return null
+export function splitActualGift(virtual: unknown, actual: unknown): { actual: number; gift: number } | null {
+  if (actual == null) return null
+  const virtualValue = Number(virtual)
+  const actualValue = Number(actual)
+  if (!Number.isFinite(virtualValue) || !Number.isFinite(actualValue)) return null
   // 正常记账下实收不会超过虚拟总额（充值实收≤虚拟、消耗按同批次比例扣减）；
   // 人工修账造成倒挂时赠送按 0 呈现，不给商户看负数额度，差额由财务对账排查。
-  return { actual, gift: Math.round(Math.max(0, virtual - actual) * 100) / 100 }
+  return { actual: actualValue, gift: Math.round(Math.max(0, virtualValue - actualValue) * 100) / 100 }
+}
+
+/**
+ * 钱包「实收／赠送」拆分口径（对应财务结算系统 > 账户余额的两列）。
+ *
+ * <p>商家侧展示（推廣金明細的品牌总额卡与分品牌入賬/支出行、APP 账户明细屏）
+ * 都走 splitActualGift，避免各自写减数后口径漂移。
+ */
+export function splitWalletBalance(balance: FinAccountBalance | null | undefined): { actual: number; gift: number } | null {
+  return balance ? splitActualGift(balance.virtualBalance, balance.actualBalance) : null
 }
 
 /**
@@ -436,7 +445,25 @@ export function fetchFinDetails(params: FinDetailQuery) {
 export interface FinMerchantDetailSummary {
   count: number
   virtualIn: number
+  /**
+   * 筛选区间内的实收到账合计（与 virtualIn 同口径、同批行）；赠送入账 = virtualIn − actualIn。
+   * 旧后端未下发时为 undefined —— 调用方按「口径不可用」显示 --，不得当成全额赠送。
+   */
+  actualIn?: number
   virtualOut: number
+  /** 筛选区间内的实收扣减合计（virtualOut 同批行）；赠送支出 = virtualOut − actualOut */
+  actualOut?: number
+  /** 分品牌明细（閃蜂 / mFood 各自的入账与支出）；旧后端未下发时为 undefined */
+  byBrand?: FinMerchantDetailBrandSummary[]
+}
+
+/** 单个品牌在当前筛选口径下的入账/支出与其中的实收部分（服务端 GROUP BY brand 一次聚合） */
+export interface FinMerchantDetailBrandSummary {
+  brand: string
+  virtualIn: number
+  actualIn?: number
+  virtualOut: number
+  actualOut?: number
 }
 
 export interface FinMerchantDetailPage {

@@ -15,7 +15,7 @@
  * 断言重点放在「取不到时返回 null」——不能把缺字段画成 0 实收／全额赠送。
  */
 import { describe, expect, it } from 'vitest'
-import { splitWalletBalance, type FinAccountBalance } from './finance'
+import { splitActualGift, splitWalletBalance, type FinAccountBalance } from './finance'
 
 const wallet = (overrides: Partial<FinAccountBalance>): FinAccountBalance => ({
   groupId: 'G1', brand: 'mFood', exists: true, virtualBalance: 0, ...overrides,
@@ -57,5 +57,22 @@ describe('splitWalletBalance 实收／赠送拆分', () => {
   it('人工修账造成实收倒挂时赠送按 0 呈现，不给商户看负数额度', () => {
     expect(splitWalletBalance(wallet({ virtualBalance: 100, actualBalance: 300 })))
       .toEqual({ actual: 300, gift: 0 })
+  })
+})
+
+describe('splitActualGift 通用实收／赠送拆分', () => {
+  it('区间入账同样满足「入账 = 实收 + 赠送」', () => {
+    expect(splitActualGift(120.5, 40.5)).toEqual({ actual: 40.5, gift: 80 })
+  })
+
+  /** 真零与「取不到」是两种口径：actual=0 是合法值（该区间全部来自赠送），不得当成缺字段显示 -- */
+  it('实收为 0 时赠送即全额，不会被当成缺字段', () => {
+    expect(splitActualGift(600, 0)).toEqual({ actual: 0, gift: 600 })
+  })
+
+  it('支出侧同口径：实收扣减 + 赠送扣减 = 支出，缺 actual 返回 null', () => {
+    expect(splitActualGift(200, 120)).toEqual({ actual: 120, gift: 80 })
+    expect(splitActualGift(200, undefined)).toBeNull()
+    expect(splitActualGift(undefined, 0)).toBeNull()
   })
 })

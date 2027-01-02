@@ -73,7 +73,9 @@ class MerchantFinDetailServiceTest {
     @Test
     void summaryReusesTheSameFiltersAndReadsAliasesCaseInsensitively() {
         when(mapper.selectMaps(any())).thenReturn(List.of(Map.<String, Object>of(
-                "CNT", 7L, "AMOUNTIN", new BigDecimal("120.50"), "AMOUNTOUT", new BigDecimal("80.25"))));
+                "BRANDKEY", "flashBee", "CNT", 7L,
+                "AMOUNTIN", new BigDecimal("120.50"), "ACTUALIN", new BigDecimal("40.50"),
+                "AMOUNTOUT", new BigDecimal("80.25"), "ACTUALOUT", new BigDecimal("50.25"))));
         FinDetailQuery query = new FinDetailQuery();
         query.setGroupId("G1");
         query.setBrand("flashBee");
@@ -85,7 +87,14 @@ class MerchantFinDetailServiceTest {
 
         assertEquals(7L, result.getSummary().getCount());
         assertEquals(new BigDecimal("120.50"), result.getSummary().getVirtualIn());
+        // 实收入账必须同聚合输出：商家侧「入账拆实收/赠送」靠它，赠送入账 = 120.50 − 40.50
+        assertEquals(new BigDecimal("40.50"), result.getSummary().getActualIn());
         assertEquals(new BigDecimal("80.25"), result.getSummary().getVirtualOut());
+        // 支出侧同样可拆：赠送支出 = 80.25 − 50.25
+        assertEquals(new BigDecimal("50.25"), result.getSummary().getActualOut());
+        assertEquals(1, result.getSummary().getByBrand().size());
+        assertEquals("flashBee", result.getSummary().getByBrand().get(0).getBrand());
+        assertEquals(new BigDecimal("40.50"), result.getSummary().getByBrand().get(0).getActualIn());
         ArgumentCaptor<QueryWrapper<FinDetail>> captor = ArgumentCaptor.captor();
         verify(mapper).selectMaps(captor.capture());
         // MyBatis-Plus 的参数对是惰性填充：必须先触发 getSqlSegment() 才会写入 paramNameValuePairs
@@ -98,6 +107,56 @@ class MerchantFinDetailServiceTest {
         assertTrue(values.contains("%MD000009%"));
         assertTrue(values.contains("消費"));
         assertTrue(captor.getValue().getSqlSelect().contains("COUNT(*)"));
+        // 一条 GROUP BY brand 同时出总额与分品牌：两张卡「总额 = 各品牌相加」不会两次查询漂移
+        assertTrue(captor.getValue().getSqlSegment().contains("GROUP BY brand"), "聚合必须按品牌分组");
+        // 实收聚合与虚拟取同一个正/负向窗口，否则两数相加回到不了总额
+        assertTrue(captor.getValue().getSqlSelect().contains(
+                        "COALESCE(SUM(CASE WHEN virtual_change > 0 THEN COALESCE(actual_change, 0) ELSE 0 END), 0) AS actualIn"),
+                "实收入账必须限定在 virtual_change > 0 的正向窗口内累加");
+        assertTrue(captor.getValue().getSqlSelect().contains(
+                        "COALESCE(SUM(CASE WHEN virtual_change < 0 THEN -COALESCE(actual_change, 0) ELSE 0 END), 0) AS actualOut"),
+                "实收支出必须与 virtualOut 取同一个负向窗口");
+    }
+
+    /** 分品牌行累加成总额：两张卡的合计行与卡片大数字必须同源 */
+    @Test
+    void summaryAccumulatesTotalsFromBrandRows() {
+        when(mapper.selectMaps(any())).thenReturn(List.of(
+                Map.of("BRANDKEY", "mFood", "CNT", 2L,
+                        "AMOUNTIN", new BigDecimal("1000.00"), "ACTUALIN", new BigDecimal("600.00"),
+                        "AMOUNTOUT", new BigDecimal("200.00"), "ACTUALOUT", new BigDecimal("120.00")),
+                Map.of("BRANDKEY", "flashBee", "CNT", 5L,
+                        "AMOUNTIN", new BigDecimal("49041.93"), "ACTUALIN", new BigDecimal("30000.00"),
+                        "AMOUNTOUT", new BigDecimal("4657.21"), "ACTUALOUT", new BigDecimal("2000.00"))));
+        FinDetailQuery query = new FinDetailQuery();
+        query.setGroupId("G1");
+        query.setCurrencyCode("MOP");
+
+        var summary = service.page(query).getSummary();
+
+        assertEquals(7L, summary.getCount());
+        assertEquals(new BigDecimal("50041.93"), summary.getVirtualIn());
+        assertEquals(new BigDecimal("30600.00"), summary.getActualIn());
+        assertEquals(new BigDecimal("4857.21"), summary.getVirtualOut());
+        assertEquals(new BigDecimal("2120.00"), summary.getActualOut());
+        assertEquals(2, summary.getByBrand().size());
+        assertEquals("mFood", summary.getByBrand().get(0).getBrand());
+        assertEquals(new BigDecimal("49041.93"), summary.getByBrand().get(1).getVirtualIn());
+    }
+
+    /** 聚合行没回 actualIn（旧 SQL / 旧驱动列名差异）：保持默认 0，不抛错也不让界面崩 */
+    @Test
+    void summaryKeepsZeroActualInWhenAliasAbsent() {
+        when(mapper.selectMaps(any())).thenReturn(List.of(Map.<String, Object>of(
+                "BRANDKEY", "mFood", "CNT", 3L, "AMOUNTIN", new BigDecimal("600"), "AMOUNTOUT", new BigDecimal("0"))));
+        FinDetailQuery query = new FinDetailQuery();
+        query.setGroupId("G1");
+        query.setBrand("mFood");
+        query.setCurrencyCode("MOP");
+
+        var summary = service.page(query).getSummary();
+        assertEquals(0, new BigDecimal("0").compareTo(summary.getActualIn()));
+        assertEquals(0, new BigDecimal("0").compareTo(summary.getByBrand().get(0).getActualIn()));
     }
 
     @Test
@@ -166,6 +225,7 @@ class MerchantFinDetailServiceTest {
             var result = service.page(query);
             assertEquals(0L, result.getTotal());
             assertEquals(0L, result.getSummary().getCount());
+            assertEquals(0, BigDecimal.ZERO.compareTo(result.getSummary().getActualIn()));
             verify(mapper, org.mockito.Mockito.never()).selectPage(any(Page.class), any());
         } finally {
             org.springframework.security.core.context.SecurityContextHolder.clearContext();

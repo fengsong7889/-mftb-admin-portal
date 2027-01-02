@@ -13,6 +13,9 @@
   gap: 16px;
   margin-bottom: 16px;
 }
+/* 推廣金明細页专用：四张卡带分品牌拆行与长口径标题，最小列宽拉到 320px，
+   否则窄屏下四列平分会把标题挤到折行；不够宽时宁可从四列降为三列 */
+.merchant-ledger-stats--wallet { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
 .merchant-ledger-stat {
   padding: 14px 18px;
   border: 1px solid var(--border-1);
@@ -34,6 +37,45 @@
 .merchant-ledger-stat .merchant-ledger-stat__split-item { display: inline-flex; align-items: baseline; gap: 5px; color: var(--text-3); font-size: 12px; }
 .merchant-ledger-stat .merchant-ledger-stat__split-item i { font-style: normal; }
 .merchant-ledger-stat .merchant-ledger-stat__split-item b { display: inline; margin-top: 0; color: var(--text-1); font-size: 13px; font-weight: 600; }
+/* 入账/支出卡的分品牌拆分行：纯文字品牌名 + 「实收 · 赠送」两个数字，
+   不挂标签也不加合计行，行间距压到 2px 防止卡片被撑高 */
+.merchant-ledger-stat .merchant-ledger-stat__brands { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.merchant-ledger-stat .merchant-ledger-stat__brand-line { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+/* 列对齐：品牌名/标签/数字各自固定列宽且整列右对齐，入账与支出两张卡的同列数字纵向对得齐；
+   宽度按最长标签「實收到賬」与千分位金额反推，四列加品牌列不超出卡片内容宽（不会顶到换行）。
+   品牌名也右对齐并给足列宽（44px ≥ 12px 半粗下的 mFood）：「閃蜂」只有两字，
+   左对齐会把整行往后顶，右对齐才与 mFood 同一基线 */
+.merchant-ledger-stat .merchant-ledger-stat__brand-name { flex: none; min-width: 44px; color: var(--text-2); font-size: 12px; font-weight: 600; text-align: right; }
+.merchant-ledger-stat .merchant-ledger-stat__pair { display: inline-flex; align-items: baseline; gap: 4px; flex-wrap: wrap; color: var(--text-3); font-size: 11px; }
+.merchant-ledger-stat .merchant-ledger-stat__pair i { font-style: normal; min-width: 40px; }
+/* 两组「实收/赠送」前加中点分隔，避免两串数字糊在一起 */
+.merchant-ledger-stat .merchant-ledger-stat__pair i:not(:first-child) { margin-left: 3px; }
+.merchant-ledger-stat .merchant-ledger-stat__pair i:not(:first-child)::before { content: '·'; margin-right: 4px; color: var(--text-3); }
+.merchant-ledger-stat .merchant-ledger-stat__pair b { display: inline-block; margin-top: 0; color: var(--text-1); font-size: 12px; font-weight: 600; min-width: 64px; text-align: right; }
+/* 本页四张卡的标题统一小字且不折行（用户定版：标题一律单行展示）。
+   用独立修饰类而不是 `> span:first-of-type`：赠送明细与权重分明细页复用同一批
+   --brand/--success/--danger 卡片，选器不限定会把它们的标题一起改掉 */
+.merchant-ledger-stat .merchant-ledger-stat__title { font-size: 12px; white-space: nowrap; }
+/* 支出标题带消耗顺序口径：标题本身走 flex 排列色块与文字，不开 wrap（折行靠不上，宁可从栅格减列） */
+.merchant-ledger-stat .merchant-ledger-stat__title.is-hinted { display: flex; align-items: center; gap: 1px 3px; line-height: 1.4; }
+/* 括号内的小字随视口缩放到 9.5px 下限：长口径在窄屏也能单行放下，不会折行或溢出卡片。
+   display 必须显式写 inline：上方全局 `.merchant-ledger-stat span { display: block }` 会把
+   「(含贈送)」打成块级，直接把它顶到第二行（支出卡因标题是 flex 才留在同一行） */
+.merchant-ledger-stat .merchant-ledger-stat__hint { display: inline; font-size: clamp(9.5px, 0.8vw, 11px); }
+.merchant-ledger-stat .merchant-ledger-stat__title.is-hinted .merchant-ledger-stat__order-keyword { padding: 0 1px; }
+/* 「(含贈送)」单独强调：总额里混着平台赠送额度，商家很容易把它当成自己充的钱，
+   所以不能跟标题同灰——用品牌橙加粗 + 透底描边小标签（不填底色，否则在橙色/绿色卡底上会糊成一块）；
+   display 同样必须显式写 inline，否则会被全局 span 规则顶到第二行 */
+.merchant-ledger-stat .merchant-ledger-stat__gift-flag {
+  display: inline;
+  margin-left: 3px;
+  padding: 0 4px;
+  border: 1px solid var(--brand-border);
+  border-radius: 4px;
+  color: var(--brand-deep);
+  font-weight: 600;
+  font-size: clamp(9.5px, 0.8vw, 11px);
+}
 /* 消耗順序口徑的加強片段：比周围灰字更重更亮，但不搶數字headline */
 .merchant-ledger-stat__emphasis { color: var(--text-1); font-weight: 700; }
 .merchant-ledger-stat__order-keyword {
