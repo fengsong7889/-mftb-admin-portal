@@ -572,7 +572,7 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算', doc, 
   return (
     <>
       <TrialModal open={open} onClose={handleClose} title="兴趣匹配试算 · 标签与商家" width="min(1160px, calc(100vw - 48px))" maxHeight="calc(100vh - 140px)" doc={doc} sections={sections}>
-        <Alert type="info" showIcon message="局部试算：当前用户 → 候选商家" description="直接匹配主路：用户标签×商家标签相似度；无用户标签走冷启动。探索（协同补充）已移出投流，见通用能力探索能力。全部输出只选已购本广告商家。" />
+        <Alert type="info" showIcon message="局部试算：当前用户 → 候选商家" description="直接匹配主路：用户标签×商家标签相似度；无用户标签走冷启动。本试算只演直接匹配，协同等其它来源由各自配置决定、不在本试算。全部输出只选已购本广告商家。" />
         <div className="traffic-trial__fields" role="group" aria-label={t('recommend.trafficCfg.trial.localGroup', { defaultValue: '試算參數調整' })}>
           <label className="traffic-trial__field"><span>{t('recommend.trafficCfg.trial.localMetric', { defaultValue: '試算相似度算法' })}</span>
             <Select size="small" aria-label={t('recommend.trafficCfg.trial.localMetric', { defaultValue: '試算相似度算法' })} value={metric} style={{ width: 180 }}
@@ -602,7 +602,7 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算', doc, 
           <Num label="示例普通投流可用坑位" value={availableSlots} onChange={setAvailableSlots} min={0} max={1000} unit="个" />
           <Button onClick={() => setRandomSeed(newRandomSeed())}>重新随机</Button>
         </div>
-        <p className="traffic-trial__note">直接匹配主路按本轮可用坑位取前 {availableSlots} 家；探索（协同／冷启动预留／准空）已移出投流，不在本试算。展示数量不受点击后两家上限限制。</p>
+        <p className="traffic-trial__note">直接匹配主路按本轮可用坑位取前 {availableSlots} 家；协同等其它来源由各自配置决定，不在本试算。展示数量不受点击后两家上限限制。</p>
         {coldStart && <Alert type="warning" showIcon message={`无有效偏好：本例按冷启动规则（${coldRule}）展示；未勾选维度不参与。`} />}
         <div className="traffic-trial__grid">
           <div className="traffic-trial__col">
@@ -692,7 +692,7 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算', doc, 
             </div>
             <div className="traffic-trial__module">
               <div className="traffic-trial__module-title">④ 来源内同分决胜（当前：{tieLabel}）</div>
-              <p className="traffic-trial__note">直接匹配主路排序；同分按当前决胜规则。探索（协同）已移出投流，不在本试算。</p>
+              <p className="traffic-trial__note">直接匹配主路排序；同分按当前决胜规则。协同等其它来源由各自配置决定，不在本试算。</p>
               <p className="traffic-trial__note">{tieDesc}</p>
               <div className="traffic-trial__result"><Tag color="processing">{coldStart ? `冷启动按 ${coldRule}，不用普通匹配得分。` : tieText}</Tag></div>
             </div>
