@@ -7,6 +7,9 @@
 /* 加分与衰变共用上下分层布局；说明放标题问号，试算放模块标题操作区。 */
 .tag-decay-title-with-help { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 
+/* 行内字段标签＋问号帮助（单标签上限/计分窗口）：标签与问号单行不换行，避免长标签被挤压折行。 */
+.tag-decay-field-label { display: inline-flex; align-items: center; justify-content: flex-end; flex-wrap: nowrap; gap: 4px; white-space: nowrap; }
+
 /* 凸显数字：等宽数字 + 品牌色加粗，供 +1／僅已完成／線性 等关键口径使用。 */
 .tag-scoring-num {
   color: var(--brand);
@@ -126,6 +129,10 @@
 
 .tag-decay-settings .tag-decay-scopes .ant-tabs-nav { margin-bottom: 14px; }
 
+/* 团购到店门店/商品双对象二级 tab：与频道 tab 拉开间距，独立编辑不混屏。 */
+.tag-decay-settings .tag-decay-object-tabs { margin-bottom: 16px; }
+.tag-decay-settings .tag-decay-object-tabs .ant-tabs-nav { margin-bottom: 0; }
+
 /* Tab 行右侧的计数与恢复默认入口（原作用域汇总行上移后的保留部分）。 */
 .tag-decay-scope-summary__actions {
   display: flex;
@@ -175,9 +182,9 @@
 }
 
 .tag-decay-settings .tag-decay-param .ant-form-item-label {
-  flex: 0 0 132px;
-  min-width: 132px;
-  max-width: 132px;
+  flex: 0 0 170px;
+  min-width: 170px;
+  max-width: 170px;
   padding: 0;
   text-align: right;
 }

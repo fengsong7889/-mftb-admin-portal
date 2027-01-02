@@ -614,7 +614,7 @@ function ConfigForm({ business, initialBusinessTypes, initialBizChannel, initial
       </AlgorithmSection>
       <AlgorithmSection {...sectionProps('labels', <HelpPopover title={t('recommend.similar.form.labelsBoundaryTitle', { defaultValue: '標籤計分邊界' })} ariaLabel={t('recommend.similar.form.labelsBoundaryAria', { defaultValue: '標籤計分邊界說明' })} content={[
         { label: t('recommend.similar.form.labelsItemExisting', { defaultValue: '既有計分' }), body: t('recommend.similar.form.labelsBodyExisting', { defaultValue: '商家按完成訂單商品走量，每件其標準標籤 +1；用戶按不同商品類型計分，同訂單同類型多件不重複、不同類型同標籤各 +1。僅已完成訂單。' }), tone: 'info' },
-        { label: t('recommend.similar.form.labelsItemNoBoost', { defaultValue: '不新增行為加分' }), body: t('recommend.similar.form.labelsBodyNoBoost', { defaultValue: '點擊與返回只選定本次錨點，不增加標籤分。商家與用戶使用不同門檻；原始累計與衰減後有效分分開。' }), tone: 'warn' },
+        { label: t('recommend.similar.form.labelsItemNoBoost', { defaultValue: '不新增行為加分' }), body: t('recommend.similar.form.labelsBodyNoBoost', { defaultValue: '點擊與返回只選定本次錨點，不增加標籤分。商家與用戶使用不同門檻；原始累計與衰減後有效分分開。開啟計分窗口後有效分只算近 W 天已完成訂單，線性衰減被旁路。' }), tone: 'warn' },
       ]} />)}>
         {/* 子标题分区与投流「標籤與興趣匹配」同构：① 標籤數據口徑 ② 標籤有效分門檻；相似度算法已移入「推薦來源與門檻」。 */}
         <h4 className="traffic-config__subtitle">{t('recommend.similar.form.statsSubtitle', { defaultValue: '① 標籤數據口徑' })}</h4>
@@ -624,7 +624,7 @@ function ConfigForm({ business, initialBusinessTypes, initialBizChannel, initial
             <div className="traffic-config__fixed-stats-item"><span>{isProduct ? t('recommend.similar.form.fixedStatsProduct', { defaultValue: '商品標籤統計範圍' }) : t('recommend.similar.form.fixedStatsMerchant', { defaultValue: '商家標籤統計範圍' })}</span><strong>{t('recommend.similar.form.fixedStatsAllHistory', { defaultValue: '全部歷史' })} <LockOutlined aria-hidden /> {t('recommend.similar.form.fixedStatsLocked', { defaultValue: '固定口徑' })}</strong></div>
             <div className="traffic-config__fixed-stats-item"><span>{t('recommend.similar.form.fixedStatsUser', { defaultValue: '用戶標籤統計範圍' })}</span><strong>{t('recommend.similar.form.fixedStatsAllHistory', { defaultValue: '全部歷史' })} <LockOutlined aria-hidden /> {t('recommend.similar.form.fixedStatsLocked', { defaultValue: '固定口徑' })}</strong></div>
           </div>
-          <p>{t('recommend.similar.form.fixedStatsNoteShort', { defaultValue: '僅累計全部歷史已完成訂單，不提供自定義窗口；時效性由全局衰變規則統一遞減。' })}</p>
+          <p>{t('recommend.similar.form.fixedStatsNoteShort', { defaultValue: '僅累計全部歷史已完成訂單，不提供自定義窗口；時效性由全局計分策略統一管理（線性衰減或計分窗口）。' })}</p>
         </div>
         <TagDecayReference />
         <h4 className="traffic-config__subtitle">{t('recommend.similar.form.entrySubtitleV3', { defaultValue: '② 標籤有效分門檻' })}</h4>

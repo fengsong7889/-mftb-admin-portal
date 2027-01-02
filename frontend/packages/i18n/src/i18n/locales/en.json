@@ -10832,18 +10832,18 @@
         },
         "output": {
           "title": "Slot quota and result",
-          "summary": "Fills the available slots of this ad and keeps the source, source score and unfilled slot count.",
+          "summary": "Fills the matching main path by the available slots of this ad and keeps the source, source score and unfilled slot count; exploration has moved out of traffic ads.",
           "paramsCollab": "Collaborative: {{mode}}",
-          "paramsDirect": "Collaborative off · fill by the available slots of this ad",
+          "paramsDirect": "Exploration moved out · fill the matching main path by the available slots of this ad",
           "condition": "Deduplicate by merchant ID; if one source is short its quota is backfilled by the other",
           "details": {
             "d1": {
               "title": "Filling and deduplication",
-              "text": "Supplement when short: direct matching takes first and collaborative only fills the gap. Ratio reservation: Q = ⌊L × r ÷ 100⌋, collaborative takes the quota first and direct fills the rest; if either source is short the other backfills. Deduplicate across sources by merchant ID. L comes from the waterfall and is neither a candidate-pool cap nor a fixed 2 merchants."
+              "text": "The matching main path fills by the available slots L of this ad (L comes from the waterfall and is neither a candidate-pool cap nor a fixed 2 merchants). Exploration and slot quotas (collaborative / merchant cold start / quasi-empty weak relevance) have moved out of traffic ads into an independent exploration capability under General Capability › Recommendation Capability, referenced by the waterfall; traffic ads no longer configure an exploration share. Deduplicate across sources by merchant ID."
             },
             "d2": {
               "title": "How to read the result",
-              "text": "The output is ordered merchants, the source (direct, collaborative or cold start), that source score and the unfilled slot count. Cross-ad deduplication, organic fallback and impression deduction belong to the waterfall or execution service; this map produces no real lists, impressions or deductions."
+              "text": "The output is ordered merchants, the source (direct matching or user cold start), that source score and the unfilled slot count. Cross-ad deduplication, organic fallback and impression deduction belong to the waterfall or execution service; this map produces no real lists, impressions or deductions."
             },
             "d3": {
               "title": "Division of labour with return recommendation",
@@ -12872,13 +12872,19 @@
       "referenceIndependentBody": "Store traffic keeps using aggregated store tag scores; product traffic uses only the product's own tag scores.",
       "referenceBoundary": "Integration boundary",
       "referenceBoundaryBody": "Policy source is unified first; order accumulation and recommendation execution are integrated in later phases.",
+      "referenceWindow": "Scoring window",
+      "referenceWindowBody": "When the product policy enables the scoring window, effective score counts only completed-order points within the last W days (clamped by the per-tag cap); linear decay and idle cleanup are bypassed. Empty = current behavior.",
       "referenceLink": "View product tag scoring policy",
+      "windowPlaceholder": "Leave empty to disable",
+      "helpWindow": "Scoring window",
+      "helpWindowBody": "With the product scoring window enabled, effective score counts only completed-order points within the last W days (clamped by the per-tag cap); linear decay and idle cleanup are bypassed. Empty = disabled. Product traffic still never falls back to store scores.",
       "field": {
         "productOrderItemPoints": "Product sale points",
         "productDecayDays": "Product tag decay period",
         "productDecayPoints": "Product tag decay points",
         "productTagIdleClearDays": "Product tag idle cleanup",
-        "productSaturationCap": "Product effective score cap"
+        "productScoreWindowDays": "Product scoring window",
+        "productSaturationCap": "Product per-tag effective score cap"
       },
       "unit": {
         "分": "points",
@@ -13006,8 +13012,51 @@
         "trialMerchant": "Merchant: {{kinds}} items × {{points}} points (the merchant side ignores the cap)",
         "trialUser": "User: {{kinds}} products × {{points}} points{{note}}",
         "trialNoCap": " (no cap)",
-        "trialCapped": " (capped at {{limit}})"
+        "trialCapped": " (capped at {{limit}})",
+        "helpTitle": "Per-tag effective score cap",
+        "helpAria": "Per-tag effective score cap details",
+        "helpPerTag": "Per-tag guardrail",
+        "helpPerTagBody": "Each tag is clamped individually (effective = min(score, cap)); this is not a store-wide shared pool. Historical best-sellers cannot exhaust the scoring headroom of other tags.",
+        "helpGuard": "Guardrail role",
+        "helpGuardBody": "Anti-fraud ceiling and numerical sanity. Traffic budget is hard-bounded by the traffic package (remaining impressions), unrelated to this cap; removing the cap does not control budget."
       },
+      "windowOff": "Disabled",
+      "windowPlaceholder": "Leave empty to disable",
+      "window": {
+        "helpTitle": "Scoring window",
+        "helpAria": "Scoring window details",
+        "helpRule": "Window rule",
+        "helpRuleBody": "When enabled, effective score = sum of points from completed, non-refunded orders within the last W days, clamped by the per-tag cap; rolling window (not calendar reset). Linear decay and idle cleanup are bypassed — the window is the forgetting mechanism.",
+        "helpOff": "Leave empty to disable",
+        "helpOffBody": "Empty or disabled = the current linear decay + idle cleanup behavior, unchanged; switch back anytime. Suggested starting points: merchant 30 days, user 60 days (suggestions only, not hardcoded defaults).",
+        "paramsHelp": "With the scoring window enabled, effective score counts only completed-order points within the last W days (clamped by the per-tag cap); linear decay and idle cleanup are bypassed. Empty = disabled = current behavior. Historical best-sellers drop to zero once out of window; new products rise on recent real sales.",
+        "contrastTitle": "Scoring window comparison",
+        "preset": "Best-seller switch example",
+        "burstLabel": "Fried chicken historical points (out of window)",
+        "recentLabel": "Chicken wings recent points (in window)",
+        "colTag": "Tag",
+        "colRaw": "Raw total",
+        "colWindow": "Window effective",
+        "colLegacy": "Current decay effective",
+        "fried": "Fried chicken (historical best-seller)",
+        "wings": "Chicken wings (recent push)",
+        "contrastNote": "Window W = {{window}} days, per-tag cap = {{cap}} points. Supply strength (tagHeat) flips from {{heatLegacy}} points under the current rule (fried chicken dominates) to {{heatWindow}} points under the window (chicken wings dominates); historical best-sellers drop to zero out of window and no longer lock recommendations."
+      },
+      "contentProfile": {
+        "title": "Merchant content-based cold-start profile",
+        "helpTitle": "Content-based cold-start profile",
+        "helpAria": "Content-based cold-start profile details",
+        "helpRule": "Derivation rule",
+        "helpRuleBody": "Count the products carrying each standard tag in the merchant's catalog; normalize by TF (tag product count / total products) x IDF (popularity penalty) to surface distinctive tags and avoid generic hot tags dominating.",
+        "helpSeparation": "Content / behavior separation",
+        "helpSeparationBody": "The content profile participates in matching only when the merchant has no effective sales tags (potential supply); it never pollutes sales supply heat / tagHeat. Once sales accumulate, transition to the behavior profile. Off = disabled = current behavior.",
+        "enable": "Enable content profile",
+        "on": "On",
+        "off": "Off",
+        "hint": "Off by default. When enabled it applies only to merchants without effective sales tags, deriving a potential supply profile from catalog tags; real derivation runs in the execution engine, this page only defines the contract."
+      },
+      "objectStore": "Store tag scoring",
+      "objectProduct": "Product tag scoring",
       "scopeFood": "Food delivery",
       "scopeSupermarket": "Supermarket",
       "scopeGroupBuy": "In-store group deals",
@@ -13103,6 +13152,10 @@
       "saturationHint": "Saturation caps are saved as configuration but are not integrated into the calculator or profile engine. Apply time decay before saturation compression; retain original order totals.",
       "referenceAria": "Tag scoring policy reference",
       "referenceHelpAria": "Tag scoring policy reference details",
+      "reference": {
+        "window": "Scoring window",
+        "windowBody": "When a channel enables the scoring window, effective score counts only completed-order points within the last W days (clamped by the per-tag cap); linear decay and idle cleanup are bypassed. Empty = current behavior. Historical best-sellers drop to zero out of window; new products rise on recent real sales."
+      },
       "referenceSelectAria": "Select the business for the tag scoring policy",
       "referenceLimitLabel": "Selectable scope",
       "referenceLimitBody": "This business line may only reference its own business tag scoring policy.",
@@ -13189,8 +13242,10 @@
         "userDecayDays": "User tag decay period",
         "userDecayPoints": "User decay points per period",
         "userTagIdleClearDays": "User idle cleanup window",
-        "merchantSaturationCap": "Merchant effective score cap",
-        "userSaturationCap": "User effective score cap"
+        "merchantScoreWindowDays": "Merchant scoring window",
+        "userScoreWindowDays": "User scoring window",
+        "merchantSaturationCap": "Merchant per-tag effective score cap",
+        "userSaturationCap": "User per-tag effective score cap"
       }
     },
     "general": {
@@ -13312,7 +13367,7 @@
         "labelsItemExisting": "Existing scoring",
         "labelsBodyExisting": "Merchants earn volume from completed orders: +1 to each item's standard tag; users score by distinct product types — duplicates within one order/type count once, different types with the same tag each +1. Completed orders only.",
         "labelsItemNoBoost": "No new behavior boost",
-        "labelsBodyNoBoost": "Clicks and returns only select this session's anchor and add no tag score. Merchants and users use different thresholds; raw totals and decayed effective scores are kept separate.",
+        "labelsBodyNoBoost": "Clicks and returns only select this session's anchor and add no tag score. Merchants and users use different thresholds; raw totals and decayed effective scores are kept separate. With the scoring window enabled, effective score counts only completed orders within the last W days and linear decay is bypassed.",
         "fixedStatsAria": "Fixed tag statistics scope",
         "fixedStatsMerchant": "Merchant tag statistics scope",
         "fixedStatsUser": "User tag statistics scope",
@@ -13712,7 +13767,7 @@
         "merchantScopeFixedShort": "Fixed scope: only merchants with active traffic-ad purchases are recalled.",
         "regionScopeHintShort": "Both recall paths draw candidates within this scope; shortages never relax delivery limits.",
         "statsSubtitle": "① Tag data scope",
-        "fixedStatsNoteShort": "Only completed orders across all history are accumulated; no custom window is offered, and freshness is decayed by the global decay rule.",
+        "fixedStatsNoteShort": "Only completed orders across all history are accumulated; no custom window is offered. Freshness is managed by the global scoring policy (linear decay or scoring window).",
         "entrySubtitleV2": "② Admission thresholds",
         "preferenceHintShort": "Merchant tags aggregate all buyers’ orders while user tags come from one user, so thresholds are configured separately.",
         "preferenceFormulaTitle": "Preference thresholds and qualified tag sets",
@@ -13754,7 +13809,8 @@
           "3": "Order detail related",
           "4": "Find similar",
           "5": "Favorites page recommendation",
-          "6": "Search guidance recommendation"
+          "6": "Search guidance recommendation",
+          "7": "Exploration fill"
         }
       },
       "trial": {

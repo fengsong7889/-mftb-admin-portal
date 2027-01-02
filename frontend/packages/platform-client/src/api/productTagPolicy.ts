@@ -12,6 +12,9 @@ export interface ProductTagScoringValues {
   productDecayPoints: number
   productTagIdleClearDays: number | null
   productSaturationCap: number
+  /** 商品计分窗口（天）：开启后有效分＝近 W 天已完成订单加分之和按单标签上限截断。
+   *  可选键：缺席或 null＝不启用＝现行为；写入时 null 一律省略键。 */
+  productScoreWindowDays?: number | null
 }
 
 export interface ProductTagPolicy {
@@ -33,18 +36,23 @@ export const PRODUCT_TAG_POLICY_LIMITS = {
   productDecayPoints: { min: 1, max: 100 },
   productTagIdleClearDays: { min: 1, max: 365 },
   productSaturationCap: { min: 10, max: 100000 },
+  productScoreWindowDays: { min: 1, max: 365 },
 } as const
+/** 必填五项：商品计分窗口为可选扩展，缺席合法（tolerant-read）。 */
+export const PRODUCT_TAG_REQUIRED_KEYS = [
+  'productOrderItemPoints', 'productDecayDays', 'productDecayPoints', 'productTagIdleClearDays', 'productSaturationCap',
+] as const
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 export function validProductTagScoringValues(value: unknown): value is ProductTagScoringValues {
   if (!isObject(value)) return false
+  if (!PRODUCT_TAG_REQUIRED_KEYS.every(key => Object.hasOwn(value, key))) return false
   const keys = Object.keys(value)
-  if (keys.length !== Object.keys(PRODUCT_TAG_POLICY_LIMITS).length) return false
+  if (keys.some(key => !Object.hasOwn(PRODUCT_TAG_POLICY_LIMITS, key))) return false
   return keys.every(key => {
-    if (!Object.hasOwn(PRODUCT_TAG_POLICY_LIMITS, key)) return false
     const number = value[key]
-    if (key === 'productTagIdleClearDays' && number === null) return true
+    if ((key === 'productTagIdleClearDays' || key === 'productScoreWindowDays') && number === null) return true
     const { min, max } = PRODUCT_TAG_POLICY_LIMITS[key as keyof typeof PRODUCT_TAG_POLICY_LIMITS]
     return typeof number === 'number' && Number.isInteger(number) && number >= min && number <= max
   })

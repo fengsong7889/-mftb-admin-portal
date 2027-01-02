@@ -184,4 +184,60 @@ class AdTagDecayPolicyTest {
         assertThrows(BusinessException.class, () -> AdTagDecayPolicy.parseStored(AdTagDecayPolicy.defaults().toString(), AdTagDecayPolicy.SCHEMA_VERSION_V3));
         assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validateV3(AdTagDecayPolicy.defaults()));
     }
+
+    @Test
+    void windowKeysAreOptionalTolerantAndNullOmittedOnWrite() {
+        var base = AdTagDecayPolicy.v3Defaults();
+        var values = ((ObjectNode) base.get("channelValues").get("1")).deepCopy();
+        // 缺席合法（tolerant-read），旧文档无需回填
+        assertDoesNotThrow(() -> AdTagDecayPolicy.validateValues(values, true));
+        assertFalse(values.has("merchantScoreWindowDays"));
+        // null 合法（不启用）
+        var nullWindow = values.deepCopy().putNull("merchantScoreWindowDays");
+        assertDoesNotThrow(() -> AdTagDecayPolicy.validateValues(nullWindow, true));
+        // 1–365 整数合法
+        var enabled = values.deepCopy().put("merchantScoreWindowDays", 30).put("userScoreWindowDays", 60);
+        assertDoesNotThrow(() -> AdTagDecayPolicy.validateValues(enabled, true));
+        // 越界/非整数拒绝
+        for (var bad : new com.fasterxml.jackson.databind.JsonNode[]{json.valueToTree(0), json.valueToTree(366),
+                json.valueToTree(1.5), json.valueToTree("30"), json.valueToTree(true)}) {
+            var patch = values.deepCopy().set("merchantScoreWindowDays", bad);
+            assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validateValues(patch, true));
+        }
+        var scoring = ((ObjectNode) base.get("channelScoring").get("1")).deepCopy();
+        // 写入：非 null 保留，且不泄露到其他频道
+        var next = AdTagDecayPolicy.updateV3(base, "1", enabled, scoring);
+        assertEquals(30, AdTagDecayPolicy.channelValues(next, 1).get("merchantScoreWindowDays").asInt());
+        assertEquals(60, AdTagDecayPolicy.channelValues(next, 1).get("userScoreWindowDays").asInt());
+        assertFalse(AdTagDecayPolicy.channelValues(next, 2).has("merchantScoreWindowDays"));
+        assertDoesNotThrow(() -> AdTagDecayPolicy.parseStored(next.toString(), AdTagDecayPolicy.SCHEMA_VERSION_V3));
+        // 写入：null 省略键，存储形状回到改造前（8 键）
+        var off = values.deepCopy().putNull("merchantScoreWindowDays").putNull("userScoreWindowDays");
+        var reverted = AdTagDecayPolicy.updateV3(next, "1", off, scoring);
+        assertFalse(AdTagDecayPolicy.channelValues(reverted, 1).has("merchantScoreWindowDays"));
+        assertFalse(AdTagDecayPolicy.channelValues(reverted, 1).has("userScoreWindowDays"));
+        assertEquals(8, AdTagDecayPolicy.channelValues(reverted, 1).size());
+    }
+
+    @Test
+    void contentProfileKeyIsOptionalNullableBooleanAndNullOmittedOnWrite() {
+        var base = AdTagDecayPolicy.v3Defaults();
+        var values = ((ObjectNode) base.get("channelValues").get("1")).deepCopy();
+        // 缺席/null/false/true 均合法
+        assertDoesNotThrow(() -> AdTagDecayPolicy.validateValues(values, true));
+        assertDoesNotThrow(() -> AdTagDecayPolicy.validateValues(values.deepCopy().putNull("merchantContentProfileEnabled"), true));
+        assertDoesNotThrow(() -> AdTagDecayPolicy.validateValues(values.deepCopy().put("merchantContentProfileEnabled", false), true));
+        var enabled = values.deepCopy().put("merchantContentProfileEnabled", true);
+        assertDoesNotThrow(() -> AdTagDecayPolicy.validateValues(enabled, true));
+        // 非布尔拒绝
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validateValues(values.deepCopy().put("merchantContentProfileEnabled", "true"), true));
+        assertThrows(BusinessException.class, () -> AdTagDecayPolicy.validateValues(values.deepCopy().put("merchantContentProfileEnabled", 1), true));
+        var scoring = ((ObjectNode) base.get("channelScoring").get("1")).deepCopy();
+        var next = AdTagDecayPolicy.updateV3(base, "1", enabled, scoring);
+        assertTrue(AdTagDecayPolicy.channelValues(next, 1).get("merchantContentProfileEnabled").asBoolean());
+        // null 写入省略键，形状回退
+        var off = values.deepCopy().putNull("merchantContentProfileEnabled");
+        var reverted = AdTagDecayPolicy.updateV3(next, "1", off, scoring);
+        assertFalse(AdTagDecayPolicy.channelValues(reverted, 1).has("merchantContentProfileEnabled"));
+    }
 }

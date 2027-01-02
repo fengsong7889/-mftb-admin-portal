@@ -41,4 +41,12 @@ describe('商品标签计分策略 API 契约', () => {
     await expect(updateProductTagPolicy({ expectedRevision: 1, values: { ...values(), productSaturationCap: 9 } })).rejects.toThrow('Invalid product tag policy request')
     expect(request.put).not.toHaveBeenCalled()
   })
+
+  it('商品计分窗口为可选键：缺席/null/1–365 合法，越界拒绝', () => {
+    expect(() => parseProductTagPolicy(fixture())).not.toThrow()
+    expect(() => parseProductTagPolicy({ ...fixture(), values: { ...values(), productScoreWindowDays: null } })).not.toThrow()
+    expect(() => parseProductTagPolicy({ ...fixture(), values: { ...values(), productScoreWindowDays: 30 } })).not.toThrow()
+    expect(() => parseProductTagPolicy({ ...fixture(), values: { ...values(), productScoreWindowDays: 0 } })).toThrow()
+    expect(() => parseProductTagPolicy({ ...fixture(), values: { ...values(), productScoreWindowDays: 366 } })).toThrow()
+  })
 })

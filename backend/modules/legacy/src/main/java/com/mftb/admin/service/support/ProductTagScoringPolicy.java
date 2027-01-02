@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mftb.admin.common.BusinessException;
 
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -36,6 +37,8 @@ public final class ProductTagScoringPolicy {
             "productSaturationCap", 50000
     );
     public static final Set<String> KEYS = DEFAULTS.keySet();
+    /** 商品计分窗口可选键：缺席或 null＝不启用＝现行为；非 null 须 1–365 整数。写入时 null 一律省略键。 */
+    public static final String WINDOW_KEY = "productScoreWindowDays";
     private static final ObjectMapper JSON = new ObjectMapper()
             .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
@@ -81,11 +84,16 @@ public final class ProductTagScoringPolicy {
     }
 
     public static void validateValues(JsonNode values) {
-        exactKeys(values, KEYS, true);
+        if (values == null || !values.isObject()) throw invalid();
+        // 必填五项＋可选窗口键；未知键拒绝，窗口键缺席合法（tolerant-read）。
+        Set<String> allowed = new HashSet<>(KEYS);
+        allowed.add(WINDOW_KEY);
+        values.fieldNames().forEachRemaining(key -> { if (!allowed.contains(key)) throw invalid(); });
+        for (String required : KEYS) if (!values.has(required)) throw invalid();
         values.fields().forEachRemaining(entry -> {
             String key = entry.getKey();
             JsonNode value = entry.getValue();
-            if (key.equals("productTagIdleClearDays") && value.isNull()) return;
+            if ((key.equals("productTagIdleClearDays") || key.equals(WINDOW_KEY)) && value.isNull()) return;
             int min = key.equals("productSaturationCap") ? 10 : 1;
             int max = key.equals("productSaturationCap") ? 100000 : key.endsWith("Points") ? 100 : 365;
             if (!value.isIntegralNumber() || !value.canConvertToInt()
@@ -103,7 +111,10 @@ public final class ProductTagScoringPolicy {
 
     public static ObjectNode update(ObjectNode currentValues, JsonNode nextValues) {
         validateValues(nextValues);
-        return nextValues.deepCopy();
+        ObjectNode stored = nextValues.deepCopy();
+        // 写入规则：窗口 null＝键缺席，存储文档形状可回退。
+        if (stored.has(WINDOW_KEY) && stored.get(WINDOW_KEY).isNull()) stored.remove(WINDOW_KEY);
+        return stored;
     }
 
     private static void exactKeys(JsonNode node, Set<String> allowed, boolean complete) {

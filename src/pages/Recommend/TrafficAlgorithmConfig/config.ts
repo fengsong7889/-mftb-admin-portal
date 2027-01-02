@@ -4,14 +4,14 @@ import i18n from '@/i18n'
 
 export type TrafficGroup = 'availability' | 'recall' | 'matching' | 'ranking' | 'exploration' | 'similarRec' | 'frequency'
 
-// 六组流水线：准入 → 召回范围（抓取范围，约束匹配/冷启动两路）→ 标签/匹配 → 排序规则（① 匹配路径 ② 用户冷启动）→ 探索与坑位填充（共享配额＋协同＋商家冷启动＋准空）→ 点击后相似推荐 → 频控/展示。
-// 召回先定「谁能进候选池」，排序只定「池内谁先」，探索配额只定「排序后坑位怎么分」（分母为坑位 L，非召回数量）；跨广告类型的坑位顺序由瀑布流策略的坑位序号决定。
+// 五组流水线（探索已移出投流）：准入 → 召回范围（抓取范围，约束匹配/冷启动两路）→ 标签/匹配 → 排序规则（① 匹配路径 ② 用户冷启动）→ 频控/展示。
+// 探索与坑位填充已迁「通用能力›推荐能力」独立探索能力（瀑布流引用）；投流只做纯付费广告算法。探索键退役隐藏挂载、透传存量。
+// 召回先定「谁能进候选池」，排序只定「池内谁先」；跨广告类型的坑位顺序由瀑布流策略的坑位序号决定。
 export const TRAFFIC_GROUPS: { key: TrafficGroup; title: string; translateTitle?: boolean }[] = [
   { key: 'availability', title: '基础与可用性' },
   { key: 'recall', title: '召回范围' },
   { key: 'matching', title: '标签与兴趣匹配' },
   { key: 'ranking', title: '排序规则' },
-  { key: 'exploration', title: '探索与坑位填充' },
   { key: 'similarRec', title: '相似推荐' },
   { key: 'frequency', title: '商家频控' },
 ]
@@ -493,7 +493,8 @@ export const TRAFFIC_FIELDS: Record<TrafficFieldName, FieldDefinition> = {
 
 export const TRAFFIC_FIELD_NAMES = Object.keys(TRAFFIC_DEFAULTS) as TrafficFieldName[]
 
-/** 退役字段仅归档，不参与新配置的校验和执行输入。条件关闭的现行字段不属于退役字段。 */
+/** 退役字段仅归档，不参与新配置的校验和执行输入。条件关闭的现行字段不属于退役字段。
+ *  探索与坑位填充已移出投流（迁通用能力探索能力）：共享上限/协同/商家冷启动/准空全部退役，隐藏挂载透传存量。 */
 export const TRAFFIC_RETIRED_FIELDS: readonly TrafficFieldName[] = [
   'merchantExposureStrategy', 'maxUserTags', 'rankPoolSize', 'explorationSlots', 'qualityFilterEnabled',
   'maxMerchantsPerKeyword', 'keywordFreqHours', 'keywordFreqTimes',
@@ -504,6 +505,12 @@ export const TRAFFIC_RETIRED_FIELDS: readonly TrafficFieldName[] = [
   'similarRankScope', 'similarAnchor', 'similarBlendRatio', 'similarChainEnabled', 'similarChainDepth',
   'rankWeightMatch', 'rankWeightTraffic', 'rankWeightQuality', 'rankWeightDistance',
   'similarRankWeightMatch', 'similarRankWeightTraffic', 'similarRankWeightQuality', 'similarRankWeightDistance',
+  // 探索与坑位填充（已移出投流）：共享上限＋用户协同＋商家冷启动＋准空弱相关。
+  'explorationCapPercent',
+  'matchingUserSimilarEnabled', 'matchingUserSimilarThreshold', 'matchingUserSimilarMode', 'matchingUserSimilarRatio', 'matchingUserSimilarSlots',
+  'merchantColdStartEnabled', 'merchantColdStartReserveMode', 'merchantColdStartRatio', 'merchantColdStartSlots',
+  'merchantColdStartDimensions', 'merchantColdStartQualityThreshold', 'merchantColdStartDirection', 'merchantColdStartTieBreak',
+  'quasiEmptyEnabled', 'quasiEmptyReserveMode', 'quasiEmptyRatio', 'quasiEmptySlots', 'quasiEmptyTieBreak',
 ]
 /** 已固定为全部历史的废弃选择项（仅透传兼容存量参数，UI 不再提供选择）。 */
 export const TRAFFIC_FIXED_STATS_FIELDS = [

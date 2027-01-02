@@ -18,6 +18,13 @@ export interface TagDecayValues {
   userTagIdleClearDays: number | null
   merchantSaturationCap: number
   userSaturationCap: number
+  /** 计分窗口（天）：开启后有效分＝近 W 天已完成订单加分之和按单标签上限截断，线性衰减与闲置清理被旁路。
+   *  可选键：缺席或 null＝不启用＝现行为；写入时 null 一律省略键，保证存储文档形状可回退。 */
+  merchantScoreWindowDays?: number | null
+  userScoreWindowDays?: number | null
+  /** 内容化供给画像（商家冷启动）：true 启用商品目录标准标签 TF×IDF 推导，仅商家无成交有效标签时生效；
+   *  内容/行为分离，不污染成交供给热度/tagHeat。可选键：缺席/null/false＝不启用＝现行为。 */
+  merchantContentProfileEnabled?: boolean | null
 }
 
 /** 加分与上限独立建模；上限为 null 表示不启用，沿用闲置清理的显式 null 口径。 */
@@ -55,20 +62,34 @@ export const TAG_DECAY_LIMITS = {
   userTagIdleClearDays: { min: 1, max: 365 },
   merchantSaturationCap: { min: 10, max: 100000 },
   userSaturationCap: { min: 10, max: 100000 },
+  merchantScoreWindowDays: { min: 1, max: 365 },
+  userScoreWindowDays: { min: 1, max: 365 },
 } as const
+/** 必填八项衰变键：窗口键为可选扩展，缺席合法（tolerant-read），不得用默认值补出看不见的配置。 */
+export const TAG_DECAY_REQUIRED_KEYS = [
+  'merchantDecayDays', 'merchantDecayPoints', 'merchantTagIdleClearDays',
+  'userDecayDays', 'userDecayPoints', 'userTagIdleClearDays',
+  'merchantSaturationCap', 'userSaturationCap',
+] as const
+/** 允许留空（null＝不启用）的键：闲置清理与计分窗口同口径。 */
+const NULLABLE_DECAY_KEYS = ['merchantTagIdleClearDays', 'userTagIdleClearDays', 'merchantScoreWindowDays', 'userScoreWindowDays']
+/** 可选布尔键（缺席/null/false＝不启用）：内容化供给画像开关，不走数值区间校验。 */
+const NULLABLE_BOOLEAN_DECAY_KEYS = ['merchantContentProfileEnabled']
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** 八项衰变必须齐全：闲置清理允许显式 null（关闭），其余为区间内整数。 */
+/** 八项衰变必须齐全：闲置清理允许显式 null（关闭），其余为区间内整数。
+ *  计分窗口为可选键：缺席或 null 均视为不启用；非 null 时须为 1–365 整数。未知键一律拒绝。 */
 export function validDecayValues(value: unknown): value is TagDecayValues {
   if (!isObject(value)) return false
+  if (!TAG_DECAY_REQUIRED_KEYS.every(key => Object.hasOwn(value, key))) return false
   const keys = Object.keys(value)
-  if (keys.length !== Object.keys(TAG_DECAY_LIMITS).length) return false
+  if (keys.some(key => !Object.hasOwn(TAG_DECAY_LIMITS, key) && !NULLABLE_BOOLEAN_DECAY_KEYS.includes(key))) return false
   return keys.every(key => {
-    if (!Object.hasOwn(TAG_DECAY_LIMITS, key)) return false
     const number = value[key]
-    if (key.endsWith('IdleClearDays') && number === null) return true
-    const { min, max } = TAG_DECAY_LIMITS[key as keyof TagDecayValues]
+    if (NULLABLE_BOOLEAN_DECAY_KEYS.includes(key)) return number === null || typeof number === 'boolean'
+    if (NULLABLE_DECAY_KEYS.includes(key) && number === null) return true
+    const { min, max } = TAG_DECAY_LIMITS[key as keyof typeof TAG_DECAY_LIMITS]
     return typeof number === 'number' && Number.isInteger(number) && number >= min && number <= max
   })
 }

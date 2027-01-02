@@ -154,6 +154,44 @@ export function computeDecay(initial: number, t: number, decayDays: number, deca
   return { steps, score: Math.max(0, initial - steps * decayPoints) }
 }
 
+/** 计分事件：daysAgo＝距今天数（事件时间），points＝该笔已完成且未退款订单为该标签加的分数。 */
+export interface ScoreEvent { daysAgo: number; points: number }
+
+/** 滑动窗口有效分（窗口口径单一真源）：有效分＝min(cap, Σ 近 W 天加分)。
+ * 滚动窗口按事件时间回看 [0, W)，出窗历史不计入有效分但保留于原始累计（raw）；
+ * 线性衰减与闲置清理在窗口开启时被旁路（窗口即遗忘机制）。非法事件（非有限/非正分）不参与。 */
+export function windowScore(events: readonly ScoreEvent[], windowDays: number, cap: number) {
+  let inWindow = 0
+  let outWindow = 0
+  for (const event of events) {
+    if (!Number.isFinite(event.daysAgo) || !Number.isFinite(event.points) || event.points <= 0 || event.daysAgo < 0) continue
+    if (event.daysAgo < windowDays) inWindow += event.points
+    else outWindow += event.points
+  }
+  const raw = inWindow + outWindow
+  const effective = Math.min(cap, inWindow)
+  return { raw, inWindow, outWindow, effective, capped: inWindow > cap }
+}
+
+/** 内容化供给画像标签权重（商家冷启动）：TF×IDF 归一突出有辨识度标签。 */
+export interface ContentTagWeight { label: string; tf: number; idf: number; weight: number }
+
+/** 内容化供给画像（商家冷启动）：从商品目录标准标签推导「潜在供给」画像，TF×IDF 归一。
+ *  内容/行为分离：仅商家无成交有效标签时用内容画像参与匹配，不污染成交供给热度/tagHeat；成交积累后过渡到行为画像。
+ *  tagCounts＝各标签在该商家商品中出现的商品数；totalProducts＝商家商品总数；idf＝可选逆文档频率（热度惩罚，防通用热标签霸榜），缺省 1。
+ *  纯试算函数，不写库；真实推导在外部执行端。 */
+export function contentTagProfile(tagCounts: Record<string, number>, totalProducts: number, idf?: Record<string, number>): ContentTagWeight[] {
+  if (!Number.isFinite(totalProducts) || totalProducts <= 0) return []
+  return Object.entries(tagCounts)
+    .filter(([label, count]) => label.trim() !== '' && Number.isFinite(count) && count > 0)
+    .map(([label, count]) => {
+      const tf = count / totalProducts
+      const idfValue = Number.isFinite(idf?.[label]) ? (idf as Record<string, number>)[label] : 1
+      return { label, tf, idf: idfValue, weight: tf * idfValue }
+    })
+    .sort((a, b) => b.weight - a.weight || a.label.localeCompare(b.label))
+}
+
 /** 准空弱相关：仅按标签名集合算 Jaccard 重合度（不计有效分），承认弱相关但非零；只供探索预留内排序。 */
 export function tagSetJaccard(userNames: string[], merchantNames: string[]): number {
   const a = new Set(userNames)

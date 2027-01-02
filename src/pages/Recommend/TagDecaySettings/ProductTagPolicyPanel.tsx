@@ -23,7 +23,8 @@ const FIELD_META: Array<{ name: FieldName; label: string; unit: string }> = [
   { name: 'productDecayDays', label: '商品标签衰减周期', unit: '天' },
   { name: 'productDecayPoints', label: '商品标签每次减分', unit: '分' },
   { name: 'productTagIdleClearDays', label: '商品标签无新增清理', unit: '天' },
-  { name: 'productSaturationCap', label: '商品有效分上限', unit: '分' },
+  { name: 'productScoreWindowDays', label: '商品计分窗口', unit: '天' },
+  { name: 'productSaturationCap', label: '商品单标签有效分上限', unit: '分' },
 ]
 
 /** 独立商品标签策略面板：只管理配置，不宣称订单累计或推荐执行已接入。 */
@@ -46,7 +47,7 @@ export default function ProductTagPolicyPanel() {
       const next = await fetchProductTagPolicy()
       if (!mounted.current) return
       setPolicy(next)
-      setDraft({ ...next.values })
+      setDraft({ productScoreWindowDays: null, ...next.values })
     } catch (cause) {
       if (!mounted.current) return
       setError(cause instanceof Error ? cause.message : '商品标签计分策略加载失败')
@@ -63,7 +64,9 @@ export default function ProductTagPolicyPanel() {
 
   const changedFields = useMemo(() => {
     if (!policy || !draft) return []
-    return FIELD_META.filter(field => !Object.is(policy.values[field.name], draft[field.name]))
+    // 窗口键缺席归一为 null，与草稿同口径比较，避免未编辑即误报变更。
+    const saved = { productScoreWindowDays: null, ...policy.values }
+    return FIELD_META.filter(field => !Object.is(saved[field.name], draft[field.name]))
   }, [draft, policy])
 
   const handleSave = () => {
@@ -91,10 +94,13 @@ export default function ProductTagPolicyPanel() {
         if (!mounted.current || !canEdit) return
         setSaving(true)
         try {
-          const next = await updateProductTagPolicy({ expectedRevision: policy.revision, values: draft })
+          // 写入规则：窗口 null＝键缺席，存储文档形状可回退。
+          const payload: ProductTagScoringValues = { ...draft }
+          if (payload.productScoreWindowDays == null) delete payload.productScoreWindowDays
+          const next = await updateProductTagPolicy({ expectedRevision: policy.revision, values: payload })
           if (!mounted.current) return
           setPolicy(next)
-          setDraft({ ...next.values })
+          setDraft({ productScoreWindowDays: null, ...next.values })
           setEditing(false)
           message.success(t('recommend.productTagPolicy.saved', { defaultValue: '商品标签计分策略已保存' }))
         } catch (cause) {
@@ -118,6 +124,7 @@ export default function ProductTagPolicyPanel() {
       <HelpPopover title={t('recommend.productTagPolicy.helpTitle', { defaultValue: '商品标签计分策略说明' })} ariaLabel={t('recommend.productTagPolicy.helpAria', { defaultValue: '商品标签计分策略说明' })} width={520} maxHeight={360} content={[
         { label: t('recommend.productTagPolicy.helpIndependent', { defaultValue: '独立策略' }), body: t('recommend.productTagPolicy.helpIndependentBody', { defaultValue: '商品标签分独立于门店聚合标签分；商品投流不得回退读取门店分。' }), tone: 'info' },
         { label: t('recommend.productTagPolicy.helpBoundary', { defaultValue: '接入边界' }), body: t('recommend.productTagPolicy.helpBoundaryBody', { defaultValue: '当前仅保存配置契约；订单完成计分、退款回退、衰减与推荐查询在后续批次接入。' }), tone: 'warn' },
+        { label: t('recommend.productTagPolicy.helpWindow', { defaultValue: '计分窗口' }), body: t('recommend.productTagPolicy.helpWindowBody', { defaultValue: '商品计分窗口开启后，有效分只算近 W 天已完成订单加分之和（按单标签上限截断），线性衰减与无新增清理被旁路；留空＝不启用。商品投流仍不回退门店分。' }), tone: 'info' },
       ]} />
     </span>}
     tone="strategy"
@@ -127,7 +134,7 @@ export default function ProductTagPolicyPanel() {
         : t('recommend.productTagPolicy.savedConfig', { defaultValue: '已保存' })}</Tag>
       {!editing && canEdit && <Button icon={<EditOutlined />} disabled={loading || !!error} onClick={() => setEditing(true)}>{t('recommend.productTagPolicy.edit', { defaultValue: '编辑商品策略' })}</Button>}
       {editing && canEdit && <Button type="primary" icon={<SaveOutlined />} loading={saving} disabled={changedFields.length === 0} onClick={handleSave}>{t('recommend.productTagPolicy.save', { defaultValue: '保存商品策略' })}</Button>}
-      {editing && canEdit && <Button disabled={saving} onClick={() => { setDraft(policy ? { ...policy.values } : null); setEditing(false) }}>{t('common:cancel')}</Button>}
+      {editing && canEdit && <Button disabled={saving} onClick={() => { setDraft(policy ? { productScoreWindowDays: null, ...policy.values } : null); setEditing(false) }}>{t('common:cancel')}</Button>}
     </div>}>
     {error && <Alert type="error" showIcon message={error} action={<Button onClick={() => void load()}>{t('recommend.productTagPolicy.retry', { defaultValue: '重试' })}</Button>} />}
     {policy && draft && <Form key={`${policy.revision}:${editing}`} layout="vertical" disabled={!editing || saving} initialValues={draft} onValuesChange={(_, next: ProductTagScoringValues) => setDraft(next)}>
@@ -139,7 +146,7 @@ export default function ProductTagPolicyPanel() {
               <Form.Item name={field.name} label={t(`recommend.productTagPolicy.field.${field.name}`, { defaultValue: field.label })} layout="horizontal"
                 rules={[{ validator: (_, value: unknown) => validProductTagScoringValues({ ...draft, [field.name]: value })
                   ? Promise.resolve() : Promise.reject(new Error(t('recommend.productTagPolicy.fieldRange', { defaultValue: '请填写区间内整数；闲置清理可留空关闭' }))) }]}>
-                <InputNumber min={min} max={max} precision={0} placeholder={field.name === 'productTagIdleClearDays' ? t('recommend.productTagPolicy.noCleanup', { defaultValue: '留空关闭' }) : undefined}
+                <InputNumber min={min} max={max} precision={0} placeholder={field.name === 'productTagIdleClearDays' ? t('recommend.productTagPolicy.noCleanup', { defaultValue: '留空关闭' }) : field.name === 'productScoreWindowDays' ? t('recommend.productTagPolicy.windowPlaceholder', { defaultValue: '留空＝不启用' }) : undefined}
                   suffix={<span className="tag-decay-unit">{t(`recommend.productTagPolicy.unit.${field.unit}`, { defaultValue: field.unit })}</span>} />
               </Form.Item>
             </div>

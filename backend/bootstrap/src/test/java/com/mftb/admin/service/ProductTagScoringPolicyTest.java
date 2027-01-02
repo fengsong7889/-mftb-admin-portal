@@ -59,4 +59,35 @@ class ProductTagScoringPolicyTest {
         badRevision.put("expectedRevision", 0);
         assertThrows(BusinessException.class, () -> ProductTagScoringPolicy.expectedRevision(badRevision));
     }
+
+    @Test
+    void windowKeyIsOptionalTolerantAndNullOmittedOnWrite() {
+        ObjectNode values = (ObjectNode) ProductTagScoringPolicy.defaults().get("values");
+        // 缺席合法（tolerant-read）
+        assertDoesNotThrow(() -> ProductTagScoringPolicy.validateValues(values));
+        assertFalse(values.has("productScoreWindowDays"));
+        // null 合法（不启用）
+        ObjectNode nullWindow = values.deepCopy().putNull("productScoreWindowDays");
+        assertDoesNotThrow(() -> ProductTagScoringPolicy.validateValues(nullWindow));
+        // 1–365 整数合法
+        ObjectNode enabled = values.deepCopy().put("productScoreWindowDays", 30);
+        assertDoesNotThrow(() -> ProductTagScoringPolicy.validateValues(enabled));
+        // 越界/非整数拒绝
+        for (var bad : new com.fasterxml.jackson.databind.JsonNode[]{json.valueToTree(0), json.valueToTree(366),
+                json.valueToTree(1.5), json.valueToTree("30"), json.valueToTree(true)}) {
+            ObjectNode patch = values.deepCopy().set("productScoreWindowDays", bad);
+            assertThrows(BusinessException.class, () -> ProductTagScoringPolicy.validateValues(patch));
+        }
+        // 写入：非 null 保留；null 省略键，形状回到改造前（5 键）
+        ObjectNode kept = ProductTagScoringPolicy.update(values, enabled);
+        assertEquals(30, kept.get("productScoreWindowDays").asInt());
+        ObjectNode reverted = ProductTagScoringPolicy.update(kept, nullWindow);
+        assertFalse(reverted.has("productScoreWindowDays"));
+        assertEquals(5, reverted.size());
+        // parseStored 兼容旧文档（5 键）与新文档（6 键）
+        assertDoesNotThrow(() -> ProductTagScoringPolicy.parseStored(ProductTagScoringPolicy.defaults().toString(), ProductTagScoringPolicy.SCHEMA_VERSION));
+        ObjectNode wrapped = ProductTagScoringPolicy.defaults();
+        wrapped.set("values", enabled);
+        assertDoesNotThrow(() -> ProductTagScoringPolicy.parseStored(wrapped.toString(), ProductTagScoringPolicy.SCHEMA_VERSION));
+    }
 }

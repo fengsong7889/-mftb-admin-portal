@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import i18n from '@/i18n'
 import { AimOutlined, ApartmentOutlined, EnvironmentOutlined, ExperimentOutlined, FieldTimeOutlined, ShopOutlined, SortDescendingOutlined } from '@ant-design/icons'
 import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
-import { AvailabilitySection, RecallSection, MatchingSection, FrequencySection, RankingSection, ExplorationSection } from './sections'
+import { AvailabilitySection, RecallSection, MatchingSection, FrequencySection, RankingSection, RetiredExplorationFields } from './sections'
 import { getTrafficGroup, TRAFFIC_FIELDS, TRAFFIC_GROUPS, trafficGroupKey, trafficOptionKey, type TrafficAlgorithmValues, type TrafficFormIssue, type TrafficGroup } from './config'
 import './index.css'
 
@@ -93,7 +93,6 @@ export default function TrafficAlgorithmConfig({ form, readOnly = false, errors,
     recall: <RecallSection {...sectionProps} />,
     matching: <MatchingSection {...sectionProps} />,
     ranking: <RankingSection {...sectionProps} />,
-    exploration: <ExplorationSection {...sectionProps} />,
     frequency: <FrequencySection {...sectionProps} />,
   }
 
@@ -108,7 +107,6 @@ export default function TrafficAlgorithmConfig({ form, readOnly = false, errors,
           <div><dt>{t('recommend.trafficCfg.dt.18', { defaultValue: '兴趣门槛' })}</dt><dd>用户 ≥ {amount(values.userPreferenceMinScore)} 分 / {isProduct ? '商品' : '商家'} ≥ {amount(values.merchantPreferenceMinScore)} 分；{values.coverageFilterEnabled ? `最低覆盖 ${amount(values.matchThreshold)}%` : '覆盖过滤关闭（仍须共同标签）'}</dd></div>
           <div><dt>{t('recommend.trafficCfg.dt.19', { defaultValue: '单用户频控' })}</dt><dd>{isProduct ? '同商品' : '同店'} {amount(values.merchantFreqHours)} 小时 / {amount(values.merchantFreqTimes)} 次</dd></div>
           <div><dt>排序规则</dt><dd>匹配：{t(trafficOptionKey('rankPreset', values.rankPreset ?? 'matchFirst'), { defaultValue: TRAFFIC_FIELDS.rankPreset.options?.find(o => o.value === (values.rankPreset ?? 'matchFirst'))?.label })} · 用户冷启动 {(values.newUserDimensions ?? []).length} 维综合</dd></div>
-          <div><dt>探索与填充</dt><dd>{values.matchingUserSimilarEnabled ? (values.matchingUserSimilarMode === 'ratio' ? `协同预留 ${amount(values.matchingUserSimilarRatio)}% 坑位` : values.matchingUserSimilarMode === 'fixed' ? `协同固定 ${amount(values.matchingUserSimilarSlots)} 坑` : '不足时协同补充投流商家') : '普通协同补充关闭'} · {isProduct ? '商品冷启动' : '商家冷启动'} {values.merchantColdStartEnabled ? `${values.merchantColdStartReserveMode === 'fixed' ? `固定 ${amount(values.merchantColdStartSlots)} 坑` : `预留 ${amount(values.merchantColdStartRatio)}%`} · ${(values.merchantColdStartDimensions ?? []).length} 维` : '关闭'} · 准空 {values.quasiEmptyEnabled ? (values.quasiEmptyReserveMode === 'fixed' ? `固定 ${amount(values.quasiEmptySlots)} 坑` : `预留 ${amount(values.quasiEmptyRatio)}%`) : '关闭'} · 共享上限 {amount(values.explorationCapPercent)}%</dd></div>
           <div><dt>{t('recommend.trafficCfg.field.matchingIncludeSubthresholdTags', { defaultValue: '标签截断豁免' })}</dt><dd>{values.matchingIncludeSubthresholdTags === true
             ? t('recommend.trafficCfg.truncation.summaryOn', { defaultValue: '直接匹配：全部有效正分标签参与相似度' })
             : t('recommend.trafficCfg.truncation.summaryOff', { defaultValue: '直接匹配：仅达标标签参与相似度' })}</dd></div>
@@ -141,6 +139,9 @@ export default function TrafficAlgorithmConfig({ form, readOnly = false, errors,
           </AlgorithmSection>
         )
       })}
+
+      {/* 探索已移出投流（迁通用能力›推荐能力探索能力，瀑布流引用）：探索键退役，仅隐藏挂载透传存量，不渲染可见分组。 */}
+      <RetiredExplorationFields {...sectionProps} />
     </div>
   )
 }

@@ -295,9 +295,10 @@ function ProductTagPolicyReference() {
     <span className="traffic-config__formula-hint">商品模式只读取商品自身标签分，不回退门店聚合分；策略独立维护。</span>
     <HelpPopover title={t('recommend.productTagPolicy.referenceHelpTitle', { defaultValue: '商品标签计分策略引用口径' })} ariaLabel={t('recommend.productTagPolicy.referenceHelpAria', { defaultValue: '商品标签计分策略引用说明' })} width={520} maxHeight={360} content={[
       { label: t('recommend.productTagPolicy.referenceIndependent', { defaultValue: '实体独立' }), body: t('recommend.productTagPolicy.referenceIndependentBody', { defaultValue: '门店投流继续使用门店聚合标签分；商品投流只使用商品自身标签分。' }), tone: 'info' },
+      { label: t('recommend.productTagPolicy.referenceWindow', { defaultValue: '計分窗口' }), body: t('recommend.productTagPolicy.referenceWindowBody', { defaultValue: '商品策略開啟計分窗口後，有效分只算近 W 天已完成訂單加分之和（按單標籤上限截斷），線性衰減與無新增清理被旁路；留空＝現行口徑。' }), tone: 'info' },
       { label: t('recommend.productTagPolicy.referenceBoundary', { defaultValue: '接入边界' }), body: t('recommend.productTagPolicy.referenceBoundaryBody', { defaultValue: '当前先统一策略来源；订单累计与推荐执行在后续批次接入。' }), tone: 'warn' },
     ]} />
-    <Button type="link" size="small" href="#/promotion-algorithm?settings=tag-decay&scope=3">{t('recommend.productTagPolicy.referenceLink', { defaultValue: '查看商品标签计分策略' })}</Button>
+    <Button type="link" size="small" href="#/promotion-algorithm?settings=tag-decay&scope=3&object=product">{t('recommend.productTagPolicy.referenceLink', { defaultValue: '查看商品标签计分策略' })}</Button>
   </div>
 }
 
@@ -331,7 +332,7 @@ export function MatchingSection(props: TrafficSectionProps) {
           {/* 门槛值保持挂载透传：开关关闭仅隐藏不卸载，历史值不丢、字段注册不缺。 */}
           <Fields compact {...props} names={['coverageFilterEnabled', 'matchThreshold']} />
           <p className="traffic-config__hint">{props.values.coverageFilterEnabled
-            ? '开启后，直接匹配须达到该覆盖比例；不约束协同与冷启动。'
+            ? '开启后，直接匹配须达到该覆盖比例；仅约束直接匹配主路。'
             : '关闭后仍须至少命中一个双方达标标签。'}</p>
           <CoverageTrial values={props.values} sections={[
               { label: '计入条件', body: '用户侧标签得分达用户门槛、商家侧达商家门槛，才计入覆盖（两侧门槛独立配置）。', tone: 'info' },
@@ -340,7 +341,7 @@ export function MatchingSection(props: TrafficSectionProps) {
               { label: '与加权 Jaccard 区别', body: 'coverage＝|A ∩ B| ÷ |B| × 100（召回视角，不罚商家多余标签）；sim_wJ＝Σ min ÷ Σ max（按有效分加权的对称视角，罚双方不重合）。同属集合重叠族但分母不同、语义不同，故 coverage 不作排序分。', tone: 'neutral' },
               { label: '零分母', body: '|B| = 0 时不做除法，coverage 记 0 并转冷启动。', tone: 'warn' },
               { label: '遍历口径', body: '覆盖率与相似度在同一次全量遍历中算出，不提前终止：门槛只做准入过滤，计分遍历全部参与标签，保证不同商家的排序分可比。', tone: 'info' },
-              { label: '召回通道', body: '直接标签匹配为主路；启用用户协同后，按所选补充方式补充邻居成交过的合格投流商家。两路独立准入、不相加分数；覆盖率只约束直接匹配。', tone: 'neutral' },
+              { label: '召回通道', body: '直接标签匹配为主路；覆盖率只约束直接匹配。探索（协同／冷启动预留／准空）已移出投流，见通用能力›推荐能力探索能力。', tone: 'neutral' },
               { label: '文档公式与标准算例', body: <DocFormulaBlock specId="coverage" />, tone: 'neutral' }
           ]} />
         </ConfigPanel>
@@ -351,7 +352,7 @@ export function MatchingSection(props: TrafficSectionProps) {
         <ConfigPanel span={6} caption={t('recommend.trafficCfg.cap.c3', { defaultValue: '相似度算法（算法级）' })}>
           <Fields compact {...props} names={['similarityMetric']} />
           <SimilarityTrial values={props.values} sections={[
-            { label: '度量與開關範圍', body: '相似度算法選擇為算法級：直接匹配比較用戶 × 商家，協同以同一度量尋找用戶 × 用戶鄰居；協同的商家得分仍是 CF 投票。標籤截斷豁免則僅作用於直接匹配，不擴展協同的標籤範圍。', tone: 'info' },
+            { label: '度量與開關範圍', body: '相似度算法選擇為算法級：直接匹配比較用戶×商家。標籤截斷豁免僅作用於直接匹配。探索（協同）已移出投流，見通用能力›推薦能力探索能力。', tone: 'info' },
             { label: '獨立對照', body: '每條投流算法配置可獨立選擇度量，由不同瀑布流引用；比較時保持其餘篩選、時段與排序條件一致，不把不同場景或不同度量的門檻直接互換。', tone: 'neutral' },
             { label: '准入與排序', body: t('recommend.trafficCfg.truncation.boundaryBody'), tone: 'info' },
             { label: '標籤一致性', body: '正式資料按標準標籤 ID 對齊；空名稱、非有限分值或非正分不參與。同側重複標籤取最高有效分，不重複累計覆蓋數，也不截取前 N 個標籤。', tone: 'neutral' },
@@ -917,7 +918,23 @@ function QuasiEmptyPanel(props: TrafficSectionProps) {
   )
 }
 
-/** 探索与坑位填充：共享配额规则＋三类探索来源（协同/商家冷启动/准空）。
+/** 探索已移出投流（迁「通用能力›推荐能力」独立探索能力，瀑布流引用）：探索键退役，
+ *  仅隐藏挂载透传存量，不渲染可见分组与试算。存量草稿/已保存算法的探索参数不丢、保存值不变。 */
+export function RetiredExplorationFields(props: TrafficSectionProps) {
+  return (
+    <div hidden>
+      <Fields compact {...props} names={[
+        'explorationCapPercent',
+        'matchingUserSimilarEnabled', 'matchingUserSimilarThreshold', 'matchingUserSimilarMode', 'matchingUserSimilarRatio', 'matchingUserSimilarSlots',
+        'merchantColdStartEnabled', 'merchantColdStartReserveMode', 'merchantColdStartRatio', 'merchantColdStartSlots',
+        'merchantColdStartDimensions', 'merchantColdStartQualityThreshold', 'merchantColdStartDirection', 'merchantColdStartTieBreak',
+        'quasiEmptyEnabled', 'quasiEmptyReserveMode', 'quasiEmptyRatio', 'quasiEmptySlots', 'quasiEmptyTieBreak',
+      ]} />
+    </div>
+  )
+}
+
+/** 探索与坑位填充（已移出投流页面，保留供组件级测试与探索能力复用）：共享配额规则＋三类探索来源（协同/商家冷启动/准空）。
  * 配额作用于排序后的坑位分配（分母为坑位 L，非召回数量）；各探索源独立排序，不与匹配榜混排。 */
 export function ExplorationSection(props: TrafficSectionProps) {
   const { t } = useTranslation()

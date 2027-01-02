@@ -32,13 +32,15 @@ export const TAG_DECAY_FIELDS = {
   merchantDecayDays: { label: '商家衰變週期', unit: '天', ...TAG_DECAY_LIMITS.merchantDecayDays },
   merchantDecayPoints: { label: '商家每次減分', unit: '分', ...TAG_DECAY_LIMITS.merchantDecayPoints },
   merchantTagIdleClearDays: { label: '商家無新增清理', unit: '天', ...TAG_DECAY_LIMITS.merchantTagIdleClearDays },
+  merchantScoreWindowDays: { label: '商家計分窗口', unit: '天', ...TAG_DECAY_LIMITS.merchantScoreWindowDays },
   userDecayDays: { label: '用戶衰變週期', unit: '天', ...TAG_DECAY_LIMITS.userDecayDays },
   userDecayPoints: { label: '用戶每次減分', unit: '分', ...TAG_DECAY_LIMITS.userDecayPoints },
   userTagIdleClearDays: { label: '用戶無新增清理', unit: '天', ...TAG_DECAY_LIMITS.userTagIdleClearDays },
-  merchantSaturationCap: { label: '商家有效分上限', unit: '分', ...TAG_DECAY_LIMITS.merchantSaturationCap },
-  userSaturationCap: { label: '用戶有效分上限', unit: '分', ...TAG_DECAY_LIMITS.userSaturationCap },
+  userScoreWindowDays: { label: '用戶計分窗口', unit: '天', ...TAG_DECAY_LIMITS.userScoreWindowDays },
+  merchantSaturationCap: { label: '商家單標籤有效分上限', unit: '分', ...TAG_DECAY_LIMITS.merchantSaturationCap },
+  userSaturationCap: { label: '用戶單標籤有效分上限', unit: '分', ...TAG_DECAY_LIMITS.userSaturationCap },
 } as const
-/** 保留饱和参数分组标识；界面按商家／用户侧归组，饱和计算仍待后端接入。 */
+/** 保留饱和参数分组标识；上限语义为「单标签」护栏（防刷分/防数值失控，非全店共享池、非预算）。 */
 export const SATURATION_CAP_FIELDS = ['merchantSaturationCap', 'userSaturationCap'] as const
 export type DecayField = keyof typeof TAG_DECAY_FIELDS
 export const TAG_DECAY_FIELD_NAMES = Object.keys(TAG_DECAY_FIELDS) as DecayField[]
@@ -74,6 +76,10 @@ export const TAG_DECAY_SYSTEM_DEFAULTS: TagDecayValues = {
   userDecayDays: 14, userDecayPoints: 1, userTagIdleClearDays: 30,
   // 饱和压缩（B）的默认基础上线：商家日出单量大、走量累积极快，故给高预设避免过早触顶；用户去重增长较慢。
   merchantSaturationCap: 50000, userSaturationCap: 1000,
+  // 计分窗口默认关闭（null＝现行为）：开启后有效分只算近 W 天已完成订单，线性衰减与闲置清理被旁路。
+  merchantScoreWindowDays: null, userScoreWindowDays: null,
+  // 内容化冷启动画像默认关闭（false＝现行为）：开启后仅无成交有效标签商家用商品目录标签推导潜在供给。
+  merchantContentProfileEnabled: false,
 }
 export const TAG_SCORING_SYSTEM_DEFAULTS: TagScoringValues = {
   merchantOrderItemPoints: 1, userOrderProductPoints: 1, userFavoriteMerchantTagPoints: 1, userOrderTagCapLimit: null,
@@ -181,7 +187,8 @@ export function loadTagDecayPolicy(account: string, force = false): Promise<void
 /** v3 没有默认层：生效值就是该业务自己那一套，只用于界面展示与试算，不承担真实画像转换或推荐执行。 */
 export function resolveTagDecayValues(policy: TagDecayPolicy, scope: DecayScope): TagDecayValues {
   if (!isDecayScope(scope)) throw new Error(i18n.t('recommend.tagDecay.error.invalidPolicy', { defaultValue: '標籤衰變策略格式或取值無效' }))
-  return policy.channelValues[scope]
+  // 窗口键缺席时归一为 null（不启用），内容画像缺席归一为 false，保证表单状态与比较口径稳定；写入时 null/false 再省略键。
+  return { merchantScoreWindowDays: null, userScoreWindowDays: null, merchantContentProfileEnabled: false, ...policy.channelValues[scope] }
 }
 export function resolveTagScoringValues(policy: TagDecayPolicy, scope: DecayScope): TagScoringValues {
   if (!isDecayScope(scope)) throw new Error(i18n.t('recommend.tagDecay.error.invalidPolicy', { defaultValue: '標籤衰變策略格式或取值無效' }))
@@ -207,6 +214,8 @@ export function orderTagCapError(value: unknown): string | undefined {
 }
 export function decayFieldError(name: DecayField, value: unknown): string | undefined {
   if (name.endsWith('IdleClearDays') && value === null) return
+  // 计分窗口可留空（null/undefined＝不启用）；一旦填值必须落在区间内。
+  if (name.endsWith('ScoreWindowDays') && (value === null || value === undefined)) return
   const { unit, min, max } = TAG_DECAY_FIELDS[name]
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
     // 插值位序交给译文本身：英文语序（between … and …）与繁中不同，不能在代码里拼句子。

@@ -383,84 +383,68 @@ describe('投流参数契约', () => {
     expect(getTrafficGroup('similarRecSlot1Source')).toBe('similarRec')
   })
 
-  it('协同补充方式与比例：默认 fill/10，比例仅 ratio 模式激活且校验 1～100', () => {
+  it('协同补充字段已退役：默认值保留、永不激活、不校验、保存归档透传', () => {
     const base = readTrafficParams({})
     expect(base.matchingUserSimilarMode).toBe('fill')
     expect(base.matchingUserSimilarRatio).toBe(10)
-    const on = { ...base, matchingUserSimilarEnabled: true }
-    expect(isTrafficFieldActive('matchingUserSimilarMode', on)).toBe(true)
+    const on = { ...base, matchingUserSimilarEnabled: true, matchingUserSimilarMode: 'ratio' }
+    expect(isTrafficFieldActive('matchingUserSimilarMode', on)).toBe(false)
     expect(isTrafficFieldActive('matchingUserSimilarRatio', on)).toBe(false)
-    const ratio = { ...on, matchingUserSimilarMode: 'ratio' }
-    expect(isTrafficFieldActive('matchingUserSimilarRatio', ratio)).toBe(true)
-    for (const v of [null, 0, 101, 10.5]) expect(getTrafficFieldError('matchingUserSimilarRatio', v, ratio)).toBeDefined()
-    for (const v of [1, 10, 100]) expect(getTrafficFieldError('matchingUserSimilarRatio', v, ratio)).toBeUndefined()
-    expect(getTrafficFieldError('matchingUserSimilarRatio', null, on)).toBeUndefined()
-    const saved = buildTrafficParams({ ...ratio, matchingUserSimilarRatio: 25 })
-    expect(saved).toMatchObject({ matchingUserSimilarMode: 'ratio', matchingUserSimilarRatio: 25 })
-    expect(buildTrafficParams(readTrafficParams(saved), saved)).toEqual(saved)
+    expect(getTrafficFieldError('matchingUserSimilarRatio', 0, on)).toBeUndefined()
+    expect(getTrafficFieldError('matchingUserSimilarRatio', 101, on)).toBeUndefined()
+    const saved = buildTrafficParams(on, { matchingUserSimilarMode: 'ratio', matchingUserSimilarRatio: 25 })
+    expect(saved).not.toHaveProperty('matchingUserSimilarMode')
+    expect(saved).not.toHaveProperty('matchingUserSimilarRatio')
+    expect(saved.legacyTrafficParams).toMatchObject({ matchingUserSimilarMode: 'ratio', matchingUserSimilarRatio: 25 })
   })
 
-  it('普通协同默认关闭；与点击后开关、门槛独立且新旧保存不丢值', () => {
-    const old = readTrafficParams({ trafficConfigVersion: 3, similarRecModes: ['userSimilar'], userSimilarThreshold: 72 })
-    expect(old.matchingUserSimilarEnabled).toBe(false)
-    expect(old.matchingUserSimilarThreshold).toBe(60)
+  it('普通协同字段已退役：默认值保留、不激活、旧值归档透传；点击后门槛不受影响', () => {
+    const old = readTrafficParams({ trafficConfigVersion: 3, similarRecModes: ['userSimilar'], userSimilarThreshold: 72, matchingUserSimilarEnabled: true, matchingUserSimilarThreshold: 85 })
+    expect(old.matchingUserSimilarEnabled).toBe(true)
+    expect(old.matchingUserSimilarThreshold).toBe(85)
     expect(getTrafficGroup('matchingUserSimilarEnabled')).toBe('exploration')
     expect(getTrafficGroup('matchingUserSimilarThreshold')).toBe('exploration')
-    const enabled = { ...old, matchingUserSimilarEnabled: true, matchingUserSimilarThreshold: 85, generativeRecommendEnabled: false }
-    expect(isTrafficFieldActive('matchingUserSimilarThreshold', enabled)).toBe(true)
+    const enabled = { ...old, generativeRecommendEnabled: false }
+    expect(isTrafficFieldActive('matchingUserSimilarThreshold', enabled)).toBe(false)
     expect(isTrafficFieldActive('userSimilarThreshold', enabled)).toBe(false)
-    const saved = buildTrafficParams(enabled)
-    expect(saved).toMatchObject({ matchingUserSimilarEnabled: true, matchingUserSimilarThreshold: 85, userSimilarThreshold: 72, generativeRecommendEnabled: false })
-    expect(buildTrafficParams(readTrafficParams(saved), saved)).toEqual(saved)
-    const off = readTrafficParams({ ...saved, matchingUserSimilarEnabled: false })
-    expect(buildTrafficParams(off).matchingUserSimilarThreshold).toBe(85)
-    expect(off.similarRecModes).toEqual(['userSimilar'])
+    const saved = buildTrafficParams(enabled, old as unknown as Record<string, unknown>)
+    expect(saved).not.toHaveProperty('matchingUserSimilarThreshold')
+    expect(saved.legacyTrafficParams).toMatchObject({ matchingUserSimilarEnabled: true, matchingUserSimilarThreshold: 85 })
+    expect(saved.userSimilarThreshold).toBe(72)
+    expect(saved.generativeRecommendEnabled).toBe(false)
   })
 
-  it('探索预留、商家冷启动与准空字段：默认值、激活规则、校验和保存归一', () => {
+  it('探索预留/商家冷启动/准空字段已退役：默认保留、永不激活、不校验、归档透传', () => {
     const base = readTrafficParams({})
     expect(base).toMatchObject({
       explorationCapPercent: 30, matchingUserSimilarMode: 'fill', matchingUserSimilarSlots: 1,
       merchantColdStartEnabled: false, merchantColdStartReserveMode: 'ratio', merchantColdStartRatio: 10, merchantColdStartSlots: 1, merchantColdStartTieBreak: 'random',
       quasiEmptyEnabled: false, quasiEmptyReserveMode: 'ratio', quasiEmptyRatio: 10, quasiEmptySlots: 1, quasiEmptyTieBreak: 'random',
     })
-    expect(isTrafficFieldActive('matchingUserSimilarSlots', { ...base, matchingUserSimilarEnabled: true, matchingUserSimilarMode: 'fixed' })).toBe(true)
-    expect(isTrafficFieldActive('matchingUserSimilarRatio', { ...base, matchingUserSimilarEnabled: true, matchingUserSimilarMode: 'fixed' })).toBe(false)
-    const merchantOn = { ...base, merchantColdStartEnabled: true, merchantColdStartReserveMode: 'fixed' }
-    expect(isTrafficFieldActive('merchantColdStartSlots', merchantOn)).toBe(true)
-    expect(isTrafficFieldActive('merchantColdStartRatio', merchantOn)).toBe(false)
-    expect(isTrafficFieldActive('merchantColdStartDimensions', merchantOn)).toBe(true)
-    expect(isTrafficFieldActive('merchantColdStartTieBreak', merchantOn)).toBe(true)
-    const quasiOn = { ...base, quasiEmptyEnabled: true, quasiEmptyReserveMode: 'ratio' }
-    expect(isTrafficFieldActive('quasiEmptyRatio', quasiOn)).toBe(true)
-    expect(isTrafficFieldActive('quasiEmptySlots', quasiOn)).toBe(false)
-    expect(isTrafficFieldActive('quasiEmptyTieBreak', quasiOn)).toBe(true)
-    expect(getTrafficFieldError('explorationCapPercent', 5, base)).toBeDefined()
-    expect(getTrafficFieldError('explorationCapPercent', 51, base)).toBeDefined()
-    expect(getTrafficFieldError('merchantColdStartSlots', 11, merchantOn)).toBeDefined()
-    expect(getTrafficFieldError('quasiEmptyRatio', 51, quasiOn)).toBeDefined()
-    expect(TRAFFIC_FIELDS.merchantColdStartTieBreak.options?.map(option => option.value)).not.toContain('match')
-    expect(TRAFFIC_FIELDS.quasiEmptyTieBreak.options?.map(option => option.value)).not.toContain('tagHeat')
-    expect(buildTrafficParams({ ...base, explorationCapPercent: 5 }).explorationCapPercent).toBe(10)
-    expect(buildTrafficParams({ ...base, explorationCapPercent: 80 }).explorationCapPercent).toBe(50)
-    const saved = buildTrafficParams({
-      ...base, matchingUserSimilarEnabled: true, matchingUserSimilarMode: 'fixed', matchingUserSimilarSlots: 3,
-      merchantColdStartEnabled: true, merchantColdStartReserveMode: 'fixed', merchantColdStartSlots: 2,
-      quasiEmptyEnabled: true, quasiEmptyReserveMode: 'ratio', quasiEmptyRatio: 20,
-    })
-    expect(saved).toMatchObject({ matchingUserSimilarSlots: 3, merchantColdStartSlots: 2, quasiEmptyRatio: 20 })
-    expect(buildTrafficParams(readTrafficParams(saved), saved)).toEqual(saved)
+    const on = { ...base, explorationCapPercent: 5, matchingUserSimilarEnabled: true, matchingUserSimilarMode: 'fixed',
+      merchantColdStartEnabled: true, merchantColdStartReserveMode: 'fixed', quasiEmptyEnabled: true, quasiEmptyReserveMode: 'ratio' }
+    for (const key of ['explorationCapPercent', 'matchingUserSimilarSlots', 'matchingUserSimilarRatio',
+      'merchantColdStartSlots', 'merchantColdStartRatio', 'merchantColdStartDimensions', 'merchantColdStartTieBreak',
+      'quasiEmptyRatio', 'quasiEmptySlots', 'quasiEmptyTieBreak'] as const) {
+      expect(isTrafficFieldActive(key, on)).toBe(false)
+      expect(getTrafficFieldError(key, 51, on)).toBeUndefined()
+    }
+    // 退役键不进顶层，从 original 归档到 legacyTrafficParams 透传存量
+    const saved = buildTrafficParams(on, { explorationCapPercent: 30, merchantColdStartSlots: 2, quasiEmptyRatio: 20 })
+    expect(saved).not.toHaveProperty('explorationCapPercent')
+    expect(saved).not.toHaveProperty('merchantColdStartSlots')
+    expect(saved).not.toHaveProperty('quasiEmptyRatio')
+    expect(saved.legacyTrafficParams).toMatchObject({ explorationCapPercent: 30, merchantColdStartSlots: 2, quasiEmptyRatio: 20 })
   })
 
-  it('普通协同门槛只在开启时必填并校验 1～100，不受覆盖开关控制', () => {
+  it('普通协同门槛已退役：不再校验（含开启态），null 保留、非法类型读取回默认', () => {
     const on = { ...TRAFFIC_DEFAULTS, matchingUserSimilarEnabled: true, coverageFilterEnabled: false }
     for (const value of [null, 0, 101, 60.5, Number.NaN]) {
-      expect(getTrafficFieldError('matchingUserSimilarThreshold', value, on)).toBeDefined()
+      expect(getTrafficFieldError('matchingUserSimilarThreshold', value, on)).toBeUndefined()
     }
-    for (const value of [1, 60, 100]) expect(getTrafficFieldError('matchingUserSimilarThreshold', value, on)).toBeUndefined()
-    expect(getTrafficFieldError('matchingUserSimilarThreshold', null, TRAFFIC_DEFAULTS)).toBeUndefined()
     expect(readTrafficParams({ matchingUserSimilarThreshold: null }).matchingUserSimilarThreshold).toBeNull()
-    expect(() => readTrafficParams({ matchingUserSimilarEnabled: 'true' })).toThrow('配置')
+    // 退役键读取非法类型不抛错，回退默认值（readTrafficParams 退役分支）
+    expect(readTrafficParams({ matchingUserSimilarEnabled: 'true' }).matchingUserSimilarEnabled).toBe(false)
   })
 
   /**

@@ -146,19 +146,23 @@ describe('標籤計分策略页 UI（v3 各业务独立）', () => {
   it('两侧分别配置完整参数，闲置项留空不启用', async () => {
     const { container } = await mount()
     const grids = container.querySelectorAll('.tag-decay-fields')
-    expect(grids.length).toBe(4)
-    // 12 个参数块：三项加分 + 两项有效分上限 + 一项同订单上限 + 六项衰变
-    expect(container.querySelectorAll('.tag-decay-param')).toHaveLength(12)
+    expect(grids.length).toBe(5)
+    // 15 个参数块：三项加分 + 两项单标签有效分上限 + 一项同订单上限 + 八项衰变（含两项计分窗口）+ 一项内容化冷启动画像
+    expect(container.querySelectorAll('.tag-decay-param')).toHaveLength(15)
     expect(screen.getByRole('spinbutton', { name: '商家衰變週期' })).toBeInTheDocument()
     expect(screen.getByRole('spinbutton', { name: '商家無新增清理' })).toBeInTheDocument()
     expect(screen.getByRole('spinbutton', { name: '用戶衰變週期' })).toBeInTheDocument()
-    // B 饱和上限作为可配置项显式展示
+    // 单标签上限作为可配置项显式展示（标签含帮助图标，可及名用正则匹配）
     const scoring = screen.getByRole('heading', { name: /標籤加分規則/ }).closest('section')!
-    expect(within(scoring).getByRole('spinbutton', { name: '商家有效分上限' })).toBeInTheDocument()
-    expect(within(scoring).getByRole('spinbutton', { name: '用戶有效分上限' })).toBeInTheDocument()
+    expect(within(scoring).getByRole('spinbutton', { name: /商家單標籤有效分上限/ })).toBeInTheDocument()
+    expect(within(scoring).getByRole('spinbutton', { name: /用戶單標籤有效分上限/ })).toBeInTheDocument()
     const decay = screen.getByRole('heading', { name: /美食外賣 · 衰變參數/ }).closest('section')!
-    expect(decay.querySelectorAll('.tag-decay-param')).toHaveLength(6)
+    expect(decay.querySelectorAll('.tag-decay-param')).toHaveLength(9)
+    // 计分窗口可留空不启用
+    expect(within(decay).getByRole('spinbutton', { name: /商家計分窗口/ })).toBeInTheDocument()
+    expect(within(decay).getByRole('spinbutton', { name: /用戶計分窗口/ })).toBeInTheDocument()
     expect(screen.getAllByPlaceholderText('不啟用清理')).toHaveLength(2)
+    expect(screen.getAllByPlaceholderText('留空＝不啟用')).toHaveLength(2)
     // 去全局后只剩三个业务 Tab，不再提供全局预设
     expect(screen.queryByRole('tab', { name: /全局/ })).toBeNull()
     expect(screen.getAllByRole('tab')).toHaveLength(3)

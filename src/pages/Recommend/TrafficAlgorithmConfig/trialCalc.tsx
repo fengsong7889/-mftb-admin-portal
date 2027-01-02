@@ -16,7 +16,7 @@ import { CalculatorOutlined, DeleteOutlined, PlusOutlined, QuestionCircleOutline
 import HelpPopover, { type HelpSection } from '@/components/HelpPopover'
 import AlgorithmSection from '../AlgorithmForm/AlgorithmSection'
 import { MEAL_PERIOD_FIXED_LAYER, MEAL_PERIOD_LAYER_OPTIONS, RANK_TIE_BREAK_OPTIONS, RANK_TIE_TO_FACTOR, TRAFFIC_FIELDS, rankField, trafficOptionKey, trafficUnitKey, type RankPrefix, type TrafficAlgorithmValues } from './config'
-import { computeCoverage, decayState, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, matchOf, evaluateRecallPool, buildAllPositiveRows, computeSimilarity, normalizeRank, randomTieScore, rankScore, tieBreakOrder, tagSetJaccard, computeExplorationQuotas, type RankNorms, type SimRow, type TagScore, type TrialMerchant, type RankInput, type Neighbor, type TieRaw, type ExplorationQuotaSourceId, type RecallCandidate } from './trialCalcMath'
+import { computeCoverage, decayState, windowScore, evaluateInterestTrial, evaluateClickTrial, collaborativeScores, matchOf, evaluateRecallPool, buildAllPositiveRows, computeSimilarity, normalizeRank, randomTieScore, rankScore, tieBreakOrder, tagSetJaccard, computeExplorationQuotas, type RankNorms, type SimRow, type TagScore, type TrialMerchant, type RankInput, type Neighbor, type TieRaw, type ExplorationQuotaSourceId, type RecallCandidate } from './trialCalcMath'
 import { DocFormulaBlock, TrafficMath } from './TrafficMath'
 import { usePanelSlot, useDocTrialLabel } from '../AlgorithmForm/panelSlot'
 
@@ -154,10 +154,43 @@ export function CoverageTrial({ values, doc, sections }: { values: Partial<Traff
   )
 }
 
+/** 窗口口径对照面板：仅在策略开启计分窗口时渲染。以「炸鸡历史爆品（已出窗）vs 鸡翅近期主推」两标签算例，
+ *  实时计算窗口有效分与现行线性衰减有效分的翻转；纯演示，不写库。 */
+function WindowContrastPanel({ windowDays, cap, decayDays, decayPoints, clearDays }: {
+  windowDays: number; cap: number; decayDays: number; decayPoints: number; clearDays: number | null
+}) {
+  const { t } = useTranslation()
+  const [burst, setBurst] = useState(50000)
+  const [recent, setRecent] = useState(300)
+  const fried = windowScore([{ daysAgo: windowDays, points: burst }], windowDays, cap)
+  const wings = windowScore([{ daysAgo: 0, points: recent }], windowDays, cap)
+  const friedLegacy = decayState(burst, windowDays, decayDays, decayPoints, 0, clearDays, 0).score
+  const wingsLegacy = decayState(recent, 0, decayDays, decayPoints, 0, clearDays, 0).score
+  const heatLegacy = friedLegacy + wingsLegacy
+  const heatWindow = fried.effective + wings.effective
+  return <AlgorithmSection title={t('recommend.tagDecay.window.contrastTitle', { defaultValue: '計分窗口口徑對照' })} icon={<LineChartOutlined />} tone="strategy"
+    extra={<Button size="small" disabled={false} onClick={() => { setBurst(50000); setRecent(300) }}>{t('recommend.tagDecay.window.preset', { defaultValue: '爆品切換算例' })}</Button>}>
+    <div className="decay-trial-grid">
+      <div className="decay-trial-field"><span className="decay-trial-field__label">{t('recommend.tagDecay.window.burstLabel', { defaultValue: '炸鸡歷史加分（已出窗）' })}</span>
+        <InputNumber aria-label={t('recommend.tagDecay.window.burstLabel', { defaultValue: '炸鸡歷史加分（已出窗）' })} value={burst} min={0} max={100000} onChange={v => setBurst(typeof v === 'number' ? v : 0)} /></div>
+      <div className="decay-trial-field"><span className="decay-trial-field__label">{t('recommend.tagDecay.window.recentLabel', { defaultValue: '鸡翅近期加分（窗口內）' })}</span>
+        <InputNumber aria-label={t('recommend.tagDecay.window.recentLabel', { defaultValue: '鸡翅近期加分（窗口內）' })} value={recent} min={0} max={100000} onChange={v => setRecent(typeof v === 'number' ? v : 0)} /></div>
+    </div>
+    <table className="decay-trial-contrast">
+      <thead><tr><th>{t('recommend.tagDecay.window.colTag', { defaultValue: '標籤' })}</th><th>{t('recommend.tagDecay.window.colRaw', { defaultValue: '原始累計' })}</th><th>{t('recommend.tagDecay.window.colWindow', { defaultValue: '窗口有效分' })}</th><th>{t('recommend.tagDecay.window.colLegacy', { defaultValue: '現行衰減有效分' })}</th></tr></thead>
+      <tbody>
+        <tr><td>{t('recommend.tagDecay.window.fried', { defaultValue: '炸鸡（歷史爆品）' })}</td><td>{burst}</td><td>{fried.effective}</td><td>{friedLegacy}</td></tr>
+        <tr><td>{t('recommend.tagDecay.window.wings', { defaultValue: '鸡翅（近期主推）' })}</td><td>{recent}</td><td>{wings.effective}</td><td>{wingsLegacy}</td></tr>
+      </tbody>
+    </table>
+    <p className="traffic-trial__note">{t('recommend.tagDecay.window.contrastNote', { defaultValue: '窗口 W = {{window}} 天、單標籤上限 = {{cap}} 分。供給強度（tagHeat）由現行 {{heatLegacy}} 分（炸鸡主導）翻轉為窗口 {{heatWindow}} 分（鸡翅主導）；歷史爆品出窗即歸零，不再鎖死推薦。', window: windowDays, cap, heatLegacy, heatWindow })}</p>
+  </AlgorithmSection>
+}
+
 /** 衰减试算：对齐自然流量计分面板的宽敞弹层（760 居中 + 模块分区 + 快捷案例 + 统一宽输入）。
  * 选商家/用户侧读当前全局配置，输入初始分/经过天数/闲置天数即时重算；只读态仍可用。 */
 export function DecayTrial({ values, scopeLabel, showQualification = true, presentation = 'default' }: {
-  values: Partial<TrafficAlgorithmValues>; scopeLabel?: string; showQualification?: boolean; presentation?: 'default' | 'workbench'
+  values: Partial<TrafficAlgorithmValues> & { merchantScoreWindowDays?: number | null; userScoreWindowDays?: number | null; merchantSaturationCap?: number; userSaturationCap?: number }; scopeLabel?: string; showQualification?: boolean; presentation?: 'default' | 'workbench'
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -175,6 +208,8 @@ export function DecayTrial({ values, scopeLabel, showQualification = true, prese
   const decayDays = (side === 'merchant' ? values.merchantDecayDays : values.userDecayDays) ?? 7
   const decayPoints = (side === 'merchant' ? values.merchantDecayPoints : values.userDecayPoints) ?? 1
   const clearDays = (side === 'merchant' ? values.merchantTagIdleClearDays : values.userTagIdleClearDays) ?? null
+  const windowDays = (side === 'merchant' ? values.merchantScoreWindowDays : values.userScoreWindowDays) ?? null
+  const cap = (side === 'merchant' ? values.merchantSaturationCap : values.userSaturationCap) ?? (side === 'merchant' ? 50000 : 1000)
   const minimum = (side === 'merchant' ? values.merchantPreferenceMinScore : values.userPreferenceMinScore) ?? 10
   const { steps, score, expired, qualified } = decayState(initial, elapsed, decayDays, decayPoints, idleDays, clearDays, minimum)
   const reset = () => { setSide('merchant'); setInitial(12); setElapsed(30); setIdleDays(0) }
@@ -270,6 +305,7 @@ export function DecayTrial({ values, scopeLabel, showQualification = true, prese
                 </div>
               </AlgorithmSection>
             </div>
+            {windowDays !== null && <WindowContrastPanel windowDays={windowDays} cap={cap} decayDays={decayDays} decayPoints={decayPoints} clearDays={clearDays} />}
             <details className="tag-decay-trial__notes">
               <summary><QuestionCircleOutlined aria-hidden /><h3>{t('recommend.tagDecay.trial.notes')}</h3><span>{t('recommend.tagDecay.workbench.notesSummary')}</span><DownOutlined className="tag-decay-trial__notes-arrow" aria-hidden /></summary>
               <div className="tag-decay-trial__notes-body">
@@ -318,6 +354,7 @@ export function DecayTrial({ values, scopeLabel, showQualification = true, prese
             <p className="traffic-trial__note">{showQualification ? t('recommend.tagDecay.trial.threshold', { minimum }) : t('recommend.tagDecay.trial.noThreshold')}</p>
           </div>
         </AlgorithmSection>
+        {windowDays !== null && <WindowContrastPanel windowDays={windowDays} cap={cap} decayDays={decayDays} decayPoints={decayPoints} clearDays={clearDays} />}
         <AlgorithmSection title={t('recommend.tagDecay.trial.notes')} icon={<QuestionCircleOutlined />} tone="info">
           <p className="algorithm-form__hint">{t('recommend.tagDecay.trial.formula')}</p>
           <DocFormulaBlock specId="decaySteps" showExample={false} />
@@ -480,17 +517,18 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算', doc, 
   const tieRule = values.rankTieBreak ?? 'trafficDirection'
   const tieLabel = RANK_TIE_BREAK_OPTIONS.find(o => o.value === tieRule)?.label ?? '未配置'
   const presetLabel = preset === 'matchFirst' ? t('recommend.trafficCfg.matchFirst', { defaultValue: '匹配优先' }) : preset === 'consumeFirst' ? t('recommend.trafficCfg.consumeFirst', { defaultValue: '消耗优先' }) : `自定义因子（${(factors.length > 0 ? factors : ['match', 'quality', 'distance']).join('+')} 等权）`
-  const trial = evaluateMatchingTrial({ currentUserId: 'current-user', user, neighbors: DEMO_NEIGHBORS, merchants,
-    settings: { userMinimum: uMin, merchantMinimum: mMin, coverageMinimum: covMin, metric,
-      matchingIncludeSubthresholdTags: includeSubthresholdTags,
-      qualityPreference: { enabled: (values.newUserDimensions ?? []).includes('qualityScore'), line: values.qualityScoreThreshold ?? 3.5 },
-      coldStartDimensions: coldDims,
-      preset, factors, tieRule, direction, maxDistance: DEMO_MAX_DISTANCE, availableSlots, randomSeed,
-      userSimilarEnabled: values.matchingUserSimilarEnabled === true, userSimilarThreshold: values.matchingUserSimilarThreshold ?? Number.NaN,
-      mode: values.matchingUserSimilarMode ?? 'fill', ratio: values.matchingUserSimilarRatio ?? 10, slots: values.matchingUserSimilarSlots ?? 1 },
+  // 探索（协同补充）已移出投流：本试算只演直接匹配主路（用户标签×商家标签相似度），不再调用协同。
+  const interest = evaluateInterestTrial(user, merchants, {
+    userMinimum: uMin, merchantMinimum: mMin, coverageMinimum: covMin, metric,
+    matchingIncludeSubthresholdTags: includeSubthresholdTags,
+    qualityPreference: { enabled: (values.newUserDimensions ?? []).includes('qualityScore'), line: values.qualityScoreThreshold ?? 3.5 },
+    coldStartDimensions: coldDims,
+    preset, factors, tieRule, direction, maxDistance: DEMO_MAX_DISTANCE, randomSeed,
   })
-  const { results, ranked, rejected } = trial.direct
-  const { coldStart } = trial
+  const { results, ranked, rejected } = interest
+  const coldStart = results.some(r => r.match.coldStart)
+  const selected = ranked.slice(0, availableSlots).map(r => ({ m: r.m, source: (r.match.coldStart ? 'coldStart' : 'direct') as 'coldStart' | 'direct', matchScore: r.match.coldStart ? null : r.sim.value, score: r.score ?? 0 }))
+  const shortfall = Math.max(0, availableSlots - ranked.length)
   const loadExample = (example: string) => {
     const next = structuredClone(DEMO_MERCHANTS)
     let tags = structuredClone(DEMO_USER)
@@ -503,11 +541,6 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算', doc, 
     if (example === 'balance' || example === 'tie') {
       tags = [{ label: '汉堡', score: 100 }, { label: '鸡翅', score: 50 }]
       next.forEach(m => { m.tags = [{ label: '汉堡', score: 100 }, { label: '鸡翅', score: 50 }] })
-    }
-    if (example === 'collaborative') {
-      // 当前用户和邻居保持原样，只让 A 直接匹配；其它已购店可被邻居成交召回。
-      next.slice(1).forEach(m => { m.tags = [{ label: '寿司', score: 80 }] })
-      setAvailableSlots(3)
     }
     if (example === 'cold') tags.forEach(tag => { tag.score = 0 })
     setUser(tags)
@@ -539,7 +572,7 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算', doc, 
   return (
     <>
       <TrialModal open={open} onClose={handleClose} title="兴趣匹配试算 · 标签与商家" width="min(1160px, calc(100vw - 48px))" maxHeight="calc(100vh - 140px)" doc={doc} sections={sections}>
-        <Alert type="info" showIcon message="局部试算：当前用户 → 候选商家" description="直接匹配优先；协同按所选补充方式参与（不足时补充／按比例预留）；无用户标签走冷启动。全部输出只选已购本广告商家。" />
+        <Alert type="info" showIcon message="局部试算：当前用户 → 候选商家" description="直接匹配主路：用户标签×商家标签相似度；无用户标签走冷启动。探索（协同补充）已移出投流，见通用能力探索能力。全部输出只选已购本广告商家。" />
         <div className="traffic-trial__fields" role="group" aria-label={t('recommend.trafficCfg.trial.localGroup', { defaultValue: '試算參數調整' })}>
           <label className="traffic-trial__field"><span>{t('recommend.trafficCfg.trial.localMetric', { defaultValue: '試算相似度算法' })}</span>
             <Select size="small" aria-label={t('recommend.trafficCfg.trial.localMetric', { defaultValue: '試算相似度算法' })} value={metric} style={{ width: 180 }}
@@ -566,18 +599,11 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算', doc, 
           <Button onClick={() => loadExample('balance')}>余额与比例对照</Button>
           <Button onClick={() => loadExample('tie')}>匹配同分</Button>
           <Button onClick={() => loadExample('cold')}>无用户偏好</Button>
-          <Button onClick={() => loadExample('collaborative')}>协同补充案例</Button>
           <Num label="示例普通投流可用坑位" value={availableSlots} onChange={setAvailableSlots} min={0} max={1000} unit="个" />
           <Button onClick={() => setRandomSeed(newRandomSeed())}>重新随机</Button>
         </div>
-        <p className="traffic-trial__note">普通投流协同{values.matchingUserSimilarEnabled
-          ? (values.matchingUserSimilarMode === 'ratio'
-            ? `按比例预留 ${values.matchingUserSimilarRatio ?? 10}%：本例 ${trial.limit} 个坑位预留 ${trial.quota} 位给协同（向下取整）`
-            : values.matchingUserSimilarMode === 'fixed'
-              ? `固定坑位预留 ${values.matchingUserSimilarSlots ?? 1} 个：本例 ${trial.limit} 个坑位预留 ${trial.quota} 位给协同`
-              : '不足时补充')
-          : '未开启'}；展示数量按本轮可用坑位，不受点击后两家上限限制。</p>
-        {coldStart && <Alert type="warning" showIcon message={`无有效偏好：本例按冷启动规则（${coldRule}）展示，不调用用户协同；未勾选维度不参与。`} />}
+        <p className="traffic-trial__note">直接匹配主路按本轮可用坑位取前 {availableSlots} 家；探索（协同／冷启动预留／准空）已移出投流，不在本试算。展示数量不受点击后两家上限限制。</p>
+        {coldStart && <Alert type="warning" showIcon message={`无有效偏好：本例按冷启动规则（${coldRule}）展示；未勾选维度不参与。`} />}
         <div className="traffic-trial__grid">
           <div className="traffic-trial__col">
             <div className="traffic-trial__module">
@@ -638,6 +664,7 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算', doc, 
                 <TrafficMath display={false} latex={'H = \\sum_{i \\in A \\cap B} a_i'} />
                 <span> 仅累计双方均达标交集标签的商家有效分。</span>
               </div>
+              <p className="traffic-trial__note">口径说明：点积／平方和等中间量会随标签绝对分值增大，但余弦已按 L2 模长（√Σa²·√Σb²）归一，最终相似度落在 0–1；整侧标签同比缩放结果不变。加权 Jaccard 以 Σmin/Σmax 归一，同理落在 0–1。存储层保留原始累计分（供审计与绝对准入线），归一只在消费层，故无需先把标签分压到 0–1 再乘。</p>
             </div>
           </div>
           <div className="traffic-trial__col">
@@ -665,12 +692,12 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算', doc, 
             </div>
             <div className="traffic-trial__module">
               <div className="traffic-trial__module-title">④ 来源内同分决胜（当前：{tieLabel}）</div>
-              <p className="traffic-trial__note">直接匹配优先；协同按所选补充方式补缺口或占预留配额；不同来源的分数不混排。</p>
+              <p className="traffic-trial__note">直接匹配主路排序；同分按当前决胜规则。探索（协同）已移出投流，不在本试算。</p>
               <p className="traffic-trial__note">{tieDesc}</p>
               <div className="traffic-trial__result"><Tag color="processing">{coldStart ? `冷启动按 ${coldRule}，不用普通匹配得分。` : tieText}</Tag></div>
             </div>
             <div className="traffic-trial__module">
-              <div className="traffic-trial__module-title">⑤ 最终结果排序（当前策略：{presetLabel}；直接匹配＝{metricLabel}，协同＝CF）</div>
+              <div className="traffic-trial__module-title">⑤ 最终结果排序（当前策略：{presetLabel}；直接匹配＝{metricLabel}）</div>
               {results.map((r, mi) => (
                 <div className="traffic-trial__row" key={r.m.name}>
                   <strong>{r.m.name}</strong>
@@ -681,22 +708,20 @@ export function SimilarityTrial({ values, triggerAria = '相似度试算', doc, 
                 </div>
               ))}
               <div className="traffic-trial__rows" aria-label="普通投流最终名单">
-                {trial.selected.map((r, i) => (
+                {selected.map((r, i) => (
                   <div className="traffic-trial__row" key={r.m.id}>
                     <Tag color="processing">#{i + 1}</Tag><strong>{r.m.name}</strong>
-                    <Tag>{r.source === 'userSimilar' ? '用户协同补充' : coldStart ? '冷启动' : '直接兴趣匹配'}</Tag>
-                    <span>{coldStart ? t('recommend.trafficCfg.trial.composite', { defaultValue: '综合排序值' }) : '排序值'} {r.score.toFixed(4)}{!coldStart && preset === 'consumeFirst' ? ' 次' : ''}{r.matchScore === null ? '' : `；${r.source === 'userSimilar' ? 'CF' : '相似度'} ${(r.matchScore * 100).toFixed(2)}%`}</span>
+                    <Tag>{r.source === 'coldStart' ? '冷启动' : '直接兴趣匹配'}</Tag>
+                    <span>{coldStart ? t('recommend.trafficCfg.trial.composite', { defaultValue: '综合排序值' }) : '排序值'} {r.score.toFixed(4)}{!coldStart && preset === 'consumeFirst' ? ' 次' : ''}{r.matchScore === null ? '' : `；相似度 ${(r.matchScore * 100).toFixed(2)}%`}</span>
                   </div>
                 ))}
-                <p>本轮选中 {trial.selected.length} 家；缺口 {trial.shortfall} 家，交既有补齐规则处理，不在本地伪造自然结果。</p>
+                <p>本轮选中 {selected.length} 家；缺口 {shortfall} 家，交既有补齐规则处理，不在本地伪造自然结果。</p>
               </div>
-              {rejected.filter(r => !trial.selected.some(s => s.m.id === r.m.id)).map(r => (
+              {rejected.filter(r => !selected.some(s => s.m.id === r.m.id)).map(r => (
                 <div className="traffic-trial__row" key={r.m.id}>
                   <Tag color="error">未选入本轮</Tag><strong>{r.m.name}</strong><span>直接匹配：{r.reason}</span>
                 </div>
               ))}
-              {trial.cf && <CollaborativeEvidence cf={trial.cf} user={user} minimum={uMin} merchants={merchants} />}
-              {!trial.cf && values.matchingUserSimilarEnabled && <p className="traffic-trial__note">本轮无需协同：直接候选已满足坑位，或当前用户无有效标签。</p>}
             </div>
           </div>
         </div>

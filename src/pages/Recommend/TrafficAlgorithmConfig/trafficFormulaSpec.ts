@@ -16,8 +16,8 @@
 /** 口径修订版本：界面出处标识的唯一来源。
  * 仅在口径内容（公式／符号／条件／算例）变更时递增并同步 updated；纯文案、标识或排版调整不递增。 */
 export const RULES_REVISION = {
-  version: 'R4',
-  updated: '2026-12-13',
+  version: 'R6',
+  updated: '2027-01-02',
 } as const
 
 /** 编写时参考过的需求文档快照，仅供溯源：界面不展示、不参与任何判定，文档后续变更不回流。 */
@@ -32,7 +32,7 @@ export interface FormulaSymbol { symbol: string; meaning: string }
 export interface FormulaExample { input: string; steps: string[]; result: string }
 export type FormulaId =
   | 'tagSets' | 'coverage' | 'cosine' | 'jaccard'
-  | 'decaySteps' | 'decayScore' | 'decayFinal'
+  | 'decaySteps' | 'decayScore' | 'decayFinal' | 'windowScore' | 'capClamp'
   | 'rankMatch' | 'rankTrafficQuality' | 'rankDistanceHeat' | 'rankTagHeat'
   | 'scoreMatchFirst' | 'scoreConsumeFirst' | 'scoreCustom'
   | 'coldScore' | 'coldDistance' | 'coldTraffic'
@@ -301,6 +301,7 @@ export const FORMULA_SPECS: Record<FormulaId, FormulaSpec> = {
       '清理只影响推荐有效分，原始订单历史不删除。',
       'C 留空表示不清理，此时恒有 score_final = score(t)。',
       '新增计数时 s₀ 更新为当前累计有效分、t 归零、idle 同时归零，因此恒有 idle ≤ t。',
+      '计分窗口开启时本条被旁路：有效分由 windowScore 决定，线性衰减与无新增清理不再参与（窗口即遗忘机制）。',
     ],
     example: {
       input: '沿用衰减示例一（t = 25 天、idle = 3 天）未触发；同一标签若 t = 40 天、idle = 31 天（≥ C = 30 天）。',
@@ -311,6 +312,47 @@ export const FORMULA_SPECS: Record<FormulaId, FormulaSpec> = {
       ],
       result: '未触发时 score_final = 117；触发后 score_final = 0，不再参与匹配与相似度计算。',
     },
+  },
+  windowScore: {
+    id: 'windowScore', section: 'SECTION 08', title: '计分窗口有效分',
+    latex: '\\text{score}_{\\text{win}} = \\min\\left(\\text{cap},\\ \\sum_{e \\in E,\\ \\text{age}(e) < W} \\text{points}(e)\\right)',
+    symbols: [
+      { symbol: 'E', meaning: '该标签的已完成且未退款订单计分事件集合（原始累计 ledger，不可变）' },
+      { symbol: 'age(e)', meaning: '事件 e 距今天数（事件时间，滚动回看）' },
+      { symbol: 'W', meaning: '计分窗口（1–365 天）；留空＝不启用，回退现行线性衰减口径' },
+      { symbol: 'cap', meaning: '单标签有效分上限（护栏，非全店共享池）' },
+      { symbol: 'score_win', meaning: '窗口开启时的有效分；出窗历史不计入但保留于原始累计' },
+    ],
+    conditions: [
+      '窗口开启时线性衰减与无新增清理被旁路：窗口即遗忘机制，历史爆品出窗即归零。',
+      '滚动窗口按事件时间回看 [0, W)，非整点重置；新品凭近期真实销售起量。',
+      '原始累计分（raw）不变，供审计与退款回退；窗口只改有效分口径。',
+      '窗口关闭（W 留空）时逐字节回到现行 decayScore/decayFinal 口径。',
+    ],
+    example: {
+      input: 'W = 30 天、cap = 50000。炸鸡历史 burst 50000 分发生在 40 天前（已出窗）；鸡翅近期 300 分发生在 5 天前（窗口内）。',
+      steps: [
+        '炸鸡：age = 40 ≥ W = 30，出窗，窗口内加分 = 0 → score_win = min(50000, 0) = 0。',
+        '鸡翅：age = 5 < 30，窗口内加分 = 300 → score_win = min(50000, 300) = 300。',
+        '现行线性衰减对照：炸鸡 50000 − ⌊40÷7⌋×1 = 49995（仍主导）；鸡翅 300。',
+      ],
+      result: '窗口口径下供给强度由炸鸡主导翻转为鸡翅主导；历史爆品不再锁死推荐。',
+    },
+    pending: ['真实执行端需事件级窗口聚合（按订单完成时间回看 W 天）；本仓仅定义契约与试算。'],
+  },
+  capClamp: {
+    id: 'capClamp', section: 'SECTION 08', title: '单标签有效分上限截断',
+    latex: '\\text{effective}(tag) = \\min\\left(\\text{cap}_{tag},\\ \\text{score}(tag)\\right)',
+    symbols: [
+      { symbol: 'cap_tag', meaning: '该标签所属侧的单标签有效分上限（商家 50000／用户 1000／商品 50000 默认）' },
+      { symbol: 'score(tag)', meaning: '窗口开启时为窗口内加分之和；关闭时为衰减后有效分' },
+      { symbol: 'effective(tag)', meaning: '截断后的最终有效分，参与门槛准入与相似度/热度计算' },
+    ],
+    conditions: [
+      '上限按单标签各自截断，不是全店共享额度池；历史爆品不会占满其他标签的加分空间。',
+      '护栏职责：防刷分天花板、防数值失控；投流预算由流量包（剩余次数）硬约束，与上限无关。',
+      '取消上限会失去刷分护栏并加剧历史污染，不采用。',
+    ],
   },
   rankMatch: {
     id: 'rankMatch', section: 'SECTION 10', title: '匹配分归一',
@@ -529,6 +571,7 @@ export const FORMULA_SPECS: Record<FormulaId, FormulaSpec> = {
       { symbol: 'Q', meaning: '按比例预留时协同先占的坑位数，向下取整' },
     ],
     conditions: [
+      '探索与坑位填充已移出投流广告（迁「通用能力›推荐能力」独立探索能力，瀑布流引用）；本配额公式由探索能力复用，投流不再配置探索占比。',
       '「按比例预留」模式下协同先占 Q 个坑位，直接匹配填其余；任一路不足时名额回补另一路，回补以另一路仍有合格候选为前提。',
       '「不足时补充」模式下 Q = 0，仅当直接匹配候选数 < L 时才计算协同。',
       '三类探索来源共享上限 E = ⌊L × C ÷ 100⌋，C 默认 30%、硬上限 50%；协同／准空／商家冷启动合计不超过 E，匹配主路至少保留 L − E。',

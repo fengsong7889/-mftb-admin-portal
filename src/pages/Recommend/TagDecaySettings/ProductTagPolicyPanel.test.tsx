@@ -50,4 +50,17 @@ describe('商品标签计分策略独立面板', () => {
     expect(await screen.findByRole('spinbutton', { name: '商品售出加分' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: /编辑商品策略/ })).not.toBeInTheDocument()
   })
+
+  it('商品计分窗口填值随保存下发，留空则省略键', async () => {
+    render(<ProductTagPolicyPanel />)
+    await screen.findByRole('spinbutton', { name: '商品售出加分' })
+    fireEvent.click(screen.getByRole('button', { name: /编辑商品策略/ }))
+    fireEvent.change(screen.getByRole('spinbutton', { name: '商品计分窗口' }), { target: { value: '30' } })
+    fireEvent.click(screen.getByRole('button', { name: /保存商品策略/ }))
+    fireEvent.click(await screen.findByRole('button', { name: '确认保存' }))
+    await waitFor(() => expect(api.update).toHaveBeenCalledWith({
+      expectedRevision: 1,
+      values: { ...policy().values, productScoreWindowDays: 30 },
+    }))
+  })
 })

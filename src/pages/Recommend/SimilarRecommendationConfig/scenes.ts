@@ -12,7 +12,7 @@
  * 第二阶段后端表就绪后以后端为准，本文件退化为展示兜底，键与取值不得漂移。
  * 界面文案统一繁中（与 locales 真源口径一致），简体混入会造成硬编码扫描与后续抽取噪音。
  */
-export type SceneKey = 'detail_return' | 'store_detail_bottom' | 'order_detail_related' | 'find_similar' | 'favorites_reco' | 'search_guide'
+export type SceneKey = 'detail_return' | 'store_detail_bottom' | 'order_detail_related' | 'find_similar' | 'favorites_reco' | 'search_guide' | 'exploration_fill'
 export type SeedSource = 'merchant_anchor' | 'user_favorites' | 'user_history' | 'search_context'
 export type DisplayContract = 'insert_1_2' | 'full_feed' | 'page_module'
 
@@ -60,6 +60,10 @@ export const SIMILAR_SCENES: SceneMeta[] = [
     triggerLabel: '搜索頁進入', seedSource: 'user_history', seedLabel: '用戶歷史標籤（搜索語境預留）',
     displayContract: 'page_module', displayLabel: '搜索頁引導位', paidEligible: false, status: 'enabled',
     summary: '進入搜索頁時按用戶歷史標籤／行為匹配相關商家作引導；搜索詞理解為後續擴展，首期自然不扣量。' },
+  { code: 7, key: 'exploration_fill', name: '探索填充', icon: '🧪',
+    triggerLabel: '瀑布流探索坑位', seedSource: 'user_history', seedLabel: '用戶協同 ∪ 內容化冷啟動商家 ∪ 準空弱相關',
+    displayContract: 'full_feed', displayLabel: '瀑布流探索／兜底坑位', paidEligible: true, status: 'enabled',
+    summary: '探索獨立能力（從投流廣告移出）：用戶協同／準空弱相關／內容化冷啟動商家填充探索坑位，由瀑布流引用；投流只做純付費廣告算法，不再配置探索。' },
 ]
 
 export const sceneByCode = (code: number): SceneMeta | undefined => SIMILAR_SCENES.find(scene => scene.code === code)
@@ -121,6 +125,17 @@ export const SCENE_OVERRIDES: Partial<Record<SceneKey, SceneOverrideSchema>> = {
         options: [{ value: 'per_visit', label: '每次進入刷新' }, { value: 'sticky', label: '會話內保持不變' }] },
     ],
   },
+  exploration_fill: {
+    note: '探索已從投流廣告移出為獨立能力；綁定持久化與真實填充待後端場景協議（遷移 340）就緒，當前為配置預覽。配額分母 L 由瀑布流坑位提供，非召回數量。',
+    fields: [
+      { key: 'explorationCapPercent', label: '探索共享總上限', kind: 'number', min: 10, max: 50, defaultValue: 30, unit: '%' },
+      { key: 'collaborativeEnabled', label: '用戶協同來源', kind: 'switch', defaultValue: false },
+      { key: 'weakRelevanceEnabled', label: '準空弱相關來源', kind: 'switch', defaultValue: false },
+      { key: 'contentColdStartEnabled', label: '內容化冷啟動商家來源', kind: 'switch', defaultValue: true },
+      { key: 'resultCount', label: '探索位商家數', kind: 'number', min: 1, max: 10, defaultValue: 3, unit: '家' },
+      { key: 'dailyLimit', label: '單用戶每日探索上限', kind: 'number', min: 1, max: 20, defaultValue: 5, unit: '次' },
+    ],
+  },
 }
 
 /**
@@ -157,5 +172,13 @@ export const SCENE_STRATEGY: Partial<Record<SceneKey, OverrideField[]>> = {
       options: [{ value: 'match', label: '相關性分' }, { value: 'quality', label: '質量分' }, { value: 'distance', label: '距離' }] },
     { key: 'rankTieBreak', label: '同分決勝', kind: 'select', defaultValue: 'distance',
       options: [{ value: 'distance', label: '距離近者優先' }, { value: 'quality', label: '質量分高者優先' }] },
+  ],
+  exploration_fill: [
+    { key: 'rankPreset', label: '排序策略', kind: 'select', defaultValue: 'matchFirst',
+      options: [{ value: 'matchFirst', label: '匹配優先' }, { value: 'custom', label: '自定義因子' }] },
+    { key: 'rankFactors', label: '排序因子', kind: 'multi', defaultValue: ['match', 'tagHeat'], dependsOn: { key: 'rankPreset', equals: 'custom' },
+      options: [{ value: 'match', label: '匹配分' }, { value: 'tagHeat', label: '匹配標籤熱度' }, { value: 'quality', label: '質量分' }, { value: 'distance', label: '距離' }] },
+    { key: 'rankTieBreak', label: '同分決勝', kind: 'select', defaultValue: 'tagHeat',
+      options: [{ value: 'tagHeat', label: '匹配標籤熱度高者優先' }, { value: 'quality', label: '質量分高者優先' }, { value: 'distance', label: '距離近者優先' }, { value: 'random', label: '隨機探索' }] },
   ],
 }

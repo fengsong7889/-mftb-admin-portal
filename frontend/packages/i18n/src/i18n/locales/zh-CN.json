@@ -10711,18 +10711,18 @@
         },
         "output": {
           "title": "坑位配额与结果",
-          "summary": "按本广告可用坑位填充，保留来源、来源得分与未填坑位数。",
+          "summary": "按本广告可用坑位填充匹配主路，保留来源、来源得分与未填坑位数；探索已移出投流。",
           "paramsCollab": "协同：{{mode}}",
-          "paramsDirect": "协同关闭 · 按本广告可用坑位填充",
+          "paramsDirect": "探索已移出 · 按本广告可用坑位填充匹配主路",
           "condition": "按商家 ID 去重；任一路不足，配额回补另一路",
           "details": {
             "d1": {
               "title": "填充与去重",
-              "text": "不足时补充：直接匹配先取，协同只补缺口。按比例预留：Q = ⌊L × r ÷ 100⌋，协同先占配额，直接填其余；任一路不足回补另一路。跨来源按商家 ID 去重。L 由瀑布流提供，不是候选池上限，也非固定 2 家。"
+              "text": "匹配主路按本广告可用坑位 L 填充（L 由瀑布流提供，不是候选池上限，也非固定 2 家）。探索与坑位配额（协同／商家冷启动／准空弱相关）已移出投流广告，迁「通用能力›推荐能力」独立探索能力，由瀑布流引用；投流不再配置探索占比。跨来源按商家 ID 去重。"
             },
             "d2": {
               "title": "结果应如何解读",
-              "text": "输出有序商家、来源（直接／协同／冷启动）、该来源得分与未填坑位数。跨广告去重、自然流兜底和曝光扣量属瀑布流／执行服务，本图不产生真实名单、曝光或扣量。"
+              "text": "输出有序商家、来源（直接匹配／用户冷启动）、该来源得分与未填坑位数。跨广告去重、自然流兜底和曝光扣量属瀑布流／执行服务，本图不产生真实名单、曝光或扣量。"
             },
             "d3": {
               "title": "与返回推荐分工",
@@ -12743,13 +12743,19 @@
       "referenceIndependentBody": "门店投流继续使用门店聚合标签分；商品投流只使用商品自身标签分。",
       "referenceBoundary": "接入边界",
       "referenceBoundaryBody": "目前先统一策略来源；订单累计与推荐执行在后续批次接入。",
+      "referenceWindow": "计分窗口",
+      "referenceWindowBody": "商品策略开启计分窗口后，有效分只算近 W 天已完成订单加分之和（按单标签上限截断），线性衰减与无新增清理被旁路；留空＝现行口径。",
       "referenceLink": "查看商品标签计分策略",
+      "windowPlaceholder": "留空＝不启用",
+      "helpWindow": "计分窗口",
+      "helpWindowBody": "商品计分窗口开启后，有效分只算近 W 天已完成订单加分之和（按单标签上限截断），线性衰减与无新增清理被旁路；留空＝不启用。商品投流仍不回退门店分。",
       "field": {
         "productOrderItemPoints": "商品售出加分",
         "productDecayDays": "商品标签衰减周期",
         "productDecayPoints": "商品标签每次减分",
         "productTagIdleClearDays": "商品标签无新增清理",
-        "productSaturationCap": "商品有效分上限"
+        "productScoreWindowDays": "商品计分窗口",
+        "productSaturationCap": "商品单标签有效分上限"
       },
       "unit": {
         "分": "分",
@@ -12877,8 +12883,51 @@
         "trialMerchant": "商家：{{kinds}} 件 × {{points}} 分（商家侧不受上限影响）",
         "trialUser": "用户：{{kinds}} 种商品 × {{points}} 分{{note}}",
         "trialNoCap": "（未设上限）",
-        "trialCapped": "（上限 {{limit}} 种）"
+        "trialCapped": "（上限 {{limit}} 种）",
+        "helpTitle": "单标签有效分上限口径",
+        "helpAria": "单标签有效分上限说明",
+        "helpPerTag": "单标签护栏",
+        "helpPerTagBody": "每个标签各自截断（有效分＝min(计分, 上限)），不是全店共享额度池；历史爆品不会占满其他标签的加分空间。",
+        "helpGuard": "护栏职责",
+        "helpGuardBody": "防刷分天花板、防数值失控；投流预算由流量包（剩余次数）硬约束，与本上限无关，取消上限并不能控制预算。"
       },
+      "windowOff": "未启用",
+      "windowPlaceholder": "留空＝不启用",
+      "window": {
+        "helpTitle": "计分窗口口径",
+        "helpAria": "计分窗口说明",
+        "helpRule": "窗口口径",
+        "helpRuleBody": "开启后有效分＝近 W 天已完成且未退款订单加分之和，按单标签上限截断；滚动窗口（非整点重置）。线性衰减与无新增清理被旁路，窗口即遗忘机制。",
+        "helpOff": "留空＝不启用",
+        "helpOffBody": "留空或关闭＝现行线性衰减＋闲置清理口径，行为不变；可随时切换回退。建议商家 30 天、用户 60 天起步（仅建议，不写死默认）。",
+        "paramsHelp": "计分窗口开启后，有效分只算近 W 天已完成订单加分之和（按单标签上限截断），线性衰减与无新增清理被旁路；留空＝不启用＝现行口径。历史爆品出窗即归零，新品凭近期真实销售起量。",
+        "contrastTitle": "计分窗口口径对照",
+        "preset": "爆品切换算例",
+        "burstLabel": "炸鸡历史加分（已出窗）",
+        "recentLabel": "鸡翅近期加分（窗口内）",
+        "colTag": "标签",
+        "colRaw": "原始累计",
+        "colWindow": "窗口有效分",
+        "colLegacy": "现行衰减有效分",
+        "fried": "炸鸡（历史爆品）",
+        "wings": "鸡翅（近期主推）",
+        "contrastNote": "窗口 W = {{window}} 天、单标签上限 = {{cap}} 分。供给强度（tagHeat）由现行 {{heatLegacy}} 分（炸鸡主导）翻转为窗口 {{heatWindow}} 分（鸡翅主导）；历史爆品出窗即归零，不再锁死推荐。"
+      },
+      "contentProfile": {
+        "title": "商家内容化冷启动画像",
+        "helpTitle": "内容化冷启动画像口径",
+        "helpAria": "内容化冷启动画像说明",
+        "helpRule": "推导口径",
+        "helpRuleBody": "从商家商品目录的标准标签统计各标签出现商品数，TF（标签商品数÷商品总数）×IDF（热度惩罚）归一，突出有辨识度的标签，避免通用热标签霸榜。",
+        "helpSeparation": "内容/行为分离",
+        "helpSeparationBody": "仅商家无成交有效标签时用内容画像参与匹配（潜在供给）；不污染成交供给热度/tagHeat。成交积累后过渡到行为画像。关闭＝不启用＝现行。",
+        "enable": "启用内容化画像",
+        "on": "启用",
+        "off": "关闭",
+        "hint": "预设关闭。开启后仅对无成交有效标签的商家生效，用商品目录标签推导潜在供给画像；真实推导在执行端，本页只定契约。"
+      },
+      "objectStore": "门店标签计分",
+      "objectProduct": "商品标签计分",
       "scopeFood": "美食外卖",
       "scopeSupermarket": "超市百货",
       "scopeGroupBuy": "团购到店",
@@ -13007,6 +13056,10 @@
       "referenceLimitLabel": "可引用范围",
       "referenceLimitBody": "本业务线仅可引用对应业务的标签计分策略。",
       "referenceHelpAria": "标签计分策略说明",
+      "reference": {
+        "window": "计分窗口",
+        "windowBody": "频道开启计分窗口后，有效分只算近 W 天已完成订单加分之和（按单标签上限截断），线性衰减与无新增清理被旁路；留空＝现行口径。历史爆品出窗即归零，新品凭近期真实销售起量。"
+      },
       "refSingleSourceTitle": "统一来源",
       "refSingleSource": "各业务独立维护一套标签计分策略；同一业务的算法共用同一份策略，不在算法内建立副本。此选择仅切换说明预览，不更改算法适用范围或其他试算。",
       "sideMerchant": "商家",
@@ -13060,8 +13113,10 @@
         "userDecayDays": "用户衰变周期",
         "userDecayPoints": "用户每次减分",
         "userTagIdleClearDays": "用户无新增清理",
-        "merchantSaturationCap": "商家有效分上限",
-        "userSaturationCap": "用户有效分上限"
+        "merchantScoreWindowDays": "商家计分窗口",
+        "userScoreWindowDays": "用户计分窗口",
+        "merchantSaturationCap": "商家单标签有效分上限",
+        "userSaturationCap": "用户单标签有效分上限"
       }
     },
     "general": {
@@ -13308,7 +13363,7 @@
         "insertStyleSubtitle": "④ 插入样式",
         "labelsAlignHint": "两侧以标准标签 ID 对齐，按并集构造向量、缺失侧补 0；仅已完成订单产生标签增量。",
         "labelsBodyExisting": "商家按完成订单商品走量，每件其标准标签 +1；用户按不同商品类型计分，同订单同类型多件不重复、不同类型同标签各 +1。仅已完成订单。",
-        "labelsBodyNoBoost": "点击与返回只选定本次锚点，不增加标签分。商家与用户使用不同门槛；原始累计与衰减后有效分分开。",
+        "labelsBodyNoBoost": "点击与返回只选定本次锚点，不增加标签分。商家与用户使用不同门槛；原始累计与衰减后有效分分开。开启计分窗口后有效分只算近 W 天已完成订单，线性衰减被旁路。",
         "labelsBoundaryAria": "标签计分边界说明",
         "labelsBoundaryTitle": "标签计分边界",
         "labelsItemExisting": "既有计分",
@@ -13598,7 +13653,7 @@
           "tradeArea": "用户所在商圈"
         },
         "statsSubtitle": "① 标签数据口径",
-        "fixedStatsNoteShort": "仅累计全部历史已完成订单，不提供自定义窗口；时效性由全局衰变规则统一递减。",
+        "fixedStatsNoteShort": "仅累计全部历史已完成订单，不提供自定义窗口；时效性由全局计分策略统一管理（线性衰减或计分窗口）。",
         "entrySubtitleV2": "② 准入门槛",
         "preferenceHintShort": "商家聚合全体买家订单，用户仅本人订单，门槛需分别配置。",
         "preferenceFormulaTitle": "偏好门槛与达标集合",
@@ -13773,7 +13828,8 @@
           "3": "订单详情关联",
           "4": "找相似",
           "5": "收藏页推荐",
-          "6": "搜索引导推荐"
+          "6": "搜索引导推荐",
+          "7": "探索填充"
         }
       }
     },

@@ -61,7 +61,8 @@ export function SimilarCapabilityContent() {
       label: t('recommend.general.recommendationTab', { defaultValue: '推薦能力' }),
       children: <div className="algo-card-stage">
         {CREATABLE_SCENES.map(item => {
-          const enabled = item.code === 1
+          // 交互式推薦（scene 1）可绑定；探索填充（從投流移出的獨立能力）可點開配置預覽（綁定待後端場景協議）。
+          const enabled = item.code === 1 || item.key === 'exploration_fill'
           const name = t(`recommend.similar.scene.nameOpt.${item.code}`, { defaultValue: item.name })
           return <div key={item.code} className={`algo-card-wrapper algo-card-hero algo-card-hero--similar${enabled ? '' : ' disabled'}`}
             onClick={() => enabled && openScene(item.code)}>

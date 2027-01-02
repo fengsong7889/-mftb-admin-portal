@@ -15,14 +15,14 @@ import { describe, expect, it } from 'vitest'
 import { FORMULA_SPECS } from './trafficFormulaSpec'
 import {
   buildAllPositiveRows, collaborativeScores, computeCoverage, computeDecay, computeExplorationQuotas,
-  computeSimilarity, decayState, evaluateClickTrial, evaluateInterestTrial, evaluateRecallPool, matchOf,
+  computeSimilarity, decayState, windowScore, evaluateClickTrial, evaluateInterestTrial, evaluateRecallPool, matchOf,
   normalizeRank, rankScore, tagSetJaccard, tieBreakOrder, type TagScore, type TrialMerchant,
 } from './trialCalcMath'
 
 /** 已在下方逐条复算的条目；新增算例时同步登记。 */
 const COVERED_EXAMPLES = [
   'tagSets', 'coverage', 'cosine', 'jaccard', 'thresholdFilter', 'recallPool', 'truncationExemption',
-  'decaySteps', 'decayScore', 'decayFinal', 'rankTagHeat', 'scoreConsumeFirst', 'scoreCustom',
+  'decaySteps', 'decayScore', 'decayFinal', 'windowScore', 'rankTagHeat', 'scoreConsumeFirst', 'scoreCustom',
   'coldScore', 'quasiJaccard', 'cf', 'quota', 'clickLimit',
 ]
 const COVERED_PAIR_EXAMPLES = ['cosine', 'jaccard']
@@ -125,6 +125,17 @@ describe('口径算例与试算实现的一致性', () => {
     expect(FORMULA_SPECS.decayScore.example?.result).toContain('117')
     expect(FORMULA_SPECS.decayFinal.example?.result).toContain('117')
     expect(FORMULA_SPECS.decayFinal.example?.result).toContain('score_final = 0')
+  })
+
+  it('windowScore：窗口内加分按单标签上限截断，出窗历史归零（与算例文本一致）', () => {
+    const fried = windowScore([{ daysAgo: 40, points: 50000 }], 30, 50000)
+    const wings = windowScore([{ daysAgo: 5, points: 300 }], 30, 50000)
+    expect(fried.effective).toBe(0)
+    expect(wings.effective).toBe(300)
+    // 现行线性衰减对照：炸鸡 40 天仍主导（50000 − ⌊40÷7⌋×1 = 49995）
+    expect(decayState(50000, 40, 7, 1, 0, 30, 0).score).toBe(49995)
+    expect(FORMULA_SPECS.windowScore.example?.steps.join(' ')).toContain('49995')
+    expect(FORMULA_SPECS.windowScore.example?.result).toContain('翻转')
   })
 
   it('rankTagHeat：交集标签商家有效分之和的归一', () => {

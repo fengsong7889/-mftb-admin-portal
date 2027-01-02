@@ -93,4 +93,27 @@ describe('标签计分策略 API 契约（v3 无全局层）', () => {
     vi.mocked(request.put).mockRejectedValue(new Error('409'))
     await expect(updateTagPolicyV3(1, { expectedRevision: 1, values: values(), scoringValues: scoring() })).rejects.toThrow('409')
   })
+
+  it('计分窗口为可选键：缺席/null/1–365 合法，越界与非整数拒绝', async () => {
+    // 缺席（旧文档）与 null（不启用）均合法，不用默认值补齐
+    expect(() => parseTagPolicyV3(fixture())).not.toThrow()
+    expect(() => parseTagPolicyV3(withValues(1, { merchantScoreWindowDays: null, userScoreWindowDays: null }))).not.toThrow()
+    expect(() => parseTagPolicyV3(withValues(1, { merchantScoreWindowDays: 30, userScoreWindowDays: 60 }))).not.toThrow()
+    expect(() => parseTagPolicyV3(withValues(1, { merchantScoreWindowDays: 0 }))).toThrow()
+    expect(() => parseTagPolicyV3(withValues(1, { merchantScoreWindowDays: 366 }))).toThrow()
+    expect(() => parseTagPolicyV3(withValues(1, { userScoreWindowDays: 1.5 }))).toThrow()
+    // 请求侧同口径：合法窗口放行，越界在出网前拒绝
+    vi.mocked(request.put).mockResolvedValue(fixture())
+    await expect(updateTagPolicyV3(1, { expectedRevision: 1, values: { ...values(), merchantScoreWindowDays: 30 }, scoringValues: scoring() })).resolves.toEqual(fixture())
+    await expect(updateTagPolicyV3(1, { expectedRevision: 1, values: { ...values(), merchantScoreWindowDays: 366 }, scoringValues: scoring() })).rejects.toThrow()
+  })
+
+  it('内容化冷启动画像为可选布尔键：缺席/null/false/true 合法，非布尔拒绝', () => {
+    expect(() => parseTagPolicyV3(fixture())).not.toThrow()
+    expect(() => parseTagPolicyV3(withValues(1, { merchantContentProfileEnabled: null }))).not.toThrow()
+    expect(() => parseTagPolicyV3(withValues(1, { merchantContentProfileEnabled: false }))).not.toThrow()
+    expect(() => parseTagPolicyV3(withValues(1, { merchantContentProfileEnabled: true }))).not.toThrow()
+    expect(() => parseTagPolicyV3(withValues(1, { merchantContentProfileEnabled: 'true' as unknown as boolean }))).toThrow()
+    expect(() => parseTagPolicyV3(withValues(1, { merchantContentProfileEnabled: 1 as unknown as boolean }))).toThrow()
+  })
 })

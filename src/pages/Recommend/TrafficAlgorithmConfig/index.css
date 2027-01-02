@@ -823,6 +823,30 @@
   gap: 14px;
 }
 
+/* 计分窗口口径对照表：窗口有效分 vs 现行衰减有效分，令牌化边框/底色/文字。 */
+.decay-trial-contrast {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.decay-trial-contrast th,
+.decay-trial-contrast td {
+  padding: 8px 10px;
+  border: 1px solid var(--border-2);
+  text-align: left;
+  color: var(--text-2);
+}
+
+.decay-trial-contrast th {
+  background: var(--surface-3);
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.decay-trial-contrast td:nth-child(3) { color: var(--brand); font-weight: 600; }
+
 @media (max-width: 720px) {
   .decay-trial-grid { grid-template-columns: 1fr; }
 }

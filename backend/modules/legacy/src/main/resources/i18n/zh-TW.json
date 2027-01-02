@@ -10712,18 +10712,18 @@
         },
         "output": {
           "title": "坑位配額與結果",
-          "summary": "按本廣告可用坑位填充，保留來源、來源得分與未填坑位數。",
+          "summary": "按本廣告可用坑位填充匹配主路，保留來源、來源得分與未填坑位數；探索已移出投流。",
           "paramsCollab": "協同：{{mode}}",
-          "paramsDirect": "協同關閉 · 按本廣告可用坑位填充",
+          "paramsDirect": "探索已移出 · 按本廣告可用坑位填充匹配主路",
           "condition": "按商家 ID 去重；任一路不足，配額回補另一路",
           "details": {
             "d1": {
               "title": "填充與去重",
-              "text": "不足時補充：直接匹配先取，協同只補缺口。按比例預留：Q = ⌊L × r ÷ 100⌋，協同先占配額，直接填其餘；任一路不足回補另一路。跨來源按商家 ID 去重。L 由瀑布流提供，不是候選池上限，也非固定 2 家。"
+              "text": "匹配主路按本廣告可用坑位 L 填充（L 由瀑布流提供，不是候選池上限，也非固定 2 家）。探索與坑位配額（協同／商家冷啟動／準空弱相關）已移出投流廣告，遷「通用能力›推薦能力」獨立探索能力，由瀑布流引用；投流不再配置探索占比。跨來源按商家 ID 去重。"
             },
             "d2": {
               "title": "結果應如何解讀",
-              "text": "輸出有序商家、來源（直接／協同／冷啟動）、該來源得分與未填坑位數。跨廣告去重、自然流兜底和曝光扣量屬瀑布流／執行服務，本圖不產生真實名單、曝光或扣量。"
+              "text": "輸出有序商家、來源（直接匹配／用戶冷啟動）、該來源得分與未填坑位數。跨廣告去重、自然流兜底和曝光扣量屬瀑布流／執行服務，本圖不產生真實名單、曝光或扣量。"
             },
             "d3": {
               "title": "與返回推薦分工",
@@ -12744,13 +12744,19 @@
       "referenceIndependentBody": "門店投流繼續使用門店聚合標籤分；商品投流只使用商品自身標籤分。",
       "referenceBoundary": "接入邊界",
       "referenceBoundaryBody": "目前先統一策略來源；訂單累計與推薦執行在後續批次接入。",
+      "referenceWindow": "計分窗口",
+      "referenceWindowBody": "商品策略開啟計分窗口後，有效分只算近 W 天已完成訂單加分之和（按單標籤上限截斷），線性衰減與無新增清理被旁路；留空＝現行口徑。",
       "referenceLink": "查看商品標籤計分策略",
+      "windowPlaceholder": "留空＝不啟用",
+      "helpWindow": "計分窗口",
+      "helpWindowBody": "商品計分窗口開啟後，有效分只算近 W 天已完成訂單加分之和（按單標籤上限截斷），線性衰減與無新增清理被旁路；留空＝不啟用。商品投流仍不回退門店分。",
       "field": {
         "productOrderItemPoints": "商品售出加分",
         "productDecayDays": "商品標籤衰減週期",
         "productDecayPoints": "商品標籤每次減分",
         "productTagIdleClearDays": "商品標籤無新增清理",
-        "productSaturationCap": "商品有效分上限"
+        "productScoreWindowDays": "商品計分窗口",
+        "productSaturationCap": "商品單標籤有效分上限"
       },
       "unit": {
         "分": "分",
@@ -12878,8 +12884,51 @@
         "trialMerchant": "商家：{{kinds}} 件 × {{points}} 分（商家側不受上限影響）",
         "trialUser": "用戶：{{kinds}} 種商品 × {{points}} 分{{note}}",
         "trialNoCap": "（未設上限）",
-        "trialCapped": "（上限 {{limit}} 種）"
+        "trialCapped": "（上限 {{limit}} 種）",
+        "helpTitle": "單標籤有效分上限口徑",
+        "helpAria": "單標籤有效分上限說明",
+        "helpPerTag": "單標籤護欄",
+        "helpPerTagBody": "每個標籤各自截斷（有效分＝min(計分, 上限)），不是全店共享額度池；歷史爆品不會佔滿其他標籤的加分空間。",
+        "helpGuard": "護欄職責",
+        "helpGuardBody": "防刷分天花板、防數值失控；投流預算由流量包（剩餘次數）硬約束，與本上限無關，取消上限並不能控制預算。"
       },
+      "windowOff": "未啟用",
+      "windowPlaceholder": "留空＝不啟用",
+      "window": {
+        "helpTitle": "計分窗口口徑",
+        "helpAria": "計分窗口說明",
+        "helpRule": "窗口口徑",
+        "helpRuleBody": "開啟後有效分＝近 W 天已完成且未退款訂單加分之和，按單標籤上限截斷；滾動窗口（非整點重置）。線性衰減與無新增清理被旁路，窗口即遺忘機制。",
+        "helpOff": "留空＝不啟用",
+        "helpOffBody": "留空或關閉＝現行線性衰減＋閒置清理口徑，行為不變；可隨時切換回退。建議商家 30 天、用戶 60 天起步（僅建議，不寫死默認）。",
+        "paramsHelp": "計分窗口開啟後，有效分只算近 W 天已完成訂單加分之和（按單標籤上限截斷），線性衰減與無新增清理被旁路；留空＝不啟用＝現行口徑。歷史爆品出窗即歸零，新品憑近期真實銷售起量。",
+        "contrastTitle": "計分窗口口徑對照",
+        "preset": "爆品切換算例",
+        "burstLabel": "炸雞歷史加分（已出窗）",
+        "recentLabel": "雞翅近期加分（窗口內）",
+        "colTag": "標籤",
+        "colRaw": "原始累計",
+        "colWindow": "窗口有效分",
+        "colLegacy": "現行衰減有效分",
+        "fried": "炸雞（歷史爆品）",
+        "wings": "雞翅（近期主推）",
+        "contrastNote": "窗口 W = {{window}} 天、單標籤上限 = {{cap}} 分。供給強度（tagHeat）由現行 {{heatLegacy}} 分（炸雞主導）翻轉為窗口 {{heatWindow}} 分（雞翅主導）；歷史爆品出窗即歸零，不再鎖死推薦。"
+      },
+      "contentProfile": {
+        "title": "商家內容化冷啟動畫像",
+        "helpTitle": "內容化冷啟動畫像口徑",
+        "helpAria": "內容化冷啟動畫像說明",
+        "helpRule": "推導口徑",
+        "helpRuleBody": "從商家商品目錄的標準標籤統計各標籤出現商品數，TF（標籤商品數÷商品總數）×IDF（熱度懲罰）歸一，突出有辨識度的標籤，避免通用熱標籤霸榜。",
+        "helpSeparation": "內容/行為分離",
+        "helpSeparationBody": "僅商家無成交有效標籤時用內容畫像參與匹配（潛在供給）；不污染成交供給熱度/tagHeat。成交積累後過渡到行為畫像。關閉＝不啟用＝現行。",
+        "enable": "啟用內容化畫像",
+        "on": "啟用",
+        "off": "關閉",
+        "hint": "預設關閉。開啟後僅對無成交有效標籤的商家生效，用商品目錄標籤推導潛在供給畫像；真實推導在執行端，本頁只定契約。"
+      },
+      "objectStore": "門店標籤計分",
+      "objectProduct": "商品標籤計分",
       "scopeFood": "美食外賣",
       "scopeSupermarket": "超市百貨",
       "scopeGroupBuy": "團購到店",
@@ -13008,6 +13057,10 @@
       "referenceLimitLabel": "可引用範圍",
       "referenceLimitBody": "本業務線僅可引用對應業務的標籤計分策略。",
       "referenceHelpAria": "標籤計分策略說明",
+      "reference": {
+        "window": "計分窗口",
+        "windowBody": "頻道開啟計分窗口後，有效分只算近 W 天已完成訂單加分之和（按單標籤上限截斷），線性衰減與無新增清理被旁路；留空＝現行口徑。歷史爆品出窗即歸零，新品憑近期真實銷售起量。"
+      },
       "refSingleSourceTitle": "統一来源",
       "refSingleSource": "各業務獨立維護一套標籤計分策略；同一業務的算法共用同一份策略，不在算法內建立副本。此選擇僅切換說明預覽，不更改算法適用範圍或其他試算。",
       "sideMerchant": "商家",
@@ -13061,8 +13114,10 @@
         "userDecayDays": "用戶衰變週期",
         "userDecayPoints": "用戶每次減分",
         "userTagIdleClearDays": "用戶無新增清理",
-        "merchantSaturationCap": "商家有效分上限",
-        "userSaturationCap": "用戶有效分上限"
+        "merchantScoreWindowDays": "商家計分窗口",
+        "userScoreWindowDays": "用戶計分窗口",
+        "merchantSaturationCap": "商家單標籤有效分上限",
+        "userSaturationCap": "用戶單標籤有效分上限"
       }
     },
     "general": {
@@ -13309,7 +13364,7 @@
         "insertStyleSubtitle": "④ 插入樣式",
         "labelsAlignHint": "兩側以標準標籤 ID 對齊，按並集構造向量、缺失側補 0；僅已完成訂單產生標籤增量。",
         "labelsBodyExisting": "商家按完成訂單商品走量，每件其標準標籤 +1；用戶按不同商品類型計分，同訂單同類型多件不重複、不同類型同標籤各 +1。僅已完成訂單。",
-        "labelsBodyNoBoost": "點擊與返回只選定本次錨點，不增加標籤分。商家與用戶使用不同門檻；原始累計與衰減後有效分分開。",
+        "labelsBodyNoBoost": "點擊與返回只選定本次錨點，不增加標籤分。商家與用戶使用不同門檻；原始累計與衰減後有效分分開。開啟計分窗口後有效分只算近 W 天已完成訂單，線性衰減被旁路。",
         "labelsBoundaryAria": "標籤計分邊界說明",
         "labelsBoundaryTitle": "標籤計分邊界",
         "labelsItemExisting": "既有計分",
@@ -13599,7 +13654,7 @@
           "tradeArea": "用戶所在商圈"
         },
         "statsSubtitle": "① 標籤數據口徑",
-        "fixedStatsNoteShort": "僅累計全部歷史已完成訂單，不提供自定義窗口；時效性由全局衰變規則統一遞減。",
+        "fixedStatsNoteShort": "僅累計全部歷史已完成訂單，不提供自定義窗口；時效性由全局計分策略統一管理（線性衰減或計分窗口）。",
         "entrySubtitleV2": "② 準入門檻",
         "preferenceHintShort": "商家聚合全體買家訂單，用戶僅本人訂單，門檻需分別配置。",
         "preferenceFormulaTitle": "偏好門檻與達標集合",
@@ -13774,7 +13829,8 @@
           "3": "訂單詳情關聯",
           "4": "找相似",
           "5": "收藏頁推薦",
-          "6": "搜索引導推薦"
+          "6": "搜索引導推薦",
+          "7": "探索填充"
         }
       }
     },

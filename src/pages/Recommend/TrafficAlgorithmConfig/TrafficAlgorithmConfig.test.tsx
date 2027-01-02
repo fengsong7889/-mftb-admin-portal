@@ -9,6 +9,7 @@ import { ExplorationSection } from './sections'
 import FormulaExamples, { SimilarityFormulaContent } from '../AlgorithmForm/FormulaExamples'
 import useTrafficAlgorithmForm from './useTrafficAlgorithmForm'
 import { readTrafficParams, TRAFFIC_FIELD_NAMES, TRAFFIC_FIELDS, type TrafficFieldName } from './config'
+import { RULES_REVISION } from './trafficFormulaSpec'
 import { getTagDecayPolicy, saveTagDecayScope, TAG_DECAY_FIELDS } from '../TagDecaySettings/store'
 import type { AdAlgorithm } from '@/api/adPromotion'
 import { fetchTagPolicyV3, updateTagPolicyV3 } from '@/api/tagDecay'
@@ -223,7 +224,7 @@ describe('投流配置交互与保存', () => {
     expect(formulaDialog.getAllByText(/24\.44%/).length).toBeGreaterThan(0)
     expect(formulaDialog.getByText(/③ 標籤截斷豁免 · 相似度輸入範圍/)).toBeInTheDocument()
     // 出处标识改为代码侧口径版本，不再声称来自需求文档章节
-    expect(formulaDialog.getAllByText(/R4 · 2026-12-13/).length).toBeGreaterThan(0)
+    expect(formulaDialog.getAllByText(new RegExp(`${RULES_REVISION.version} · ${RULES_REVISION.updated}`)).length).toBeGreaterThan(0)
     expect(formulaDialog.queryByRole('spinbutton')).toBeNull()
     expect(mocks.create).not.toHaveBeenCalled()
     expect(mocks.update).not.toHaveBeenCalled()
@@ -473,7 +474,7 @@ describe('投流配置交互与保存', () => {
     expect(dialog.queryByRole('spinbutton', { name: 'B 质量分' })).not.toBeInTheDocument()
   })
 
-  it('标签与兴趣匹配拆为三区域：数据口径／准入／直接匹配，探索与协同已迁出至坑位填充模块', async () => {
+  it('标签与兴趣匹配拆为三区域：数据口径／准入／直接匹配；探索已移出投流（退役隐藏透传）', async () => {
     mountConfig()
     expect(screen.queryByText('计算口径')).not.toBeInTheDocument()
     expect(screen.queryByText('探索优先级')).not.toBeInTheDocument()
@@ -494,21 +495,20 @@ describe('投流配置交互与保存', () => {
     // 相似度算法属于直接匹配区③（消除「相似度只服务协同」误解）
     const sim = screen.getByRole('combobox', { name: '相似度算法' })
     expect(r3.compareDocumentPosition(sim) & 4).toBeTruthy()
-    // 探索共享规则与协同已整体迁出匹配模块，落入「探索与坑位填充」分组体。
+    // 探索已移出投流（迁通用能力›推荐能力探索能力，瀑布流引用）：页面不再有探索分组体，探索键退役隐藏透传存量。
     const matchingBody = document.getElementById('traffic-body-matching') as HTMLElement
-    const explorationBody = document.getElementById('traffic-body-exploration') as HTMLElement
     expect(within(matchingBody).queryByText('探索预留共享规则')).not.toBeInTheDocument()
-    expect(within(explorationBody).getByText('探索预留共享规则')).toBeInTheDocument()
-    expect(within(explorationBody).getByRole('switch', { name: /协同补充|協同補充/ })).toBeInTheDocument()
+    expect(document.getElementById('traffic-body-exploration')).toBeNull()
+    expect(screen.queryByText('探索预留共享规则')).not.toBeInTheDocument()
   }, 120000)
 
   it('排序规则置末且与冷启动/相似推荐独立；预设回写因子，自定义勾选子集，相似可切独立优先级', async () => {
     const view = mountConfig()
     const navigation = screen.getByRole('navigation', { name: '投流配置分组导航' })
     const navNames = within(navigation).getAllByRole('button').map(b => b.textContent)
-    // 分组重构后真源：coldStart 退役，拆为「召回范围」+「排序规则」；探索配额从匹配/排序内抽出独立成组（与 config.ts TRAFFIC_GROUPS 同序）；
+    // 分组重构后真源：coldStart 退役拆为「召回范围」+「排序规则」；探索已移出投流（迁通用能力探索能力）不再成组；
     // 末尾的「算法全景」是只读架构图入口，不属于任何配置分组，未传 onPanorama 时为禁用态。
-    expect(navNames).toEqual(['基础与可用性', '召回范围', '标签与兴趣匹配', '排序规则', '探索与坑位填充', '商家频控', '算法全景'])
+    expect(navNames).toEqual(['基础与可用性', '召回范围', '标签与兴趣匹配', '排序规则', '商家频控', '算法全景'])
     expect(screen.getByRole('button', { name: '排序规则', expanded: true })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '召回范围', expanded: true })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '相似推荐' })).not.toBeInTheDocument()
@@ -618,48 +618,40 @@ describe('投流配置交互与保存', () => {
     // 与下一条同形：全量字段挂载 + 勾选联动 + 保存断言，默认 60s 在高负载机器上会假红。
   }, 120000)
 
-  it('普通协同独立开关、关闭保留门槛，点击后关闭不影响普通协同保存', async () => {
+  it('普通协同已移出投流：页面无协同开关与门槛，退役键保存不进顶层', async () => {
     const view = mountConfig()
-    const toggle = screen.getByRole('switch', { name: '启用用户协同补充' })
-    expect(toggle).not.toBeChecked()
+    // 协同已退役隐藏挂载：页面不可见、不可编辑
+    expect(screen.queryByRole('switch', { name: '启用用户协同补充' })).not.toBeInTheDocument()
     expect(screen.queryByRole('spinbutton', { name: '协同补充最低用户相似度' })).not.toBeInTheDocument()
-    fireEvent.click(toggle)
-    const threshold = await screen.findByRole('spinbutton', { name: '协同补充最低用户相似度' })
-    fireEvent.change(threshold, { target: { value: '85' } })
-    await waitFor(() => expect(view.form.getFieldValue('matchingUserSimilarThreshold')).toBe(85))
-    // 点击后关闭不影响普通协同；门槛与开关独立保存
     expect(screen.queryByRole('switch', { name: '浏览后相似推荐' })).not.toBeInTheDocument()
-    await act(async () => { view.form.setFieldsValue({ consistencyCheckInterval: 10, generativeRecommendEnabled: false, userSimilarThreshold: null }) })
+    // 退役键即使被写进表单值，保存时也不进顶层参数（透传存量由 original 归档）
+    await act(async () => { view.form.setFieldsValue({ consistencyCheckInterval: 10, matchingUserSimilarEnabled: true, matchingUserSimilarThreshold: 85 }) })
     fireEvent.click(screen.getByRole('button', { name: /保存配置/ }))
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1))
-    expect(mocks.create.mock.calls[0][0].params).toMatchObject({ matchingUserSimilarEnabled: true,
-      matchingUserSimilarThreshold: 85, generativeRecommendEnabled: false, userSimilarThreshold: null })
-    // 关闭协同后门槛原值保留
-    await act(async () => { view.form.setFieldsValue({ matchingUserSimilarEnabled: false }) })
-    fireEvent.click(screen.getByRole('button', { name: /保存配置/ }))
-    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2))
-    expect(mocks.create.mock.calls[1][0].params).toMatchObject({ matchingUserSimilarEnabled: false, matchingUserSimilarThreshold: 85 })
-    // 全量字段挂载 + 两次保存，在高负载机器上易超默认 60s，显式放宽。
+    const params = mocks.create.mock.calls[0][0].params
+    expect(params).not.toHaveProperty('matchingUserSimilarEnabled')
+    expect(params).not.toHaveProperty('matchingUserSimilarThreshold')
+    expect(params).not.toHaveProperty('explorationCapPercent')
+    // 全量字段挂载 + 保存，在高负载机器上易超默认 60s，显式放宽。
   }, 120000)
 
-  it('普通协同试算补满三位不受点击后两家限制，已满不补、只读也不写配置', async () => {
-    const values = readTrafficParams({ matchingUserSimilarEnabled: true, generativeRecommendEnabled: false })
+  it('相似度试算只演直接匹配主路（协同已移出投流），按坑位取前N、只读不写配置', async () => {
+    const values = readTrafficParams({ generativeRecommendEnabled: false })
     const before = structuredClone(values)
     render(<Form disabled><SimilarityTrial values={values} /></Form>)
     fireEvent.click(screen.getByRole('button', { name: '相似度试算' }))
     const dialog = within(await screen.findByRole('dialog'))
-    fireEvent.click(dialog.getByRole('button', { name: '协同补充案例' }))
+    // 协同补充案例与协同计算过程已随探索移出投流
+    expect(dialog.queryByRole('button', { name: '协同补充案例' })).not.toBeInTheDocument()
+    expect(dialog.queryByLabelText('协同计算过程')).not.toBeInTheDocument()
     const result = dialog.getByLabelText('普通投流最终名单')
-    expect(result.querySelectorAll('strong')).toHaveLength(3)
+    expect(result.querySelectorAll('strong').length).toBeGreaterThan(0)
     expect(result).toHaveTextContent('直接兴趣匹配')
-    expect(result).toHaveTextContent('用户协同补充')
-    expect(result).not.toHaveTextContent('商家 D')
-    expect(dialog.getByLabelText('协同计算过程')).toHaveTextContent('非投流·不推荐')
+    expect(result).not.toHaveTextContent('用户协同补充')
     const slots = dialog.getByRole('spinbutton', { name: '示例普通投流可用坑位' })
     expect(slots).not.toBeDisabled()
     fireEvent.change(slots, { target: { value: '1' } })
     await waitFor(() => expect(result.querySelectorAll('strong')).toHaveLength(1))
-    expect(result).not.toHaveTextContent('用户协同补充')
     expect(values).toEqual(before)
     expect(mocks.create).not.toHaveBeenCalled()
     expect(mocks.update).not.toHaveBeenCalled()

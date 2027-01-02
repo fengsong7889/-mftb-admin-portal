@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mftb.admin.common.BusinessException;
 
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -25,6 +26,10 @@ public final class AdTagDecayPolicy {
             "merchantOrderItemPoints", 1, "userOrderProductPoints", 1, "userFavoriteMerchantTagPoints", 1);
     /** 用户侧「同订单商品同标签加分上限」键：null 表示不启用上限，沿用闲置清理的显式 null 口径。 */
     public static final String ORDER_TAG_CAP_KEY = "userOrderTagCapLimit";
+    /** 计分窗口可选键：缺席或 null＝不启用＝现行为；非 null 须 1–365 整数。写入时 null 一律省略键（存储形状可回退）。 */
+    public static final Set<String> WINDOW_KEYS = Set.of("merchantScoreWindowDays", "userScoreWindowDays");
+    /** 内容化供给画像（商家冷启动）可选布尔键：缺席/null/false＝不启用；true 启用商品目录标签 TF×IDF 推导（仅无成交有效标签时生效）。 */
+    public static final String CONTENT_PROFILE_KEY = "merchantContentProfileEnabled";
     public static final Set<String> SCORING_V3_KEYS = Set.of(
             "merchantOrderItemPoints", "userOrderProductPoints", "userFavoriteMerchantTagPoints", ORDER_TAG_CAP_KEY);
     public static final Set<String> CHANNELS = Set.of("1", "2", "3");
@@ -177,11 +182,24 @@ public final class AdTagDecayPolicy {
     }
 
     public static void validateValues(JsonNode values, boolean complete) {
-        exactKeys(values, DEFAULTS.keySet(), complete);
+        if (values == null || !values.isObject()) throw invalid();
+        // 必填八项衰变键＋可选窗口键；未知键一律拒绝。complete 时必填键必须齐备，窗口键缺席合法（tolerant-read）。
+        Set<String> allowed = new HashSet<>(DEFAULTS.keySet());
+        allowed.addAll(WINDOW_KEYS);
+        allowed.add(CONTENT_PROFILE_KEY);
+        values.fieldNames().forEachRemaining(key -> { if (!allowed.contains(key)) throw invalid(); });
+        if (complete) {
+            for (String required : DEFAULTS.keySet()) if (!values.has(required)) throw invalid();
+        }
         values.fields().forEachRemaining(entry -> {
             String key = entry.getKey();
             JsonNode value = entry.getValue();
-            if (key.endsWith("IdleClearDays") && value.isNull()) return;
+            // 内容画像开关：可空布尔，不走数值区间校验。
+            if (key.equals(CONTENT_PROFILE_KEY)) {
+                if (!value.isNull() && !value.isBoolean()) throw invalid();
+                return;
+            }
+            if ((key.endsWith("IdleClearDays") || WINDOW_KEYS.contains(key)) && value.isNull()) return;
             int min = key.endsWith("SaturationCap") ? 10 : 1;
             int max = key.endsWith("SaturationCap") ? 100000 : key.endsWith("Points") ? 100 : 365;
             if (!value.isIntegralNumber() || !value.canConvertToInt()
@@ -275,13 +293,18 @@ public final class AdTagDecayPolicy {
         return next;
     }
 
-    /** 单业务原子保存：一次提交本业务完整八项衰变与四项加分。 */
+    /** 单业务原子保存：一次提交本业务完整八项衰变与四项加分。窗口 null 写入时省略键，存储形状可回退。 */
     public static ObjectNode updateV3(ObjectNode current, String scope, JsonNode values, JsonNode scoring) {
         channelCode(scope);
         validateValues(values, true);
         validateScoringV3(scoring);
         ObjectNode next = validateV3(current);
-        ((ObjectNode) next.get("channelValues")).set(scope, values.deepCopy());
+        ObjectNode storedValues = values.deepCopy();
+        for (String windowKey : WINDOW_KEYS) {
+            if (storedValues.has(windowKey) && storedValues.get(windowKey).isNull()) storedValues.remove(windowKey);
+        }
+        if (storedValues.has(CONTENT_PROFILE_KEY) && storedValues.get(CONTENT_PROFILE_KEY).isNull()) storedValues.remove(CONTENT_PROFILE_KEY);
+        ((ObjectNode) next.get("channelValues")).set(scope, storedValues);
         ((ObjectNode) next.get("channelScoring")).set(scope, scoring.deepCopy());
         return next;
     }

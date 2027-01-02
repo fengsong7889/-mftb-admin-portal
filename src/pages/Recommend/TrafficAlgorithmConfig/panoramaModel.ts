@@ -198,10 +198,10 @@ export function buildPanoramaModules(values: Partial<TrafficAlgorithmValues>, _l
     {
       id: 'output', title: i18n.t('recommend.trafficPanorama.modules.output.title'),
       summary: i18n.t('recommend.trafficPanorama.modules.output.summary'),
-      params: values.matchingUserSimilarEnabled ? i18n.t('recommend.trafficPanorama.modules.output.paramsCollab', { mode: value('matchingUserSimilarMode') })
-        : i18n.t('recommend.trafficPanorama.modules.output.paramsDirect'),
+      // 探索（协同/商家冷启动/准空）已移出投流：不再按退役协同字段分支，统一展示匹配主路填充。
+      params: i18n.t('recommend.trafficPanorama.modules.output.paramsDirect'),
       condition: i18n.t('recommend.trafficPanorama.modules.output.condition'),
-      fields: ['matchingUserSimilarEnabled', 'matchingUserSimilarMode', ...(values.matchingUserSimilarMode === 'ratio' ? ['matchingUserSimilarRatio' as const] : [])],
+      fields: [],
       details: [
         { title: i18n.t('recommend.trafficPanorama.modules.output.details.d1.title'), text: i18n.t('recommend.trafficPanorama.modules.output.details.d1.text') },
         { title: i18n.t('recommend.trafficPanorama.modules.output.details.d2.title'), text: i18n.t('recommend.trafficPanorama.modules.output.details.d2.text') },

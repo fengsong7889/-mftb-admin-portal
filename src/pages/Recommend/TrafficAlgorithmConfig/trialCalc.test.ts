@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { FORMULA_SPECS } from './trafficFormulaSpec'
-import { computeCoverage, computeDecay, computeSimilarity, matchOf, buildAllPositiveRows, normalizeRank, randomTieScore, rankScore, tieBreakOrder, tagSetJaccard, computeExplorationQuotas, decayState, evaluateInterestTrial, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, MAX_NEIGHBORS, type TrialMerchant, type ClickTrialSettings, type TrialSettings } from './trialCalcMath'
+import { computeCoverage, computeDecay, computeSimilarity, matchOf, buildAllPositiveRows, normalizeRank, randomTieScore, rankScore, tieBreakOrder, tagSetJaccard, computeExplorationQuotas, decayState, windowScore, contentTagProfile, evaluateInterestTrial, evaluateMatchingTrial, evaluateClickTrial, collaborativeScores, MAX_NEIGHBORS, type TrialMerchant, type ClickTrialSettings, type TrialSettings } from './trialCalcMath'
 
 describe('投流公式试算纯函数', () => {
   it('匹配标签热度公式与算例说明 100 → 50 → 15 的来源流程', () => {
@@ -22,6 +22,41 @@ describe('投流公式试算纯函数', () => {
     expect(tagSetJaccard(['汉堡', '汉堡'], ['汉堡', '可乐'])).toBeCloseTo(1 / 2, 6)
     expect(tagSetJaccard([], ['汉堡'])).toBe(0)
     expect(tagSetJaccard(['汉堡'], [])).toBe(0)
+  })
+
+  it('windowScore：近 W 天加分按单标签上限截断，出窗历史归零但保留原始累计', () => {
+    // 炸鸡历史 burst 已出窗（age=40 ≥ W=30）；鸡翅近期在窗内
+    const fried = windowScore([{ daysAgo: 40, points: 50000 }], 30, 50000)
+    const wings = windowScore([{ daysAgo: 5, points: 300 }], 30, 50000)
+    expect(fried).toMatchObject({ effective: 0, inWindow: 0, outWindow: 50000, raw: 50000, capped: false })
+    expect(wings).toMatchObject({ effective: 300, inWindow: 300, outWindow: 0, raw: 300 })
+    // 单标签上限截断：窗内 60000 被 cap=50000 截断
+    expect(windowScore([{ daysAgo: 0, points: 60000 }], 30, 50000)).toMatchObject({ effective: 50000, capped: true })
+    // 边界：age 恰等 W 视为出窗（回看 [0, W)）
+    expect(windowScore([{ daysAgo: 30, points: 100 }], 30, 50000).effective).toBe(0)
+    expect(windowScore([{ daysAgo: 29, points: 100 }], 30, 50000).effective).toBe(100)
+    // 非法事件（非有限/非正分/负龄）不参与
+    expect(windowScore([{ daysAgo: 0, points: 0 }, { daysAgo: -1, points: 100 }, { daysAgo: NaN, points: 100 }, { daysAgo: 1, points: 5 }], 30, 50000).effective).toBe(5)
+    // 多笔窗内事件累加
+    expect(windowScore([{ daysAgo: 1, points: 100 }, { daysAgo: 2, points: 200 }], 30, 50000).effective).toBe(300)
+  })
+
+  it('contentTagProfile：TF×IDF 归一突出有辨识度标签，非法输入不参与', () => {
+    // 商家 10 个商品：炸鸡 8、汉堡 8、可乐 2、沙拉 1
+    const counts = { 炸鸡: 8, 汉堡: 8, 可乐: 2, 沙拉: 1 }
+    const profile = contentTagProfile(counts, 10)
+    expect(profile).toHaveLength(4)
+    expect(profile.find(p => p.label === '炸鸡')?.tf).toBeCloseTo(0.8)
+    expect(profile.find(p => p.label === '沙拉')?.weight).toBeCloseTo(0.1)
+    expect(profile[0].weight).toBeCloseTo(0.8)
+    // IDF 热度惩罚：通用热标签（炸鸡/汉堡）idf 低，特色沙拉 idf 高 → 沙拉突出
+    const withIdf = contentTagProfile(counts, 10, { 炸鸡: 0.2, 汉堡: 0.3, 可乐: 1, 沙拉: 3 })
+    expect(withIdf[0].label).toBe('沙拉')
+    expect(withIdf[0].weight).toBeCloseTo(0.3)
+    // 非法输入：商品总数 0/负 → 空；空名/非正分/非有限过滤
+    expect(contentTagProfile(counts, 0)).toEqual([])
+    expect(contentTagProfile(counts, -1)).toEqual([])
+    expect(contentTagProfile({ '': 5, 负: -1, 零: 0, 正: 3 }, 10).map(p => p.label)).toEqual(['正'])
   })
 
   it('三类探索配额同以总坑位为分母，比例请求互不扣减', () => {

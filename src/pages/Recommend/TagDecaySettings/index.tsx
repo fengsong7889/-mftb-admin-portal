@@ -186,6 +186,7 @@ export function TagDecayReference(_props: { channels?: readonly DecayChannel[] }
     <HelpPopover title="标签计分策略引用口径" ariaLabel={t('recommend.tagDecay.referenceHelpAria')} width={520} maxHeight={360} content={[
       { label: '口径来源', body: '同一算法可被不同频道的瀑布流引用，标签计分口径随引用频道而定，算法侧不再选择频道。', tone: 'info' },
       { label: '各频道独立', body: '美食外卖／超市百货／团购到店各自维护完整一套计分与衰变参数，不存在全局继承。', tone: 'neutral' },
+      { label: t('recommend.tagDecay.reference.window', { defaultValue: '計分窗口' }), body: t('recommend.tagDecay.reference.windowBody', { defaultValue: '頻道開啟計分窗口後，有效分只算近 W 天已完成訂單加分之和（按單標籤上限截斷），線性衰減與無新增清理被旁路；留空＝現行口徑。歷史爆品出窗即歸零，新品憑近期真實銷售起量。' }), tone: 'info' },
       { label: '接入边界', body: '推荐执行端尚未接入标签计分；当前仅统一配置来源，原始订单计数不变。', tone: 'warn' },
     ]} />
     {/* HashRouter 深链：不依赖 Router 上下文，无 Router 的独立渲染（配置组件单测）不会崩。 */}
@@ -228,6 +229,9 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
   // 去全局后默认落在第一个业务频道；支持商品策略引用深链 scope=3。
   const requestedScope = Number(params.get('scope'))
   const [scope, setScope] = useState<DecayScope>(isDecayScope(requestedScope) ? requestedScope : TAG_DECAY_CHANNELS[0].value)
+  // 团购到店下门店/商品双对象二级 tab：商品策略独立契约独立编辑，不与门店/用户参数融在一屏。
+  // 支持 object=product 深链（商品策略引用面「查看商品标签计分策略」直达商品 tab）。
+  const [objectTab, setObjectTab] = useState<'store' | 'product'>(params.get('object') === 'product' ? 'product' : 'store')
   const [basePolicy, setBasePolicy] = useState(policy)
   const [values, setValues] = useState<TagDecayValues>(resolveTagDecayValues(policy, TAG_DECAY_CHANNELS[0].value))
   const [scoringValues, setScoringValues] = useState<ScoringDraft>({ ...resolveTagScoringValues(policy, TAG_DECAY_CHANNELS[0].value) })
@@ -242,8 +246,13 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
   const canEditRef = useRef(canEdit)
   canEditRef.current = canEdit
   const scopeLabel = decayScopeLabel(scope)
-  const formatValue = (name: DecayField, value: number | null) => value === null
-    ? name.endsWith('IdleClearDays') ? t('recommend.tagDecay.noCleanup') : t('recommend.tagDecay.pendingValue')
+  // 门店视图：非团购频道恒为门店；团购频道仅在门店 tab。商品视图：仅团购商品 tab。
+  const showStore = scope !== 3 || objectTab === 'store'
+  const showProduct = scope === 3 && objectTab === 'product'
+  const formatValue = (name: DecayField, value: number | null | undefined) => value === null || value === undefined
+    ? name.endsWith('IdleClearDays') ? t('recommend.tagDecay.noCleanup')
+      : name.endsWith('ScoreWindowDays') ? t('recommend.tagDecay.windowOff', { defaultValue: '未啟用' })
+        : t('recommend.tagDecay.pendingValue')
     : `${value} ${t(decayUnitKey(TAG_DECAY_FIELDS[name].unit), { defaultValue: TAG_DECAY_FIELDS[name].unit })}`
   const formatScoringValue = (value: number | null) => value === null ? t('recommend.tagDecay.pendingValue') : `${value} ${t('recommend.scoreUnit')}`
   const scoringLabel = (name: ScoringDraftField) => name === ORDER_TAG_CAP_FIELD ? t('recommend.tagDecay.cap.title')
@@ -260,8 +269,10 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
   const scoringChanges = allScoringFields.filter(name => !Object.is(scoringValues[name], savedScoring[name]))
     .map(name => ({ name, label: scoringLabel(name), from: scoringDisplay(name, savedScoring[name]), to: scoringDisplay(name, scoringValues[name]) }))
   const scoringDirty = scoringChanges.length > 0
-  const hasChanges = dirty || scoringDirty
-  const changedCount = changedFields.length + scoringChanges.length
+  // 内容化冷启动画像为可选布尔键，不在数值字段表内，单独纳入变更检测。
+  const contentProfileChanged = !Object.is(values.merchantContentProfileEnabled ?? false, savedDecay.merchantContentProfileEnabled ?? false)
+  const hasChanges = dirty || scoringDirty || contentProfileChanged
+  const changedCount = changedFields.length + scoringChanges.length + (contentProfileChanged ? 1 : 0)
   const stale = editing && policy.revision !== basePolicy.revision
   const saveBlocked = !available || refreshing || !!error || stale
   // 试算直接读当前业务草稿：各业务独立维护后，草稿即该业务的完整生效值。
@@ -306,7 +317,7 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
   const handleScopeChange = (key: string) => {
     const next = Number(key)
     if (!isDecayScope(next) || next === scope) return
-    handleDiscard(() => { setEditing(false); setScope(next) })
+    handleDiscard(() => { setEditing(false); setScope(next); setObjectTab('store') })
   }
   // 恢复默认＝写回系统默认值（与后端 AdTagDecayPolicy.DEFAULTS / v3 上限默认对齐），不再有「恢复继承」。
   const handleRestoreDefaults = () => {
@@ -367,6 +378,11 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
     }
     if (!validScoringValues(scoringPayload)) { message.warning(t('recommend.tagDecay.invalidFields')); release(); return }
     const payload: TagDecayValues = { ...values }
+    // 写入规则：窗口 null＝键缺席，存储文档形状回到改造前，保证代码回退安全。
+    if (payload.merchantScoreWindowDays == null) delete payload.merchantScoreWindowDays
+    if (payload.userScoreWindowDays == null) delete payload.userScoreWindowDays
+    // 内容画像开关：非 true（null/false）一律省略键，存储形状可回退。
+    if (payload.merchantContentProfileEnabled !== true) delete payload.merchantContentProfileEnabled
     confirmDialog.current = Modal.confirm({ className: 'custom-confirm-modal', icon: <div className="confirm-icon-wrapper"><span className="confirm-icon-text">!</span></div>,
       title: t('recommend.tagDecay.saveConfirmTitle', { name: scopeLabel }),
       content: <div className="confirm-info-card">
@@ -406,12 +422,25 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
   // 字段只移动展示位置；六项衰变和两项上限仍共用原 Form、校验与保存载荷。
   const renderPolicyField = (name: DecayField) => {
     const { label, unit, min, max } = TAG_DECAY_FIELDS[name]
+    const labelText = t(decayFieldKey(name), { defaultValue: label })
+    // 单标签上限与计分窗口补护栏/口径说明（长文本走 HelpPopover，不用 Tooltip）。
+    const help = name.endsWith('SaturationCap')
+      ? <HelpPopover title={t('recommend.tagDecay.cap.helpTitle', { defaultValue: '單標籤有效分上限口徑' })} ariaLabel={t('recommend.tagDecay.cap.helpAria', { defaultValue: '單標籤有效分上限說明' })} width={480} maxHeight={320} content={[
+        { label: t('recommend.tagDecay.cap.helpPerTag', { defaultValue: '單標籤護欄' }), body: t('recommend.tagDecay.cap.helpPerTagBody', { defaultValue: '每個標籤各自截斷（有效分＝min(計分, 上限)），不是全店共享額度池；歷史爆品不會佔滿其他標籤的加分空間。' }), tone: 'info' },
+        { label: t('recommend.tagDecay.cap.helpGuard', { defaultValue: '護欄職責' }), body: t('recommend.tagDecay.cap.helpGuardBody', { defaultValue: '防刷分天花板、防數值失控；投流預算由流量包（剩餘次數）硬約束，與本上限無關，取消上限並不能控制預算。' }), tone: 'warn' },
+      ]} />
+      : name.endsWith('ScoreWindowDays')
+        ? <HelpPopover title={t('recommend.tagDecay.window.helpTitle', { defaultValue: '計分窗口口徑' })} ariaLabel={t('recommend.tagDecay.window.helpAria', { defaultValue: '計分窗口說明' })} width={480} maxHeight={320} content={[
+          { label: t('recommend.tagDecay.window.helpRule', { defaultValue: '窗口口径' }), body: t('recommend.tagDecay.window.helpRuleBody', { defaultValue: '開啟後有效分＝近 W 天已完成且未退款訂單加分之和，按單標籤上限截斷；滾動窗口（非整點重置）。線性衰減與無新增清理被旁路，窗口即遺忘機制。' }), tone: 'info' },
+          { label: t('recommend.tagDecay.window.helpOff', { defaultValue: '留空＝不啟用' }), body: t('recommend.tagDecay.window.helpOffBody', { defaultValue: '留空或關閉＝現行線性衰減＋闲置清理口径，行為不變；可隨時切換回退。建議商家 30 天、用戶 60 天起步（僅建議，不寫死默認）。' }), tone: 'neutral' },
+        ]} />
+        : null
     return <div key={name} className="tag-decay-param">
       <div className="tag-decay-param__input">
-        <Form.Item name={name} label={t(decayFieldKey(name), { defaultValue: label })} layout="horizontal" rules={[{ validator: (_, value: unknown) => {
+        <Form.Item name={name} label={help ? <span className="tag-decay-field-label">{labelText}{help}</span> : labelText} layout="horizontal" rules={[{ validator: (_, value: unknown) => {
           const error = decayFieldError(name, value); return error ? Promise.reject(new Error(error)) : Promise.resolve()
         } }]}><InputNumber disabled={disabled} min={min} max={max} precision={0}
-          placeholder={name.endsWith('IdleClearDays') ? t('recommend.tagDecay.noCleanup') : undefined}
+          placeholder={name.endsWith('IdleClearDays') ? t('recommend.tagDecay.noCleanup') : name.endsWith('ScoreWindowDays') ? t('recommend.tagDecay.windowPlaceholder', { defaultValue: '留空＝不啟用' }) : undefined}
           suffix={<span className="tag-decay-unit">{t(decayUnitKey(unit), { defaultValue: unit })}</span>} /></Form.Item>
       </div>
     </div>
@@ -420,7 +449,7 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
   return <div className="content-area similar-prototype algorithm-form-page tag-decay-settings">
     <PrototypeHeader title={TAG_SCORING_TITLE} onBack={handleBack}>
       <Tag color="orange">{t('recommend.tagDecay.ui.boundaryTag')}</Tag>
-      {!editing && canEdit && <Button type="primary" disabled={!available} icon={<EditOutlined />} onClick={() => setEditing(true)}>{t('recommend.tagDecay.editScope', { name: scopeLabel })}</Button>}
+      {!editing && canEdit && showStore && <Button type="primary" disabled={!available} icon={<EditOutlined />} onClick={() => setEditing(true)}>{t('recommend.tagDecay.editScope', { name: scopeLabel })}</Button>}
     </PrototypeHeader>
     {(!available || error) && <Alert className="similar-prototype__notice" type={error ? 'error' : 'info'} showIcon
       message={error ? t('recommend.tagDecay.sync.refreshFailed') : t('recommend.tagDecay.loading')}
@@ -432,19 +461,26 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
     </span>} tone="info">
       {/* 业务名称与 Tab 重复，已删除；参数项数与「恢复默认」上移到 Tab 行右侧。 */}
       <Tabs className="tag-decay-scopes" activeKey={String(scope)} onChange={handleScopeChange}
-        tabBarExtraContent={<div className="tag-decay-scope-summary__actions">
+        tabBarExtraContent={showStore ? <div className="tag-decay-scope-summary__actions">
           <span className="tag-decay-scope-summary__label">{t('recommend.tagDecay.ui.independentBadge')}</span>
           <Tag color="blue">{t('recommend.tagDecay.paramCount', { total: allScoringFields.length + TAG_DECAY_FIELD_NAMES.length })}</Tag>
           {editing && canEdit && <Button disabled={disabled || atDefaults} onClick={handleRestoreDefaults}>{t('recommend.tagDecay.restoreDefaultsOk')}</Button>}
-        </div>}
+        </div> : null}
         items={TAG_DECAY_CHANNELS.map(channel => ({ key: String(channel.value), disabled: confirming, label: decayScopeLabel(channel.value) }))} />
     </AlgorithmSection>
-    {stale && <Alert className="similar-prototype__notice" type="warning" showIcon
+    {scope === 3 && <Tabs className="tag-decay-object-tabs" activeKey={objectTab} onChange={key => setObjectTab(key as 'store' | 'product')}
+      items={[
+        { key: 'store', label: t('recommend.tagDecay.objectStore', { defaultValue: '門店標籤計分' }) },
+        { key: 'product', label: t('recommend.tagDecay.objectProduct', { defaultValue: '商品標籤計分' }) },
+      ]} />}
+    {stale && showStore && <Alert className="similar-prototype__notice" type="warning" showIcon
       message={t('recommend.tagDecay.sync.changed', { revision: policy.revision, baseRevision: basePolicy.revision })}
       action={<div className="tag-decay-module-actions">
         <Button disabled={confirming} onClick={() => setShowDiff(true)}>{t('recommend.tagDecay.sync.diff')}</Button>
         <Button disabled={confirming || refreshing} onClick={handleApplyLatest}>{t('recommend.tagDecay.sync.applyLatest')}</Button>
       </div>} />}
+    {/* 门店视图：Form 保持挂载（hidden 而非卸载），切到商品 tab 再切回不丢草稿；页面级编辑/保存仅门店视图。 */}
+    <div hidden={!showStore}>
     <Form form={form} layout="vertical" disabled={disabled} initialValues={resolveTagDecayValues(policy, scope)} onValuesChange={(_, next: TagDecayValues) => setValues(next)}>
       <TagScoringRules key={scope} scope={scope} values={scoringValues} disabled={disabled} changed={scoringDirty} canTrial={available && !confirming}
         renderLimit={side => renderPolicyField(side === 'merchant' ? 'merchantSaturationCap' : 'userSaturationCap')}
@@ -453,6 +489,7 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
         <HelpPopover title={t('recommend.tagDecay.helpTitle')} ariaLabel={t('recommend.tagDecay.helpAria')} placement="bottom" width={420} maxHeight={440} content={[
           { label: t('recommend.tagDecay.linearTitle'), body: t('recommend.tagDecay.baselineHelp'), tone: 'info' },
           { label: t('recommend.tagDecay.idleTitle'), body: t('recommend.tagDecay.cleanupHelp'), tone: 'warn' },
+          { label: t('recommend.tagDecay.window.helpTitle', { defaultValue: '計分窗口口徑' }), body: t('recommend.tagDecay.window.paramsHelp', { defaultValue: '計分窗口開啟後，有效分只算近 W 天已完成訂單加分之和（按單標籤上限截斷），線性衰減與無新增清理被旁路；留空＝不啟用＝現行口径。歷史爆品出窗即歸零，新品憑近期真實銷售起量。' }), tone: 'info' },
         ]} />
       </span>} extra={<div className="tag-decay-module-actions">
         <Tag color={dirty ? 'orange' : 'blue'}>{dirty ? t('recommend.tagDecay.unsaved') : t('recommend.tagDecay.savedConfig')}</Tag>
@@ -467,9 +504,27 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
             {TAG_DECAY_FIELD_NAMES.filter(name => name.startsWith(side) && !name.endsWith('SaturationCap')).map(renderPolicyField)}
           </div>
         </div>)}
+        {/* 商家内容化冷启动画像（可选）：无成交有效标签时用商品目录标准标签 TF×IDF 推导潜在供给；内容/行为分离，不污染成交供给热度。 */}
+        <div className="tag-decay-side">
+          <h4 className="tag-decay-side__title"><ShopOutlined />{t('recommend.tagDecay.contentProfile.title', { defaultValue: '商家內容化冷啟動畫像' })}
+            <HelpPopover title={t('recommend.tagDecay.contentProfile.helpTitle', { defaultValue: '內容化冷啟動畫像口徑' })} ariaLabel={t('recommend.tagDecay.contentProfile.helpAria', { defaultValue: '內容化冷啟動畫像說明' })} width={480} maxHeight={320} content={[
+              { label: t('recommend.tagDecay.contentProfile.helpRule', { defaultValue: '推導口徑' }), body: t('recommend.tagDecay.contentProfile.helpRuleBody', { defaultValue: '從商家商品目錄的標準標籤統計各標籤出現商品數，TF（標籤商品數÷商品總數）×IDF（熱度懲罰）歸一，突出有辨識度的標籤，避免通用熱標籤霸榜。' }), tone: 'info' },
+              { label: t('recommend.tagDecay.contentProfile.helpSeparation', { defaultValue: '內容/行為分離' }), body: t('recommend.tagDecay.contentProfile.helpSeparationBody', { defaultValue: '僅商家無成交有效標籤時用內容畫像參與匹配（潛在供給）；不污染成交供給熱度/tagHeat。成交積累後過渡到行為畫像。關閉＝不啟用＝現行。' }), tone: 'warn' },
+            ]} />
+          </h4>
+          <div className="tag-decay-fields">
+            <div className="tag-decay-param">
+              <div className="tag-decay-param__input">
+                <Form.Item name="merchantContentProfileEnabled" valuePropName="checked" label={t('recommend.tagDecay.contentProfile.enable', { defaultValue: '啟用內容化畫像' })} layout="horizontal">
+                  <Switch disabled={disabled} checkedChildren={t('recommend.tagDecay.contentProfile.on', { defaultValue: '啟用' })} unCheckedChildren={t('recommend.tagDecay.contentProfile.off', { defaultValue: '關閉' })} />
+                </Form.Item>
+              </div>
+            </div>
+          </div>
+          <p className="traffic-config__hint">{t('recommend.tagDecay.contentProfile.hint', { defaultValue: '預設關閉。開啟後僅對無成交有效標籤的商家生效，用商品目錄標籤推導潛在供給畫像；真實推導在執行端，本頁只定契約。' })}</p>
+        </div>
       </AlgorithmSection>
     </Form>
-    {scope === 3 && <ProductTagPolicyPanel />}
     {hasChanges && <div className="tag-decay-draft-status" role="status">
       <Tag color="orange">{t('recommend.tagDecay.ui.changedConfigCount', { count: changedCount })}</Tag>
       <HelpPopover title={t('recommend.tagDecay.ui.impactHelpTitle')} ariaLabel={t('recommend.tagDecay.ui.impactHelpAria')} content={[
@@ -481,6 +536,12 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
       <span>{t('recommend.tagDecay.lastUpdatedBy')}：{policy.updatedBy}</span>
       <span>{t('recommend.tagDecay.lastUpdatedAt')}：{new Date(policy.updatedAt).toLocaleString()}</span>
     </div>
+    {editing && canEdit && <div className="form-footer">
+      <Button disabled={confirming} onClick={() => handleDiscard(() => setEditing(false))}>{t('recommend.tagDecay.cancel', { defaultValue: '取消' })}</Button>
+      <Button type="primary" icon={<SaveOutlined />} disabled={!hasChanges || saveBlocked} loading={confirming} onClick={handleSave}>{t('recommend.tagDecay.ui.saveButton')}</Button>
+    </div>}
+    </div>
+    {showProduct && <ProductTagPolicyPanel />}
     <Modal open={showDiff} onCancel={() => setShowDiff(false)} title={t('recommend.tagDecay.sync.diffTitle', { name: scopeLabel })} centered width={920}
       styles={{ body: { maxHeight: '70vh', overflowY: 'auto' } }}
       footer={<div className="tag-decay-module-actions"><Button onClick={() => setShowDiff(false)}>{t('recommend.tagDecay.keepEditing')}</Button>
@@ -493,11 +554,5 @@ function SettingsForm({ account, policy, available, error, refreshing, onReload 
         </td>)}</tr>)}</tbody>
       </table></div> : <Alert type="info" showIcon message={t('recommend.tagDecay.sync.noDifferences')} />}
     </Modal>
-    {editing && canEdit && <>
-      <div className="form-footer">
-        <Button disabled={confirming} onClick={() => handleDiscard(() => setEditing(false))}>{t('recommend.tagDecay.cancel', { defaultValue: '取消' })}</Button>
-        <Button type="primary" icon={<SaveOutlined />} disabled={!hasChanges || saveBlocked} loading={confirming} onClick={handleSave}>{t('recommend.tagDecay.ui.saveButton')}</Button>
-      </div>
-    </>}
   </div>
 }
