@@ -460,7 +460,7 @@ const ACCOUNT_BASE_DOCS: MerchantScreenDoc[] = [
     name: '虚拟推广金账户 · 正常',
     path: '商戶通首頁 → 推廣金 Hero「查看賬戶明細」',
     trigger: '集团 + 品牌上下文就绪，存在交易流水',
-    normal: '顶部余额 Hero（暖橙金 + 钱包插画 + 隐藏余额）+ 交易类型横向筛选（全部 / 充值 / 消費 / 退款 / 轉帳 / 扣款）+ 日期区间 + 明细分页列表（滚动到底自动加载）。',
+    normal: '顶部余额 Hero（暖橙金 + 钱包插画 + 隐藏余额，余额下方含「實收剩餘／贈送剩餘」拆分行）+ 交易类型横向筛选（全部 / 充值 / 消費 / 退款 / 轉帳 / 扣款）+ 日期区间 + 明细分页列表（滚动到底自动加载）。',
     empty: '—',
     dialog: '自定义日期区间不完整 / 开始晚于结束 → 屏内 toast；筛选底部 sheet。',
     designNotes: '明细为空就显示空态，不填充演示流水；接口失败（含无后台财务菜单权限 403）显示失败态 + 重试，不把「没权限」渲染成「没有交易」。',
@@ -580,7 +580,7 @@ const ACCOUNT_EXTRA_DOCS: MerchantScreenDoc[] = [
   }),
   ...([
     { state: 'loading', label: '明細加载中', normal: '餘額 Hero 與篩選保留，列表顯示骨架。' },
-    { state: 'hiddenBalance', label: '餘額隱藏', normal: '餘額顯示 ******。' },
+    { state: 'hiddenBalance', label: '餘額隱藏', normal: '餘額與實收／贈送剩餘拆分顯示 ******。' },
     { state: 'metricsEmpty', label: '餘額未知', normal: '餘額顯示 --，明細仍可查看。' },
     { state: 'dateRangeSheet', label: '自定義日期浮層', normal: '背景為篩選面板。', dialog: '日期範圍日曆 + 確認。' },
     { state: 'filterError', label: '日期不完整提示', normal: '自定義日期未選完整。', dialog: '屏內 toast 提示，篩選面板保持打開。' },

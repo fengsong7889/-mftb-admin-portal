@@ -30,7 +30,9 @@ vi.mock('react-i18next', () => ({
     },
   }),
 }))
-vi.mock('@/api/finance', () => ({
+vi.mock('@/api/finance', async () => ({
+  // splitWalletBalance 必须用真实实现：拆分口径（虚拟 − 实收 = 赠送）是本页要钉住的业务规则，不能测 mock 自己的减法
+  ...(await vi.importActual<typeof import('@/api/finance')>('@/api/finance')),
   fetchFinAccountBalance: api.fetchFinAccountBalance,
   fetchMerchantFinDetails: api.fetchMerchantFinDetails,
 }))
@@ -81,7 +83,9 @@ beforeEach(() => {
   session.groupCode = 'G1'
   session.stores = [{ storeCode: 'MD000009', storeName: '澳門總店', groupCode: 'G1', groupName: '閃蜂集團', brand: 'mFood,flashBee' }]
   api.fetchFinAccountBalance.mockImplementation((groupId: string, brand: string) => Promise.resolve({
-    groupId, brand, exists: true, virtualBalance: brand === 'mFood' ? 1000 : 49041.93, status: 'normal',
+    groupId, brand, exists: true, virtualBalance: brand === 'mFood' ? 1000 : 49041.93,
+    // mFood：600 实收 + 400 赠送；flashBee：30,000 实收 + 19,041.93 赠送（两数相加即总额）
+    actualBalance: brand === 'mFood' ? 600 : 30000, status: 'normal',
   }))
   api.fetchMerchantFinDetails.mockResolvedValue(page([row(1, '充值', 1000), row(2, '消費', -200)], 2, 1000, 200))
 })
@@ -228,5 +232,47 @@ describe('推广金明细（列表页规范 + 品牌全部/频道筛选 + 商家
     expect(await screen.findByText('loadFailed')).toBeInTheDocument()
     expect(screen.getAllByText('--').length).toBeGreaterThanOrEqual(2)
     expect(screen.getByText('retry')).toBeInTheDocument()
+  })
+
+  /**
+   * 实收／赠送剩余（2026-01-02 用户定版）：取「财务结算系统 > 账户余额」同一口径 ——
+   * 实收剩余即实收余额，赠送剩余＝虚拟总额 − 实收；两数相加必须回到卡上的总额，
+   * 否则说明与充值链路（虚拟充值 − 实收充值 = 赠送金额）脱钩。
+   */
+  it('品牌总额卡下方拆出实收剩余与赠送剩余，两数相加等于总额', async () => {
+    const { container } = renderDetail()
+    await waitFor(() => expect(api.fetchFinAccountBalance).toHaveBeenCalledWith('G1', 'flashBee'))
+    const cards = Array.from(container.querySelectorAll('.merchant-ledger-stat--brand'))
+    expect(cards).toHaveLength(2)
+    const readCard = (card: Element) => ({
+      total: card.querySelector('.merchant-ledger-stat__head + b')?.textContent ?? '',
+      split: Array.from(card.querySelectorAll('.merchant-ledger-stat__split-item')).map(item => ({
+        label: item.querySelector('i')?.textContent,
+        value: item.querySelector('b')?.textContent,
+      })),
+    })
+    expect(readCard(cards[0])).toEqual({
+      total: '1,000.00',
+      split: [{ label: 'actualRemaining', value: '600.00' }, { label: 'giftRemaining', value: '400.00' }],
+    })
+    expect(readCard(cards[1])).toEqual({
+      total: '49,041.93',
+      split: [{ label: 'actualRemaining', value: '30,000.00' }, { label: 'giftRemaining', value: '19,041.93' }],
+    })
+    // 口径必须可对商户解释：每张品牌卡各挂一个说明入口（长文本走 HelpPopover，不用 Tooltip）
+    expect(container.querySelectorAll('.merchant-ledger-stat--brand [aria-label="remainingSplitHelpTitle"]')).toHaveLength(2)
+  })
+
+  /** 旧后端未下发实收字段：如实显示 --，不得把「取不到」当成 0 实收／全额赠送 */
+  it('余额缺实收字段时拆分显示 --，不影响总额呈现', async () => {
+    api.fetchFinAccountBalance.mockResolvedValue({ groupId: 'G1', brand: 'mFood', exists: true, virtualBalance: 1000, status: 'normal' })
+    const { container } = renderDetail()
+    await waitFor(() => expect(api.fetchFinAccountBalance).toHaveBeenCalled())
+    const cards = Array.from(container.querySelectorAll('.merchant-ledger-stat--brand'))
+    expect(cards).toHaveLength(2)
+    cards.forEach(card => {
+      expect(card.querySelector('.merchant-ledger-stat__head + b')?.textContent).toBe('1,000.00')
+      expect(Array.from(card.querySelectorAll('.merchant-ledger-stat__split-item b')).map(node => node.textContent)).toEqual(['--', '--'])
+    })
   })
 })

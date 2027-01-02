@@ -50,11 +50,12 @@ class FinAccountBalanceQueryTest {
                 accountMapper, mock(BizMerchantGroupMapper.class), mock(OperatorResolver.class), dataScopeService, mock(PermissionService.class));
     }
 
-    private FinAccount account(String groupCode, String brand, String balance, String status) {
+    private FinAccount account(String groupCode, String brand, String balance, String actual, String status) {
         FinAccount acc = new FinAccount();
         acc.setGroupCode(groupCode);
         acc.setBrand(brand);
         acc.setVirtualBalance(new BigDecimal(balance));
+        acc.setActualBalance(actual == null ? null : new BigDecimal(actual));
         acc.setStatus(status);
         return acc;
     }
@@ -64,13 +65,25 @@ class FinAccountBalanceQueryTest {
     void returnsRealBalance() {
         when(dataScopeService.resolveAuthorizedGroupCodes()).thenReturn(null);
         when(accountMapper.selectOne(ArgumentMatchers.<Wrapper<FinAccount>>any()))
-                .thenReturn(account("MT0001", "mFood", "10", "normal"));
+                .thenReturn(account("MT0001", "mFood", "10", "6", "normal"));
 
         FinAccountBalanceVO vo = service.getBalance("MT0001", "mFood");
 
         assertTrue(vo.isExists(), "有記錄時 exists 必須為 true");
         assertEquals(0, new BigDecimal("10").compareTo(vo.getVirtualBalance()));
+        // 实收余额必须随虚拟余额一起下发：商家侧「实收剩余／赠送剩余」靠它派生，缺字段会整片显示 --
+        assertEquals(0, new BigDecimal("6").compareTo(vo.getActualBalance()));
         assertEquals("normal", vo.getStatus());
+    }
+
+    @Test
+    @DisplayName("賬戶實收餘額為 NULL（歷史庫）：歸一為 0，不讓商家看到空值")
+    void nullActualBalanceIsNormalisedToZero() {
+        when(dataScopeService.resolveAuthorizedGroupCodes()).thenReturn(null);
+        when(accountMapper.selectOne(ArgumentMatchers.<Wrapper<FinAccount>>any()))
+                .thenReturn(account("MT0001", "mFood", "10", null, "normal"));
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(service.getBalance("MT0001", "mFood").getActualBalance()));
     }
 
     @Test
@@ -83,6 +96,7 @@ class FinAccountBalanceQueryTest {
 
         assertFalse(vo.isExists());
         assertEquals(0, BigDecimal.ZERO.compareTo(vo.getVirtualBalance()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(vo.getActualBalance()));
     }
 
     @Test

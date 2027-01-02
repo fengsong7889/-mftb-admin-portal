@@ -20,7 +20,7 @@
 import type { StoreItem } from '@/api/store'
 import type { AdAlgorithm, AdPricingHot, AdOrder, AdOrderDetail, AdPricingStar, AdInventoryVO, AdRefundPreview, AdOrderPromotionReport } from '@/api/adPromotion'
 import type { GiftAvailableSummary, GiftRecordItem, GiftConsumeItem } from '@/api/gift'
-import type { FinDetail } from '@/api/finance'
+import type { FinAccountBalance, FinDetail } from '@/api/finance'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
 import type { ChosenCell } from './merchantContext'
 import type { MerchantAdCatalogSnapshot } from './adCatalog'
@@ -135,6 +135,22 @@ export const PREVIEW_HOT_PRICINGS: AdPricingHot[] = [{
 
 /** 虚拟推广金余额（MOP）：正常态展示，缺省态用 null 显示 `--` */
 export const PREVIEW_BALANCE = 12345.67
+
+/** 实收剩余（MOP）：与 PREVIEW_BALANCE 配对，赠送剩余 = 虚拟总额 − 实收（示意 2,469.13） */
+export const PREVIEW_BALANCE_ACTUAL = 9876.54
+
+/**
+ * 钱包快照 fixture（形状对齐 GET /fin/accounts/balance 的返回）：
+ * Hero 大数字取虚拟总额，下方拆分取实收/赠送，画廊离线渲染不另发请求。
+ */
+export const PREVIEW_WALLET: FinAccountBalance = {
+  groupId: 'G001',
+  brand: 'flashBee',
+  exists: true,
+  virtualBalance: PREVIEW_BALANCE,
+  actualBalance: PREVIEW_BALANCE_ACTUAL,
+  status: 'normal',
+}
 
 /** 推广中订单数：正常态数值，缺省态 null */
 export const PREVIEW_ACTIVE_ORDER_COUNT = 3

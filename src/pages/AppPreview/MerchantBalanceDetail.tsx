@@ -23,8 +23,8 @@ import { Spin, message } from 'antd'
 import { EyeOutlined, EyeInvisibleOutlined, FilterOutlined, CloseOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
-import { fetchFinAccountBalance, fetchFinDetails, type FinDetail } from '@/api/finance'
-import { PREVIEW_BALANCE, PREVIEW_FIN_DETAILS } from './merchantPreviewFixtures'
+import { fetchFinAccountBalance, fetchFinDetails, splitWalletBalance, type FinAccountBalance, type FinDetail } from '@/api/finance'
+import { PREVIEW_FIN_DETAILS, PREVIEW_WALLET } from './merchantPreviewFixtures'
 import type { MerchantPreviewSpec } from './merchantPreview'
 import { UI_TO_BACKEND_BRAND } from '../_shared/ad-promotion/gridConstants'
 import { AlgorithmType } from '@mftb/contracts/recommendConstants'
@@ -82,6 +82,11 @@ function formatAmount(value: number): string {
   if (value > 0) return `+${abs}`
   if (value < 0) return `-${abs}`
   return abs
+}
+
+/** 钱包余额展示：千分位 + 两位小数不带符号（总额与实收/赠送拆分同一套格式） */
+function formatWallet(value: number): string {
+  return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 /** 推广金卡片右侧钱包金币插画（明亮暖橙金风格，固定壳内色板不跟随平台主题） */
@@ -169,7 +174,9 @@ export default function MerchantBalanceDetail({ groupCode: groupCodeProp, previe
   const [loading, setLoading] = useState(pvState === 'loading' || pvState === 'loadMoreFailed')
   const [initialLoading, setInitialLoading] = useState(pvState !== 'loading')
   const [failed, setFailed] = useState(false)
-  const [balance, setBalance] = useState<number | null>(null)
+  /** 钱包快照：总额取虚拟余额，下方拆分取实收/赠送（与「账户余额」两列同源） */
+  const [wallet, setWallet] = useState<FinAccountBalance | null>(null)
+  const walletSplit = splitWalletBalance(wallet)
   const [hideBalance, setHideBalance] = useState(pvState === 'hiddenBalance')
   const [filterOpen, setFilterOpen] = useState(['chooseSheet', 'filterError', 'dateRangeSheet'].includes(pvState ?? ''))
   const [dateRangeOpen, setDateRangeOpen] = useState(pvState === 'dateRangeSheet')
@@ -219,12 +226,12 @@ export default function MerchantBalanceDetail({ groupCode: groupCodeProp, previe
   const requestSeq = useRef(0)
 
   useEffect(() => {
-    if (pv) { setBalance(pvState === 'metricsEmpty' ? null : PREVIEW_BALANCE); return }
-    if (!groupCode || !backendBrand) { setBalance(null); return }
+    if (pv) { setWallet(pvState === 'metricsEmpty' ? null : PREVIEW_WALLET); return }
+    if (!groupCode || !backendBrand) { setWallet(null); return }
     let alive = true
     fetchFinAccountBalance(groupCode, backendBrand)
-      .then((bal) => { if (alive) setBalance(bal ? Number(bal.virtualBalance) : null) })
-      .catch(() => { if (alive) setBalance(null) })
+      .then((bal) => { if (alive) setWallet(bal) })
+      .catch(() => { if (alive) setWallet(null) })
     return () => { alive = false }
   }, [groupCode, backendBrand, pv, pvState])
 
@@ -410,14 +417,28 @@ export default function MerchantBalanceDetail({ groupCode: groupCodeProp, previe
               </button>
             </div>
             <div className="ap-promo-account-amount">
-              {balance === null ? (
+              {wallet === null ? (
                 <span className="ap-promo-account-empty">--</span>
               ) : hideBalance ? (
                 '******'
               ) : (
-                balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                wallet.virtualBalance == null ? '--' : formatWallet(Number(wallet.virtualBalance))
               )}
             </div>
+            {/* 实收／赠送剩余：与「财务结算系统 > 账户余额」两列同源（虚拟 − 实收 = 赠送）。
+                脱敏一并盖住：两项相加就是总额，不盖住等于从拆分反推真实额度 */}
+            {wallet != null && (
+              <div className="ap-promo-hero-split">
+                <span className="ap-promo-hero-split-item">
+                  <i>{t('accountBalance.actualRemaining')}</i>
+                  <b>{hideBalance ? '******' : walletSplit == null ? '--' : formatWallet(walletSplit.actual)}</b>
+                </span>
+                <span className="ap-promo-hero-split-item">
+                  <i>{t('accountBalance.giftRemaining')}</i>
+                  <b>{hideBalance ? '******' : walletSplit == null ? '--' : formatWallet(walletSplit.gift)}</b>
+                </span>
+              </div>
+            )}
           </div>
           <PromoWalletArt />
           <div className="ap-fin-wallet-note">充值請聯繫合作業務員；充值完成後不支持退還，不可提現。</div>

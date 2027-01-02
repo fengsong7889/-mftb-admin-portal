@@ -6598,6 +6598,11 @@ button.apcs-card:hover { border-color: #FFD591; }
 .ap-promo-hero-eye:hover { color: #E8720C; }
 .ap-promo-account-amount { margin-top: 8px; display: inline-flex; align-items: baseline; gap: 4px; color: #E8720C; font-size: 28px; font-weight: 700; line-height: 1.15; letter-spacing: -0.3px; font-variant-numeric: tabular-nums; }
 .ap-promo-account-empty { color: #8C8C8C; font-size: 22px; }
+/* Hero 下方的实收/赠送拆分行：总额的一段构成，比大数字低两级字号；沿用壳内暖橙金固定色板（不跟随平台主题） */
+.ap-promo-hero-split { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.ap-promo-hero-split-item { display: inline-flex; align-items: baseline; gap: 5px; color: #8C5828; font-size: 11px; }
+.ap-promo-hero-split-item i { font-style: normal; }
+.ap-promo-hero-split-item b { color: #3D2614; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ap-promo-hero-link { margin-top: 10px; padding: 0; border: none; background: transparent; display: inline-flex; align-items: center; gap: 3px; color: #8C5828; font-size: 12px; font-weight: 500; cursor: pointer; transition: color 0.15s ease; }
 .ap-promo-hero-link:hover { color: #E8720C; }
 .ap-promo-hero-link-caret { font-size: 10px; opacity: 0.85; }

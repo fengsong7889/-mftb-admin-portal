@@ -47,7 +47,9 @@ vi.mock('react-i18next', () => ({
     },
   }),
 }))
-vi.mock('@/api/finance', () => ({
+vi.mock('@/api/finance', async () => ({
+  // 保留真实 splitWalletBalance：账户屏的实收/赠送拆分必须跑真实口径
+  ...(await vi.importActual<typeof import('@/api/finance')>('@/api/finance')),
   fetchFinAccountBalance: api.balance,
   fetchFinDetails: api.details,
 }))
@@ -74,7 +76,7 @@ vi.mock('./MerchantDateRangeSheet', () => ({
 describe('MerchantBalanceDetail 筛选参数', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    api.balance.mockResolvedValue({ virtualBalance: 1000 })
+    api.balance.mockResolvedValue({ virtualBalance: 1000, actualBalance: 600 })
     api.details.mockResolvedValue({
       records: [{
         id: 1,
@@ -97,6 +99,16 @@ describe('MerchantBalanceDetail 筛选参数', () => {
       }],
       total: 1,
     })
+  })
+
+  /** 账户屏总额下方必须同时告知实收/赠送剩余（与「财务结算系统 > 账户余额」两列同源） */
+  it('账户屏 Hero 下方拆出实收剩余与赠送剩余', async () => {
+    render(<MerchantBalanceDetail groupCode="G1" />)
+    await waitFor(() => expect(api.balance).toHaveBeenCalled())
+    const account = (await screen.findByText('虛擬推廣金')).closest('.ap-promo-account') as HTMLElement
+    expect(Array.from(account.querySelectorAll('.ap-promo-hero-split-item')).map(item => (
+      `${item.querySelector('i')?.textContent}:${item.querySelector('b')?.textContent}`
+    ))).toEqual(['實收剩餘:600.00', '贈送剩餘:400.00'])
   })
 
   it('推广金广告类型筛选不包含仅使用赠送天数的新店广告', async () => {

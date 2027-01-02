@@ -14,10 +14,11 @@ import { useSearchParams } from 'react-router-dom'
 import dayjs, { type Dayjs } from 'dayjs'
 import DetailPageHeader from '@/components/DetailPageHeader'
 import BrandTag from '@/components/BrandTag'
+import HelpPopover from '@/components/HelpPopover'
 import { useColumnConfig } from '@/hooks/useColumnConfig'
 import { getBrandLabel } from '@/constants/brand'
 import { BIZ_CHANNEL_LABEL_MAP, BIZ_CHANNEL_OPTIONS } from '@/constants/bizChannel'
-import { fetchFinAccountBalance, fetchMerchantFinDetails, type FinAccountBalance, type FinDetail, type FinMerchantDetailSummary } from '@/api/finance'
+import { fetchFinAccountBalance, fetchMerchantFinDetails, splitWalletBalance, type FinAccountBalance, type FinDetail, type FinMerchantDetailSummary } from '@/api/finance'
 import { useMerchantSession } from '@/pages/MerchantSession/MerchantSessionContext'
 import { getFinTradeTone } from '../AppPreview/finDetailDisplay'
 import { isMerchantAccount, ledgerBrandOptions, ledgerGroupOptions, resolveLedgerGroup } from './ledgerScope'
@@ -337,13 +338,30 @@ export default function BalanceDetail({ embedded = false }: { embedded?: boolean
       <div className="merchant-ledger-stats" key={`stats:${groupCode}:${cardBrandsKey}:${applied.storeId}:${applied.channel}:${applied.from}:${applied.to}:${applied.tradeType}:${applied.deductMethod}:${revision}`}>
         {cardBrands.map(b => {
           const state = brandBalances[b] ?? { balance: null, loading: true, failed: false }
+          const split = splitWalletBalance(state.balance)
           return (
             <div className="merchant-ledger-stat merchant-ledger-stat--brand" key={b}>
               <span className="merchant-ledger-stat__head"><BrandTag value={b} />{t('virtualPromo')}（{t('giftIncluded')}）</span>
               <b aria-busy={state.loading}>
                 {state.loading ? <Spin size="small" /> : state.failed || state.balance == null ? '--' : amount(state.balance.virtualBalance)}
               </b>
-              {/* 底部描述已按用户口径去除；只在失败时保留重試入口，不伪造 0 */}
+              {/* 实收／赠送剩余：与「财务结算系统 > 账户余额」两列同源 —— 实收剩余即实收余额，
+                  赠送剩余＝虚拟总额 − 实收（充值时「虚拟账户充值 − 实收账户充值」落进钱包的部分）。
+                  加载中／失败不渲染本行，避免一张卡三个转圈；取到钱包但旧后端缺实收字段时如实显示 -- */}
+              {!state.loading && !state.failed && state.balance != null && (
+                <span className="merchant-ledger-stat__split">
+                  <span className="merchant-ledger-stat__split-item">
+                    <i>{ta('actualRemaining')}</i>
+                    <b>{split == null ? '--' : amount(split.actual)}</b>
+                  </span>
+                  <span className="merchant-ledger-stat__split-item">
+                    <i>{ta('giftRemaining')}</i>
+                    <b>{split == null ? '--' : amount(split.gift)}</b>
+                  </span>
+                  <HelpPopover placement="topLeft" title={ta('remainingSplitHelpTitle')} content={ta('remainingSplitHelp')} ariaLabel={ta('remainingSplitHelpTitle')} />
+                </span>
+              )}
+              {/* 底部描述已按用户口径去除；只在失败时保留重試入口，不偽造 0 */}
               {state.failed && <em><Button type="link" size="small" onClick={() => setRevision(value => value + 1)}>{t('retry')}</Button></em>}
             </div>
           )

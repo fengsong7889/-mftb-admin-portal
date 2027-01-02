@@ -4,6 +4,8 @@ import com.mftb.admin.entity.FinAccount;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * 推廣金餘額視圖（下單頁專用）。
@@ -35,12 +37,23 @@ public class FinAccountBalanceVO {
     /** 虛擬餘額（可投放推廣的推廣金）；無賬戶記錄時為 0 */
     private BigDecimal virtualBalance;
 
+    /**
+     * 实收余额（充值时实际支付、尚未消耗的部分）；无账户记录时为 0。
+     * <p>商家侧「实收剩余／赠送剩余」的取值来源，与「财务结算系统 > 账户余额」列表两列同源：
+     * 充值开启「是否实收」时虚拟余额记满额、实收余额只记实付部分，差额即平台赠送额度；
+     * 消耗按充值批次的实收比例同步扣减，因此「虚拟 − 实收」恒等于剩下的赠送额度。
+     * 赠送剩余由前端按该恒等式派生，后端不另存冗余字段，避免两处数字漂移。
+     */
+    private BigDecimal actualBalance;
+
     /** 賬戶狀態 normal/frozen/mergeFrozen/cancelled；無賬戶記錄時為 null */
     private String status;
 
     public BillingTypes.MoneyView getMoney() {
-        return com.mftb.admin.service.support.BillingMoney.view(currencyCode,
-                java.util.Collections.singletonMap("virtualBalance", virtualBalance));
+        Map<String, BigDecimal> amounts = new LinkedHashMap<>();
+        amounts.put("virtualBalance", virtualBalance);
+        amounts.put("actualBalance", actualBalance);
+        return com.mftb.admin.service.support.BillingMoney.view(currencyCode, amounts);
     }
 
     public static FinAccountBalanceVO of(String groupId, String brand, FinAccount account) {
@@ -55,6 +68,8 @@ public class FinAccountBalanceVO {
         vo.setExists(account != null);
         vo.setVirtualBalance(account == null || account.getVirtualBalance() == null
                 ? BigDecimal.ZERO : account.getVirtualBalance());
+        vo.setActualBalance(account == null || account.getActualBalance() == null
+                ? BigDecimal.ZERO : account.getActualBalance());
         vo.setStatus(account == null ? null : account.getStatus());
         return vo;
     }

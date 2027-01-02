@@ -74,8 +74,33 @@ export interface FinAccountBalance {
   /** 賬戶記錄是否存在：false = 尚未產生充值/轉入記錄，餘額按 0 呈現（與後端下單校驗口徑一致） */
   exists: boolean
   virtualBalance: number
+  /**
+   * 实收账户余额（充值时实际支付且尚未消耗的部分），与「账户余额」列表同字段同口径。
+   * 旧后端未下发时为 undefined —— 调用方必须按「口径不可用」处理，不能当成 0 实收／全额赠送。
+   */
+  actualBalance?: number
   /** normal/frozen/mergeFrozen/cancelled；無賬戶記錄時為 null */
   status?: string
+}
+
+/**
+ * 钱包「实收／赠送」拆分口径（对应财务结算系统 > 账户余额的两列）。
+ *
+ * 规则来自充值链路本身：虚拟账户充值记满额、实收账户充值只记实付部分，
+ * 两者之差（充值页的「赠送金额」）就是赠送额度；消耗按充值批次的实收比例同步扣两侧，
+ * 所以剩余侧同样满足「虚拟 − 实收 = 赠送」。三处商家界面（推广金明细统计卡、
+ * 商户通首页 Hero、APP 账户明细屏）共用本函数，避免各自写减数后口径漂移。
+ *
+ * @returns 缺字段或金额不可解析时返回 null，调用方显示 `--`（不把「取不到」画成 0）
+ */
+export function splitWalletBalance(balance: FinAccountBalance | null | undefined): { actual: number; gift: number } | null {
+  if (!balance) return null
+  const virtual = Number(balance.virtualBalance)
+  const actual = Number(balance.actualBalance)
+  if (balance.actualBalance == null || !Number.isFinite(virtual) || !Number.isFinite(actual)) return null
+  // 正常记账下实收不会超过虚拟总额（充值实收≤虚拟、消耗按同批次比例扣减）；
+  // 人工修账造成倒挂时赠送按 0 呈现，不给商户看负数额度，差额由财务对账排查。
+  return { actual, gift: Math.round(Math.max(0, virtual - actual) * 100) / 100 }
 }
 
 /**

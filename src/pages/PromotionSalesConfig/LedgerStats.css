@@ -28,6 +28,12 @@
 .merchant-ledger-stat .merchant-ledger-stat__head { display: flex; align-items: center; gap: 8px; }
 .merchant-ledger-stat b { display: block; margin-top: 6px; color: var(--text-1); font-size: 22px; font-weight: 700; }
 .merchant-ledger-stat em { display: block; margin-top: 4px; color: var(--text-3); font-size: 12px; font-style: normal; }
+/* 品牌卡「实收／赠送」拆分行：语义上是总额的一段构成，因此小字并排、不抢 headline 数字；
+   选择器叠到 .merchant-ledger-stat 一级，压过上方 span/b 的块级默认样式 */
+.merchant-ledger-stat .merchant-ledger-stat__split { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; margin-top: 6px; }
+.merchant-ledger-stat .merchant-ledger-stat__split-item { display: inline-flex; align-items: baseline; gap: 5px; color: var(--text-3); font-size: 12px; }
+.merchant-ledger-stat .merchant-ledger-stat__split-item i { font-style: normal; }
+.merchant-ledger-stat .merchant-ledger-stat__split-item b { display: inline; margin-top: 0; color: var(--text-1); font-size: 13px; font-weight: 600; }
 /* 消耗順序口徑的加強片段：比周围灰字更重更亮，但不搶數字headline */
 .merchant-ledger-stat__emphasis { color: var(--text-1); font-weight: 700; }
 .merchant-ledger-stat__order-keyword {
